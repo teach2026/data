@@ -205,7 +205,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v11.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v11.4</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1262,7 +1262,7 @@
         </div>
     </div>
 
-    <!-- 教師端：題庫匯入彈窗（精簡單一 Excel 檔匯入，自動擷取篇名） -->
+    <!-- 教師端：題庫匯入彈窗（可一次匯入多個 Excel 檔，自動擷取篇名） -->
     <div id="questionImportModal" onclick="if(event.target===this) closeQuestionImportModal(true)" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-[60] flex items-center justify-center p-4">
         <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop relative" onclick="event.stopPropagation()">
             <div class="bg-gradient-to-r from-indigo-600 to-violet-600 text-white px-5 py-4 flex items-center justify-between">
@@ -1272,12 +1272,12 @@
             <div class="p-6 space-y-4">
                 <div id="waygroundDropZone" ondragover="event.preventDefault(); this.classList.add('border-indigo-500','bg-indigo-100/60')" ondragleave="this.classList.remove('border-indigo-500','bg-indigo-100/60')" ondrop="handleWaygroundDrop(event)" class="border-2 border-dashed border-indigo-200 rounded-2xl p-6 bg-indigo-50/40 text-center space-y-3 transition">
                     <div class="text-3xl">📂</div>
-                    <p class="text-xs font-bold text-slate-600">請選擇或拖曳題庫 Excel 檔（.xlsx）</p>
+                    <p class="text-xs font-bold text-slate-600">請選擇或拖曳題庫 Excel 檔（.xlsx，可一次選多個）</p>
                     <div class="flex flex-col items-center gap-2">
                         <label for="waygroundFilesInput" onclick="triggerWaygroundFilePicker(event)" class="inline-flex items-center gap-1.5 py-2.5 px-5 rounded-xl text-xs font-black bg-indigo-600 text-white hover:bg-indigo-700 shadow-xs cursor-pointer transition active:scale-95">
                             <span>📁</span> 選擇 Excel 檔案
                         </label>
-                        <input type="file" id="waygroundFilesInput" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onchange="updateSelectedWaygroundFilesUI()" class="sr-only">
+                        <input type="file" id="waygroundFilesInput" multiple accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onchange="updateSelectedWaygroundFilesUI()" class="sr-only">
                         <div id="selectedWaygroundFilesLabel" class="text-xs font-bold text-slate-500">尚未選擇任何檔案</div>
                     </div>
                 </div>
@@ -5628,12 +5628,15 @@
         function updateSelectedWaygroundFilesUI(filesOverride = null) {
             const inputEl = document.getElementById('waygroundFilesInput');
             const files = filesOverride || Array.from(inputEl?.files || []);
-            selectedWaygroundFiles = files.slice(0, 1);
+            selectedWaygroundFiles = files.slice();
             const labelEl = document.getElementById('selectedWaygroundFilesLabel');
             if (!labelEl) return;
             if (selectedWaygroundFiles.length === 0) {
                 labelEl.textContent = '尚未選擇任何檔案';
                 labelEl.className = 'text-xs font-bold text-slate-500';
+            } else if (selectedWaygroundFiles.length > 1) {
+                labelEl.textContent = `已選取 ${selectedWaygroundFiles.length} 個檔案：\n` + selectedWaygroundFiles.map(f => f.name).join('\n');
+                labelEl.className = 'text-xs font-black text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200 whitespace-pre-line text-left max-h-32 overflow-y-auto w-full';
             } else {
                 labelEl.textContent = `已選取：${selectedWaygroundFiles[0].name}`;
                 labelEl.className = 'text-xs font-black text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200';
@@ -5647,7 +5650,7 @@
             if (zone) zone.classList.remove('border-indigo-500', 'bg-indigo-100/60');
             const dropped = Array.from(event.dataTransfer?.files || []).filter(f => /\.xlsx?$/i.test(f.name));
             if (dropped.length > 0) {
-                updateSelectedWaygroundFilesUI([dropped[0]]);
+                updateSelectedWaygroundFilesUI(dropped);
             } else {
                 showGlobalToast('⚠️ 請拖曳 .xlsx 或 .xls 格式的 Excel 檔案！');
             }
@@ -5656,13 +5659,13 @@
         async function processWaygroundImport() {
             if (isImportingQuestions) return;
             const fileInput = document.getElementById('waygroundFilesInput');
-            const files = selectedWaygroundFiles.length > 0 ? selectedWaygroundFiles : Array.from(fileInput?.files || []).slice(0, 1);
+            const files = selectedWaygroundFiles.length > 0 ? selectedWaygroundFiles : Array.from(fileInput?.files || []);
             if (files.length === 0) {
                 showGlobalToast('⚠️ 請先選取題庫 Excel 檔案！');
                 return;
             }
-            if (!/\.xlsx?$/i.test(files[0].name)) {
-                openAlertModal('⚠️', '檔案格式不符', '只接受 .xlsx 或 .xls 的單一 Excel 檔案，請重新選擇！');
+            if (!files.some(f => /\.xlsx?$/i.test(f.name))) {
+                openAlertModal('⚠️', '檔案格式不符', '只接受 .xlsx 或 .xls 的 Excel 檔案，請重新選擇！');
                 return;
             }
             if (typeof XLSX === 'undefined') {
@@ -5676,17 +5679,75 @@
             if (confirmBtn) confirmBtn.disabled = true;
             if (cancelBtn) cancelBtn.disabled = true;
 
-            // 彈出全域提示畫面「匯入中，請稍候...」，並將題庫匯入視窗與後方所有背景都設定模糊
-            showGlobalLoading('匯入中，請稍候...');
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-
-            const failImport = (title, desc) => {
+            // 逐一匯入每個檔案；某一檔有誤不影響其他檔
+            const results = [];
+            try {
+                for (let i = 0; i < files.length; i++) {
+                    const file = files[i];
+                    if (!/\.xlsx?$/i.test(file.name)) {
+                        results.push({ status: 'error', fileName: file.name, title: '檔案格式不符', desc: '只接受 .xlsx 或 .xls' });
+                        continue;
+                    }
+                    // 彈出全域提示畫面「匯入中，請稍候...」，並將題庫匯入視窗與後方所有背景都設定模糊
+                    const loadingText = files.length > 1 ? `匯入中（${i + 1}/${files.length}）：${file.name}` : '匯入中，請稍候...';
+                    showGlobalLoading(loadingText);
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    results.push(await importSingleQuestionFile(file, loadingText));
+                }
+            } finally {
                 hideGlobalLoading();
-                openAlertModal('⚠️', title, desc);
+                isImportingQuestions = false;
+                if (confirmBtn) confirmBtn.disabled = false;
+                if (cancelBtn) cancelBtn.disabled = false;
+            }
+
+            const okResults = results.filter(r => r.status === 'ok');
+            const failResults = results.filter(r => r.status === 'error');
+            const cancelResults = results.filter(r => r.status === 'cancel');
+            if (okResults.length > 0) {
+                const lastId = okResults[okResults.length - 1].storyId;
+                state.teacherViewStoryId = lastId;
+                rebuildStorySelectOptions(lastId);
+                const selectEl = document.getElementById('teacherStorySelect');
+                if (selectEl) selectEl.value = lastId;
+                closeQuestionImportModal(true);
+                renderTeacherDashboard();
+            }
+
+            // 單一檔案：維持原本的提示方式
+            if (results.length === 1) {
+                const r = results[0];
+                if (r.status === 'ok') {
+                    const tail = r.actionText === '覆蓋更新' ? '，學生作答資料已保留' : '，請於需要時按「立即派發」';
+                    showGlobalToast(`📥 已${r.actionText}「${r.label}」（包含：${r.tierNames}）${r.modeHint}${tail}！`);
+                } else if (r.status === 'cancel') {
+                    showGlobalToast('已取消匯入。');
+                } else {
+                    openAlertModal('⚠️', r.title, r.desc);
+                }
+                return;
+            }
+
+            // 多個檔案：彙整每個檔案的結果
+            const lines = [];
+            okResults.forEach(r => lines.push(`✅ ${r.label}（${r.actionText}）`));
+            cancelResults.forEach(r => lines.push(`⏭️ ${r.fileName}：已取消`));
+            failResults.forEach(r => lines.push(`❌ ${r.fileName}：${r.title}\n　　${String(r.desc || '').split('\n')[0]}`));
+            const summaryParts = [`成功 ${okResults.length} 個`];
+            if (failResults.length > 0) summaryParts.push(`失敗 ${failResults.length} 個`);
+            if (cancelResults.length > 0) summaryParts.push(`取消 ${cancelResults.length} 個`);
+            const icon = failResults.length > 0 ? '⚠️' : '📥';
+            openAlertModal(icon, `題庫匯入：${summaryParts.join('、')}`, lines.join('\n'));
+        }
+
+        // 匯入單一題庫 Excel 檔；回傳 { status: 'ok' | 'error' | 'cancel', ... }
+        async function importSingleQuestionFile(file, loadingText = '匯入中，請稍候...') {
+            let failResult = null;
+            const failImport = (title, desc) => {
+                failResult = { status: 'error', fileName: file.name, title, desc };
             };
 
             try {
-                const file = files[0];
                 const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
 
                 // 1. 工作表層級：名稱必須對應 5 種卷別，且不可重複
@@ -5703,16 +5764,16 @@
                 if (unmatchedSheets.length > 0) {
                     failImport('工作表名稱與系統卷別對應不上',
                         `偵測到以下工作表名稱無法對應：「${unmatchedSheets.join('、')}」。\n工作表名稱必須包含：${allowedNames}，請修正後再重新匯入！`);
-                    return;
+                    return failResult;
                 }
                 if (duplicateSheets.length > 0) {
                     failImport('偵測到重複的卷別工作表',
                         `Excel 檔案中出現重複的卷別工作表：「${duplicateSheets.join('、')}」。請確認每個卷別僅保留一個工作表後再重新匯入！`);
-                    return;
+                    return failResult;
                 }
                 if (!sheetByTier.tier4) {
                     failImport('找不到「文章」工作表', '請在 Excel 中加入名稱包含「文章」的工作表，並將文章內文放在 A2 儲存格！');
-                    return;
+                    return failResult;
                 }
 
                 // 2. 篇名與編號：取自檔名
@@ -5726,7 +5787,7 @@
                 const { paragraphs, genre } = splitWaygroundStoryAndQuestion(sheetByTier.tier4.sheet);
                 if (paragraphs.length === 0) {
                     failImport('文章內文空白', `「${sheetByTier.tier4.name}」工作表的 A2 儲存格沒有文章內容，請補上後再重新匯入！`);
-                    return;
+                    return failResult;
                 }
                 const isPoem = detectIsPoemStory(isLesson, genre);
                 const sentences = isPoem ? formatPoemLines(paragraphs) : paragraphs;
@@ -5746,12 +5807,12 @@
                     const shown = rowErrors.slice(0, 8).join('\n');
                     const more = rowErrors.length > 8 ? `\n…另有 ${rowErrors.length - 8} 項` : '';
                     failImport('題目內容有誤，已停止匯入', `${shown}${more}`);
-                    return;
+                    return failResult;
                 }
                 const importedTierKeys = IMPORT_QUESTION_TIERS.filter(k => customTiers[k]);
                 if (importedTierKeys.length === 0) {
                     failImport('沒有可匯入的題目', '請至少提供一個題目工作表（中等卷／認真卷／挑戰卷／高手卷）！');
-                    return;
+                    return failResult;
                 }
 
                 const charCount = sentences.join('').replace(/[^一-鿿]/g, '').length;
@@ -5792,10 +5853,9 @@
                     hideGlobalLoading();
                     const choice = await askImportDuplicateAction(draftLabel, formatStoryDisplayLabel(variant));
                     if (choice === 'cancel') {
-                        showGlobalToast('已取消匯入。');
-                        return;
+                        return { status: 'cancel', fileName: file.name };
                     }
-                    showGlobalLoading('匯入中，請稍候...');
+                    showGlobalLoading(loadingText);
                     if (choice === 'overwrite') {
                         // 沿用原文章 id → 學生作答紀錄完整保留
                         finalStory = {
@@ -5824,10 +5884,6 @@
 
                 const storyId = finalStory.id;
                 STORIES[storyId] = finalStory;
-                state.teacherViewStoryId = storyId;
-                rebuildStorySelectOptions(storyId);
-                const selectEl = document.getElementById('teacherStorySelect');
-                if (selectEl) selectEl.value = storyId;
 
                 await persistStoryToBackend(finalStory);
                 const configPatch = {
@@ -5842,26 +5898,18 @@
                 }
                 await persistConfig(configPatch);
 
-                state.teacherViewStoryId = storyId;
-                rebuildStorySelectOptions(storyId);
-                if (selectEl) selectEl.value = storyId;
-
-                hideGlobalLoading();
-                closeQuestionImportModal(true);
-                renderTeacherDashboard();
-                const importedTierNames = importedTierKeys.map(k => TIER_META[k]?.name || k).join('、');
-                const modeHint = isPoem ? '（課文詩歌：已逐句換行）' : (isLesson ? '（課文模式）' : '');
-                const tail = actionText === '覆蓋更新' ? '，學生作答資料已保留' : '，請於需要時按「立即派發」';
-                showGlobalToast(`📥 已${actionText}「${formatStoryDisplayLabel(STORIES[storyId])}」（包含：${importedTierNames}）${modeHint}${tail}！`);
+                return {
+                    status: 'ok',
+                    fileName: file.name,
+                    storyId,
+                    actionText,
+                    label: formatStoryDisplayLabel(STORIES[storyId]),
+                    tierNames: importedTierKeys.map(k => TIER_META[k]?.name || k).join('、'),
+                    modeHint: isPoem ? '（課文詩歌：已逐句換行）' : (isLesson ? '（課文模式）' : '')
+                };
             } catch (err) {
                 console.error(err);
-                hideGlobalLoading();
-                showGlobalToast('⚠️ 匯入解析失敗，請確認檔案為正確的題庫 Excel 格式！');
-            } finally {
-                hideGlobalLoading();
-                isImportingQuestions = false;
-                if (confirmBtn) confirmBtn.disabled = false;
-                if (cancelBtn) cancelBtn.disabled = false;
+                return { status: 'error', fileName: file.name, title: '匯入解析失敗', desc: '請確認檔案為正確的題庫 Excel 格式！' };
             }
         }
 
