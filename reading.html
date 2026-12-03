@@ -1373,17 +1373,19 @@
 
     <!-- 教師端：系統設定彈窗（含暫停自動上鎖開關 + 清除資料管理） -->
     <div id="teacherSettingsModal" onclick="if(event.target===this) closeTeacherSettingsModal()" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop">
-            <div class="bg-slate-800 text-white p-5 flex items-center justify-between">
-                <h3 class="text-lg font-black flex items-center gap-2"><span>⚙️</span> 教師端系統設定</h3>
+        <div class="bg-white rounded-3xl max-w-3xl w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop">
+            <div class="bg-slate-800 text-white px-5 py-3 flex items-center justify-between">
+                <h3 class="text-base font-black flex items-center gap-2"><span>⚙️</span> 教師端系統設定</h3>
                 <button onclick="closeTeacherSettingsModal()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
             </div>
-            <div class="p-6 space-y-5">
+            <div class="p-4 space-y-3">
+              <!-- 加寬版面：兩欄排列，降低整體高度 -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <!-- 選項 1：自動上鎖（預設關閉） -->
-                <div class="bg-indigo-50/80 rounded-2xl p-4 border border-indigo-200 flex items-center justify-between gap-3">
+                <div class="bg-indigo-50/80 rounded-2xl px-4 py-3 border border-indigo-200 flex items-center justify-between gap-3">
                     <div>
                         <h4 class="text-sm font-black text-indigo-950">自動上鎖</h4>
-                        <p class="text-xs text-indigo-700/90 mt-0.5">預設關閉。開啟後，下午 4:00 後與跨日會自動上鎖（手動連按兩下鎖頭隨時可上鎖）。</p>
+                        <p class="text-xs text-indigo-700/90 mt-0.5">16:00 後與跨日自動上鎖</p>
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer shrink-0">
                         <input type="checkbox" id="settingAutoLockEnabled" class="sr-only peer">
@@ -1391,39 +1393,58 @@
                     </label>
                 </div>
 
+                <!-- 選項：開啟網頁時的預設介面（僅儲存在本機這台裝置） -->
+                <div class="bg-sky-50/80 rounded-2xl px-4 py-3 border border-sky-200 flex items-center justify-between gap-3">
+                    <div>
+                        <h4 class="text-sm font-black text-sky-950">開啟時預設介面</h4>
+                        <p class="text-xs text-sky-700/90 mt-0.5">只套用在這台裝置</p>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5 shrink-0">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="settingDefaultRole" value="teacher" class="sr-only peer">
+                            <div class="px-3 py-1.5 rounded-xl text-center font-black text-xs border border-sky-200 bg-white text-sky-800 transition whitespace-nowrap peer-checked:bg-indigo-600 peer-checked:border-indigo-600 peer-checked:text-white">👩‍🏫 教師端</div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="settingDefaultRole" value="student" class="sr-only peer">
+                            <div class="px-3 py-1.5 rounded-xl text-center font-black text-xs border border-sky-200 bg-white text-sky-800 transition whitespace-nowrap peer-checked:bg-teal-600 peer-checked:border-teal-600 peer-checked:text-white">👦 學生端</div>
+                        </label>
+                    </div>
+                </div>
+
                 <!-- 選項 2（橘色基底）：模擬作答與模擬文章管理 -->
-                <div class="bg-amber-50/80 rounded-2xl p-4 border border-amber-200 space-y-3">
+                <div class="bg-amber-50/80 rounded-2xl px-4 py-3 border border-amber-200 space-y-2">
                     <div>
                         <h4 class="text-sm font-black text-amber-900">模擬資料管理</h4>
-                        <p class="text-xs text-amber-700 mt-0.5">可單獨清空模擬產生的作答紀錄並保留模擬文章，或一併移除所有模擬文章。</p>
+                        <p class="text-xs text-amber-700 mt-0.5">清空模擬作答，或刪除模擬文章</p>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <button type="button" onclick="triggerDeleteSimulatedRecordsOnly()" class="px-3 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-xs transition active:scale-95">
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="triggerDeleteSimulatedRecordsOnly()" class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-xs transition active:scale-95">
                             🧹 刪除模擬作答資料
                         </button>
-                        <button type="button" onclick="triggerDeleteAllSimulatedStories()" class="px-3 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-black text-xs shadow-xs transition active:scale-95">
+                        <button type="button" onclick="triggerDeleteAllSimulatedStories()" class="px-3 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-black text-xs shadow-xs transition active:scale-95">
                             ❌ 刪除所有模擬文章
                         </button>
                     </div>
                 </div>
 
                 <!-- 選項 3（紅色基底）：正式作答資料與匯入文章管理 -->
-                <div class="bg-rose-50/80 rounded-2xl p-4 border border-rose-200 space-y-3">
+                <div class="bg-rose-50/80 rounded-2xl px-4 py-3 border border-rose-200 space-y-2">
                     <div>
                         <h4 class="text-sm font-black text-rose-900">作答資料與匯入文章管理</h4>
-                        <p class="text-xs text-rose-700 mt-0.5">可清空全班作答資料並保留匯入文章，或永久刪除所有匯入的文章題庫。</p>
+                        <p class="text-xs text-rose-700 mt-0.5">清空全班作答，或永久刪除匯入文章</p>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <button type="button" onclick="triggerDeleteAllRecordsKeepImported()" class="px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs shadow-xs transition active:scale-95">
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="triggerDeleteAllRecordsKeepImported()" class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs shadow-xs transition active:scale-95">
                             🗑️ 刪除所有作答資料
                         </button>
-                        <button type="button" onclick="triggerDeleteAllImportedStories()" class="px-3 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white font-black text-xs shadow-xs transition active:scale-95">
+                        <button type="button" onclick="triggerDeleteAllImportedStories()" class="px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white font-black text-xs shadow-xs transition active:scale-95">
                             🔥 刪除所有匯入文章
                         </button>
                     </div>
                 </div>
+              </div>
 
-                <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
                     <button type="button" onclick="closeTeacherSettingsModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">取消</button>
                     <button type="button" onclick="saveTeacherSettings()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-black text-xs">儲存設定</button>
                 </div>
@@ -1592,6 +1613,15 @@
         const LOCAL_PAUSE_AUTO_LOCK_KEY = `reading_workshop_pause_auto_lock_${appId}`;
         // 自動上鎖開關（預設關閉）
         const LOCAL_AUTO_LOCK_ENABLED_KEY = `reading_workshop_auto_lock_enabled_${appId}`;
+        // 開啟網頁時的預設介面（teacher／student），僅存在本機裝置，不同步到雲端
+        const LOCAL_DEFAULT_ROLE_KEY = `reading_workshop_default_role_${appId}`;
+        function getSavedDefaultRole() {
+            try {
+                return localStorage.getItem(LOCAL_DEFAULT_ROLE_KEY) === 'teacher' ? 'teacher' : 'student';
+            } catch (e) {
+                return 'student';
+            }
+        }
         const LOCAL_TEACHER_PWD_STORAGE_KEY = `reading_workshop_teacher_pwd_${appId}`;
         const LOCAL_AUTO_LOCK_DATE_KEY = `reading_workshop_auto_lock_date_${appId}`;
         const LOCAL_LOCK_POS_STORAGE_KEY = `reading_workshop_lock_pos_${appId}`;
@@ -4798,6 +4828,10 @@
             if (autoLockEl) {
                 autoLockEl.checked = activeConfig.autoLockEnabled === true;
             }
+            const savedDefaultRole = getSavedDefaultRole();
+            document.querySelectorAll('input[name="settingDefaultRole"]').forEach(el => {
+                el.checked = (el.value === savedDefaultRole);
+            });
             document.getElementById('teacherSettingsModal').classList.remove('hidden');
         }
 
@@ -5041,6 +5075,18 @@
         async function saveTeacherSettings() {
             const autoLockEnabled = !!document.getElementById('settingAutoLockEnabled')?.checked;
             activeConfig.autoLockEnabled = autoLockEnabled;
+            const prevDefaultRole = getSavedDefaultRole();
+            const defaultRole = document.querySelector('input[name="settingDefaultRole"]:checked')?.value === 'teacher' ? 'teacher' : 'student';
+            try {
+                localStorage.setItem(LOCAL_DEFAULT_ROLE_KEY, defaultRole);
+            } catch (e) {}
+            if (defaultRole !== prevDefaultRole) {
+                setTimeout(() => {
+                    showGlobalToast(defaultRole === 'teacher'
+                        ? '🖥️ 此裝置之後開啟網頁將預設進入「教師端」！'
+                        : '🖥️ 此裝置之後開啟網頁將預設進入「學生端」！');
+                }, 1800);
+            }
             try {
                 localStorage.setItem(LOCAL_AUTO_LOCK_ENABLED_KEY, String(autoLockEnabled));
             } catch (e) {}
@@ -9146,6 +9192,12 @@
             initFloatingLockInteraction();
             setupHiddenUnlockInputListeners();
             initFirebaseSync();
+
+            // 依本機設定的「開啟網頁時的預設介面」直接進入教師端
+            if (getSavedDefaultRole() === 'teacher') {
+                state.teacherUnlocked = true;
+                switchRole('teacher');
+            }
 
             // 點擊外部自動關閉文章下拉選單
             document.addEventListener('click', (e) => {
