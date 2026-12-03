@@ -205,7 +205,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v11.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v11.3</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -615,30 +615,53 @@
                 </div>
             </div>
 
-            <!-- KPI 4：累積積分 & 卷別分佈 -->
+            <!-- KPI 4：誘答題 & 否定題 全班累計答對率（題型來自匯入檔 H 欄） -->
             <div class="bg-white rounded-3xl p-5 border-2 border-slate-200 shadow-xs flex flex-col justify-between gap-3">
                 <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2">
-                        <span class="w-8 h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center text-base shrink-0">💰</span>
-                        <h3 class="text-sm font-black text-slate-800 tracking-tight">累積積分 & 卷別分佈</h3>
+                        <span class="w-8 h-8 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center text-base shrink-0">🧩</span>
+                        <h3 class="text-sm font-black text-slate-800 tracking-tight">誘答題 & 否定題</h3>
                     </div>
-                    <span id="kpiAvgCoinBadge" class="text-xs font-black text-amber-700 bg-amber-50 border border-amber-200/80 px-2.5 py-1 rounded-xl">人均 0 枚</span>
+                    <span id="kpiTrapScopeBadge" class="text-xs font-black text-violet-700 bg-violet-50 border border-violet-200/80 px-2.5 py-1 rounded-xl">全班累計</span>
                 </div>
 
-                <div class="bg-gradient-to-r from-amber-50/90 to-orange-50/70 border border-amber-200/70 rounded-2xl px-4 py-3 flex items-baseline justify-between my-auto">
-                    <div class="flex items-baseline gap-1.5">
-                        <span id="kpiTotalCoins" class="text-4xl sm:text-5xl font-black text-amber-500 leading-none tracking-tight">0</span>
-                        <span class="text-sm font-black text-amber-700">金幣</span>
+                <div class="grid grid-cols-2 gap-3 my-auto">
+                    <div class="flex flex-col items-center gap-1.5">
+                        <div class="relative w-24 h-24 shrink-0">
+                            <svg class="w-24 h-24 -rotate-90" viewBox="0 0 96 96">
+                                <circle cx="48" cy="48" r="38" fill="none" stroke="#EDE9FE" stroke-width="9"></circle>
+                                <circle id="kpiLureRing" class="ring-progress" cx="48" cy="48" r="38" fill="none" stroke="#8B5CF6" stroke-width="9" stroke-linecap="round" stroke-dasharray="238.76" stroke-dashoffset="238.76"></circle>
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                <span id="kpiLurePct" class="text-xl font-black text-violet-600 leading-none">--</span>
+                                <span class="text-[11px] font-bold text-slate-400 mt-1">答對率</span>
+                            </div>
+                        </div>
+                        <span class="text-xs font-black text-violet-700 bg-violet-50 border border-violet-200/80 px-2.5 py-1 rounded-xl">🎣 誘答題</span>
                     </div>
-                    <span class="text-2xl">🏆</span>
+                    <div class="flex flex-col items-center gap-1.5">
+                        <div class="relative w-24 h-24 shrink-0">
+                            <svg class="w-24 h-24 -rotate-90" viewBox="0 0 96 96">
+                                <circle cx="48" cy="48" r="38" fill="none" stroke="#FCE7F3" stroke-width="9"></circle>
+                                <circle id="kpiNegRing" class="ring-progress" cx="48" cy="48" r="38" fill="none" stroke="#EC4899" stroke-width="9" stroke-linecap="round" stroke-dasharray="238.76" stroke-dashoffset="238.76"></circle>
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                <span id="kpiNegPct" class="text-xl font-black text-pink-600 leading-none">--</span>
+                                <span class="text-[11px] font-bold text-slate-400 mt-1">答對率</span>
+                            </div>
+                        </div>
+                        <span class="text-xs font-black text-pink-700 bg-pink-50 border border-pink-200/80 px-2.5 py-1 rounded-xl">🚫 否定題</span>
+                    </div>
                 </div>
 
-                <div class="pt-3 border-t border-slate-100 space-y-2">
-                    <div id="kpiTierDistBar" class="w-full h-3.5 bg-slate-100 rounded-full overflow-hidden flex">
-                        <div class="h-full bg-slate-200 w-full"></div>
+                <div class="pt-3 border-t border-slate-100 grid grid-cols-2 gap-1.5 text-xs font-bold">
+                    <div class="flex items-center justify-between bg-slate-50 px-2 py-1 rounded-lg border border-slate-100">
+                        <span class="inline-flex items-center gap-1 text-slate-600"><span class="w-2 h-2 rounded-full bg-violet-500 shrink-0"></span>誘答</span>
+                        <strong id="kpiLureCount" class="text-slate-800 font-black">0 / 0</strong>
                     </div>
-                    <div id="kpiTierDistLegend" class="grid grid-cols-3 gap-1.5 text-xs font-bold text-slate-600">
-                        <span class="col-span-3 text-slate-400">等待學生作答...</span>
+                    <div class="flex items-center justify-between bg-slate-50 px-2 py-1 rounded-lg border border-slate-100">
+                        <span class="inline-flex items-center gap-1 text-slate-600"><span class="w-2 h-2 rounded-full bg-pink-500 shrink-0"></span>否定</span>
+                        <strong id="kpiNegCount" class="text-slate-800 font-black">0 / 0</strong>
                     </div>
                 </div>
             </div>
@@ -5379,6 +5402,69 @@
             return /錯誤|不符合|不正確|「不是」/.test(String(qText || ''));
         }
 
+        // 題型（匯入檔 H 欄）：「誘導」＝誘答題、「否定」＝否定題，空白＝一般題
+        function normalizeQuestionType(raw) {
+            const s = String(raw ?? '').trim();
+            if (!s) return '';
+            const parts = [];
+            if (/誘/.test(s)) parts.push('誘導');
+            if (/否定/.test(s)) parts.push('否定');
+            return parts.length > 0 ? parts.join('、') : s;
+        }
+        function getQuestionTypeFlags(qType) {
+            const s = String(qType || '');
+            return { lure: /誘/.test(s), negation: /否定/.test(s) };
+        }
+
+        // 取得某次作答第 idx 題的題型：優先用作答時記下的題型；舊紀錄則回題庫比對（先比題目文字，再比題號）
+        function getAnswerQuestionType(storyId, tierId, ans, idx) {
+            if (ans && typeof ans.qType === 'string' && ans.qType) return ans.qType;
+            const qs = getQuestionsForTier(storyId, tierId) || [];
+            const qText = String(ans?.qText || '').trim();
+            const byText = qText ? qs.find(q => String(q?.q || '').trim() === qText) : null;
+            const qObj = byText || qs[idx];
+            return qObj?.qType || '';
+        }
+
+        // 全班（排除已轉學）誘答題／否定題的累計答對情形
+        // targetStoryId 為「全部已作答文章」時合計每位學生每篇文章的作答；否則只算該篇
+        function computeClassQuestionTypeStats(targetStoryId) {
+            const result = { lure: { correct: 0, total: 0 }, negation: { correct: 0, total: 0 } };
+            const isAll = (targetStoryId === ALL_ANSWERED_STORY_ID);
+            Object.entries(classStudentsMap).forEach(([key, s]) => {
+                if (!s || isTransferredRecord(key, s)) return;
+                const history = Array.isArray(s.sessionHistory) ? s.sessionHistory : [];
+                const sessions = [];
+                const seenStoryIds = new Set();
+                history.forEach(h => {
+                    if (!h || !h.storyId || seenStoryIds.has(h.storyId)) return;
+                    if (!isAll && h.storyId !== targetStoryId) return;
+                    seenStoryIds.add(h.storyId);
+                    sessions.push({ storyId: h.storyId, tierId: h.tierId, answers: h.answers });
+                });
+                // 最新一篇尚未寫入歷史時，改用目前作答紀錄
+                if (s.storyId && !seenStoryIds.has(s.storyId) && (isAll || s.storyId === targetStoryId)) {
+                    sessions.push({ storyId: s.storyId, tierId: s.tierId, answers: s.currentAnswers });
+                }
+                sessions.forEach(sess => {
+                    if (!STORIES[sess.storyId]) return;
+                    (Array.isArray(sess.answers) ? sess.answers : []).forEach((ans, idx) => {
+                        if (!ans) return;
+                        const flags = getQuestionTypeFlags(getAnswerQuestionType(sess.storyId, sess.tierId, ans, idx));
+                        if (flags.lure) {
+                            result.lure.total++;
+                            if (ans.isCorrect) result.lure.correct++;
+                        }
+                        if (flags.negation) {
+                            result.negation.total++;
+                            if (ans.isCorrect) result.negation.correct++;
+                        }
+                    });
+                });
+            });
+            return result;
+        }
+
         // PIRLS 層次（寫死規則）
         function getImportLevelForTier(tierKey, idx) {
             if (tierKey === 'tier0') return 1;
@@ -5396,6 +5482,8 @@
                 const row = rows[r] || [];
                 const cells = [0, 1, 2, 3, 4, 5, 6].map(i => cleanCellText(row[i]));
                 if (cells.every(c => c === '')) continue;
+                // H 欄：題型（舊版匯入檔沒有此欄，視為一般題）
+                const qType = normalizeQuestionType(cleanCellText(row[7]));
 
                 const rowLabel = `「${sheetName}」第 ${r + 1} 列`;
                 const qText = cells[0].replace(/^\d+\s*[\.．、]\s*/, '').trim();
@@ -5414,7 +5502,8 @@
                 questions.push({
                     level,
                     levelName: IMPORT_LEVEL_NAMES[level],
-                    isNegation: detectNegationQuestion(qText),
+                    isNegation: getQuestionTypeFlags(qType).negation || detectNegationQuestion(qText),
+                    qType,
                     q: qText,
                     opts,
                     correct: correctIdx,
@@ -5860,7 +5949,7 @@
             // 3. 學生作答總覽、4. 作答明細（逐題）
             const summaryRows = [['座號', '姓名', '已轉學', '完成篇數', '金幣', '累計總分', '累計平均分', '平均答對率(%)', '鼓勵讚', '最後更新']];
             const sessionRows = [['座號', '姓名', '文章', '卷別', '狀態', '作答題數', '總題數', '答對題數', '答對率(%)', '得分', '獲得金幣', '最高連擊', '平均秒數/題', '作答時間']];
-            const answerRows = [['座號', '姓名', '文章', '卷別', '題號', '題目', '學生選擇', '學生答案內容', '正確答案', '正確答案內容', '對錯', '作答秒數']];
+            const answerRows = [['座號', '姓名', '文章', '卷別', '題號', '題型', '題目', '學生選擇', '學生答案內容', '正確答案', '正確答案內容', '對錯', '作答秒數']];
             Object.entries(payload.classStudentsMap || {})
                 .sort(([, a], [, b]) => seatSort(a?.seat, b?.seat))
                 .forEach(([key, stu]) => {
@@ -5895,6 +5984,7 @@
                         (h.answers || []).forEach((ans, idx) => {
                             answerRows.push([
                                 seat, name, storyLabel, tierName(h.tierId), idx + 1,
+                                getAnswerQuestionType(h.storyId, h.tierId, ans, idx),
                                 ans.qText || '',
                                 optLabel(ans.chosenIdx), ans.chosenText || '',
                                 optLabel(ans.correctIdx), ans.correctText || '',
@@ -5906,7 +5996,7 @@
                 });
 
             // 5. 文章題庫
-            const bankRows = [['文章', '類型', '卷別', '題號', 'PIRLS層次', '題目', '選項1', '選項2', '選項3', '選項4', '答案', '解析']];
+            const bankRows = [['文章', '類型', '卷別', '題號', 'PIRLS層次', '題目', '選項1', '選項2', '選項3', '選項4', '答案', '解析', '題型']];
             Object.values(payload.customStories).forEach(story => {
                 if (!story) return;
                 const label = formatStoryDisplayLabel(story);
@@ -5915,7 +6005,7 @@
                     const qs = story.customTiers?.[tk] || [];
                     qs.forEach((q, idx) => {
                         const opts = Array.isArray(q.opts) ? q.opts : [];
-                        bankRows.push([label, typeText, tierName(tk), idx + 1, q.levelName || q.level || '', q.q || '', opts[0] || '', opts[1] || '', opts[2] || '', opts[3] || '', (q.correct ?? -1) + 1, q.explanation || '']);
+                        bankRows.push([label, typeText, tierName(tk), idx + 1, q.levelName || q.level || '', q.q || '', opts[0] || '', opts[1] || '', opts[2] || '', opts[3] || '', (q.correct ?? -1) + 1, q.explanation || '', q.qType || '']);
                     });
                 });
             });
@@ -5937,8 +6027,8 @@
             addSheet('學生名單與卷別', rosterRows, [8, 14, 10, 8, 8]);
             addSheet('學生作答總覽', summaryRows, [8, 14, 8, 10, 8, 10, 12, 14, 8, 18]);
             addSheet('各篇作答紀錄', sessionRows, [8, 14, 30, 10, 8, 10, 8, 10, 10, 8, 10, 10, 12, 18]);
-            addSheet('逐題作答明細', answerRows, [8, 14, 30, 10, 6, 50, 10, 30, 10, 30, 8, 10]);
-            addSheet('文章題庫', bankRows, [30, 8, 10, 6, 12, 50, 24, 24, 24, 24, 6, 40]);
+            addSheet('逐題作答明細', answerRows, [8, 14, 30, 10, 6, 10, 50, 10, 30, 10, 30, 8, 10]);
+            addSheet('文章題庫', bankRows, [30, 8, 10, 6, 12, 50, 24, 24, 24, 24, 6, 40, 10]);
             addSheet(EXCEL_BACKUP_SHEET_NAME, backupRows, [120]);
             wb.Workbook = { Sheets: wb.SheetNames.map(n => ({ Hidden: n === EXCEL_BACKUP_SHEET_NAME ? 1 : 0 })) };
 
@@ -6664,7 +6754,8 @@
                             correctIdx,
                             correctText: qItem?.opts?.[correctIdx] || '正確選項',
                             isCorrect: isOk,
-                            timeSpent: Math.max(4, avgT + Math.floor(Math.random() * 7) - 3)
+                            timeSpent: Math.max(4, avgT + Math.floor(Math.random() * 7) - 3),
+                            qType: qItem?.qType || ''
                         };
                     });
 
@@ -6877,40 +6968,26 @@
                 }
             }
 
-            document.getElementById('kpiTotalCoins').textContent = totalCoins.toLocaleString();
-            const avgCoinBadge = document.getElementById('kpiAvgCoinBadge');
-            if (avgCoinBadge) avgCoinBadge.textContent = `人均 ${avgCoinsPerStu} 枚`;
-
-            const minRank = (TIER_META[activeConfig.minDisplayTier || 'tier1'] || TIER_META.tier1).rank;
-            const visibleTierKeys = ['tier0', 'tier1', 'tier2', 'tier3'].filter(tk => TIER_META[tk].rank >= minRank);
-            const tierCounts = { tier0: 0, tier1: 0, tier2: 0, tier3: 0 };
-            allStudents.forEach(s => {
-                const dispKey = getEffectiveDisplayTierKey(s.tierId);
-                if (tierCounts[dispKey] !== undefined) tierCounts[dispKey]++;
+            // 誘答題 & 否定題：全班累計答對率（依所選文章；「全部已作答文章」時合計所有文章）
+            const trapStats = computeClassQuestionTypeStats(selectedStoryId);
+            const trapScopeBadge = document.getElementById('kpiTrapScopeBadge');
+            if (trapScopeBadge) trapScopeBadge.textContent = isAllAnsweredMode ? '全部文章累計' : '本篇全班';
+            [
+                { key: 'lure', ringId: 'kpiLureRing', pctId: 'kpiLurePct', countId: 'kpiLureCount' },
+                { key: 'negation', ringId: 'kpiNegRing', pctId: 'kpiNegPct', countId: 'kpiNegCount' }
+            ].forEach(({ key, ringId, pctId, countId }) => {
+                const item = trapStats[key];
+                const pct = item.total > 0 ? Math.round((item.correct / item.total) * 100) : null;
+                const ringEl = document.getElementById(ringId);
+                if (ringEl) ringEl.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - (pct || 0) / 100);
+                const pctEl = document.getElementById(pctId);
+                if (pctEl) pctEl.textContent = pct !== null ? `${pct}%` : '--';
+                const countEl = document.getElementById(countId);
+                if (countEl) {
+                    countEl.textContent = `${item.correct} / ${item.total}`;
+                    countEl.title = `答對 ${item.correct} 題／共 ${item.total} 題次`;
+                }
             });
-            const barEl = document.getElementById('kpiTierDistBar');
-            const legendEl = document.getElementById('kpiTierDistLegend');
-            if (activeCount === 0) {
-                barEl.innerHTML = `<div class="h-full bg-slate-200 w-full"></div>`;
-                legendEl.className = 'grid grid-cols-3 gap-1.5 text-xs font-bold text-slate-600';
-                legendEl.innerHTML = `<span class="col-span-3 text-slate-400">等待學生作答...</span>`;
-            } else {
-                barEl.innerHTML = visibleTierKeys.map(tk => {
-                    const w = (tierCounts[tk] / activeCount) * 100;
-                    return w > 0 ? `<div class="h-full ${TIER_META[tk].barColor} transition-all duration-500" style="width:${w}%" title="${TIER_META[tk].name}: ${tierCounts[tk]}人"></div>` : '';
-                }).join('');
-                const gridColsCls = visibleTierKeys.length === 4 ? 'grid-cols-4' : (visibleTierKeys.length === 2 ? 'grid-cols-2' : (visibleTierKeys.length === 1 ? 'grid-cols-1' : 'grid-cols-3'));
-                legendEl.className = `grid ${gridColsCls} gap-1.5 text-xs font-bold text-slate-600`;
-                legendEl.innerHTML = visibleTierKeys.map(tk => `
-                    <div class="flex items-center justify-between bg-slate-50 px-2 py-1 rounded-lg border border-slate-100">
-                        <span class="inline-flex items-center gap-1 text-slate-600">
-                            <span class="w-2 h-2 rounded-full ${TIER_META[tk].barColor} shrink-0"></span>
-                            <span>${TIER_META[tk].shortName}</span>
-                        </span>
-                        <strong class="text-slate-800 font-black">${tierCounts[tk]}</strong>
-                    </div>
-                `).join('');
-            }
 
             // PIRLS 四層次全班彙總（依所選文章）
             const pirlsAgg = {
@@ -8577,7 +8654,8 @@
                     correctIdx: r.qObj.correct,
                     correctText: r.qObj.opts[r.qObj.correct] || '',
                     isCorrect: r.isCorrect,
-                    timeSpent: r.timeSpent
+                    timeSpent: r.timeSpent,
+                    qType: r.qObj.qType || ''
                 }))
             };
 
