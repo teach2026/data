@@ -205,7 +205,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v11.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v11.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -845,7 +845,7 @@
                 <h3 class="text-lg sm:text-xl font-black text-slate-800">
                     以下是你尚未作答的文章，是否開始挑戰？
                 </h3>
-                <p class="text-xs font-bold text-slate-500 -mt-2">點選文章即可挑戰該篇，或按「開始挑戰」從優先文章開始</p>
+                <p class="text-xs font-bold text-slate-500 -mt-2">先點選要挑戰的文章，再按「開始挑戰」（未選擇時從優先文章開始）</p>
                 <div id="unansweredArticlesList" class="flex flex-col items-stretch gap-2.5 py-1 text-left"></div>
                 <div class="flex items-center justify-center gap-3 pt-2">
                     <button type="button" onclick="dismissUnansweredChallengePrompt()" class="px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition active:scale-95">
@@ -2489,16 +2489,9 @@
             state.pendingUnansweredList = unansweredList;
             state.pendingUnansweredStudent = { seat, name, studentKey };
 
-            // 每篇文章都可點選挑戰；最上方那篇仍標示「優先挑戰」
-            listEl.innerHTML = unansweredList.map((item, idx) => `
-                <button type="button" onclick="startUnansweredChallengeAt(${idx})" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black text-left cursor-pointer transition active:scale-[0.98] ${idx === 0 ? 'bg-teal-50 text-teal-800 border-2 border-teal-300 hover:bg-teal-100' : 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-800'}">
-                    <div class="flex items-center gap-2 min-w-0">
-                        <span class="shrink-0">📖</span>
-                        <span class="truncate">${formatStoryDisplayLabel(item.storyObj)}</span>
-                    </div>
-                    ${idx === 0 ? '<span class="shrink-0 text-[10px] px-2 py-0.5 rounded-md bg-teal-600 text-white">優先挑戰</span>' : '<span class="shrink-0 text-[10px] px-2 py-0.5 rounded-md bg-white text-slate-500 border border-slate-200">挑戰</span>'}
-                </button>
-            `).join('');
+            // 點選文章只會「選取」，必須再按「開始挑戰」才會開始；預設選取優先文章
+            state.selectedUnansweredIdx = 0;
+            renderUnansweredArticlesList();
 
             card.classList.remove('hidden');
             setTimeout(() => {
@@ -2517,8 +2510,35 @@
             applyActiveConfigToUI();
         }
 
+        function renderUnansweredArticlesList() {
+            const listEl = document.getElementById('unansweredArticlesList');
+            const list = state.pendingUnansweredList;
+            if (!listEl || !Array.isArray(list)) return;
+            const sel = state.selectedUnansweredIdx || 0;
+            listEl.innerHTML = list.map((item, idx) => {
+                const isSel = idx === sel;
+                const tag = isSel
+                    ? '<span class="shrink-0 text-[10px] px-2 py-0.5 rounded-md bg-teal-600 text-white">✔ 已選擇</span>'
+                    : (idx === 0 ? '<span class="shrink-0 text-[10px] px-2 py-0.5 rounded-md bg-white text-teal-700 border border-teal-300">優先挑戰</span>'
+                                 : '<span class="shrink-0 text-[10px] px-2 py-0.5 rounded-md bg-white text-slate-500 border border-slate-200">選擇</span>');
+                return `
+                <button type="button" onclick="selectUnansweredArticle(${idx})" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black text-left cursor-pointer transition active:scale-[0.98] ${isSel ? 'bg-teal-50 text-teal-800 border-2 border-teal-400 ring-2 ring-teal-200' : 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-800'}">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="shrink-0">📖</span>
+                        <span class="truncate">${formatStoryDisplayLabel(item.storyObj)}</span>
+                    </div>
+                    ${tag}
+                </button>`;
+            }).join('');
+        }
+
+        function selectUnansweredArticle(idx) {
+            state.selectedUnansweredIdx = idx;
+            renderUnansweredArticlesList();
+        }
+
         async function startEarliestUnansweredChallenge() {
-            await startUnansweredChallengeAt(0);
+            await startUnansweredChallengeAt(state.selectedUnansweredIdx || 0);
         }
 
         // 從「尚未作答的文章」清單中挑選第 idx 篇開始挑戰
@@ -9425,6 +9445,7 @@
         window.handleRosterChange = handleRosterChange;
         window.dismissUnansweredChallengePrompt = dismissUnansweredChallengePrompt;
         window.startEarliestUnansweredChallenge = startEarliestUnansweredChallenge;
+        window.selectUnansweredArticle = selectUnansweredArticle;
         window.startUnansweredChallengeAt = startUnansweredChallengeAt;
         window.refreshLatestConfigBeforeStart = refreshLatestConfigBeforeStart;
         window.startAssignedQuiz = startAssignedQuiz;
