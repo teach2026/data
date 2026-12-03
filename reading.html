@@ -205,7 +205,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v11.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v11.2</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1164,14 +1164,9 @@
                     <button type="button" onclick="copyShareUrl()" class="px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-black text-xs transition">
                         📋 複製網址
                     </button>
-                    <div class="flex items-center gap-2">
-                        <button type="button" onclick="saveShareUrlExplicitly()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow-xs transition active:scale-95">
-                            💾 儲存網址
-                        </button>
-                        <button type="button" onclick="closeShareModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-black text-xs transition">
-                            完成關閉
-                        </button>
-                    </div>
+                    <button type="button" onclick="saveShareUrlExplicitly()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow-xs transition active:scale-95">
+                        💾 儲存網址
+                    </button>
                 </div>
             </div>
         </div>
@@ -1617,10 +1612,10 @@
         const LOCAL_DEFAULT_ROLE_KEY = `reading_workshop_default_role_${appId}`;
         function getSavedDefaultRole() {
             try {
-                // 程式預設進入教師端；只有老師在此裝置設定為「學生端」時才改為學生端
-                return localStorage.getItem(LOCAL_DEFAULT_ROLE_KEY) === 'student' ? 'student' : 'teacher';
+                // 程式預設進入學生端；只有老師在此裝置設定為「教師端」時才直接進入教師端
+                return localStorage.getItem(LOCAL_DEFAULT_ROLE_KEY) === 'teacher' ? 'teacher' : 'student';
             } catch (e) {
-                return 'teacher';
+                return 'student';
             }
         }
         const LOCAL_TEACHER_PWD_STORAGE_KEY = `reading_workshop_teacher_pwd_${appId}`;
@@ -4481,6 +4476,8 @@
             shareModalInitialUrl = trimmed;
             renderShareQrCode(trimmed);
             await persistShareUrlDedicated(trimmed);
+            // 儲存後自動關閉分享視窗
+            document.getElementById('shareQrModal').classList.add('hidden');
             if (trimmed) {
                 showGlobalToast('💾 分享網址已永久儲存並更新 QR Code！');
             } else {
@@ -5077,7 +5074,7 @@
             const autoLockEnabled = !!document.getElementById('settingAutoLockEnabled')?.checked;
             activeConfig.autoLockEnabled = autoLockEnabled;
             const prevDefaultRole = getSavedDefaultRole();
-            const defaultRole = document.querySelector('input[name="settingDefaultRole"]:checked')?.value === 'student' ? 'student' : 'teacher';
+            const defaultRole = document.querySelector('input[name="settingDefaultRole"]:checked')?.value === 'teacher' ? 'teacher' : 'student';
             try {
                 localStorage.setItem(LOCAL_DEFAULT_ROLE_KEY, defaultRole);
             } catch (e) {}
@@ -9194,7 +9191,7 @@
             setupHiddenUnlockInputListeners();
             initFirebaseSync();
 
-            // 依本機設定的「開啟網頁時的預設介面」進入（未設定時預設為教師端）
+            // 依本機設定的「開啟網頁時的預設介面」進入（未設定時預設為學生端）
             if (getSavedDefaultRole() === 'teacher') {
                 state.teacherUnlocked = true;
                 switchRole('teacher');
