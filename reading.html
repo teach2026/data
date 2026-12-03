@@ -205,7 +205,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v11.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v11.5</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -845,6 +845,7 @@
                 <h3 class="text-lg sm:text-xl font-black text-slate-800">
                     以下是你尚未作答的文章，是否開始挑戰？
                 </h3>
+                <p class="text-xs font-bold text-slate-500 -mt-2">點選文章即可挑戰該篇，或按「開始挑戰」從優先文章開始</p>
                 <div id="unansweredArticlesList" class="flex flex-col items-stretch gap-2.5 py-1 text-left"></div>
                 <div class="flex items-center justify-center gap-3 pt-2">
                     <button type="button" onclick="dismissUnansweredChallengePrompt()" class="px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition active:scale-95">
@@ -2344,6 +2345,102 @@
             return Number.MAX_SAFE_INTEGER;
         }
 
+        // --- 「第N次測驗」文章：判斷是否已作答過前一次、確認視窗、拒絕紀錄 ---
+        // 解析文章的測驗次數：「…（2次測驗）」→ { round: 2, baseKey: '…' }；一般文章 round 為 1
+        function getStoryTestRoundInfo(storyObj) {
+            const label = formatStoryDisplayLabel(storyObj);
+            const normalize = (s) => String(s || '').replace(/[《》\s　]/g, '');
+            const m = label.match(/^(.*?)[（(](\d+)次測驗[）)]》?$/);
+            if (m) return { round: parseInt(m[2], 10), baseKey: normalize(m[1]) };
+            return { round: 1, baseKey: normalize(label) };
+        }
+
+        // 找出該生已完成的「前幾次測驗」中最近的一次（例如第 3 次 → 先找第 2 次，再找第 1 次）
+        function findPriorCompletedTestRound(studentKey, storyId) {
+            const storyObj = STORIES[storyId];
+            if (!storyObj) return null;
+            const info = getStoryTestRoundInfo(storyObj);
+            if (info.round < 2) return null;
+            const stu = classStudentsMap[studentKey];
+            if (!stu) return null;
+            for (let k = info.round - 1; k >= 1; k--) {
+                const priorId = Object.keys(STORIES).find(id => {
+                    if (id === storyId || !STORIES[id]) return false;
+                    const other = getStoryTestRoundInfo(STORIES[id]);
+                    return other.round === k && other.baseKey === info.baseKey;
+                });
+                if (!priorId || !hasStudentCompletedArticle(studentKey, priorId)) continue;
+                const rec = getStudentRecordForStory(stu, priorId);
+                if (!rec) continue;
+                return {
+                    priorRound: k,
+                    currentRound: info.round,
+                    score: rec.currentScore || 0,
+                    correctCount: rec.correctCount || 0,
+                    totalCount: rec.totalCount || 6
+                };
+            }
+            return null;
+        }
+
+        // 該生是否拒絕過這篇；老師在拒絕之後重新派發該篇，拒絕紀錄即失效
+        function isRetestDeclinedByStudent(studentKey, storyId) {
+            const declinedAt = Number(classStudentsMap[studentKey]?.retestDeclines?.[storyId] || 0);
+            if (!declinedAt) return false;
+            const dispatchedAt = Number(activeConfig.dispatchedAtMap?.[storyId] || 0);
+            return declinedAt > dispatchedAt;
+        }
+
+        async function recordRetestDecline(studentKey, storyId) {
+            const stu = classStudentsMap[studentKey];
+            if (!stu) return;
+            const updated = {
+                ...stu,
+                retestDeclines: { ...(stu.retestDeclines || {}), [storyId]: Date.now() }
+            };
+            await persistStudentProgress(studentKey, updated, true);
+        }
+
+        // 確認視窗：沿用系統的 confirmModal（三個按鈕）；回傳 'start' | 'other' | 'cancel'
+        function askRetestConfirm(prior) {
+            return new Promise(resolve => {
+                const modalEl = document.getElementById('confirmModal');
+                const cancelBtn = document.getElementById('modalCancelBtn');
+                const confirmBtn = document.getElementById('modalConfirmBtn');
+                const extraBtn = document.getElementById('modalExtraBtn');
+                const roundText = (n) => (['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'][n] || String(n));
+                document.getElementById('modalIcon').textContent = '🔁';
+                document.getElementById('modalTitle').textContent = `你第${roundText(prior.priorRound)}次作答是 ${prior.score} 分，確定進行第${prior.currentRound}次作答嗎？`;
+                document.getElementById('modalDesc').textContent = `（第${roundText(prior.priorRound)}次答對 ${prior.correctCount} / ${prior.totalCount} 題）`;
+
+                const finish = (choice) => {
+                    closeConfirmModal();
+                    cancelBtn.onclick = () => closeConfirmModal();
+                    cancelBtn.style.order = '';
+                    confirmBtn.style.order = '';
+                    extraBtn.className = 'hidden flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm';
+                    resolve(choice);
+                };
+
+                confirmBtn.className = 'flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm';
+                confirmBtn.textContent = '確定作答';
+                confirmBtn.style.order = '1';
+                confirmBtn.onclick = () => finish('start');
+
+                extraBtn.className = 'flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm';
+                extraBtn.textContent = '選擇其他文章';
+                extraBtn.style.order = '2';
+                extraBtn.onclick = () => finish('other');
+
+                cancelBtn.classList.remove('hidden');
+                cancelBtn.textContent = '取消';
+                cancelBtn.style.order = '3';
+                cancelBtn.onclick = () => finish('cancel');
+
+                modalEl.classList.remove('hidden');
+            });
+        }
+
         function getUnansweredPreviouslyDispatchedStories(studentKey) {
             const storyKeys = Object.keys(STORIES);
             const list = [];
@@ -2353,7 +2450,8 @@
                 if (!storyObj) return;
 
                 // 條件1：目前教師派發中，或教師曾經派發過（已有其他學生的作答資料）
-                const isCurrentlyDispatched = (storyId === activeConfig.storyId);
+                const isCurrentlyDispatched = (storyId === activeConfig.storyId)
+                    || (Array.isArray(activeConfig.dispatchedStoryIds) && activeConfig.dispatchedStoryIds.includes(storyId));
                 const hasOtherStudentAttempt = Object.entries(classStudentsMap).some(([k, stu]) => {
                     if (!stu || k === studentKey || isTransferredRecord(k, stu)) return false;
                     const rec = getStudentRecordForStory(stu, storyId);
@@ -2363,6 +2461,9 @@
 
                 // 條件2：該生尚未完成作答
                 if (hasStudentCompletedArticle(studentKey, storyId)) return;
+
+                // 條件3：該生沒有拒絕過這篇「第N次測驗」（老師重新派發後拒絕紀錄失效）
+                if (isRetestDeclinedByStudent(studentKey, storyId)) return;
 
                 list.push({
                     storyId,
@@ -2388,14 +2489,15 @@
             state.pendingUnansweredList = unansweredList;
             state.pendingUnansweredStudent = { seat, name, studentKey };
 
+            // 每篇文章都可點選挑戰；最上方那篇仍標示「優先挑戰」
             listEl.innerHTML = unansweredList.map((item, idx) => `
-                <div class="w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black ${idx === 0 ? 'bg-teal-50 text-teal-800 border-2 border-teal-300' : 'bg-slate-100 text-slate-700 border border-slate-200'}">
+                <button type="button" onclick="startUnansweredChallengeAt(${idx})" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black text-left cursor-pointer transition active:scale-[0.98] ${idx === 0 ? 'bg-teal-50 text-teal-800 border-2 border-teal-300 hover:bg-teal-100' : 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-800'}">
                     <div class="flex items-center gap-2 min-w-0">
                         <span class="shrink-0">📖</span>
                         <span class="truncate">${formatStoryDisplayLabel(item.storyObj)}</span>
                     </div>
-                    ${idx === 0 ? '<span class="shrink-0 text-[10px] px-2 py-0.5 rounded-md bg-teal-600 text-white">優先挑戰</span>' : ''}
-                </div>
+                    ${idx === 0 ? '<span class="shrink-0 text-[10px] px-2 py-0.5 rounded-md bg-teal-600 text-white">優先挑戰</span>' : '<span class="shrink-0 text-[10px] px-2 py-0.5 rounded-md bg-white text-slate-500 border border-slate-200">挑戰</span>'}
+                </button>
             `).join('');
 
             card.classList.remove('hidden');
@@ -2416,6 +2518,11 @@
         }
 
         async function startEarliestUnansweredChallenge() {
+            await startUnansweredChallengeAt(0);
+        }
+
+        // 從「尚未作答的文章」清單中挑選第 idx 篇開始挑戰
+        async function startUnansweredChallengeAt(idx = 0) {
             const pendingStudent = state.pendingUnansweredStudent;
             const pendingList = state.pendingUnansweredList;
             if (!pendingStudent || !Array.isArray(pendingList) || pendingList.length === 0) {
@@ -2423,7 +2530,7 @@
                 return;
             }
 
-            const targetStoryItem = pendingList[0];
+            const targetStoryItem = pendingList[idx] || pendingList[0];
             if (!targetStoryItem || !STORIES[targetStoryItem.storyId]) {
                 dismissUnansweredChallengePrompt();
                 return;
@@ -6856,6 +6963,7 @@
                         levelStatsJson: JSON.stringify(levelStats),
                         sessionHistory: updatedHistoryList,
                         medalExchanges: existingRec?.medalExchanges || {},
+                        retestDeclines: existingRec?.retestDeclines || {},
                         earnedStarsTotal: simEarnedStars,
                         praiseCount: existingRec?.praiseCount || (correctCount === totalQ ? 1 : 0),
                         updatedAt: Date.now()
@@ -8518,6 +8626,33 @@
                 return;
             }
 
+            // 「第N次測驗」文章：尚未開始作答、且已完成前一次測驗 → 先告知前一次分數並確認
+            const hasStartedThisArticle =
+                (existingArticleSession && (existingArticleSession.answeredCount || 0) > 0) ||
+                (prevRec && prevRec.storyId === targetStoryId && (prevRec.answeredCount || 0) > 0);
+            const priorRound = hasStartedThisArticle ? null : findPriorCompletedTestRound(checkKey, targetStoryId);
+            if (priorRound) {
+                const choice = await askRetestConfirm(priorRound);
+                if (choice === 'cancel') {
+                    returnHome();
+                    dismissUnansweredChallengePrompt();
+                    return;
+                }
+                if (choice === 'other') {
+                    await recordRetestDecline(checkKey, targetStoryId);
+                    returnHome();
+                    const otherList = getUnansweredPreviouslyDispatchedStories(checkKey);
+                    if (otherList.length > 0) {
+                        document.getElementById('quickRosterSelect').value = rosterVal;
+                        showUnansweredArticlesChallengePrompt(seat, name, checkKey, otherList);
+                    } else {
+                        dismissUnansweredChallengePrompt();
+                        openAlertModal('📖', '目前沒有其他文章喔！', '你已經完成老師目前派發的其他文章囉！請等待老師派發新的閱讀短文。');
+                    }
+                    return;
+                }
+            }
+
             let resumedRecords = [];
             let resumedStreak = 0;
             let resumedMaxStreak = 0;
@@ -8746,6 +8881,7 @@
                 levelStatsJson: JSON.stringify(levelStats),
                 sessionHistory: updatedSessionHistory,
                 medalExchanges: existingMedalExchanges,
+                retestDeclines: classStudentsMap[state.studentKey]?.retestDeclines || {},
                 earnedStarsTotal: totalEarnedStars,
                 praiseCount: state.praiseCount,
                 updatedAt: Date.now()
@@ -9289,6 +9425,7 @@
         window.handleRosterChange = handleRosterChange;
         window.dismissUnansweredChallengePrompt = dismissUnansweredChallengePrompt;
         window.startEarliestUnansweredChallenge = startEarliestUnansweredChallenge;
+        window.startUnansweredChallengeAt = startUnansweredChallengeAt;
         window.refreshLatestConfigBeforeStart = refreshLatestConfigBeforeStart;
         window.startAssignedQuiz = startAssignedQuiz;
         window.challengeNextStory = challengeNextStory;
