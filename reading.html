@@ -205,7 +205,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v13.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v13.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3305,7 +3305,7 @@
             }
         }
 
-        async function persistConfig(newConfig, replaceCustomStories = false) {
+        async function persistConfig(newConfig, replaceCustomStories = false, skipAllStoryDocs = false) {
             const mergedCustomStories = replaceCustomStories
                 ? { ...(newConfig.customStories || {}) }
                 : {
@@ -3401,7 +3401,8 @@
                     }
                     const ref = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active');
                     await setDoc(ref, sanitizeForFirestore(activeConfig));
-                    await Promise.allSettled(
+                    // 匯入題庫時，各篇文章已個別上傳，不必整批重寫
+                    if (!skipAllStoryDocs) await Promise.allSettled(
                         Object.values(mergedCustomStories)
                             .filter(sObj => sObj && sObj.id && sObj.id !== resolvedActiveStory?.id)
                             .map(sObj => setDoc(
@@ -6190,7 +6191,15 @@
                     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                     results.push(await importSingleQuestionFile(file, loadingText));
                 }
+                // 全部檔案處理完，統一儲存一次設定
+                if (pendingImportConfigPatch) {
+                    const patch = pendingImportConfigPatch;
+                    pendingImportConfigPatch = null;
+                    showGlobalLoading('儲存題庫中，請稍候...');
+                    await persistConfig({ ...patch, customStories: { ...(activeConfig.customStories || {}) } }, false, true);
+                }
             } finally {
+                pendingImportConfigPatch = null;
                 hideGlobalLoading();
                 isImportingQuestions = false;
                 if (confirmBtn) confirmBtn.disabled = false;
@@ -6237,6 +6246,7 @@
         }
 
         // 匯入單一題庫 Excel 檔；回傳 { status: 'ok' | 'error' | 'cancel', ... }
+        let pendingImportConfigPatch = null;
         async function importSingleQuestionFile(file, loadingText = '匯入中，請稍候...') {
             let failResult = null;
             const failImport = (title, desc) => {
@@ -6397,18 +6407,17 @@
                 const storyId = finalStory.id;
                 STORIES[storyId] = finalStory;
 
+                // 只上傳這一篇；設定檔待全部檔案匯入後再統一儲存一次
                 await persistStoryToBackend(finalStory);
-                const configPatch = {
-                    customStories: {
-                        ...(activeConfig.customStories || {}),
-                        [storyId]: finalStory
-                    }
+                activeConfig.customStories = {
+                    ...(activeConfig.customStories || {}),
+                    [storyId]: STORIES[storyId]
                 };
+                pendingImportConfigPatch = pendingImportConfigPatch || {};
                 // 若覆蓋的是目前派發中的文章，同步更新學生端正在讀取的文章資料
                 if (activeConfig.storyId === storyId) {
-                    configPatch.activeStoryData = STORIES[storyId];
+                    pendingImportConfigPatch.activeStoryData = STORIES[storyId];
                 }
-                await persistConfig(configPatch);
 
                 return {
                     status: 'ok',
@@ -7640,6 +7649,15 @@
             // 檢查並更新排序右邊「兌換」按鈕狀態（需全班每位學生皆持有至少 2 枚同階勳章才啟用）
             updateClassBatchExchangeButtonState();
 
+            // 文章切換時，若在「單一個人」模式，自動回到「座號」排序
+            const curViewStory = state.teacherViewStoryId;
+            if (state._boardLastStoryId !== undefined && state._boardLastStoryId !== curViewStory && state.teacherBoardSortBy === 'single') {
+                state.teacherBoardSortBy = 'seat';
+                const sortSelEl = document.getElementById('teacherBoardSortSelect');
+                if (sortSelEl) sortSelEl.value = 'seat';
+                refreshBoardSingleSeatSelect();
+            }
+            state._boardLastStoryId = curViewStory;
             const sortBy = state.teacherBoardSortBy || 'seat';
             const compareSeatAsc = (a, b) => String(a.seat).localeCompare(String(b.seat), undefined, { numeric: true });
 
