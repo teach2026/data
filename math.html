@@ -279,7 +279,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.2</span></h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -5979,7 +5979,7 @@ ${q.referenceSolution ? `參考解法：${q.referenceSolution}\n` : ''}評分規
       const parts = [];
       const hint = String(opts.hint || '').trim().slice(0, 200);
       const diffText = AI_SIM_DIFFICULTY_TEXT[opts.difficulty] || AI_SIM_DIFFICULTY_TEXT.same;
-      const extraCount = Math.max(0, Math.min(10, Number(opts.extraCount ?? AI_EXTRA_POOL_SIZE) || 0));
+      const extraCount = Math.max(0, Math.min(10, Number(opts.extraCount ?? 0) || 0));
       const prompt = `你是一位台灣國小數學老師。${imageBlob ? '請先辨識圖片中的數學題目（若有多題，取最主要的一題），' : `原題是：「${sourceText}」。`}再出一題「相同單元、相同題型、相同年級程度」但數字和情境都不同的類似題，讓學生在白板上手寫作答。
 難易度：${diffText}。
 ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自然地寫進題目）：「${hint}」\n` : ''}要求：
@@ -6048,6 +6048,55 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
         solution: String(parsed.solution || '').trim(),
         extraQuestions
       };
+    }
+
+    // v17.3：「下一題」備用類題改為另外在背景準備（只送文字、不送截圖），主題目不必等它，出題速度與 v17.1 相同
+    async function generateAiExtraPoolWithGemini(sourceText, mainQuestion, opts = {}) {
+      const count = AI_EXTRA_POOL_SIZE;
+      const hint = String(opts.hint || '').trim().slice(0, 200);
+      const diffText = AI_SIM_DIFFICULTY_TEXT[opts.difficulty] || AI_SIM_DIFFICULTY_TEXT.same;
+      const prompt = `你是一位台灣國小數學老師。原題是：「${sourceText || mainQuestion}」。
+請出 ${count} 題和原題「相同單元、相同題型、相同年級程度」的類似題，給學生按「下一題」時練習，讓學生在白板上手寫作答。
+難易度：${diffText}。
+${hint ? `老師指定的情境提示（請把這些人物、場景或物品自然地寫進題目）：「${hint}」\n` : ''}要求：
+- 題目使用繁體中文，用詞適合國小學生；每題的數字與情境都要不同，也不要和這一題相同：「${mainQuestion}」。
+- 每題答案都必須是唯一確定的「整數」，請自行驗算確保正確。
+- 不要出必須看圖才能作答的題目。
+回覆 questions 陣列，每題有 question（題目全文）、answer（答案數字，只填整數）、unit（單位，沒有就留空）、solution（簡短算式與步驟）。`;
+      const schema = {
+        type: 'OBJECT',
+        properties: {
+          questions: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                question: { type: 'STRING' },
+                answer: { type: 'STRING' },
+                unit: { type: 'STRING' },
+                solution: { type: 'STRING' }
+              },
+              required: ['question', 'answer']
+            }
+          }
+        },
+        required: ['questions']
+      };
+      const parsed = await callGeminiJson([{ text: prompt }], schema, { timeoutMs: 90000, temperature: 0.9 });
+      const seen = new Set([String(mainQuestion || '').trim()]);
+      return (parsed && Array.isArray(parsed.questions) ? parsed.questions : [])
+        .map((it) => ({
+          question: String((it && it.question) || '').trim(),
+          answer: toHalfWidthDigits(String((it && it.answer) || '')).replace(/[^\d]/g, ''),
+          unit: String((it && it.unit) || '').trim(),
+          solution: String((it && it.solution) || '').trim()
+        }))
+        .filter((it) => {
+          if (!it.question || !it.answer || seen.has(it.question)) return false;
+          seen.add(it.question);
+          return true;
+        })
+        .slice(0, 10);
     }
 
     // ---------- 學生端：把手寫作答傳回老師端批改 ----------
@@ -6702,7 +6751,12 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
 
       // v17.2：老師派的是 AI 類題時，「下一題」接著出同批 Gemini 準備好的類題，不再退回一般除法題
       if (isGeneralAiQuestion(prevQ)) {
-        const pool = Array.isArray(prevQ.extraPool) ? prevQ.extraPool.filter((it) => it && it.question) : [];
+        // v17.3：題目先派、類題後補時，從老師心跳更新的全班題目取得類題
+        let rawPool = Array.isArray(prevQ.extraPool) ? prevQ.extraPool : [];
+        if (!rawPool.length && classQuestion && classQuestion.id === prevQ.id && Array.isArray(classQuestion.extraPool)) {
+          rawPool = classQuestion.extraPool;
+        }
+        const pool = rawPool.filter((it) => it && it.question);
         if (!pool.length) {
           showToast('🤖 這題沒有備用類題，請等老師派下一題 AI 類題喔！');
           return;
@@ -7573,6 +7627,56 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
       }
       titleEl.textContent = titleText;
       descEl.innerHTML = descText;
+      // v17.3：等待 Gemini 時顯示已等待秒數，讓老師知道程式仍在處理
+      clearInterval(aiStatusWaitTimer);
+      if (state === 'loading') {
+        const startedAt = Date.now();
+        aiStatusWaitTimer = setInterval(() => {
+          const sec = Math.round((Date.now() - startedAt) / 1000);
+          descEl.innerHTML = `${descText}（已等待 ${sec} 秒）`;
+        }, 1000);
+      }
+    }
+    let aiStatusWaitTimer = null;
+
+    // v17.3：主題目出好後，在背景另外準備「下一題」用的類題；若老師已先派題，準備好後自動補進全班題目（隨心跳傳給學生）
+    let aiExtraPoolJobId = 0;
+    function startAiExtraPoolGeneration(sourceText, mainQuestion) {
+      const jobId = ++aiExtraPoolJobId;
+      const target = aiDetectedSourceQuestion;
+      if (!target) return;
+      target.extraPool = [];
+      target.extraPoolPending = true;
+      const poolEl = document.getElementById('ai-sim-pool-info');
+      if (poolEl) {
+        poolEl.textContent = '📚 正在背景準備「下一題」用的類題（可以先指派，準備好會自動補給學生）…';
+        poolEl.classList.remove('hidden');
+      }
+      generateAiExtraPoolWithGemini(sourceText, mainQuestion, getAiSimGenOptions())
+        .catch(() => [])
+        .then((pool) => {
+          if (jobId !== aiExtraPoolJobId) return;
+          target.extraPool = pool || [];
+          target.extraPoolPending = false;
+          // 老師已先按「確認指派」：補進目前全班題目，下一次心跳就會傳給學生
+          if (target.dispatchedQuestionId && classQuestion && classQuestion.id === target.dispatchedQuestionId && target.extraPool.length) {
+            classQuestion.extraPool = target.extraPool.slice(0, 10);
+            saveLocalState();
+            broadcastTeacherState(false, true);
+            showToast(`📚 已為學生補上 ${target.extraPool.length} 題「下一題」AI 類題`);
+          }
+          if (aiDetectedSourceQuestion === target) {
+            const pe = document.getElementById('ai-sim-pool-info');
+            if (pe) {
+              if (target.extraPool.length) {
+                pe.textContent = `📚 另備 ${target.extraPool.length} 題同類題：學生按「下一題」會接著練習這些類題`;
+              } else {
+                pe.textContent = '📚 「下一題」類題準備失敗，學生做完本題請等老師派下一題';
+              }
+              pe.classList.remove('hidden');
+            }
+          }
+        });
     }
 
     // v17.2：難易度（相對於原題）與提示詞
@@ -7649,7 +7753,7 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
 
       // v17.1：已設定 Gemini 金鑰時，由 Gemini 讀懂截圖並出類似題（失敗時改用下方內建辨識）
       if (getGeminiApiKey()) {
-        setAiClipboardStatus('loading', 'Gemini 正在讀題並出類似題…', '約需 10～30 秒，請稍候。');
+        setAiClipboardStatus('loading', 'Gemini 正在讀題並出類似題…', '約需 5～20 秒，請稍候。');
         renderAiSimExtraInfo('', 0);
         const gem = await generateSimilarQuestionWithGemini(imageBlob, '', '', getAiSimGenOptions());
         if (currentAiScreenshotBlob !== imageBlob) return;
@@ -7667,7 +7771,8 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
             gem.unit,
             gem.sourceQuestion ? `參考原題（Gemini 辨識）：${gem.sourceQuestion}` : '已由 Gemini 依截圖產生類似題'
           );
-          renderAiSimExtraInfo(gem.solution, (gem.extraQuestions || []).length);
+          renderAiSimExtraInfo(gem.solution, 0);
+          startAiExtraPoolGeneration(gem.sourceQuestion, gem.similarQuestion);
           if (ocrBadge) {
             ocrBadge.textContent = 'Gemini 辨識完成';
             ocrBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-black';
@@ -7790,7 +7895,7 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
         if (currentAiScreenshotBlob || srcText) {
           if (aiSimGenerating) return;
           aiSimGenerating = true;
-          setAiClipboardStatus('loading', 'Gemini 正在依提示詞與難易度出題…', '約需 10～30 秒，請稍候。');
+          setAiClipboardStatus('loading', 'Gemini 正在依提示詞與難易度出題…', '約需 5～20 秒，請稍候。');
           let gem = null;
           try {
             gem = await generateSimilarQuestionWithGemini(currentAiScreenshotBlob, srcText, currentText, getAiSimGenOptions());
@@ -7807,7 +7912,8 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
               extraPool: gem.extraQuestions || []
             };
             applyAiCandidateValues(gem.similarQuestion, gem.answer, gem.unit);
-            renderAiSimExtraInfo(gem.solution, (gem.extraQuestions || []).length);
+            renderAiSimExtraInfo(gem.solution, 0);
+            startAiExtraPoolGeneration(gem.sourceQuestion || srcText, gem.similarQuestion);
             setAiClipboardStatus('success', 'Gemini 已重新出好類似題！', '確認右側題目與答案後，按「確認指派給全班」。');
             return;
           }
@@ -7820,6 +7926,7 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
         aiDetectedSourceQuestion.solution = '';
         aiDetectedSourceQuestion.generatedText = '';
         aiDetectedSourceQuestion.extraPool = [];
+        aiExtraPoolJobId += 1;
       }
       applyAiCandidateValues(sim.similarQuestionText, sim.expectedAnswer, sim.unit);
       renderAiSimExtraInfo('', 0);
@@ -7886,6 +7993,8 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
       };
 
       classQuestion = aiQuestion;
+      // v17.3：「下一題」類題若還在背景準備中，準備好後會自動補進這一題
+      if (aiDetectedSourceQuestion) aiDetectedSourceQuestion.dispatchedQuestionId = aiQuestion.id;
       teacherSettings.teacherOwnerId = currentTeacherOwnerToken;
       teacherSettings.teacherSessionId = tabClientId;
       saveLocalState();
