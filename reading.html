@@ -205,7 +205,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v11.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v12.9</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -505,28 +505,6 @@
 
         <!-- 2. 全班核心 KPI 視覺化數據看板 -->
         <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
-            <!-- KPI 1：優先關懷與搶快警示 -->
-            <div id="kpiAlertCard" class="bg-white rounded-3xl p-5 border-2 border-slate-200 shadow-xs flex flex-col justify-between gap-3 transition-colors">
-                <div class="flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-2">
-                        <span class="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center text-base shrink-0">🚨</span>
-                        <h3 class="text-sm font-black text-slate-800 tracking-tight">優先關懷與搶快警示</h3>
-                    </div>
-                    <div id="kpiAlertIconBox" class="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-lg shrink-0">
-                        🛡️
-                    </div>
-                </div>
-
-                <div class="flex items-baseline gap-2">
-                    <span id="kpiAlertCount" class="text-4xl sm:text-5xl font-black text-rose-600 leading-none tracking-tight">0</span>
-                    <span class="text-sm font-bold text-slate-600">位同學需立即留意</span>
-                </div>
-
-                <div id="kpiAlertList" class="pt-3 border-t border-rose-200/60 grid grid-cols-2 gap-1.5 content-start">
-                    <span class="col-span-2 text-xs font-medium text-slate-400">目前無搶快或低分警示</span>
-                </div>
-            </div>
-
             <!-- KPI 2：全班平均正確率 -->
             <div class="bg-white rounded-3xl p-5 border-2 border-slate-200 shadow-xs flex flex-col justify-between gap-3">
                 <div class="flex items-center justify-between gap-2">
@@ -571,6 +549,76 @@
                 </div>
             </div>
 
+            <!-- KPI 4：誘答題 & 否定題 全班累計答對率（題型來自匯入檔 H 欄） -->
+            <div class="bg-white rounded-3xl p-5 border-2 border-slate-200 shadow-xs flex flex-col justify-between gap-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="w-8 h-8 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center text-base shrink-0">🧩</span>
+                        <h3 class="text-sm font-black text-slate-800 tracking-tight">誘答與否定題答對率</h3>
+                    </div>
+                    <span id="kpiTrapScopeBadge" class="shrink-0 whitespace-nowrap text-xs font-black text-violet-700 bg-violet-50 border border-violet-200/80 px-2.5 py-1 rounded-xl">全班累計</span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 my-auto">
+                    <div class="flex flex-col items-center gap-1.5">
+                        <div class="relative w-24 h-24 shrink-0">
+                            <svg class="w-24 h-24 -rotate-90" viewBox="0 0 96 96">
+                                <circle cx="48" cy="48" r="38" fill="none" stroke="#EDE9FE" stroke-width="9"></circle>
+                                <circle id="kpiLureRing" class="ring-progress" cx="48" cy="48" r="38" fill="none" stroke="#8B5CF6" stroke-width="9" stroke-linecap="round" stroke-dasharray="238.76" stroke-dashoffset="238.76"></circle>
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                <span id="kpiLurePct" class="text-2xl tracking-tight font-black text-violet-600 leading-none">--</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex flex-col items-center gap-1.5">
+                        <div class="relative w-24 h-24 shrink-0">
+                            <svg class="w-24 h-24 -rotate-90" viewBox="0 0 96 96">
+                                <circle cx="48" cy="48" r="38" fill="none" stroke="#FCE7F3" stroke-width="9"></circle>
+                                <circle id="kpiNegRing" class="ring-progress" cx="48" cy="48" r="38" fill="none" stroke="#EC4899" stroke-width="9" stroke-linecap="round" stroke-dasharray="238.76" stroke-dashoffset="238.76"></circle>
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                <span id="kpiNegPct" class="text-2xl tracking-tight font-black text-pink-600 leading-none">--</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pt-3 border-t border-slate-100 grid grid-cols-2 gap-1.5 text-xs font-bold">
+                    <div class="flex items-center justify-between bg-violet-50 px-2 py-1 rounded-lg border border-violet-200/80">
+                        <span class="inline-flex items-center gap-1 whitespace-nowrap text-violet-700 font-black">🎣 誘答題</span>
+                        <strong id="kpiLureCount" class="whitespace-nowrap text-slate-800 font-black">0 / 0</strong>
+                    </div>
+                    <div class="flex items-center justify-between bg-pink-50 px-2 py-1 rounded-lg border border-pink-200/80">
+                        <span class="inline-flex items-center gap-1 whitespace-nowrap text-pink-700 font-black">🚫 否定題</span>
+                        <strong id="kpiNegCount" class="whitespace-nowrap text-slate-800 font-black">0 / 0</strong>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KPI 1：優先關懷與搶快警示 -->
+            <div id="kpiAlertCard" class="bg-white rounded-3xl p-5 border-2 border-slate-200 shadow-xs flex flex-col justify-between gap-3 transition-colors">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center text-base shrink-0">🚨</span>
+                        <h3 class="text-sm font-black text-slate-800 tracking-tight">優先關懷與搶快警示</h3>
+                    </div>
+                    <div id="kpiAlertIconBox" class="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-lg shrink-0">
+                        🛡️
+                    </div>
+                </div>
+
+                <div class="flex items-baseline gap-2">
+                    <span id="kpiAlertCount" class="text-4xl sm:text-5xl font-black text-rose-600 leading-none tracking-tight">0</span>
+                    <span class="text-sm font-bold text-slate-600">位同學需立即留意</span>
+                </div>
+
+                <div id="kpiAlertList" class="pt-3 border-t border-rose-200/60 grid grid-cols-2 gap-1.5 content-start">
+                    <span class="col-span-2 text-xs font-medium text-slate-400">目前無搶快或低分警示</span>
+                </div>
+            </div>
+
+
             <!-- KPI 3：參與與交卷進度 -->
             <div class="bg-white rounded-3xl p-5 border-2 border-slate-200 shadow-xs flex flex-col justify-between gap-3">
                 <div class="flex items-center justify-between gap-2">
@@ -611,57 +659,6 @@
                     </div>
                     <div id="kpiProgressSegmentBar" class="w-full h-3 bg-slate-100 rounded-full overflow-hidden flex">
                         <div class="h-full bg-slate-200 w-full"></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- KPI 4：誘答題 & 否定題 全班累計答對率（題型來自匯入檔 H 欄） -->
-            <div class="bg-white rounded-3xl p-5 border-2 border-slate-200 shadow-xs flex flex-col justify-between gap-3">
-                <div class="flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-2">
-                        <span class="w-8 h-8 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center text-base shrink-0">🧩</span>
-                        <h3 class="text-sm font-black text-slate-800 tracking-tight">誘答題 & 否定題</h3>
-                    </div>
-                    <span id="kpiTrapScopeBadge" class="text-xs font-black text-violet-700 bg-violet-50 border border-violet-200/80 px-2.5 py-1 rounded-xl">全班累計</span>
-                </div>
-
-                <div class="grid grid-cols-2 gap-3 my-auto">
-                    <div class="flex flex-col items-center gap-1.5">
-                        <div class="relative w-24 h-24 shrink-0">
-                            <svg class="w-24 h-24 -rotate-90" viewBox="0 0 96 96">
-                                <circle cx="48" cy="48" r="38" fill="none" stroke="#EDE9FE" stroke-width="9"></circle>
-                                <circle id="kpiLureRing" class="ring-progress" cx="48" cy="48" r="38" fill="none" stroke="#8B5CF6" stroke-width="9" stroke-linecap="round" stroke-dasharray="238.76" stroke-dashoffset="238.76"></circle>
-                            </svg>
-                            <div class="absolute inset-0 flex flex-col items-center justify-center">
-                                <span id="kpiLurePct" class="text-xl font-black text-violet-600 leading-none">--</span>
-                                <span class="text-[11px] font-bold text-slate-400 mt-1">答對率</span>
-                            </div>
-                        </div>
-                        <span class="text-xs font-black text-violet-700 bg-violet-50 border border-violet-200/80 px-2.5 py-1 rounded-xl">🎣 誘答題</span>
-                    </div>
-                    <div class="flex flex-col items-center gap-1.5">
-                        <div class="relative w-24 h-24 shrink-0">
-                            <svg class="w-24 h-24 -rotate-90" viewBox="0 0 96 96">
-                                <circle cx="48" cy="48" r="38" fill="none" stroke="#FCE7F3" stroke-width="9"></circle>
-                                <circle id="kpiNegRing" class="ring-progress" cx="48" cy="48" r="38" fill="none" stroke="#EC4899" stroke-width="9" stroke-linecap="round" stroke-dasharray="238.76" stroke-dashoffset="238.76"></circle>
-                            </svg>
-                            <div class="absolute inset-0 flex flex-col items-center justify-center">
-                                <span id="kpiNegPct" class="text-xl font-black text-pink-600 leading-none">--</span>
-                                <span class="text-[11px] font-bold text-slate-400 mt-1">答對率</span>
-                            </div>
-                        </div>
-                        <span class="text-xs font-black text-pink-700 bg-pink-50 border border-pink-200/80 px-2.5 py-1 rounded-xl">🚫 否定題</span>
-                    </div>
-                </div>
-
-                <div class="pt-3 border-t border-slate-100 grid grid-cols-2 gap-1.5 text-xs font-bold">
-                    <div class="flex items-center justify-between bg-slate-50 px-2 py-1 rounded-lg border border-slate-100">
-                        <span class="inline-flex items-center gap-1 text-slate-600"><span class="w-2 h-2 rounded-full bg-violet-500 shrink-0"></span>誘答</span>
-                        <strong id="kpiLureCount" class="text-slate-800 font-black">0 / 0</strong>
-                    </div>
-                    <div class="flex items-center justify-between bg-slate-50 px-2 py-1 rounded-lg border border-slate-100">
-                        <span class="inline-flex items-center gap-1 text-slate-600"><span class="w-2 h-2 rounded-full bg-pink-500 shrink-0"></span>否定</span>
-                        <strong id="kpiNegCount" class="text-slate-800 font-black">0 / 0</strong>
                     </div>
                 </div>
             </div>
@@ -1343,6 +1340,15 @@
                 <button type="button" onclick="closeDispatchSettingsModal()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
             </div>
             <div class="p-6 space-y-4">
+                <!-- 學生端顯示：同篇文章較早次數的測驗（預設隱藏） -->
+                <label class="bg-emerald-50/80 rounded-2xl p-4 border border-emerald-200 flex items-center justify-between gap-3 cursor-pointer">
+                    <div>
+                        <h4 class="text-sm font-black text-emerald-900">學生端顯示前幾次測驗</h4>
+                        <p class="text-xs text-emerald-700 mt-0.5">同一篇文章已派發第 2 次以上測驗時，是否讓學生仍看到前幾次的文章（預設不顯示，避免誤入作答）。</p>
+                    </div>
+                    <input id="settingShowEarlierRounds" type="checkbox" onchange="toggleShowEarlierRounds(this.checked)" class="w-5 h-5 accent-emerald-600 shrink-0 cursor-pointer">
+                </label>
+
                 <!-- 第一區：模擬區（藍色系） -->
                 <div class="bg-sky-50/80 rounded-2xl p-4 border border-sky-200 flex items-center justify-between gap-3">
                     <div>
@@ -1688,6 +1694,7 @@
             customStories: {},
             activeStoryData: null,
             onlyUnanswered: false,
+            showEarlierRounds: false,
             shareUrl: '',
             shareUrlUpdatedAt: 0,
             customTeacherPassword: DEFAULT_TEACHER_PASSWORD,
@@ -1754,8 +1761,112 @@
             return String(label || '').replace(/(?<![（(])(\d+)次測驗(?=》?$)/, '（$1次測驗）');
         }
 
+        // ===== 文章名稱統一規則 =====
+        // 1. 一律不使用書名號《》
+        // 2. 短文：前面要有編號（如 05冰箱上的魔法便條）
+        // 3. 課文：卷別用底線（第09課馬太鞍的巴拉告_卷1），不用括號
+        // 4. 同名文章第 2 次以上：結尾加（n次測驗），短文、課文相同
+        const LESSON_PREFIX_RE = /^第\s*(?:\d+|[一二三四五六七八九十百]+)\s*課/;
+
+        // 拆成「主名稱」與「明確寫出的測驗次數」
+        function splitStoryLabel(rawLabel) {
+            let s = String(rawLabel || '').replace(/[《》]/g, '').trim();
+            let round = null;
+            const rm = s.match(/[（(]?\s*(\d+)\s*次測驗\s*[）)]?$/);
+            if (rm) { round = Number(rm[1]); s = s.slice(0, rm.index).trim(); }
+            // 卷別：（卷1）／(卷1)／ 卷1／_卷1 → _卷1
+            s = s.replace(/\s*[（(_\-－]?\s*卷\s*(\d+)\s*[）)]?\s*$/, '_卷$1');
+            if (LESSON_PREFIX_RE.test(s)) {
+                s = s.replace(/^(第\s*(?:\d+|[一二三四五六七八九十百]+)\s*課)\s*[：:_\-]?\s*/, (m, p) => p.replace(/\s+/g, ''));
+            }
+            return { core: s.trim(), round: (round && round > 1) ? round : null };
+        }
+
+        // ===== 名稱快取（效能）：每輪事件最多重建一次，避免每顯示一個名稱就掃描全部文章 =====
+        let storyLabelCache = null;
+        function storyCacheKey(s) {
+            return `${s.title || ''}|${s.lessonFullLabel || ''}|${s.code || ''}|${s.importedAt || ''}|${s.useFileNameTitle ? 1 : 0}|${s.isLesson ? 1 : 0}`;
+        }
+        function getStoryLabelCache(storyObj) {
+            const c = storyLabelCache;
+            const stale = !c
+                || (storyObj && storyObj.id && STORIES[storyObj.id] && (!c.keys[storyObj.id] || c.keys[storyObj.id] !== storyCacheKey(STORIES[storyObj.id])));
+            if (!stale) return c;
+            // 建立「無編號名稱 → 編號」索引（一次掃描）
+            const rawCores = {};
+            const numberIndex = {};
+            const keys = {};
+            Object.entries(STORIES).forEach(([id, s]) => {
+                if (!s || typeof s !== 'object') return;
+                keys[id] = storyCacheKey(s);
+                const p = splitStoryLabel(wrapTestRoundSuffix(formatStoryDisplayLabelBase(s)));
+                rawCores[id] = p;
+                const m = p.core.match(/^(\d+)\s*(.+)$/);
+                if (m && !LESSON_PREFIX_RE.test(p.core) && !(m[2] in numberIndex)) numberIndex[m[2]] = m[1].padStart(2, '0');
+            });
+            storyLabelCache = { keys, rawCores, numberIndex, parts: {}, roundMap: null };
+            setTimeout(() => { storyLabelCache = null; }, 0);
+            return storyLabelCache;
+        }
+
+        // 短文缺編號時，從 code 或同名且有編號的文章補上
+        function ensureShortStoryNumber(core, storyObj, cache) {
+            if (LESSON_PREFIX_RE.test(core) || /^\d/.test(core)) return core;
+            const code = String(storyObj?.code || '').replace(/[^\d]/g, '');
+            if (code) return `${code.padStart(2, '0')}${core}`;
+            const num = (cache || getStoryLabelCache()).numberIndex[core];
+            return num ? `${num}${core}` : core;
+        }
+
+        function getStoryLabelParts(storyObj) {
+            const cache = getStoryLabelCache(storyObj);
+            const id = storyObj && storyObj.id;
+            const cacheable = id && STORIES[id] === storyObj;
+            if (cacheable && cache.parts[id]) return cache.parts[id];
+            const { core, round } = (cacheable && cache.rawCores[id]) || splitStoryLabel(wrapTestRoundSuffix(formatStoryDisplayLabelBase(storyObj)));
+            const res = { core: ensureShortStoryNumber(core, storyObj, cache), round };
+            if (cacheable) cache.parts[id] = res;
+            return res;
+        }
+
+        // 同名文章自動排出第幾次測驗（依明確次數、再依匯入時間）
+        function getStoryRoundMap() {
+            const cache = getStoryLabelCache();
+            if (cache.roundMap) return cache.roundMap;
+            const entries = Object.entries(STORIES).filter(([id, s]) => s && typeof s === 'object');
+            const groups = {};
+            entries.forEach(([id, s]) => {
+                const p = getStoryLabelParts(s);
+                (groups[p.core] = groups[p.core] || []).push({ id, round: p.round, t: Number(s.importedAt || (String(id).match(/(\d{13})/) || [])[1] || 0) });
+            });
+            const map = {};
+            Object.values(groups).forEach(list => {
+                const used = new Set();
+                // 名稱已明確寫「n次測驗」者保留原次數
+                list.filter(x => x.round).sort((a, b) => a.t - b.t).forEach(x => {
+                    let r = x.round;
+                    while (used.has(r)) r++;
+                    used.add(r); map[x.id] = r;
+                });
+                // 其餘依匯入時間補上最小未使用的次數
+                list.filter(x => !x.round).sort((a, b) => a.t - b.t).forEach(x => {
+                    let r = 1;
+                    while (used.has(r)) r++;
+                    used.add(r); map[x.id] = r;
+                });
+            });
+            cache.roundMap = map;
+            return map;
+        }
+
         function formatStoryDisplayLabel(storyObj) {
-            return wrapTestRoundSuffix(formatStoryDisplayLabelBase(storyObj));
+            if (!storyObj) return '尚未選擇文章';
+            const { core, round } = getStoryLabelParts(storyObj);
+            let r = round;
+            if (storyObj.id && STORIES[storyObj.id]) {
+                r = getStoryRoundMap()[storyObj.id] || round;
+            }
+            return (r && r > 1) ? `${core}（${r}次測驗）` : core;
         }
 
         function formatStoryDisplayLabelBase(storyObj) {
@@ -2027,7 +2138,11 @@
             }
 
             // 建立自訂下拉選單列表（第一筆固定「全部已作答文章」，其餘依排序顯示且狀態靠右對齊）
-            if (menuEl) {
+            // 選單開啟中時不重建：學生作答即時同步會頻繁觸發重建，若在老師點選當下替換按鈕，點擊就會失效
+            if (menuEl && !menuEl.classList.contains('hidden')) {
+                state.storyMenuNeedsRebuild = true;
+            } else if (menuEl) {
+                state.storyMenuNeedsRebuild = false;
                 const totalAnsweredStories = sortedList.filter(i => i.answeredStudentsCount > 0).length;
                 const isAllActive = resolvedVal === ALL_ANSWERED_STORY_ID;
                 let itemsHtml = `
@@ -2072,6 +2187,7 @@
                 menuEl.classList.remove('hidden');
             } else {
                 menuEl.classList.add('hidden');
+                if (state.storyMenuNeedsRebuild) rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
             }
         }
 
@@ -2094,8 +2210,18 @@
 
         function handleTeacherStoryTypeFilterChange() {
             const filterEl = document.getElementById('teacherStoryTypeFilterSelect');
-            state.teacherStoryTypeFilter = filterEl ? filterEl.value : 'all';
-            rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
+            const typeFilter = filterEl ? filterEl.value : 'all';
+            state.teacherStoryTypeFilter = typeFilter;
+            // 全部 → 回到「全部已作答文章」；課文／短文 → 切到該類清單（依目前排序）的第一篇
+            let nextId = ALL_ANSWERED_STORY_ID;
+            if (typeFilter !== 'all') {
+                const first = getSortedStoryMetricsList().find(item => {
+                    const isLessonStory = isLessonStoryObj(item.storyObj);
+                    return typeFilter === 'lesson' ? isLessonStory : !isLessonStory;
+                });
+                if (first) nextId = first.storyId;
+            }
+            selectTeacherStoryOption(nextId);
         }
 
         function handleTeacherStorySortChange() {
@@ -2441,13 +2567,47 @@
             });
         }
 
+        // 同一篇文章已派發第 2 次以上測驗時，回傳「較早次數」的文章 id（學生端預設隱藏）
+        function getSupersededEarlierRoundStoryIds() {
+            const hidden = new Set();
+            if (activeConfig.showEarlierRounds === true) return hidden;
+            const dispatched = new Set([
+                activeConfig.storyId,
+                ...(Array.isArray(activeConfig.dispatchedStoryIds) ? activeConfig.dispatchedStoryIds : [])
+            ].filter(Boolean));
+            const roundMap = getStoryRoundMap();
+            const maxRoundByCore = {};
+            Object.keys(STORIES).forEach(id => {
+                if (!STORIES[id] || !dispatched.has(id)) return;
+                const core = getStoryLabelParts(STORIES[id]).core;
+                const r = roundMap[id] || 1;
+                if (!(core in maxRoundByCore) || r > maxRoundByCore[core]) maxRoundByCore[core] = r;
+            });
+            Object.keys(STORIES).forEach(id => {
+                if (!STORIES[id]) return;
+                const core = getStoryLabelParts(STORIES[id]).core;
+                const maxR = maxRoundByCore[core];
+                if (maxR && maxR > 1 && (roundMap[id] || 1) < maxR) hidden.add(id);
+            });
+            return hidden;
+        }
+
+        async function toggleShowEarlierRounds(checked) {
+            activeConfig.showEarlierRounds = !!checked;
+            await persistConfig({ showEarlierRounds: !!checked });
+            showGlobalToast(checked ? '👀 學生端將顯示同篇文章較早次數的測驗' : '🙈 學生端已隱藏同篇文章較早次數的測驗');
+        }
+
         function getUnansweredPreviouslyDispatchedStories(studentKey) {
             const storyKeys = Object.keys(STORIES);
             const list = [];
+            const supersededIds = getSupersededEarlierRoundStoryIds();
 
             storyKeys.forEach((storyId, idx) => {
                 const storyObj = STORIES[storyId];
                 if (!storyObj) return;
+                // 已派發更新次數的測驗 → 隱藏前幾次（派發設定可開啟顯示）
+                if (supersededIds.has(storyId)) return;
 
                 // 條件1：目前教師派發中，或教師曾經派發過（已有其他學生的作答資料）
                 const isCurrentlyDispatched = (storyId === activeConfig.storyId)
@@ -4939,6 +5099,8 @@
 
         // --- 教師端「📡 派發設定」彈窗 ---
         function openDispatchSettingsModal() {
+            const earlierEl = document.getElementById('settingShowEarlierRounds');
+            if (earlierEl) earlierEl.checked = activeConfig.showEarlierRounds === true;
             document.getElementById('dispatchSettingsModal').classList.remove('hidden');
         }
 
@@ -5529,12 +5691,13 @@
             return /錯誤|不符合|不正確|「不是」/.test(String(qText || ''));
         }
 
-        // 題型（匯入檔 H 欄）：「誘導」＝誘答題、「否定」＝否定題，空白＝一般題
+        // 題型（匯入檔 H 欄）：「誘答」＝誘答題、「否定」＝否定題，空白＝一般題
+        // 舊資料的「誘導」一律轉為「誘答」
         function normalizeQuestionType(raw) {
             const s = String(raw ?? '').trim();
             if (!s) return '';
             const parts = [];
-            if (/誘/.test(s)) parts.push('誘導');
+            if (/誘/.test(s)) parts.push('誘答');
             if (/否定/.test(s)) parts.push('否定');
             return parts.length > 0 ? parts.join('、') : s;
         }
@@ -5545,12 +5708,12 @@
 
         // 取得某次作答第 idx 題的題型：優先用作答時記下的題型；舊紀錄則回題庫比對（先比題目文字，再比題號）
         function getAnswerQuestionType(storyId, tierId, ans, idx) {
-            if (ans && typeof ans.qType === 'string' && ans.qType) return ans.qType;
+            if (ans && typeof ans.qType === 'string' && ans.qType) return normalizeQuestionType(ans.qType);
             const qs = getQuestionsForTier(storyId, tierId) || [];
             const qText = String(ans?.qText || '').trim();
             const byText = qText ? qs.find(q => String(q?.q || '').trim() === qText) : null;
             const qObj = byText || qs[idx];
-            return qObj?.qType || '';
+            return normalizeQuestionType(qObj?.qType || '');
         }
 
         // 全班（排除已轉學）誘答題／否定題的累計答對情形
@@ -5702,6 +5865,62 @@
                 cancelBtn.textContent = '取消';
                 cancelBtn.style.order = '3';
                 cancelBtn.onclick = () => finish('cancel');
+
+                modalEl.classList.remove('hidden');
+            });
+        }
+
+        // 同名文章已匯入多次時：讓老師選擇要覆蓋哪一篇（回傳該篇 story，取消回傳 null）
+        function askWhichStoryToOverwrite(candidates) {
+            return new Promise(resolve => {
+                const modalEl = document.getElementById('confirmModal');
+                const cancelBtn = document.getElementById('modalCancelBtn');
+                const confirmBtn = document.getElementById('modalConfirmBtn');
+                document.getElementById('modalIcon').textContent = '📝';
+                document.getElementById('modalTitle').textContent = '這篇文章已匯入過多次，要覆蓋哪一篇？';
+                const descEl = document.getElementById('modalDesc');
+                descEl.textContent = '';
+                const intro = document.createElement('div');
+                intro.className = 'text-center mb-2';
+                intro.textContent = '請點選要覆蓋的文章（保留該篇學生作答資料）：';
+                const list = document.createElement('div');
+                list.className = 'flex flex-col gap-2 text-left';
+                descEl.appendChild(intro);
+                descEl.appendChild(list);
+
+                const finish = (story) => {
+                    closeConfirmModal();
+                    confirmBtn.classList.remove('hidden');
+                    cancelBtn.onclick = () => closeConfirmModal();
+                    cancelBtn.style.order = '';
+                    resolve(story);
+                };
+
+                candidates.forEach(story => {
+                    let count = 0;
+                    try { count = getStoryMetricsForDropdown(story.id)?.answeredStudentsCount ?? 0; } catch (e) {}
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 hover:bg-rose-50 hover:border-rose-300 text-slate-800 font-black text-sm transition';
+                    const name = document.createElement('span');
+                    name.className = 'truncate';
+                    name.textContent = formatStoryDisplayLabel(story);
+                    btn.appendChild(name);
+                    if (count) {
+                        const tag = document.createElement('span');
+                        tag.className = 'shrink-0 text-[11px] px-2 py-0.5 rounded-md bg-white border border-teal-200 text-teal-700';
+                        tag.textContent = `${count}人作答`;
+                        btn.appendChild(tag);
+                    }
+                    btn.onclick = () => finish(story);
+                    list.appendChild(btn);
+                });
+
+                confirmBtn.classList.add('hidden');
+                cancelBtn.classList.remove('hidden');
+                cancelBtn.textContent = '取消';
+                cancelBtn.style.order = '';
+                cancelBtn.onclick = () => finish(null);
 
                 modalEl.classList.remove('hidden');
             });
@@ -5982,14 +6201,30 @@
                     if (choice === 'cancel') {
                         return { status: 'cancel', fileName: file.name };
                     }
+                    let overwriteTarget = existingStory;
+                    if (choice === 'overwrite') {
+                        // 已匯入過多次（含「（n次測驗）」）→ 再確認要覆蓋哪一篇
+                        const candidates = [existingStory];
+                        for (let k = 2; k < n; k++) {
+                            const key = normalizeStoryKey(formatStoryDisplayLabel(buildTestVariant(k)));
+                            const s = Object.values(STORIES).find(st => st && st.id && normalizeStoryKey(formatStoryDisplayLabel(st)) === key);
+                            if (s) candidates.push(s);
+                        }
+                        if (candidates.length > 1) {
+                            overwriteTarget = await askWhichStoryToOverwrite(candidates);
+                            if (!overwriteTarget) return { status: 'cancel', fileName: file.name };
+                        }
+                    }
                     showGlobalLoading(loadingText);
                     if (choice === 'overwrite') {
-                        // 沿用原文章 id → 學生作答紀錄完整保留
+                        // 沿用原文章 id → 學生作答紀錄完整保留；保留該篇原本的標題（例如「（2次測驗）」）
                         finalStory = {
-                            ...existingStory,
+                            ...overwriteTarget,
                             ...draftStory,
-                            id: existingStory.id,
-                            importedAt: existingStory.importedAt || nowImportedAt,
+                            title: overwriteTarget.title ?? draftStory.title,
+                            lessonFullLabel: overwriteTarget.lessonFullLabel ?? draftStory.lessonFullLabel,
+                            id: overwriteTarget.id,
+                            importedAt: overwriteTarget.importedAt || nowImportedAt,
                             updatedAt: nowImportedAt
                         };
                         actionText = '覆蓋更新';
@@ -6180,7 +6415,7 @@
                     const qs = story.customTiers?.[tk] || [];
                     qs.forEach((q, idx) => {
                         const opts = Array.isArray(q.opts) ? q.opts : [];
-                        bankRows.push([label, typeText, tierName(tk), idx + 1, q.levelName || q.level || '', q.q || '', opts[0] || '', opts[1] || '', opts[2] || '', opts[3] || '', (q.correct ?? -1) + 1, q.explanation || '', q.qType || '']);
+                        bankRows.push([label, typeText, tierName(tk), idx + 1, q.levelName || q.level || '', q.q || '', opts[0] || '', opts[1] || '', opts[2] || '', opts[3] || '', (q.correct ?? -1) + 1, q.explanation || '', normalizeQuestionType(q.qType || '')]);
                     });
                 });
             });
@@ -6286,6 +6521,23 @@
                         ...(parsed.customStories || {}),
                         ...(parsed.activeConfig?.customStories || {})
                     };
+                    // 依新版命名規則修正文章名稱（去《》、短文補編號、課文卷別改 _卷N、保留 n次測驗）
+                    Object.keys(restoredStories).forEach(id => {
+                        const s = restoredStories[id];
+                        if (!s || typeof s !== 'object') return;
+                        const { core, round } = getStoryLabelParts(s);
+                        const fixedTitle = round ? `${core}（${round}次測驗）` : core;
+                        const isLessonStory = LESSON_PREFIX_RE.test(core);
+                        restoredStories[id] = {
+                            ...s,
+                            useFileNameTitle: true,
+                            title: fixedTitle,
+                            isLesson: isLessonStory || !!s.isLesson,
+                            lessonFullLabel: isLessonStory ? fixedTitle : (s.lessonFullLabel || '')
+                        };
+                    });
+                    if (parsed.activeConfig) parsed.activeConfig.customStories = { ...restoredStories };
+                    parsed.customStories = { ...restoredStories };
                     // 從備份還原的文章不再視為已刪除
                     const restoredIds = Object.keys(restoredStories);
                     unmarkStoriesDeleted(restoredIds);
@@ -6930,7 +7182,7 @@
                             correctText: qItem?.opts?.[correctIdx] || '正確選項',
                             isCorrect: isOk,
                             timeSpent: Math.max(4, avgT + Math.floor(Math.random() * 7) - 3),
-                            qType: qItem?.qType || ''
+                            qType: normalizeQuestionType(qItem?.qType || '')
                         };
                     });
 
@@ -7147,7 +7399,7 @@
             // 誘答題 & 否定題：全班累計答對率（依所選文章；「全部已作答文章」時合計所有文章）
             const trapStats = computeClassQuestionTypeStats(selectedStoryId);
             const trapScopeBadge = document.getElementById('kpiTrapScopeBadge');
-            if (trapScopeBadge) trapScopeBadge.textContent = isAllAnsweredMode ? '全部文章累計' : '本篇全班';
+            if (trapScopeBadge) trapScopeBadge.textContent = isAllAnsweredMode ? '全部文章' : '本篇全班';
             [
                 { key: 'lure', ringId: 'kpiLureRing', pctId: 'kpiLurePct', countId: 'kpiLureCount' },
                 { key: 'negation', ringId: 'kpiNegRing', pctId: 'kpiNegPct', countId: 'kpiNegCount' }
@@ -7332,6 +7584,16 @@
                             const ansItem = ansList[idx];
                             let cellCls = 'bg-slate-100 text-slate-400/35';
                             let titleTxt = `第 ${idx + 1} 題：尚未作答`;
+                            // 誘答題／否定題：在已作答（綠／紅）格子右上角標示迷你「誘」「否」
+                            let typeMark = '';
+                            if (ansItem || idx < (s.answeredCount || 0)) {
+                                let qTypeFlags = { lure: false, negation: false };
+                                try { qTypeFlags = getQuestionTypeFlags(getAnswerQuestionType(s.storyId, s.tierId, ansItem, idx)); } catch (e) {}
+                                const marks = [];
+                                if (qTypeFlags.lure) marks.push('<span class="text-violet-600">誘</span>');
+                                if (qTypeFlags.negation) marks.push('<span class="text-red-600">否</span>');
+                                if (marks.length) typeMark = `<span class="absolute top-0 right-0.5 text-[8px] font-black leading-none flex gap-px pointer-events-none">${marks.join('')}</span>`;
+                            }
                             if (ansItem) {
                                 if (ansItem.isCorrect) {
                                     cellCls = 'bg-emerald-100/80 text-emerald-700/25';
@@ -7345,7 +7607,7 @@
                                 cellCls = isApproxOk ? 'bg-emerald-100/80 text-emerald-700/25' : 'bg-rose-100/80 text-rose-700/25';
                                 titleTxt = `第 ${idx + 1} 題`;
                             }
-                            return `<div class="h-6 flex items-center justify-center text-[11px] font-bold ${cellCls}" title="${titleTxt}">${idx + 1}</div>`;
+                            return `<div class="relative h-6 flex items-center justify-center text-[11px] font-bold ${cellCls}" title="${titleTxt}">${idx + 1}${typeMark}</div>`;
                         }).join('');
 
                         questionBarHtml = `
@@ -8858,7 +9120,7 @@
                     correctText: r.qObj.opts[r.qObj.correct] || '',
                     isCorrect: r.isCorrect,
                     timeSpent: r.timeSpent,
-                    qType: r.qObj.qType || ''
+                    qType: normalizeQuestionType(r.qObj.qType || '')
                 }))
             };
 
@@ -9417,6 +9679,7 @@
         window.batchSetStudentTiers = batchSetStudentTiers;
         window.saveTierAssignments = saveTierAssignments;
         window.openDispatchSettingsModal = openDispatchSettingsModal;
+        window.toggleShowEarlierRounds = toggleShowEarlierRounds;
         window.closeDispatchSettingsModal = closeDispatchSettingsModal;
         window.openDeleteStoryConfirm = openDeleteStoryConfirm;
         window.openTeacherSettingsModal = openTeacherSettingsModal;
@@ -9487,6 +9750,7 @@
                     const menuEl = document.getElementById('customStoryDropdownMenu');
                     if (menuEl && !menuEl.classList.contains('hidden')) {
                         menuEl.classList.add('hidden');
+                        if (state.storyMenuNeedsRebuild) rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
                     }
                 }
             });
