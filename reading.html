@@ -205,7 +205,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v12.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v13.4</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -705,6 +705,7 @@
                         </h3>
                     </div>
                     <div class="flex items-center gap-2">
+                        <select id="teacherBoardSingleSeatSelect" onchange="handleBoardSingleSeatChange()" class="hidden px-3 py-1.5 rounded-xl border border-teal-300 bg-teal-50 hover:bg-white focus:border-teal-500 outline-none text-xs sm:text-sm font-black text-teal-800 transition cursor-pointer"></select>
                         <label for="teacherBoardSortSelect" class="text-xs font-black text-slate-500">排序方式：</label>
                         <select id="teacherBoardSortSelect" onchange="handleBoardSortChange()" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-white focus:border-teal-500 outline-none text-xs sm:text-sm font-black text-slate-700 transition cursor-pointer">
                             <option value="seat">座號</option>
@@ -715,6 +716,7 @@
                             <option value="coins">金幣</option>
                             <option value="medals">勳章</option>
                             <option value="marked">標記</option>
+                            <option value="single">單一個人</option>
                         </select>
                         <button id="btnBatchExchangeMedals" type="button" onclick="exchangeClassMedalsBatch()" disabled class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-black transition bg-slate-200 text-slate-400 cursor-not-allowed" title="全班皆持有至少 2 枚同階勳章時可統一兌換">
                             兌換
@@ -1301,6 +1303,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
                     <div class="flex flex-wrap items-center gap-1.5">
                         <span class="text-xs font-bold text-slate-600">全班批次：</span>
+                        <button type="button" onclick="batchSetStudentTiers('tierN')" class="px-2 py-1 rounded-md bg-lime-100 text-lime-800 text-xs font-black hover:bg-lime-200 transition">全設新手卷</button>
                         <button type="button" onclick="batchSetStudentTiers('tier0')" class="px-2 py-1 rounded-md bg-emerald-100 text-emerald-800 text-xs font-black hover:bg-emerald-200 transition">全設中等卷</button>
                         <button type="button" onclick="batchSetStudentTiers('tier1')" class="px-2 py-1 rounded-md bg-sky-100 text-sky-800 text-xs font-black hover:bg-sky-200 transition">全設認真卷</button>
                         <button type="button" onclick="batchSetStudentTiers('tier2')" class="px-2 py-1 rounded-md bg-violet-100 text-violet-800 text-xs font-black hover:bg-violet-200 transition">全設挑戰卷</button>
@@ -1311,6 +1314,7 @@
                             <span>🛡️ 最低顯示：</span>
                         </label>
                         <select id="minDisplayTierSelect" class="text-xs font-black px-2.5 py-1 rounded-lg border border-teal-300 bg-white text-slate-800 outline-none focus:border-teal-500">
+                            <option value="tierN">新手卷</option>
                             <option value="tier0">中等卷</option>
                             <option value="tier1" selected>認真卷</option>
                             <option value="tier2">挑戰卷</option>
@@ -1331,17 +1335,21 @@
 
     <!-- 教師端：派發設定彈窗（第一區藍色系模擬區、第二區橘色系刪除此篇紀錄、第三區紅色系刪除此篇文章和紀錄） -->
     <div id="dispatchSettingsModal" onclick="if(event.target===this) closeDispatchSettingsModal()" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop">
-            <div class="bg-gradient-to-r from-amber-500 to-orange-500 text-white p-5 flex items-center justify-between">
+        <div class="bg-white rounded-3xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200 animate-pop">
+            <div class="bg-gradient-to-r from-amber-500 to-orange-500 text-white p-5 flex items-center justify-between shrink-0">
                 <div>
                     <h3 class="text-lg font-black flex items-center gap-2"><span>📡</span> 派發設定與場次管理</h3>
                     <p class="text-xs text-amber-100 mt-0.5">執行課堂模擬展示或清空目前選取文章的作答數據</p>
                 </div>
                 <button type="button" onclick="closeDispatchSettingsModal()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
             </div>
-            <div class="p-6 space-y-4">
+            <div class="p-6 space-y-4 overflow-y-auto">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5 items-stretch">
+                <!-- 左欄：學生端顯示設定（兩個開關平均撐滿高度，與右欄等高） -->
+                <div class="flex flex-col gap-3">
+                <h5 class="text-xs font-black text-slate-500 tracking-wide px-1">🎓 學生端作答設定</h5>
                 <!-- 學生端顯示：同篇文章較早次數的測驗（預設隱藏） -->
-                <label class="bg-emerald-50/80 rounded-2xl p-4 border border-emerald-200 flex items-center justify-between gap-3 cursor-pointer">
+                <label class="flex-1 bg-emerald-50/80 rounded-2xl p-4 border border-emerald-200 flex items-center justify-between gap-3 cursor-pointer">
                     <div>
                         <h4 class="text-sm font-black text-emerald-900">學生端顯示前幾次測驗</h4>
                         <p class="text-xs text-emerald-700 mt-0.5">同一篇文章已派發第 2 次以上測驗時，是否讓學生仍看到前幾次的文章（預設不顯示，避免誤入作答）。</p>
@@ -1349,6 +1357,19 @@
                     <input id="settingShowEarlierRounds" type="checkbox" onchange="toggleShowEarlierRounds(this.checked)" class="w-5 h-5 accent-emerald-600 shrink-0 cursor-pointer">
                 </label>
 
+                <!-- 學生作答：否定題特別標註（預設顯示） -->
+                <label class="flex-1 bg-rose-50/70 rounded-2xl p-4 border border-rose-200 flex items-center justify-between gap-3 cursor-pointer">
+                    <div>
+                        <h4 class="text-sm font-black text-rose-900">否定題特別標註</h4>
+                        <p class="text-xs text-rose-700 mt-0.5">題目中的「錯誤」「不符合」等否定問法變色、放大標示，並顯示「小心看題目」提示（預設顯示）。關閉後題目正常顯示，讓學生自行判斷。</p>
+                    </div>
+                    <input id="settingHighlightNegation" type="checkbox" onchange="toggleHighlightNegation(this.checked)" class="w-5 h-5 accent-rose-600 shrink-0 cursor-pointer">
+                </label>
+                </div>
+
+                <!-- 右欄：場次管理（模擬／刪除紀錄／刪除文章） -->
+                <div class="flex flex-col gap-3">
+                <h5 class="text-xs font-black text-slate-500 tracking-wide px-1">🗂️ 場次管理</h5>
                 <!-- 第一區：模擬區（藍色系） -->
                 <div class="bg-sky-50/80 rounded-2xl p-4 border border-sky-200 flex items-center justify-between gap-3">
                     <div>
@@ -1386,6 +1407,8 @@
                         ❌ 確定刪除
                     </button>
                 </div>
+                </div>
+              </div>
 
                 <div class="flex justify-end pt-2 border-t border-slate-100">
                     <button type="button" onclick="closeDispatchSettingsModal()" class="px-5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">
@@ -1545,6 +1568,7 @@
         const STORIES = {};
 
         const TIER_META = {
+            tierN: { id: 'tierN', rank: -1, name: '新手卷', shortName: '新手', badgeClass: 'bg-lime-100 text-lime-700', barColor: 'bg-lime-500', coinPerQ: 10 },
             tier0: { id: 'tier0', rank: 0, name: '中等卷', shortName: '中等', badgeClass: 'bg-emerald-100 text-emerald-700', barColor: 'bg-emerald-500', coinPerQ: 10 },
             tier1: { id: 'tier1', rank: 1, name: '認真卷', shortName: '認真', badgeClass: 'bg-sky-100 text-sky-700', barColor: 'bg-sky-500', coinPerQ: 12 },
             tier2: { id: 'tier2', rank: 2, name: '挑戰卷', shortName: '挑戰', badgeClass: 'bg-violet-100 text-violet-700', barColor: 'bg-violet-500', coinPerQ: 14 },
@@ -1592,14 +1616,28 @@
         const SCORE_PER_QUESTION = 600;
         const MAX_SESSION_SCORE = 3600;
 
+        // 文章是否有「新手卷」題目可派發
+        function storyHasTierQuestions(storyId, tierId) {
+            const s = STORIES[storyId];
+            return !!(s && s.customTiers && Array.isArray(s.customTiers[tierId]) && s.customTiers[tierId].length > 0);
+        }
+
+        // 新手卷：該篇沒有新手卷題目時，自動改用中等卷（並以中等卷記錄）
+        function resolveTierForStory(storyId, tierId) {
+            if (tierId === 'tierN' && !storyHasTierQuestions(storyId, 'tierN')) return 'tier0';
+            return tierId;
+        }
+
         function getQuestionsForTier(storyId, tierId) {
             const s = STORIES[storyId];
             if (!s) return [];
+            tierId = resolveTierForStory(storyId, tierId);
             if (s.customTiers && Object.keys(s.customTiers).length > 0) {
                 if (Array.isArray(s.customTiers[tierId]) && s.customTiers[tierId].length > 0) {
                     return s.customTiers[tierId];
                 }
                 const tierPriority = {
+                    tierN: ['tierN', 'tier0', 'tier1', 'tier2', 'tier3'],
                     tier0: ['tier0', 'tier1', 'tier2', 'tier3'],
                     tier1: ['tier1', 'tier0', 'tier2', 'tier3'],
                     tier2: ['tier2', 'tier1', 'tier3', 'tier0'],
@@ -1695,6 +1733,7 @@
             activeStoryData: null,
             onlyUnanswered: false,
             showEarlierRounds: false,
+            highlightNegation: true,
             shareUrl: '',
             shareUrlUpdatedAt: 0,
             customTeacherPassword: DEFAULT_TEACHER_PASSWORD,
@@ -2231,6 +2270,47 @@
         }
 
         // ---- 已刪除文章清單：所有文章來源（雲端、其他分頁、本機快取、派發中文章）都必須經過這道檢查 ----
+        // ---- 刪除／還原時間戳：還原（匯入備份）晚於刪除時，該文章視為未刪除 ----
+        // 避免其他裝置或分頁仍保有舊的刪除清單，寫回雲端後又把剛還原的文章刪掉
+        const LOCAL_STORY_RESTORED_AT_KEY = 'reading_story_restored_at_v1';
+        const LOCAL_STORY_DELETED_AT_KEY = 'reading_story_deleted_at_v1';
+        function mergeStoryTsMaps(...maps) {
+            const out = {};
+            maps.forEach(m => {
+                if (!m || typeof m !== 'object') return;
+                Object.entries(m).forEach(([id, ts]) => {
+                    const n = Number(ts) || 0;
+                    if (id && n > (out[id] || 0)) out[id] = n;
+                });
+            });
+            return out;
+        }
+        function readLocalTsMap(key) {
+            try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { return {}; }
+        }
+        function getStoryRestoredAtMap() {
+            return mergeStoryTsMaps(activeConfig?.storyRestoredAt, readLocalTsMap(LOCAL_STORY_RESTORED_AT_KEY));
+        }
+        function getStoryDeletedAtMap() {
+            return mergeStoryTsMaps(activeConfig?.storyDeletedAt, readLocalTsMap(LOCAL_STORY_DELETED_AT_KEY));
+        }
+        function saveStoryTsMaps(restoredAt, deletedAt) {
+            if (activeConfig) {
+                activeConfig.storyRestoredAt = restoredAt;
+                activeConfig.storyDeletedAt = deletedAt;
+            }
+            try { localStorage.setItem(LOCAL_STORY_RESTORED_AT_KEY, JSON.stringify(restoredAt)); } catch (e) {}
+            try { localStorage.setItem(LOCAL_STORY_DELETED_AT_KEY, JSON.stringify(deletedAt)); } catch (e) {}
+        }
+        function isStoryRestoredAfterDelete(id, restoredAt = getStoryRestoredAtMap(), deletedAt = getStoryDeletedAtMap()) {
+            return (restoredAt[id] || 0) > (deletedAt[id] || 0);
+        }
+        function filterOutRestoredIds(ids) {
+            const restoredAt = getStoryRestoredAtMap();
+            const deletedAt = getStoryDeletedAtMap();
+            return (ids || []).filter(id => id && !isStoryRestoredAfterDelete(id, restoredAt, deletedAt));
+        }
+
         function getDeletedStoryIdSet() {
             const set = new Set(Array.isArray(activeConfig?.deletedStoryIds) ? activeConfig.deletedStoryIds : []);
             try {
@@ -2238,6 +2318,9 @@
                 if (Array.isArray(saved)) saved.forEach(id => set.add(id));
             } catch (e) {}
             set.delete('');
+            const restoredAt = getStoryRestoredAtMap();
+            const deletedAt = getStoryDeletedAtMap();
+            Array.from(set).forEach(id => { if (isStoryRestoredAfterDelete(id, restoredAt, deletedAt)) set.delete(id); });
             return set;
         }
 
@@ -2249,12 +2332,20 @@
         }
 
         function markStoriesDeleted(ids) {
+            const now = Date.now();
+            const deletedAt = getStoryDeletedAtMap();
+            (ids || []).forEach(id => { if (id) deletedAt[id] = now; });
+            saveStoryTsMaps(getStoryRestoredAtMap(), deletedAt);
             const set = getDeletedStoryIdSet();
             (ids || []).forEach(id => { if (id) set.add(id); });
             return saveDeletedStoryIdSet(set);
         }
 
         function unmarkStoriesDeleted(ids) {
+            const now = Date.now() + 1;
+            const restoredAt = getStoryRestoredAtMap();
+            (ids || []).forEach(id => { if (id) restoredAt[id] = now; });
+            saveStoryTsMaps(restoredAt, getStoryDeletedAtMap());
             const set = getDeletedStoryIdSet();
             (ids || []).forEach(id => set.delete(id));
             return saveDeletedStoryIdSet(set);
@@ -3077,7 +3168,12 @@
                     ? activeConfig.classRoster
                     : [...DEFAULT_CLASS_ROSTER]);
 
+            // 合併刪除／還原時間戳（取較新者），再決定哪些文章真的要刪
+            const mergedRestoredAt = mergeStoryTsMaps(getStoryRestoredAtMap(), remoteData.storyRestoredAt);
+            const mergedDeletedAt = mergeStoryTsMaps(getStoryDeletedAtMap(), remoteData.storyDeletedAt);
+            saveStoryTsMaps(mergedRestoredAt, mergedDeletedAt);
             if (Array.isArray(remoteData.deletedStoryIds)) {
+                remoteData.deletedStoryIds = remoteData.deletedStoryIds.filter(delId => !isStoryRestoredAfterDelete(delId, mergedRestoredAt, mergedDeletedAt));
                 remoteData.deletedStoryIds.forEach(delId => {
                     if (STORIES[delId]) delete STORIES[delId];
                 });
@@ -3121,7 +3217,9 @@
                 shareUrlUpdatedAt: resolvedShareUrlUpdatedAt,
                 customTeacherPassword: remoteData.customTeacherPassword || activeConfig.customTeacherPassword || DEFAULT_TEACHER_PASSWORD,
                 teacherLocked: remoteData.teacherLocked !== undefined ? !!remoteData.teacherLocked : prevLocked,
-                tierConfigured: true
+                tierConfigured: true,
+                storyRestoredAt: mergedRestoredAt,
+                storyDeletedAt: mergedDeletedAt
             };
 
             applyRosterToApp(activeConfig.classRoster);
@@ -3228,8 +3326,11 @@
                     : [...DEFAULT_CLASS_ROSTER]);
 
             // 已刪除的文章一律排除，不再寫回本機或雲端
+            const persistRestoredAt = mergeStoryTsMaps(getStoryRestoredAtMap(), newConfig.storyRestoredAt);
+            const persistDeletedAt = mergeStoryTsMaps(getStoryDeletedAtMap(), newConfig.storyDeletedAt);
+            saveStoryTsMaps(persistRestoredAt, persistDeletedAt);
             const deletedSet = getDeletedStoryIdSet();
-            (Array.isArray(newConfig.deletedStoryIds) ? newConfig.deletedStoryIds : []).forEach(id => { if (id) deletedSet.add(id); });
+            filterOutRestoredIds(Array.isArray(newConfig.deletedStoryIds) ? newConfig.deletedStoryIds : []).forEach(id => deletedSet.add(id));
             deletedSet.forEach(id => { delete mergedCustomStories[id]; });
             const mergedDeletedIds = saveDeletedStoryIdSet(deletedSet);
 
@@ -3249,7 +3350,9 @@
                 studentTiers: mergedStudentTiers,
                 customStories: mergedCustomStories,
                 activeStoryData: resolvedActiveStory,
-                deletedStoryIds: mergedDeletedIds
+                deletedStoryIds: mergedDeletedIds,
+                storyRestoredAt: persistRestoredAt,
+                storyDeletedAt: persistDeletedAt
             };
             if (activeConfig.dispatchedAt) {
                 lastKnownDispatchedAt = Math.max(lastKnownDispatchedAt, activeConfig.dispatchedAt);
@@ -4648,7 +4751,50 @@
             const sortEl = document.getElementById('teacherBoardSortSelect');
             if (!sortEl) return;
             state.teacherBoardSortBy = sortEl.value || 'seat';
+            refreshBoardSingleSeatSelect();
             renderTeacherDashboard();
+        }
+
+        // 「單一個人」模式：座號下拉選單（只在此模式顯示）
+        function refreshBoardSingleSeatSelect() {
+            const seatSel = document.getElementById('teacherBoardSingleSeatSelect');
+            if (!seatSel) return;
+            const isSingle = state.teacherBoardSortBy === 'single';
+            seatSel.classList.toggle('hidden', !isSingle);
+            if (!isSingle) return;
+            const entries = Object.entries(classStudentsMap)
+                .filter(([k, v]) => v && !isTransferredRecord(k, v))
+                .sort((a, b) => String(a[1].seat).localeCompare(String(b[1].seat), undefined, { numeric: true }));
+            if (!state.boardSingleKey || !classStudentsMap[state.boardSingleKey]) {
+                state.boardSingleKey = entries[0]?.[0] || '';
+            }
+            seatSel.innerHTML = entries.length === 0
+                ? '<option value="">（尚無學生資料）</option>'
+                : entries.map(([k, v]) => `<option value="${String(k).replace(/"/g, '&quot;')}" ${k === state.boardSingleKey ? 'selected' : ''}>${formatStudentDisplay(v.seat, v.name)}</option>`).join('');
+        }
+
+        function handleBoardSingleSeatChange() {
+            const seatSel = document.getElementById('teacherBoardSingleSeatSelect');
+            state.boardSingleKey = seatSel ? seatSel.value : '';
+            renderTeacherDashboard();
+        }
+
+        // 單一學生：每篇作答過的文章各一張卡片（依文章名稱排序）
+        function buildSingleStudentStoryRecords() {
+            const key = state.boardSingleKey;
+            const stu = key ? classStudentsMap[key] : null;
+            if (!stu) return [];
+            const ids = [];
+            (Array.isArray(stu.sessionHistory) ? stu.sessionHistory : []).forEach(h => { if (h?.storyId && !ids.includes(h.storyId)) ids.push(h.storyId); });
+            if (stu.storyId && !ids.includes(stu.storyId)) ids.push(stu.storyId);
+            return ids
+                .filter(id => STORIES[id])
+                .map(id => {
+                    const rec = getStudentRecordForStory(stu, id);
+                    return rec ? { key, ...rec, _storyLabel: formatStoryDisplayLabel(STORIES[id]) } : null;
+                })
+                .filter(r => r && (r.answeredCount || 0) > 0)
+                .sort((a, b) => a._storyLabel.localeCompare(b._storyLabel, 'zh-Hant', { numeric: true }));
         }
 
         // ==========================================
@@ -5101,6 +5247,8 @@
         function openDispatchSettingsModal() {
             const earlierEl = document.getElementById('settingShowEarlierRounds');
             if (earlierEl) earlierEl.checked = activeConfig.showEarlierRounds === true;
+            const negEl = document.getElementById('settingHighlightNegation');
+            if (negEl) negEl.checked = activeConfig.highlightNegation !== false;
             document.getElementById('dispatchSettingsModal').classList.remove('hidden');
         }
 
@@ -5502,6 +5650,7 @@
                     <div class="flex items-center justify-center gap-1.5 bg-slate-50 px-2 py-1.5 rounded-lg border border-slate-200">
                         <span class="text-xs font-black text-slate-700 truncate">${label}</span>
                         <select data-seat="${st.seat}" class="student-tier-select text-xs font-bold px-1.5 py-1 rounded-md border border-slate-300 bg-white outline-none focus:border-teal-500 shrink-0">
+                            <option value="tierN" ${assigned === 'tierN' ? 'selected' : ''}>新手卷</option>
                             <option value="tier0" ${assigned === 'tier0' ? 'selected' : ''}>中等卷</option>
                             <option value="tier1" ${assigned === 'tier1' ? 'selected' : ''}>認真卷</option>
                             <option value="tier2" ${assigned === 'tier2' ? 'selected' : ''}>挑戰卷</option>
@@ -5613,8 +5762,8 @@
         // ==========================================
         const IMPORT_DEFAULT_EXPLANATION = '請回文章對照關鍵句確認答案。';
         const IMPORT_LEVEL_NAMES = { 1: '直接提取', 2: '直接推論', 3: '詮釋整合', 4: '比較評估' };
-        const IMPORT_SHEET_LABELS = { tier4: '文章', tier0: '中等卷', tier1: '認真卷', tier2: '挑戰卷', tier3: '高手卷' };
-        const IMPORT_QUESTION_TIERS = ['tier0', 'tier1', 'tier2', 'tier3'];
+        const IMPORT_SHEET_LABELS = { tier4: '文章', tierN: '新手卷', tier0: '中等卷', tier1: '認真卷', tier2: '挑戰卷', tier3: '高手卷' };
+        const IMPORT_QUESTION_TIERS = ['tierN', 'tier0', 'tier1', 'tier2', 'tier3'];
 
         // F 欄正確答案：1~4 或 A~D（含全形）→ 0~3
         function parseWaygroundCorrectIndex(rawAns) {
@@ -5632,6 +5781,7 @@
             const name = String(label || '').trim();
             if (!name) return null;
             if (name.includes('文章')) return 'tier4';
+            if (name.includes('新手')) return 'tierN';
             if (name.includes('中等')) return 'tier0';
             if (name.includes('認真')) return 'tier1';
             if (name.includes('挑戰')) return 'tier2';
@@ -5757,7 +5907,7 @@
 
         // PIRLS 層次（寫死規則）
         function getImportLevelForTier(tierKey, idx) {
-            if (tierKey === 'tier0') return 1;
+            if (tierKey === 'tier0' || tierKey === 'tierN') return 1;
             if (tierKey === 'tier1') return idx < 3 ? 1 : 2;
             if (tierKey === 'tier2') return idx < 3 ? 2 : 3;
             return idx < 3 ? 3 : 4;
@@ -6157,7 +6307,7 @@
                 }
                 const importedTierKeys = IMPORT_QUESTION_TIERS.filter(k => customTiers[k]);
                 if (importedTierKeys.length === 0) {
-                    failImport('沒有可匯入的題目', '請至少提供一個題目工作表（中等卷／認真卷／挑戰卷／高手卷）！');
+                    failImport('沒有可匯入的題目', '請至少提供一個題目工作表（新手卷／中等卷／認真卷／挑戰卷／高手卷）！');
                     return failResult;
                 }
 
@@ -6411,7 +6561,7 @@
                 if (!story) return;
                 const label = formatStoryDisplayLabel(story);
                 const typeText = isLessonStoryObj(story) ? '課文' : '短文';
-                ['tier0', 'tier1', 'tier2', 'tier3'].forEach(tk => {
+                ['tierN', 'tier0', 'tier1', 'tier2', 'tier3'].forEach(tk => {
                     const qs = story.customTiers?.[tk] || [];
                     qs.forEach((q, idx) => {
                         const opts = Array.isArray(q.opts) ? q.opts : [];
@@ -7493,7 +7643,8 @@
             const sortBy = state.teacherBoardSortBy || 'seat';
             const compareSeatAsc = (a, b) => String(a.seat).localeCompare(String(b.seat), undefined, { numeric: true });
 
-            const filtered = [...allStudents].sort((a, b) => {
+            if (sortBy === 'single') refreshBoardSingleSeatSelect();
+            const filtered = sortBy === 'single' ? buildSingleStudentStoryRecords() : [...allStudents].sort((a, b) => {
                 if (sortBy === 'seat') {
                     return compareSeatAsc(a, b);
                 }
@@ -7626,12 +7777,13 @@
 
                     // 依據是否選取「全部已作答文章」，切換卡片頂部狀態、分數標題與平均秒數
                     const formattedCompletedArticles = String(completedArticlesCount).padStart(2, '0');
-                    const statusPillText = isAllAnsweredMode
+                    const cardAllMode = isAllAnsweredMode && !s._storyLabel;
+                    const statusPillText = cardAllMode
                         ? `完成${formattedCompletedArticles}篇`
                         : `${isDone ? '✓ 完成' : '⏳ 作答'} ${s.answeredCount || 0}/${s.totalCount || 6}`;
-                    const scoreLabelText = isAllAnsweredMode ? '最新得分' : '此次得分';
+                    const scoreLabelText = cardAllMode ? '最新得分' : '此次得分';
                     const avgTimeLabelText = s.answeredCount > 0
-                        ? (isAllAnsweredMode ? `平均 ${s.avgTime}秒/題` : `${s.avgTime}秒/題`)
+                        ? (cardAllMode ? `平均 ${s.avgTime}秒/題` : `${s.avgTime}秒/題`)
                         : '未作答';
 
                     const safeAttrKey = String(s.key || '').replace(/"/g, '&quot;');
@@ -7660,8 +7812,10 @@
                             <div class="flex items-center justify-between gap-1.5">
                                 <div class="flex items-center gap-1.5 min-w-0">
                                     <div class="flex items-center gap-1 min-w-0">
-                                        <span class="text-sm font-black text-slate-600 shrink-0">${s.seat}${s.name ? '' : '號'}</span>
-                                        <h4 class="text-sm font-black text-slate-800 tracking-tight truncate">${s.name || ''}</h4>
+                                        ${s._storyLabel
+                                            ? `<h4 class="text-sm font-black text-slate-800 tracking-tight truncate" title="${s._storyLabel}">${s._storyLabel}</h4>`
+                                            : `<span class="text-sm font-black text-slate-600 shrink-0">${s.seat}${s.name ? '' : '號'}</span>
+                                        <h4 class="text-sm font-black text-slate-800 tracking-tight truncate">${s.name || ''}</h4>`}
                                         ${isMarkedSeat(s.seat) ? '<span class="text-xs shrink-0" title="已標記">🚩</span>' : ''}
                                     </div>
                                     <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white text-slate-600 border border-slate-200 shrink-0">
@@ -7850,7 +8004,11 @@
                             <span>${formatStudentDisplay(s.seat, s.name)}</span>
                             <span class="text-xs bg-white/25 px-2.5 py-0.5 rounded-full font-black" title="剩餘兌換星星">⭐ ×${availableStars}</span>
                         </h3>
-                        <span class="bg-white/20 backdrop-blur px-2.5 py-1 rounded-full text-xs font-black shrink-0">${tierInfo.name}</span>
+                        <span class="bg-white/20 backdrop-blur px-2.5 py-1 rounded-full text-xs font-black shrink-0">${tierInfo.name}${(() => {
+                            // 老師辨識用：設定為中等卷加 *、新手卷加 **（對外仍依最低顯示）
+                            const setTier = activeConfig.studentTiers?.[s.seat] || activeConfig.studentTiers?.[normalizeSeatNumber(s.seat)];
+                            return setTier === 'tierN' ? '**' : (setTier === 'tier0' ? '*' : '');
+                        })()}</span>
                         <span class="bg-white/20 backdrop-blur px-2.5 py-1 rounded-full text-xs font-bold shrink-0">${isDone ? '✓ 已交卷' : '⏳ 作答中'}</span>
                         <button type="button" onclick="toggleStudentMark('${safeStudentKey}', '${String(s.seat ?? '').replace(/'/g, "\\'")}', event)" class="${isMarkedSeat(s.seat) ? 'bg-white text-rose-600' : 'bg-white/20 text-white hover:bg-white/30'} backdrop-blur px-2.5 py-1 rounded-full text-xs font-black shrink-0 inline-flex items-center gap-1.5 transition" title="標記後可在看板排序選「標記」排到最前面">
                             <span>🚩 標記</span>
@@ -8883,11 +9041,18 @@
             const prevRec = classStudentsMap[checkKey];
             const prevHistoryList = Array.isArray(prevRec?.sessionHistory) ? prevRec.sessionHistory : [];
             const existingArticleSession = prevHistoryList.find(h => h.storyId === targetStoryId);
-            const activeTierToUse = (existingArticleSession && existingArticleSession.status !== 'done')
-                ? (existingArticleSession.tierId || tierKey)
-                : ((prevRec && prevRec.storyId === targetStoryId && prevRec.status !== 'done' && (prevRec.answeredCount || 0) > 0)
-                    ? (prevRec.tierId || tierKey)
-                    : tierKey);
+            // 老師指派：一律以「目前」卷別設定為準（重新派發後卷別有變動也會套用）
+            if (isTeacherAssigned) {
+                const normSeatNow = normalizeSeatNumber(seat);
+                tierKey = activeConfig.studentTiers?.[seat] || activeConfig.studentTiers?.[normSeatNow] || tierKey || 'tier1';
+            }
+            // 只有「已經開始作答（至少答 1 題）」的同篇場次才沿用原本卷別，避免中途換卷
+            const activeTierToUse = resolveTierForStory(targetStoryId,
+                (existingArticleSession && existingArticleSession.status !== 'done' && (existingArticleSession.answeredCount || 0) > 0)
+                    ? (existingArticleSession.tierId || tierKey)
+                    : ((prevRec && prevRec.storyId === targetStoryId && prevRec.status !== 'done' && (prevRec.answeredCount || 0) > 0)
+                        ? (prevRec.tierId || tierKey)
+                        : tierKey));
             const questionsForArticle = getQuestionsForTier(targetStoryId, activeTierToUse);
             const requiredTotal = questionsForArticle.length || 6;
 
@@ -9171,7 +9336,19 @@
             persistStudentProgress(state.studentKey, payload);
         }
 
+        // 派發設定「否定題特別標註」：預設開啟（activeConfig.highlightNegation !== false）
+        function isNegationHighlightOn() {
+            return activeConfig.highlightNegation !== false;
+        }
+
+        async function toggleHighlightNegation(checked) {
+            activeConfig.highlightNegation = !!checked;
+            await persistConfig({ highlightNegation: !!checked });
+            showGlobalToast(checked ? '🔴 學生作答時會特別標註否定題' : '⚪ 已關閉否定題標註，題目將正常顯示');
+        }
+
         function formatQuestionText(text) {
+            if (!isNegationHighlightOn()) return text;
             const keywords = ['「錯誤」', '「不符合」', '「不正確」', '「不是」'];
             let formatted = text;
             keywords.forEach(kw => {
@@ -9197,7 +9374,7 @@
             document.getElementById('qNumberBadge').textContent = `第 ${state.qIndex + 1} 題`;
 
             const tagEl = document.getElementById('qLevelTag');
-            if (qObj.isNegation) {
+            if (qObj.isNegation && isNegationHighlightOn()) {
                 tagEl.textContent = '⚠️ 小心看題目：找不對的！';
                 tagEl.className = 'px-3 py-1 rounded-full text-xs font-black bg-rose-100 text-rose-700';
             } else {
@@ -9656,6 +9833,7 @@
         window.handleTeacherStorySortChange = handleTeacherStorySortChange;
         window.handleTeacherStoryTypeFilterChange = handleTeacherStoryTypeFilterChange;
         window.handleBoardSortChange = handleBoardSortChange;
+        window.handleBoardSingleSeatChange = handleBoardSingleSeatChange;
         window.toggleSound = toggleSound;
         window.openShareModal = openShareModal;
         window.closeShareModal = closeShareModal;
@@ -9680,6 +9858,7 @@
         window.saveTierAssignments = saveTierAssignments;
         window.openDispatchSettingsModal = openDispatchSettingsModal;
         window.toggleShowEarlierRounds = toggleShowEarlierRounds;
+        window.toggleHighlightNegation = toggleHighlightNegation;
         window.closeDispatchSettingsModal = closeDispatchSettingsModal;
         window.openDeleteStoryConfirm = openDeleteStoryConfirm;
         window.openTeacherSettingsModal = openTeacherSettingsModal;
