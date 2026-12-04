@@ -297,6 +297,27 @@
       opacity: 0;
       animation: divHintFadeIn 0.15s ease-out 0.65s forwards;
     }
+    /* v18.0：提示畫面出現時，關掉紅框與正確數字小標，其他數字改成淡灰色，只留要看的格子 */
+    body.div-hint-active .answer-cell,
+    body.div-hint-active .answer-cell.cell-wrong,
+    body.div-hint-active .answer-cell.cell-correct {
+      background-color: #ffffff !important;
+      box-shadow: none !important;
+      color: #cbd5e1 !important;
+    }
+    body.div-hint-active .answer-cell .cell-hint {
+      display: none !important;
+    }
+    body.div-hint-active .answer-cell.div-hint-target {
+      background-color: #fef9c3 !important;
+      color: #0f172a !important;
+    }
+    body.div-hint-active #student-keypad-card,
+    body.div-hint-active #mult-helper-panel,
+    body.div-hint-active #student-inline-result-bar {
+      opacity: 0.35;
+      transition: opacity 0.2s;
+    }
     .div-hint-card {
       animation: encouragePopIn 0.45s ease-out both;
     }
@@ -313,7 +334,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.9</span></h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v18.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -7736,7 +7757,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     }
 
     function hintNum(n) {
-      return `<b class="text-rose-600 font-math">${n}</b>`;
+      return `<b class="text-indigo-700 font-math">${n}</b>`;
     }
 
     // 減法說明（含借位）：a − b
@@ -7895,7 +7916,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (ov) return ov;
       ov = document.createElement('div');
       ov.id = 'div-hint-overlay';
-      ov.className = 'hidden fixed inset-0 z-[44] bg-slate-900/25';
+      ov.className = 'hidden fixed inset-0 z-[44] bg-transparent';
       document.body.appendChild(ov);
       let hintRelayoutTimer = null;
       const relayoutHint = () => {
@@ -7908,6 +7929,79 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       return ov;
     }
 
+    // v18.0：取得目標格所在的「直式區」外框（箭頭要繞著這個框走，不穿過計算過程）
+    function getHintObstacleRect(el) {
+      const box = el.closest('[id^="grid-container-"]');
+      let cells;
+      if (box) {
+        cells = [...box.querySelectorAll('.answer-cell')];
+      } else {
+        cells = [...document.querySelectorAll('[id^="cell-eq_"]')];
+      }
+      const rects = cells.map((c) => c.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
+      if (!rects.length) return el.getBoundingClientRect();
+      return {
+        left: Math.min(...rects.map((r) => r.left)),
+        top: Math.min(...rects.map((r) => r.top)),
+        right: Math.max(...rects.map((r) => r.right)),
+        bottom: Math.max(...rects.map((r) => r.bottom))
+      };
+    }
+
+    // 把折線轉成圓角路徑
+    function buildRoundedPath(pts, radius = 16) {
+      if (pts.length < 2) return '';
+      let d = `M ${pts[0].x} ${pts[0].y}`;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const l1 = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1;
+        const l2 = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
+        const r = Math.min(radius, l1 / 2, l2 / 2);
+        const a = { x: p1.x - ((p1.x - p0.x) / l1) * r, y: p1.y - ((p1.y - p0.y) / l1) * r };
+        const b = { x: p1.x + ((p2.x - p1.x) / l2) * r, y: p1.y + ((p2.y - p1.y) / l2) * r };
+        d += ` L ${a.x} ${a.y} Q ${p1.x} ${p1.y} ${b.x} ${b.y}`;
+      }
+      const last = pts[pts.length - 1];
+      d += ` L ${last.x} ${last.y}`;
+      return d;
+    }
+
+    // 沿著外框四邊（車道）從 a 走到 b，選比較短的方向，回傳經過的轉角
+    function travelAroundLane(lane, a, b) {
+      const W = lane.right - lane.left;
+      const H = lane.bottom - lane.top;
+      const per = 2 * (W + H);
+      const pos = (p) => {
+        if (Math.abs(p.y - lane.top) < 1) return p.x - lane.left;
+        if (Math.abs(p.x - lane.right) < 1) return W + (p.y - lane.top);
+        if (Math.abs(p.y - lane.bottom) < 1) return W + H + (lane.right - p.x);
+        return 2 * W + H + (lane.bottom - p.y);
+      };
+      const corners = [
+        { d: 0, x: lane.left, y: lane.top },
+        { d: W, x: lane.right, y: lane.top },
+        { d: W + H, x: lane.right, y: lane.bottom },
+        { d: 2 * W + H, x: lane.left, y: lane.bottom }
+      ];
+      const pa = pos(a);
+      const pb = pos(b);
+      const cw = ((pb - pa) % per + per) % per;
+      const mod = (v) => ((v % per) + per) % per;
+      if (cw <= per / 2) {
+        return corners
+          .map((c) => ({ ...c, k: mod(c.d - pa) }))
+          .filter((c) => c.k > 0.5 && c.k < cw - 0.5)
+          .sort((x, y) => x.k - y.k);
+      }
+      const ccw = per - cw;
+      return corners
+        .map((c) => ({ ...c, k: mod(pa - c.d) }))
+        .filter((c) => c.k > 0.5 && c.k < ccw - 0.5)
+        .sort((x, y) => x.k - y.k);
+    }
+
     function renderDivisionHintStep() {
       const ov = ensureDivisionHintOverlay();
       const step = pendingDivisionHintSteps[divisionHintIndex];
@@ -7917,16 +8011,46 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       ov.innerHTML = '';
       ov.classList.remove('hidden');
 
-      const rects = step.cells.map(getVisibleHintCell).filter(Boolean);
+      // 進入提示模式：關掉紅框與正確數字小標，只把要看的格子標出來
+      document.body.classList.add('div-hint-active');
+      document.querySelectorAll('.answer-cell.div-hint-target').forEach((c) => c.classList.remove('div-hint-target'));
+      const targets = step.cells
+        .map((k) => document.getElementById(`cell-${k}`))
+        .filter((el) => el && el.getBoundingClientRect().width > 1);
+      targets.forEach((el) => el.classList.add('div-hint-target'));
+      // 同一排、相鄰的格子合併成一組：只畫一個紅框、一支箭頭，畫面比較乾淨
+      const rawRects = targets.map((el) => el.getBoundingClientRect()).sort((a, b) => (a.top - b.top) || (a.left - b.left));
+      const rects = [];
+      rawRects.forEach((r) => {
+        const last = rects[rects.length - 1];
+        if (last && Math.abs(last.top - r.top) < 3 && r.left - last.right < 6) {
+          last.right = Math.max(last.right, r.right);
+          last.width = last.right - last.left;
+        } else {
+          rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height });
+        }
+      });
 
-      // 說明卡（沿用成績視窗的圓角、配色與按鈕樣式）
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      // 直式區外框（所有目標格的外框合併）
+      let obs = null;
+      targets.forEach((el) => {
+        const o = getHintObstacleRect(el);
+        obs = obs
+          ? { left: Math.min(obs.left, o.left), top: Math.min(obs.top, o.top), right: Math.max(obs.right, o.right), bottom: Math.max(obs.bottom, o.bottom) }
+          : o;
+      });
+
+      // 說明卡（數字用藍紫色，避免跟紅色箭頭混在一起）
       const card = document.createElement('div');
-      card.className = 'div-hint-card fixed rounded-3xl p-4 sm:p-5 border-2 shadow-2xl bg-white/95 border-rose-300 text-slate-800 flex flex-col gap-3';
+      card.className = 'div-hint-card fixed rounded-3xl p-4 sm:p-5 border-2 shadow-2xl bg-white border-indigo-200 text-slate-800 flex flex-col gap-3';
       card.innerHTML = `
-        <div class="flex items-center gap-2 pb-2 border-b border-rose-100">
+        <div class="flex items-center gap-2 pb-2 border-b border-slate-200">
           <span class="text-2xl">💡</span>
-          <span class="text-lg sm:text-xl font-black text-rose-700">${step.title}</span>
-          ${total > 1 ? `<span class="ml-auto text-xs font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">提示 ${divisionHintIndex + 1}／${total}</span>` : ''}
+          <span class="text-lg sm:text-xl font-black text-slate-800">${step.title}</span>
+          ${total > 1 ? `<span class="ml-auto text-xs font-extrabold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">提示 ${divisionHintIndex + 1}／${total}</span>` : ''}
         </div>
         <div class="text-base sm:text-lg font-bold leading-relaxed">${step.body}</div>
         ${step.tip ? `<div class="text-sm sm:text-base font-bold leading-relaxed rounded-xl px-3 py-2 bg-amber-50 border border-amber-200 text-amber-900">${step.tip}</div>` : ''}
@@ -7934,39 +8058,38 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           ${isLast ? '' : `<button type="button" onclick="nextDivisionHint()" class="px-5 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-900 border-2 border-amber-300 text-sm sm:text-base font-black shadow-sm transition-all">下一個提示 ▶</button>`}
           <button type="button" onclick="closeDivisionHint()" class="px-6 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white text-sm sm:text-base font-black tracking-wide shadow-md transition-all">我知道了</button>
         </div>`;
-      card.style.width = `${Math.min(window.innerWidth * 0.92, 460)}px`;
+      card.style.width = `${Math.min(vw * 0.92, 440)}px`;
       card.style.visibility = 'hidden';
       ov.appendChild(card);
 
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
       const cw = card.offsetWidth;
       const ch = card.offsetHeight;
-      const margin = 12;
-      const gap = 96; // 箭頭的長度空間
+      const margin = 10;
+      const gap = 64;
       let left = (vw - cw) / 2;
       let top = vh - ch - margin;
       let side = 'below';
-      if (rects.length) {
-        const minTop = Math.min(...rects.map((r) => r.top));
-        const maxBottom = Math.max(...rects.map((r) => r.bottom));
-        const minLeft = Math.min(...rects.map((r) => r.left));
-        const maxRight = Math.max(...rects.map((r) => r.right));
-        const cx = (minLeft + maxRight) / 2;
-        if (vw - maxRight >= cw + gap + margin) {
-          side = 'right'; left = maxRight + gap; top = Math.min(Math.max(margin, (minTop + maxBottom) / 2 - ch / 2), vh - ch - margin);
-        } else if (minLeft >= cw + gap + margin) {
-          side = 'left'; left = minLeft - gap - cw; top = Math.min(Math.max(margin, (minTop + maxBottom) / 2 - ch / 2), vh - ch - margin);
-        } else if (minTop >= ch + gap + margin) {
-          side = 'above'; top = minTop - gap - ch; left = cx - cw / 2;
+      if (obs) {
+        const midY = (obs.top + obs.bottom) / 2;
+        const midX = (obs.left + obs.right) / 2;
+        if (vw - obs.right >= cw + gap + margin) {
+          side = 'right'; left = obs.right + gap; top = midY - ch / 2;
+        } else if (obs.left >= cw + gap + margin) {
+          side = 'left'; left = obs.left - gap - cw; top = midY - ch / 2;
+        } else if (vh - obs.bottom >= ch + gap + margin) {
+          side = 'below'; top = obs.bottom + gap; left = midX - cw / 2;
+        } else if (obs.top >= ch + gap + margin) {
+          side = 'above'; top = obs.top - gap - ch; left = midX - cw / 2;
         } else {
-          side = 'below'; top = Math.min(maxBottom + gap, vh - ch - margin); left = cx - cw / 2;
+          side = 'below'; top = vh - ch - margin; left = midX - cw / 2;
         }
         left = Math.min(Math.max(margin, left), vw - cw - margin);
+        top = Math.min(Math.max(margin, top), vh - ch - margin);
       }
       card.style.left = `${left}px`;
       card.style.top = `${top}px`;
       card.style.visibility = '';
+      const cardRect = { left, top, right: left + cw, bottom: top + ch };
 
       // 閃動的紅框
       rects.forEach((r) => {
@@ -7979,44 +8102,76 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         ov.appendChild(ring);
       });
 
-      // 動態箭頭：從說明卡畫到每一個錯的格子
+      // 紅色箭頭：從說明卡出發，沿著直式區外圍（上下繞開）走，最後從外側指向目標格
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
       svg.setAttribute('class', 'fixed inset-0 pointer-events-none');
       svg.setAttribute('width', vw);
       svg.setAttribute('height', vh);
-      const cardRect = { left, top, right: left + cw, bottom: top + ch };
+      const clampX = (x) => Math.min(Math.max(6, x), vw - 6);
+      const clampY = (y) => Math.min(Math.max(6, y), vh - 6);
+      const facing = { right: 'right', left: 'left', below: 'bottom', above: 'top' }[side];
+
       rects.forEach((r, i) => {
-        const rcx = r.left + r.width / 2;
-        const rcy = r.top + r.height / 2;
-        let sx; let sy; let ex; let ey;
-        if (side === 'right') { sx = cardRect.left - 4; sy = Math.min(Math.max(cardRect.top + 30, rcy), cardRect.bottom - 30); ex = r.right + 10; ey = rcy; }
-        else if (side === 'left') { sx = cardRect.right + 4; sy = Math.min(Math.max(cardRect.top + 30, rcy), cardRect.bottom - 30); ex = r.left - 10; ey = rcy; }
-        else if (side === 'above') { sx = Math.min(Math.max(cardRect.left + 30, rcx), cardRect.right - 30); sy = cardRect.bottom + 4; ex = rcx; ey = r.top - 10; }
-        else { sx = Math.min(Math.max(cardRect.left + 30, rcx), cardRect.right - 30); sy = cardRect.top - 4; ex = rcx; ey = r.bottom + 10; }
-        const bend = (i % 2 === 0 ? 1 : -1) * Math.max(30, Math.hypot(ex - sx, ey - sy) * 0.25);
-        const mx = (sx + ex) / 2;
-        const my = (sy + ey) / 2;
-        const len0 = Math.hypot(ex - sx, ey - sy) || 1;
-        const nx = -(ey - sy) / len0;
-        const ny = (ex - sx) / len0;
-        const qx = mx + nx * bend;
-        const qy = my + ny * bend;
+        if (!obs) return;
+        const pad = 22 + i * 12;
+        const lane = {
+          left: clampX(obs.left - pad),
+          top: clampY(obs.top - pad),
+          right: clampX(obs.right + pad),
+          bottom: clampY(obs.bottom + pad)
+        };
+        const cellW = Math.max(1, r.height); // 格子接近正方形，合併後用高度當一格的寬
+        const cellH = Math.max(1, r.height);
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        // 從哪一邊進來：經過的格子最少；一樣多時，優先上下，再來是面向說明卡的那一邊
+        const options = [
+          { s: 'top', n: Math.round((r.top - obs.top) / cellH), pri: 0 },
+          { s: 'bottom', n: Math.round((obs.bottom - r.bottom) / cellH), pri: 0 },
+          { s: 'left', n: Math.round((r.left - obs.left) / cellW), pri: 1 },
+          { s: 'right', n: Math.round((obs.right - r.right) / cellW), pri: 1 }
+        ].map((o) => ({ ...o, pri: o.pri - (o.s === facing ? 0.5 : 0) }));
+        options.sort((a, b) => (a.n - b.n) || (a.pri - b.pri));
+        const entry = options[0].s;
+        let E; let P;
+        if (entry === 'top') { E = { x: cx, y: obs.top - 4 }; P = { x: cx, y: lane.top }; }
+        else if (entry === 'bottom') { E = { x: cx, y: obs.bottom + 4 }; P = { x: cx, y: lane.bottom }; }
+        else if (entry === 'left') { E = { x: obs.left - 4, y: cy }; P = { x: lane.left, y: cy }; }
+        else { E = { x: obs.right + 4, y: cy }; P = { x: lane.right, y: cy }; }
+
+        // 從說明卡出發，先走到外圍車道
+        let S; let S1;
+        const clampIn = (v, a, b) => Math.min(Math.max(v, a), b);
+        if (side === 'right' || side === 'left') {
+          const targetY = (entry === 'top') ? lane.top : (entry === 'bottom') ? lane.bottom : P.y;
+          const sy = clampIn(targetY, cardRect.top + 26, cardRect.bottom - 26);
+          S = { x: side === 'right' ? cardRect.left - 2 : cardRect.right + 2, y: sy };
+          S1 = { x: side === 'right' ? lane.right : lane.left, y: clampIn(sy, lane.top, lane.bottom) };
+        } else {
+          const targetX = (entry === 'left') ? lane.left : (entry === 'right') ? lane.right : P.x;
+          const sx = clampIn(targetX, cardRect.left + 26, cardRect.right - 26);
+          S = { x: sx, y: side === 'below' ? cardRect.top - 2 : cardRect.bottom + 2 };
+          S1 = { x: clampIn(sx, lane.left, lane.right), y: side === 'below' ? lane.bottom : lane.top };
+        }
+        const corners = travelAroundLane(lane, S1, P);
+        const pts = [S, S1, ...corners.map((c) => ({ x: c.x, y: c.y })), P, E]
+          .filter((p, idx, arr) => idx === 0 || Math.hypot(p.x - arr[idx - 1].x, p.y - arr[idx - 1].y) > 1);
+
         const path = document.createElementNS(svgNS, 'path');
-        path.setAttribute('d', `M ${sx} ${sy} Q ${qx} ${qy} ${ex} ${ey}`);
+        path.setAttribute('d', buildRoundedPath(pts));
         path.setAttribute('class', 'div-hint-arrow-path');
         svg.appendChild(path);
-        const plen = path.getTotalLength ? path.getTotalLength() : len0;
+        const plen = path.getTotalLength ? path.getTotalLength() : 300;
         path.style.strokeDasharray = `${plen}`;
         path.style.strokeDashoffset = `${plen}`;
         path.style.animationDelay = `${i * 0.25}s`;
-        const ang = Math.atan2(ey - qy, ex - qx);
-        const hs = 18;
-        const p1 = `${ex},${ey}`;
-        const p2 = `${ex - hs * Math.cos(ang - 0.45)},${ey - hs * Math.sin(ang - 0.45)}`;
-        const p3 = `${ex - hs * Math.cos(ang + 0.45)},${ey - hs * Math.sin(ang + 0.45)}`;
+
+        const prev = pts[pts.length - 2] || S;
+        const ang = Math.atan2(E.y - prev.y, E.x - prev.x);
+        const hs = 16;
         const head = document.createElementNS(svgNS, 'polygon');
-        head.setAttribute('points', `${p1} ${p2} ${p3}`);
+        head.setAttribute('points', `${E.x},${E.y} ${E.x - hs * Math.cos(ang - 0.5)},${E.y - hs * Math.sin(ang - 0.5)} ${E.x - hs * Math.cos(ang + 0.5)},${E.y - hs * Math.sin(ang + 0.5)}`);
         head.setAttribute('class', 'div-hint-arrow-head');
         head.style.animationDelay = `${0.65 + i * 0.25}s`;
         svg.appendChild(head);
@@ -8027,6 +8182,12 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
     window.showDivisionHint = function(startIndex = 0) {
       if (!pendingDivisionHintSteps.length) return;
+      // v18.0：如果「九九乘法表」或「這題是否太難」的提醒視窗還開著，等它關掉再播提示
+      const centerAlert = document.getElementById('center-alert-modal');
+      if (centerAlert && !centerAlert.classList.contains('hidden')) {
+        setTimeout(() => window.showDivisionHint(startIndex), 300);
+        return;
+      }
       divisionHintIndex = Math.min(Math.max(0, startIndex), pendingDivisionHintSteps.length - 1);
       const firstKey = (pendingDivisionHintSteps[divisionHintIndex].cells || [])[0];
       const firstEl = firstKey ? document.getElementById(`cell-${firstKey}`) : null;
@@ -8041,6 +8202,9 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
     function closeDivisionHint() {
       divisionHintOpen = false;
+      // v18.0：離開提示模式，恢復紅框與正確數字小標
+      document.body.classList.remove('div-hint-active');
+      document.querySelectorAll('.answer-cell.div-hint-target').forEach((c) => c.classList.remove('div-hint-target'));
       const ov = document.getElementById('div-hint-overlay');
       if (ov) {
         ov.classList.add('hidden');
