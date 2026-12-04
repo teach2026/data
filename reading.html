@@ -208,7 +208,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.0</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.1</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1311,6 +1311,8 @@
                         <button type="button" onclick="batchSetStudentTiers('tier1')" class="px-2 py-1 rounded-md bg-sky-100 text-sky-800 text-xs font-black hover:bg-sky-200 transition">全設認真卷</button>
                         <button type="button" onclick="batchSetStudentTiers('tier2')" class="px-2 py-1 rounded-md bg-violet-100 text-violet-800 text-xs font-black hover:bg-violet-200 transition">全設挑戰卷</button>
                         <button type="button" onclick="batchSetStudentTiers('tier3')" class="px-2 py-1 rounded-md bg-amber-100 text-amber-800 text-xs font-black hover:bg-amber-200 transition">全設高手卷</button>
+                        <button type="button" onclick="batchSetStudentTiers('tier5')" class="px-2 py-1 rounded-md bg-orange-100 text-orange-800 text-xs font-black hover:bg-orange-200 transition">全設進階卷</button>
+                        <button type="button" onclick="batchSetStudentTiers('tier6')" class="px-2 py-1 rounded-md bg-rose-100 text-rose-700 text-xs font-black hover:bg-rose-200 transition">全設超越卷</button>
                     </div>
                     <div class="flex items-center gap-1.5">
                         <label for="minDisplayTierSelect" class="text-xs font-black text-teal-800 flex items-center gap-1">
@@ -1322,6 +1324,8 @@
                             <option value="tier1" selected>認真卷</option>
                             <option value="tier2">挑戰卷</option>
                             <option value="tier3">高手卷</option>
+                            <option value="tier5">進階卷</option>
+                            <option value="tier6">超越卷</option>
                         </select>
                     </div>
                 </div>
@@ -1591,7 +1595,10 @@
             tier0: { id: 'tier0', rank: 0, name: '中等卷', shortName: '中等', badgeClass: 'bg-emerald-100 text-emerald-700', barColor: 'bg-emerald-500', coinPerQ: 10 },
             tier1: { id: 'tier1', rank: 1, name: '認真卷', shortName: '認真', badgeClass: 'bg-sky-100 text-sky-700', barColor: 'bg-sky-500', coinPerQ: 12 },
             tier2: { id: 'tier2', rank: 2, name: '挑戰卷', shortName: '挑戰', badgeClass: 'bg-violet-100 text-violet-700', barColor: 'bg-violet-500', coinPerQ: 14 },
-            tier3: { id: 'tier3', rank: 3, name: '高手卷', shortName: '高手', badgeClass: 'bg-amber-100 text-amber-800', barColor: 'bg-amber-500', coinPerQ: 16 }
+            tier3: { id: 'tier3', rank: 3, name: '高手卷', shortName: '高手', badgeClass: 'bg-amber-100 text-amber-800', barColor: 'bg-amber-500', coinPerQ: 16 },
+            // 進階卷、超越卷：比高手卷更難（tier4 已用於「文章」工作表，故編號為 tier5、tier6）
+            tier5: { id: 'tier5', rank: 4, name: '進階卷', shortName: '進階', badgeClass: 'bg-orange-100 text-orange-800', barColor: 'bg-orange-500', coinPerQ: 16 },
+            tier6: { id: 'tier6', rank: 5, name: '超越卷', shortName: '超越', badgeClass: 'bg-rose-100 text-rose-700', barColor: 'bg-rose-500', coinPerQ: 16 }
         };
 
         // 依題目層次（層次一～四）計算答對基礎金幣
@@ -1644,6 +1651,14 @@
         // 新手卷：該篇沒有新手卷題目時，自動改用中等卷（並以中等卷記錄）
         function resolveTierForStory(storyId, tierId) {
             if (tierId === 'tierN' && !storyHasTierQuestions(storyId, 'tierN')) return 'tier0';
+            // 進階卷／超越卷：該篇沒有這張卷的題目時，自動改用次難的卷別（並以該卷別記錄）
+            if ((tierId === 'tier5' || tierId === 'tier6') && !storyHasTierQuestions(storyId, tierId)) {
+                const downOrder = tierId === 'tier6'
+                    ? ['tier5', 'tier3', 'tier2', 'tier1', 'tier0']
+                    : ['tier3', 'tier2', 'tier1', 'tier0'];
+                const found = downOrder.find(k => storyHasTierQuestions(storyId, k));
+                return found || 'tier3';
+            }
             return tierId;
         }
 
@@ -1660,7 +1675,9 @@
                     tier0: ['tier0', 'tier1', 'tier2', 'tier3'],
                     tier1: ['tier1', 'tier0', 'tier2', 'tier3'],
                     tier2: ['tier2', 'tier1', 'tier3', 'tier0'],
-                    tier3: ['tier3', 'tier2', 'tier1', 'tier0']
+                    tier3: ['tier3', 'tier2', 'tier1', 'tier0'],
+                    tier5: ['tier5', 'tier3', 'tier2', 'tier1', 'tier0'],
+                    tier6: ['tier6', 'tier5', 'tier3', 'tier2', 'tier1', 'tier0']
                 };
                 const fallbackOrder = tierPriority[tierId] || ['tier1', 'tier0', 'tier2', 'tier3'];
                 for (const key of fallbackOrder) {
@@ -5678,6 +5695,8 @@
                             <option value="tier1" ${assigned === 'tier1' ? 'selected' : ''}>認真卷</option>
                             <option value="tier2" ${assigned === 'tier2' ? 'selected' : ''}>挑戰卷</option>
                             <option value="tier3" ${assigned === 'tier3' ? 'selected' : ''}>高手卷</option>
+                            <option value="tier5" ${assigned === 'tier5' ? 'selected' : ''}>進階卷</option>
+                            <option value="tier6" ${assigned === 'tier6' ? 'selected' : ''}>超越卷</option>
                             <option value="transferred" ${assigned === 'transferred' ? 'selected' : ''}>已轉學</option>
                         </select>
                     </div>
@@ -5799,8 +5818,10 @@
         // ==========================================
         const IMPORT_DEFAULT_EXPLANATION = '請回文章對照關鍵句確認答案。';
         const IMPORT_LEVEL_NAMES = { 1: '直接提取', 2: '直接推論', 3: '詮釋整合', 4: '比較評估' };
-        const IMPORT_SHEET_LABELS = { tier4: '文章', tierN: '新手卷', tier0: '中等卷', tier1: '認真卷', tier2: '挑戰卷', tier3: '高手卷' };
-        const IMPORT_QUESTION_TIERS = ['tierN', 'tier0', 'tier1', 'tier2', 'tier3'];
+        const IMPORT_SHEET_LABELS = { tier4: '文章', tierN: '新手卷', tier0: '中等卷', tier1: '認真卷', tier2: '挑戰卷', tier3: '高手卷', tier5: '進階卷', tier6: '超越卷' };
+        const IMPORT_QUESTION_TIERS = ['tierN', 'tier0', 'tier1', 'tier2', 'tier3', 'tier5', 'tier6'];
+        // 這些卷別的工作表可以暫時空白（沒有題目就略過，不算錯誤）
+        const IMPORT_OPTIONAL_EMPTY_TIERS = ['tier5', 'tier6'];
 
         // F 欄正確答案：1~4 或 A~D（含全形）→ 0~3
         function parseWaygroundCorrectIndex(rawAns) {
@@ -5823,6 +5844,8 @@
             if (name.includes('認真')) return 'tier1';
             if (name.includes('挑戰')) return 'tier2';
             if (name.includes('高手')) return 'tier3';
+            if (name.includes('進階')) return 'tier5';
+            if (name.includes('超越')) return 'tier6';
             return null;
         }
 
@@ -6343,7 +6366,7 @@
                     const { questions, errors } = parseQuestionSheet(entry.sheet, tierKey, entry.name);
                     rowErrors.push(...errors);
                     if (questions.length > 0) customTiers[tierKey] = questions;
-                    else if (errors.length === 0) rowErrors.push(`「${entry.name}」工作表沒有任何題目`);
+                    else if (errors.length === 0 && !IMPORT_OPTIONAL_EMPTY_TIERS.includes(tierKey)) rowErrors.push(`「${entry.name}」工作表沒有任何題目`);
                 });
                 if (rowErrors.length > 0) {
                     const shown = rowErrors.slice(0, 8).join('\n');
@@ -6606,7 +6629,7 @@
                 if (!story) return;
                 const label = formatStoryDisplayLabel(story);
                 const typeText = isLessonStoryObj(story) ? '課文' : '短文';
-                ['tierN', 'tier0', 'tier1', 'tier2', 'tier3'].forEach(tk => {
+                ['tierN', 'tier0', 'tier1', 'tier2', 'tier3', 'tier5', 'tier6'].forEach(tk => {
                     const qs = story.customTiers?.[tk] || [];
                     qs.forEach((q, idx) => {
                         const opts = Array.isArray(q.opts) ? q.opts : [];
