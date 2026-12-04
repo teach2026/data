@@ -208,7 +208,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v13.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1368,6 +1368,22 @@
                     </div>
                     <input id="settingHighlightNegation" type="checkbox" onchange="toggleHighlightNegation(this.checked)" class="w-5 h-5 accent-rose-600 shrink-0 cursor-pointer">
                 </label>
+
+                <!-- 學生作答：限制一天作答文章數量（預設不限制） -->
+                <div class="flex-1 bg-violet-50/70 rounded-2xl p-4 border border-violet-200 flex items-center justify-between gap-3">
+                    <div>
+                        <h4 class="text-sm font-black text-violet-900">限制學生一天作答文章數量</h4>
+                        <p class="text-xs text-violet-700 mt-0.5">每位學生一天最多可作答的文章篇數，達到上限後當天不能再開始新的文章（預設不限制）。</p>
+                    </div>
+                    <select id="settingDailyArticleLimit" onchange="changeDailyArticleLimit(this.value)" class="shrink-0 h-[38px] px-2.5 rounded-xl border border-violet-200 bg-white focus:border-violet-500 outline-none text-xs sm:text-sm font-bold text-slate-800 shadow-2xs transition cursor-pointer">
+                        <option value="0">不限制</option>
+                        <option value="1">1 篇</option>
+                        <option value="2">2 篇</option>
+                        <option value="3">3 篇</option>
+                        <option value="4">4 篇</option>
+                        <option value="5">5 篇</option>
+                    </select>
+                </div>
                 </div>
 
                 <!-- 右欄：場次管理（模擬／刪除紀錄／刪除文章） -->
@@ -5253,6 +5269,8 @@
             if (earlierEl) earlierEl.checked = activeConfig.showEarlierRounds === true;
             const negEl = document.getElementById('settingHighlightNegation');
             if (negEl) negEl.checked = activeConfig.highlightNegation !== false;
+            const limitEl = document.getElementById('settingDailyArticleLimit');
+            if (limitEl) limitEl.value = String(getDailyArticleLimit());
             document.getElementById('dispatchSettingsModal').classList.remove('hidden');
         }
 
@@ -9113,6 +9131,19 @@
             const hasStartedThisArticle =
                 (existingArticleSession && (existingArticleSession.answeredCount || 0) > 0) ||
                 (prevRec && prevRec.storyId === targetStoryId && (prevRec.answeredCount || 0) > 0);
+            // 每日作答篇數上限：要開始「新的」文章時才檢查（作答到一半的文章可繼續）
+            const dailyLimit = getDailyArticleLimit();
+            if (!hasStartedThisArticle && dailyLimit > 0) {
+                const doneToday = countStudentArticlesToday(checkKey, targetStoryId);
+                if (doneToday >= dailyLimit) {
+                    openAlertModal('🌙', '今天的閱讀任務完成囉！', `${formatStudentDisplay(seat, name)}，老師設定每天最多作答 ${dailyLimit} 篇文章，你今天已經作答 ${doneToday} 篇了，明天再來挑戰吧！`, () => {
+                        returnHome();
+                        dismissUnansweredChallengePrompt();
+                    });
+                    return;
+                }
+            }
+
             const priorRound = hasStartedThisArticle ? null : findPriorCompletedTestRound(checkKey, targetStoryId);
             if (priorRound) {
                 const choice = await askRetestConfirm(priorRound);
@@ -9311,6 +9342,7 @@
                 maxStreak: state.maxStreak,
                 avgTime,
                 status,
+                startedAt: (classStudentsMap[state.studentKey]?.sessionHistory || []).find(h => h && h.storyId === targetStoryId)?.startedAt || Date.now(),
                 updatedAt: Date.now(),
                 answers: state.records.map(r => ({
                     qText: r.qObj.q,
@@ -9381,6 +9413,37 @@
             activeConfig.highlightNegation = !!checked;
             await persistConfig({ highlightNegation: !!checked });
             showGlobalToast(checked ? '🔴 學生作答時會特別標註否定題' : '⚪ 已關閉否定題標註，題目將正常顯示');
+        }
+
+        // 派發設定「限制學生一天作答文章數量」：0 = 不限制，1～5 篇
+        function getDailyArticleLimit() {
+            const n = parseInt(activeConfig.dailyArticleLimit, 10);
+            return (n >= 1 && n <= 5) ? n : 0;
+        }
+
+        async function changeDailyArticleLimit(value) {
+            const n = parseInt(value, 10);
+            const limit = (n >= 1 && n <= 5) ? n : 0;
+            activeConfig.dailyArticleLimit = limit;
+            await persistConfig({ dailyArticleLimit: limit });
+            showGlobalToast(limit > 0 ? `📅 每位學生一天最多作答 ${limit} 篇文章` : '📅 已取消每日作答篇數限制');
+        }
+
+        // 計算該生今天已作答（開始作答過）的文章篇數，不含 excludeStoryId
+        function countStudentArticlesToday(studentKey, excludeStoryId) {
+            const stu = classStudentsMap[studentKey];
+            if (!stu) return 0;
+            const today = new Date().toDateString();
+            const isToday = (t) => !!t && new Date(t).toDateString() === today;
+            const ids = new Set();
+            (Array.isArray(stu.sessionHistory) ? stu.sessionHistory : []).forEach(h => {
+                if (!h || !h.storyId || h.storyId === excludeStoryId) return;
+                if ((h.answeredCount || 0) > 0 && isToday(h.startedAt || h.updatedAt)) ids.add(h.storyId);
+            });
+            if (stu.storyId && stu.storyId !== excludeStoryId && (stu.answeredCount || 0) > 0 && isToday(stu.updatedAt)) {
+                ids.add(stu.storyId);
+            }
+            return ids.size;
         }
 
         function formatQuestionText(text) {
@@ -9895,6 +9958,7 @@
         window.openDispatchSettingsModal = openDispatchSettingsModal;
         window.toggleShowEarlierRounds = toggleShowEarlierRounds;
         window.toggleHighlightNegation = toggleHighlightNegation;
+        window.changeDailyArticleLimit = changeDailyArticleLimit;
         window.closeDispatchSettingsModal = closeDispatchSettingsModal;
         window.openDeleteStoryConfirm = openDeleteStoryConfirm;
         window.openTeacherSettingsModal = openTeacherSettingsModal;
