@@ -279,7 +279,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.1</span></h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1162,103 +1162,106 @@
     </section>
   </main>
 
-  <!-- ==================== AI類題確認與剪貼簿截圖辨識彈窗 ==================== -->
+  <!-- ==================== AI類題確認與剪貼簿截圖辨識彈窗（v17.2 左右寬版） ==================== -->
   <div id="ai-similar-modal" class="hidden fixed inset-0 z-[68] bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeAiSimilarModal()">
-    <div class="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-2 border-rose-300 max-h-[92vh] overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-5xl w-full p-5 sm:p-6 shadow-2xl border-2 border-rose-300 max-h-[94vh] overflow-y-auto">
       <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
         <div class="flex items-center gap-2.5">
           <span class="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center text-xl shadow-sm">🤖</span>
           <div>
             <h3 class="text-lg sm:text-xl font-black text-slate-800">AI 截圖出類題並派題</h3>
-            <p class="text-xs font-semibold text-slate-500">從剪貼簿截圖辨識題型（支援任意單元題型），讓學生手寫作答並自動批改</p>
+            <p class="text-xs font-semibold text-slate-500">貼上題目截圖，AI 出類似題讓全班手寫作答</p>
           </div>
         </div>
         <button type="button" onclick="closeAiSimilarModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold">✕</button>
       </div>
 
-      <div id="ai-clipboard-status-box" class="rounded-2xl p-3.5 bg-amber-50 border-2 border-amber-300 text-amber-950 mb-4">
-        <div class="flex items-start gap-2.5">
-          <span id="ai-clipboard-status-icon" class="text-2xl shrink-0">📋</span>
-          <div class="text-xs sm:text-sm font-bold leading-relaxed">
-            <p id="ai-clipboard-status-title" class="font-black text-rose-700">尚未偵測到截圖剪貼區圖片</p>
-            <p id="ai-clipboard-status-desc" class="mt-0.5 text-slate-700">
-              請先使用 <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-mono text-xs">左 Shift + Win + S</span> 擷取題目畫面，再於此視窗直接按下 <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-black">Ctrl + V</span> 貼上，或點擊下方「貼上截圖」按鈕！
-            </p>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5">
+        <!-- 左側：貼上截圖、提示詞、難易度 -->
+        <div class="flex flex-col gap-3">
+          <div id="ai-paste-zone" onclick="manualReadClipboardForAi()" title="點一下讀取剪貼簿，或直接按 Ctrl+V"
+            class="relative rounded-2xl border-2 border-dashed border-rose-300 bg-rose-50/50 hover:bg-rose-50 cursor-pointer h-52 flex items-center justify-center text-center overflow-hidden transition-all">
+            <div class="px-4">
+              <div class="text-4xl mb-1.5">📋</div>
+              <p class="text-base sm:text-lg font-black text-rose-700">按 <span class="px-1.5 py-0.5 rounded-lg bg-rose-100">Ctrl + V</span> 貼上題目截圖</p>
+              <p class="text-xs font-bold text-slate-500 mt-1">先用 Shift + Win + S 截圖；也可以點這裡讀取</p>
+            </div>
+            <div id="ai-screenshot-preview-wrap" class="hidden absolute inset-0 p-2 bg-white flex items-center justify-center">
+              <img id="ai-screenshot-preview-img" src="" alt="題目截圖預覽" class="max-h-full max-w-full object-contain rounded-xl" />
+            </div>
           </div>
-        </div>
-        <div class="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" onclick="manualReadClipboardForAi()"
-            class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs sm:text-sm font-black shadow-sm transition-all flex items-center gap-1.5">
-            <span>📋</span>
-            <span>貼上剪貼簿截圖 (Ctrl+V)</span>
-          </button>
-          <button type="button" onclick="triggerAiImageFileUpload()"
-            class="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 active:scale-95 text-slate-700 border border-slate-300 text-xs font-extrabold transition-all flex items-center gap-1">
-            <span>🖼️</span>
-            <span>選擇圖片檔</span>
-          </button>
-          <input type="file" id="ai-image-file-input" accept="image/*" class="hidden" onchange="handleAiImageFileSelected(this)" />
-        </div>
-      </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onclick="triggerAiImageFileUpload()"
+              class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 active:scale-95 text-slate-700 border border-slate-300 text-xs font-extrabold transition-all flex items-center gap-1">
+              <span>🖼️</span>
+              <span>選擇圖片檔</span>
+            </button>
+            <input type="file" id="ai-image-file-input" accept="image/*" class="hidden" onchange="handleAiImageFileSelected(this)" />
+            <span id="ai-ocr-progress-badge" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[11px] font-black">尚未貼上截圖</span>
+          </div>
+          <div id="ai-clipboard-status-box" class="rounded-xl px-3 py-2 bg-amber-50 border border-amber-200 text-xs font-bold leading-relaxed flex items-start gap-1.5">
+            <span id="ai-clipboard-status-icon" class="shrink-0">📋</span>
+            <span><span id="ai-clipboard-status-title" class="font-black text-rose-700">等待貼上截圖</span> <span id="ai-clipboard-status-desc" class="text-slate-600"></span></span>
+          </div>
 
-      <div id="ai-screenshot-preview-wrap" class="hidden mb-4">
-        <div class="flex items-center justify-between mb-1.5">
-          <span class="text-xs font-extrabold text-slate-600">📸 已讀取之題目截圖：</span>
-          <span id="ai-ocr-progress-badge" class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[11px] font-black">辨識完成</span>
-        </div>
-        <div class="rounded-2xl border-2 border-slate-200 bg-slate-100 p-2 flex items-center justify-center max-h-40 overflow-hidden">
-          <img id="ai-screenshot-preview-img" src="" alt="題目截圖預覽" class="max-h-36 w-auto object-contain rounded-xl shadow-xs" />
-        </div>
-      </div>
-
-      <div class="rounded-2xl p-4 bg-rose-50/70 border-2 border-rose-200 space-y-3 mb-4">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs sm:text-sm font-black text-rose-900">✨ AI 生成之類似題目（可自由編輯任意題型）</span>
-          <button type="button" onclick="regenerateAiSimilarCandidate()"
-            class="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-100 active:scale-95 text-rose-700 border border-rose-300 text-xs font-extrabold shadow-2xs transition-all">
-            🔄 換一題類題
-          </button>
-        </div>
-
-        <p id="ai-detected-source-hint" class="text-xs font-bold text-slate-600">
-          參考原題：尚未讀取截圖（貼上截圖後 AI 會自動辨識題型並產生類似題）
-        </p>
-
-        <div class="bg-white rounded-2xl p-3.5 border border-rose-200 space-y-2.5">
           <div>
-            <label for="ai-sim-question-text" class="block text-xs font-extrabold text-slate-700 mb-1">類似題題目內容（支援應用題、加減乘除等任意題型）：</label>
-            <textarea id="ai-sim-question-text" rows="2" placeholder="例如：一盒蘋果有 24 顆，平分給 4 個小朋友，每人分到幾顆？"
-              class="w-full px-3 py-2 rounded-xl border-2 border-rose-200 focus:border-rose-500 outline-none text-sm sm:text-base font-black text-slate-800 bg-rose-50/20 leading-snug"></textarea>
+            <label for="ai-sim-hint" class="block text-xs font-extrabold text-slate-700 mb-1">提示詞（選填）：人物、場景或物品</label>
+            <input type="text" id="ai-sim-hint" placeholder="例如：主角是小美，在動物園，用氣球"
+              class="w-full px-3 py-2 rounded-xl border-2 border-rose-200 focus:border-rose-500 outline-none text-sm font-bold text-slate-800 bg-white" />
           </div>
+          <div>
+            <span class="block text-xs font-extrabold text-slate-700 mb-1">難易度：</span>
+            <div class="grid grid-cols-3 gap-2">
+              <button type="button" id="ai-diff-easier" onclick="setAiSimDifficulty('easier')" class="py-2 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 bg-white border-slate-200 text-slate-700 hover:bg-rose-50">比原題簡單</button>
+              <button type="button" id="ai-diff-same" onclick="setAiSimDifficulty('same')" class="py-2 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 bg-rose-600 border-rose-600 text-white shadow-sm">和原題相同</button>
+              <button type="button" id="ai-diff-harder" onclick="setAiSimDifficulty('harder')" class="py-2 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 bg-white border-slate-200 text-slate-700 hover:bg-rose-50">比原題難</button>
+            </div>
+          </div>
+          <button type="button" onclick="regenerateAiSimilarCandidate()"
+            class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-sm font-black shadow-sm transition-all">
+            ✨ 依提示詞與難易度重新出題
+          </button>
+        </div>
+
+        <!-- 右側：產出的類似題 -->
+        <div class="rounded-2xl p-4 bg-rose-50/70 border-2 border-rose-200 flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-sm sm:text-base font-black text-rose-900">✨ AI 類似題（可直接修改）</span>
+            <button type="button" onclick="regenerateAiSimilarCandidate()"
+              class="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-100 active:scale-95 text-rose-700 border border-rose-300 text-xs font-extrabold shadow-2xs transition-all">
+              🔄 換一題
+            </button>
+          </div>
+          <p id="ai-detected-source-hint" class="text-xs font-bold text-slate-600">參考原題：尚未讀取截圖</p>
+          <textarea id="ai-sim-question-text" rows="4" placeholder="例如：一盒蘋果有 24 顆，平分給 4 個小朋友，每人分到幾顆？"
+            class="w-full px-3 py-2.5 rounded-xl border-2 border-rose-200 focus:border-rose-500 outline-none text-base sm:text-lg font-black text-slate-800 bg-white leading-snug"></textarea>
           <div class="grid grid-cols-2 gap-2.5 font-math">
             <div>
-              <label for="ai-sim-expected-num" class="block text-xs font-extrabold text-slate-700 mb-1">標準答案數字（備援評分用）：</label>
+              <label for="ai-sim-expected-num" class="block text-xs font-extrabold text-slate-700 mb-1">標準答案數字：</label>
               <input type="text" id="ai-sim-expected-num" inputmode="numeric" placeholder="例如 6"
                 oninput="this.value = toHalfWidthDigits(this.value)"
-                class="w-full px-3 py-1.5 rounded-xl border-2 border-rose-200 focus:border-rose-500 outline-none text-center text-lg font-black text-rose-700 bg-rose-50/20" />
+                class="w-full px-3 py-1.5 rounded-xl border-2 border-rose-200 focus:border-rose-500 outline-none text-center text-lg font-black text-rose-700 bg-white" />
             </div>
             <div>
               <label for="ai-sim-unit" class="block text-xs font-extrabold text-slate-700 mb-1">答案單位（選填）：</label>
               <input type="text" id="ai-sim-unit" placeholder="例如 顆、元、公分"
-                class="w-full px-3 py-1.5 rounded-xl border-2 border-rose-200 focus:border-rose-500 outline-none text-center text-lg font-black text-slate-700 bg-rose-50/20" />
+                class="w-full px-3 py-1.5 rounded-xl border-2 border-rose-200 focus:border-rose-500 outline-none text-center text-lg font-black text-slate-700 bg-white" />
             </div>
           </div>
+          <p id="ai-sim-solution" class="hidden text-xs font-bold text-slate-600 bg-white rounded-xl px-3 py-2 border border-rose-100"></p>
+          <p id="ai-sim-pool-info" class="hidden text-xs font-bold text-indigo-700"></p>
+          <div class="grid grid-cols-2 gap-3 mt-auto pt-1">
+            <button type="button" onclick="closeAiSimilarModal()"
+              class="py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-extrabold text-sm transition-all">
+              取消
+            </button>
+            <button type="button" onclick="confirmDispatchAiSimilarQuestion()"
+              class="py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-sm sm:text-base shadow-lg shadow-rose-200 transition-all flex items-center justify-center gap-1.5">
+              <span>🚀</span>
+              <span>確認指派給全班</span>
+            </button>
+          </div>
         </div>
-        <p class="text-[11px] font-semibold text-slate-500 text-center">
-          派題後學生端將顯示此類似題並自動開啟手寫筆作答；送出時優先由 AI 辨識手寫過程批改給分，若無法使用 AI 批改則自動切換為「答 + 空格 + 單位」數字鍵盤評分。
-        </p>
-      </div>
-
-      <div class="grid grid-cols-2 gap-3">
-        <button type="button" onclick="closeAiSimilarModal()"
-          class="py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-extrabold text-sm transition-all">
-          取消
-        </button>
-        <button type="button" onclick="confirmDispatchAiSimilarQuestion()"
-          class="py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-sm sm:text-base shadow-lg shadow-rose-200 transition-all flex items-center justify-center gap-1.5">
-          <span>🚀</span>
-          <span>確認指派給全班學生</span>
-        </button>
       </div>
     </div>
   </div>
@@ -5964,19 +5967,31 @@ ${q.referenceSolution ? `參考解法：${q.referenceSolution}\n` : ''}評分規
     }
 
     // 老師端以 Gemini 辨識截圖並出類似題
-    async function generateSimilarQuestionWithGemini(imageBlob, sourceText = '', avoidText = '') {
+    // v17.2：可加入提示詞（人物／場景／物品）與難易度，並一次多出幾題「下一題」備用類題
+    const AI_SIM_DIFFICULTY_TEXT = {
+      easier: '比原題稍微簡單一點（數字較小、步驟較少）',
+      same: '和原題相同難度',
+      harder: '比原題稍微難一點（數字較大或多一個步驟，但仍是同一單元、同年級能解）'
+    };
+    const AI_EXTRA_POOL_SIZE = 6;
+
+    async function generateSimilarQuestionWithGemini(imageBlob, sourceText = '', avoidText = '', opts = {}) {
       const parts = [];
-      const prompt = `你是一位台灣國小數學老師。${imageBlob ? '請先辨識圖片中的數學題目（若有多題，取最主要的一題），' : `原題是：「${sourceText}」。`}再出一題「相同單元、相同題型與難度、相同年級程度」但數字和情境都不同的類似題，讓學生在白板上手寫作答。
-要求：
+      const hint = String(opts.hint || '').trim().slice(0, 200);
+      const diffText = AI_SIM_DIFFICULTY_TEXT[opts.difficulty] || AI_SIM_DIFFICULTY_TEXT.same;
+      const extraCount = Math.max(0, Math.min(10, Number(opts.extraCount ?? AI_EXTRA_POOL_SIZE) || 0));
+      const prompt = `你是一位台灣國小數學老師。${imageBlob ? '請先辨識圖片中的數學題目（若有多題，取最主要的一題），' : `原題是：「${sourceText}」。`}再出一題「相同單元、相同題型、相同年級程度」但數字和情境都不同的類似題，讓學生在白板上手寫作答。
+難易度：${diffText}。
+${hint ? `老師指定的情境提示（請把這些人物、場景或物品自然地寫進題目）：「${hint}」\n` : ''}要求：
 - 題目使用繁體中文，用詞適合國小學生。
 - 答案必須是唯一確定的「整數」，請你自行驗算確保答案正確。
 - 不要出必須看圖才能作答的題目；若原題需要看圖，請改寫成用文字就能完整描述的題目。
-${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}回覆欄位：
+${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}${extraCount ? `- 另外再出 ${extraCount} 題同樣規則（同單元、同難易度${hint ? '、同樣情境提示' : ''}）但彼此數字與情境都不同的類似題，放在 extraQuestions，給學生按「下一題」時練習；每題答案也都必須是整數並經過驗算。\n` : ''}回覆欄位：
 - sourceQuestion：辨識出的原題文字（看不清楚就寫你的理解）。
 - similarQuestion：新出的類似題題目全文。
 - answer：答案的數字（只填整數，不含單位）。
 - unit：答案單位（沒有就留空）。
-- solution：簡短的算式與解題步驟。`;
+- solution：簡短的算式與解題步驟。${extraCount ? '\n- extraQuestions：其他類似題的陣列，每題都有 question、answer、unit、solution。' : ''}`;
       parts.push({ text: prompt });
       if (imageBlob) {
         const b64 = await blobToBase64(imageBlob);
@@ -5993,14 +6008,45 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
         },
         required: ['similarQuestion', 'answer']
       };
-      const parsed = await callGeminiJson(parts, schema, { timeoutMs: 40000, temperature: 0.9 });
+      if (extraCount) {
+        schema.properties.extraQuestions = {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              question: { type: 'STRING' },
+              answer: { type: 'STRING' },
+              unit: { type: 'STRING' },
+              solution: { type: 'STRING' }
+            },
+            required: ['question', 'answer']
+          }
+        };
+      }
+      const parsed = await callGeminiJson(parts, schema, { timeoutMs: extraCount ? 60000 : 40000, temperature: 0.9 });
       if (!parsed || !parsed.similarQuestion) return null;
+      const mainText = String(parsed.similarQuestion || '').trim();
+      const seen = new Set([mainText]);
+      const extraQuestions = (Array.isArray(parsed.extraQuestions) ? parsed.extraQuestions : [])
+        .map((it) => ({
+          question: String((it && it.question) || '').trim(),
+          answer: toHalfWidthDigits(String((it && it.answer) || '')).replace(/[^\d]/g, ''),
+          unit: String((it && it.unit) || '').trim(),
+          solution: String((it && it.solution) || '').trim()
+        }))
+        .filter((it) => {
+          if (!it.question || !it.answer || seen.has(it.question)) return false;
+          seen.add(it.question);
+          return true;
+        })
+        .slice(0, 10);
       return {
         sourceQuestion: String(parsed.sourceQuestion || '').trim(),
-        similarQuestion: String(parsed.similarQuestion || '').trim(),
+        similarQuestion: mainText,
         answer: toHalfWidthDigits(String(parsed.answer || '')),
         unit: String(parsed.unit || '').trim(),
-        solution: String(parsed.solution || '').trim()
+        solution: String(parsed.solution || '').trim(),
+        extraQuestions
       };
     }
 
@@ -6653,6 +6699,48 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
       const seat = getStudentSeat();
       const prevQ = activeQuestion;
       if (!prevQ) return;
+
+      // v17.2：老師派的是 AI 類題時，「下一題」接著出同批 Gemini 準備好的類題，不再退回一般除法題
+      if (isGeneralAiQuestion(prevQ)) {
+        const pool = Array.isArray(prevQ.extraPool) ? prevQ.extraPool.filter((it) => it && it.question) : [];
+        if (!pool.length) {
+          showToast('🤖 這題沒有備用類題，請等老師派下一題 AI 類題喔！');
+          return;
+        }
+        const lastIdx = Number.isInteger(prevQ.extraPoolIdx) ? prevQ.extraPoolIdx : -1;
+        const nextIdx = (lastIdx + 1) % pool.length;
+        const item = pool[nextIdx];
+        extraQuestionCounter += 1;
+        const nowTs = Date.now();
+        const nextAiQ = {
+          ...prevQ,
+          id: `ai_extra_${nowTs}_${Math.random().toString(36).slice(2, 7)}`,
+          index: extraQuestionCounter,
+          questionText: item.question,
+          expectedAnswer: toHalfWidthDigits(String(item.answer || '')),
+          unit: item.unit || '',
+          referenceSolution: item.solution || '',
+          extraPool: pool,
+          extraPoolIdx: nextIdx,
+          isExtra: true,
+          isGeneralAi: true,
+          isAiSimilar: true,
+          operation: 'ai',
+          gradeTrack: 'ai_general',
+          createdAt: nowTs
+        };
+        delete nextAiQ.confirmCode;
+        delete nextAiQ.dispatchSeq;
+        delete nextAiQ.dispatchedAt;
+        delete nextAiQ.teacherOwnerId;
+        loadQuestionForStudent(nextAiQ, { autoStart: true });
+        if (lastIdx + 1 >= pool.length) {
+          showToast('🔁 備用類題都練過一輪了，從第 1 題再練一次！');
+        } else {
+          showToast(`🤖 AI 類題第 ${nextIdx + 1}／${pool.length} 題，繼續加油！`);
+        }
+        return;
+      }
 
       const op = getQuestionOperation(prevQ);
       if (isArithmeticQuestion(prevQ) || isMeasureQuestion(prevQ)) {
@@ -7468,21 +7556,69 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
       const descEl = document.getElementById('ai-clipboard-status-desc');
       if (!box || !titleEl || !descEl) return;
 
+      // v17.2：寬版視窗改用精簡的一行狀態列
+      const baseCls = 'rounded-xl px-3 py-2 text-xs font-bold leading-relaxed flex items-start gap-1.5 ';
       if (state === 'success') {
-        box.className = 'rounded-2xl p-3.5 bg-emerald-50 border-2 border-emerald-300 text-emerald-950 mb-4';
+        box.className = baseCls + 'bg-emerald-50 border border-emerald-300 text-emerald-950';
         if (iconEl) iconEl.textContent = '✅';
         titleEl.className = 'font-black text-emerald-800';
       } else if (state === 'loading') {
-        box.className = 'rounded-2xl p-3.5 bg-blue-50 border-2 border-blue-300 text-blue-950 mb-4';
+        box.className = baseCls + 'bg-blue-50 border border-blue-300 text-blue-950';
         if (iconEl) iconEl.textContent = '⏳';
         titleEl.className = 'font-black text-blue-800';
       } else {
-        box.className = 'rounded-2xl p-3.5 bg-amber-50 border-2 border-amber-300 text-amber-950 mb-4';
+        box.className = baseCls + 'bg-amber-50 border border-amber-200 text-amber-950';
         if (iconEl) iconEl.textContent = '📋';
         titleEl.className = 'font-black text-rose-700';
       }
       titleEl.textContent = titleText;
       descEl.innerHTML = descText;
+    }
+
+    // v17.2：難易度（相對於原題）與提示詞
+    let aiSimDifficulty = 'same';
+    window.setAiSimDifficulty = function(level) {
+      aiSimDifficulty = AI_SIM_DIFFICULTY_TEXT[level] ? level : 'same';
+      ['easier', 'same', 'harder'].forEach((k) => {
+        const btn = document.getElementById(`ai-diff-${k}`);
+        if (!btn) return;
+        btn.className = 'py-2 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 ' + (k === aiSimDifficulty
+          ? 'bg-rose-600 border-rose-600 text-white shadow-sm'
+          : 'bg-white border-slate-200 text-slate-700 hover:bg-rose-50');
+      });
+    };
+
+    function getAiSimGenOptions() {
+      const hintEl = document.getElementById('ai-sim-hint');
+      return { hint: hintEl ? hintEl.value.trim() : '', difficulty: aiSimDifficulty };
+    }
+
+    function escapeAiHtml(s) {
+      return String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    }
+
+    // 右側顯示參考解法與「下一題」備用類題數量（每次出題都會更新，不會留著上一題的解法）
+    function renderAiSimExtraInfo(solution, poolCount) {
+      const solEl = document.getElementById('ai-sim-solution');
+      const poolEl = document.getElementById('ai-sim-pool-info');
+      if (solEl) {
+        if (solution) {
+          solEl.innerHTML = `💡 參考解法：${escapeAiHtml(solution)}`;
+          solEl.classList.remove('hidden');
+        } else {
+          solEl.textContent = '';
+          solEl.classList.add('hidden');
+        }
+      }
+      if (poolEl) {
+        if (poolCount > 0) {
+          poolEl.textContent = `📚 另備 ${poolCount} 題同類題：學生按「下一題」會接著練習這些類題`;
+          poolEl.classList.remove('hidden');
+        } else {
+          poolEl.textContent = '';
+          poolEl.classList.add('hidden');
+        }
+      }
     }
 
     function applyAiCandidateValues(qText, expectedNum, unitStr, sourceHintText) {
@@ -7513,15 +7649,17 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
 
       // v17.1：已設定 Gemini 金鑰時，由 Gemini 讀懂截圖並出類似題（失敗時改用下方內建辨識）
       if (getGeminiApiKey()) {
-        setAiClipboardStatus('loading', 'Gemini 正在讀題並出類似題…', '約需 5～20 秒，請稍候。');
-        const gem = await generateSimilarQuestionWithGemini(imageBlob);
+        setAiClipboardStatus('loading', 'Gemini 正在讀題並出類似題…', '約需 10～30 秒，請稍候。');
+        renderAiSimExtraInfo('', 0);
+        const gem = await generateSimilarQuestionWithGemini(imageBlob, '', '', getAiSimGenOptions());
         if (currentAiScreenshotBlob !== imageBlob) return;
         if (gem) {
           aiDetectedSourceQuestion = {
             parsedOp: null,
             geminiSource: gem.sourceQuestion,
             solution: gem.solution,
-            generatedText: gem.similarQuestion
+            generatedText: gem.similarQuestion,
+            extraPool: gem.extraQuestions || []
           };
           applyAiCandidateValues(
             gem.similarQuestion,
@@ -7529,15 +7667,12 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
             gem.unit,
             gem.sourceQuestion ? `參考原題（Gemini 辨識）：${gem.sourceQuestion}` : '已由 Gemini 依截圖產生類似題'
           );
+          renderAiSimExtraInfo(gem.solution, (gem.extraQuestions || []).length);
           if (ocrBadge) {
             ocrBadge.textContent = 'Gemini 辨識完成';
             ocrBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-black';
           }
-          setAiClipboardStatus(
-            'success',
-            'Gemini 已讀懂截圖並出好類似題！',
-            `請確認下方題目內容與答案後，按下「確認指派給全班學生」即可讓學生手寫作答。${gem.solution ? `<br><span class="text-xs text-slate-500">參考解法：${gem.solution.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))}</span>` : ''}`
-          );
+          setAiClipboardStatus('success', 'Gemini 已出好類似題！', '確認右側題目與答案後，按「確認指派給全班」。');
           return;
         }
         showToast(`⚠️ Gemini 出題失敗，改用內建辨識（${lastGeminiErrorMsg || '請檢查金鑰'}）`);
@@ -7566,11 +7701,8 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
         ocrBadge.textContent = detectedOp ? `辨識成功：${detectedOp.raw}` : '已載入截圖';
         ocrBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-black';
       }
-      setAiClipboardStatus(
-        'success',
-        '已成功讀取截圖並生成類似題！',
-        '請確認下方題目內容與答案後，按下「確認指派給全班學生」即可讓學生手寫作答。'
-      );
+      renderAiSimExtraInfo('', 0);
+      setAiClipboardStatus('success', '已讀取截圖並生成類似題！', '確認右側題目與答案後，按「確認指派給全班」。');
     }
 
     async function tryReadImageFromClipboard() {
@@ -7604,8 +7736,14 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
         initialSim.similarQuestionText,
         initialSim.expectedAnswer,
         initialSim.unit,
-        '參考原題：等待貼上截圖（貼上截圖後會自動依截圖題型產生類似題）'
+        '參考原題：等待貼上截圖（貼上後自動出類似題）'
       );
+      renderAiSimExtraInfo('', 0);
+      const ocrBadge = document.getElementById('ai-ocr-progress-badge');
+      if (ocrBadge) {
+        ocrBadge.textContent = '尚未貼上截圖';
+        ocrBadge.className = 'px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[11px] font-black';
+      }
 
       if (modal) modal.classList.remove('hidden');
 
@@ -7615,8 +7753,8 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
       } else {
         setAiClipboardStatus(
           'warn',
-          '無法自動讀取截圖剪貼區，或尚未複製截圖',
-          '請先按下 <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-mono text-xs">左 Shift + Win + S</span> 擷取題目畫面，再直接按 <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-black">Ctrl + V</span> 鍵貼上，或點擊下方「貼上剪貼簿截圖」按鈕！'
+          '等待貼上截圖',
+          '請按 <span class="px-1 rounded bg-rose-100 text-rose-700 font-black">Ctrl + V</span> 貼上題目截圖。'
         );
       }
     };
@@ -7650,28 +7788,44 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
         const currentText = qTextEl ? qTextEl.value.trim() : '';
         const srcText = (aiDetectedSourceQuestion && aiDetectedSourceQuestion.geminiSource) || currentText;
         if (currentAiScreenshotBlob || srcText) {
-          showToast('🤖 Gemini 正在出另一題類似題…');
-          const gem = await generateSimilarQuestionWithGemini(currentAiScreenshotBlob, srcText, currentText);
+          if (aiSimGenerating) return;
+          aiSimGenerating = true;
+          setAiClipboardStatus('loading', 'Gemini 正在依提示詞與難易度出題…', '約需 10～30 秒，請稍候。');
+          let gem = null;
+          try {
+            gem = await generateSimilarQuestionWithGemini(currentAiScreenshotBlob, srcText, currentText, getAiSimGenOptions());
+          } finally {
+            aiSimGenerating = false;
+          }
           if (gem) {
             aiDetectedSourceQuestion = {
               ...(aiDetectedSourceQuestion || {}),
               parsedOp: aiDetectedSourceQuestion ? aiDetectedSourceQuestion.parsedOp : null,
               geminiSource: gem.sourceQuestion || srcText,
               solution: gem.solution,
-              generatedText: gem.similarQuestion
+              generatedText: gem.similarQuestion,
+              extraPool: gem.extraQuestions || []
             };
             applyAiCandidateValues(gem.similarQuestion, gem.answer, gem.unit);
-            showToast('🔄 Gemini 已重新出一題類似題！');
+            renderAiSimExtraInfo(gem.solution, (gem.extraQuestions || []).length);
+            setAiClipboardStatus('success', 'Gemini 已重新出好類似題！', '確認右側題目與答案後，按「確認指派給全班」。');
             return;
           }
-          showToast(`⚠️ Gemini 出題失敗，改用內建類題（${lastGeminiErrorMsg || '請檢查金鑰'}）`);
+          setAiClipboardStatus('warn', 'Gemini 出題失敗，已改用內建類題', escapeAiHtml(lastGeminiErrorMsg || '請檢查金鑰'));
         }
       }
       const parsedOp = aiDetectedSourceQuestion ? aiDetectedSourceQuestion.parsedOp : null;
       const sim = generateFallbackSimilarGeneralQuestion(parsedOp);
+      if (aiDetectedSourceQuestion) {
+        aiDetectedSourceQuestion.solution = '';
+        aiDetectedSourceQuestion.generatedText = '';
+        aiDetectedSourceQuestion.extraPool = [];
+      }
       applyAiCandidateValues(sim.similarQuestionText, sim.expectedAnswer, sim.unit);
+      renderAiSimExtraInfo('', 0);
       showToast('🔄 已重新生成類似題！');
     };
+    let aiSimGenerating = false;
 
     window.closeAiSimilarModal = function() {
       const modal = document.getElementById('ai-similar-modal');
@@ -7715,6 +7869,10 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
         referenceSolution: (aiDetectedSourceQuestion && aiDetectedSourceQuestion.solution && aiDetectedSourceQuestion.generatedText === questionText)
           ? aiDetectedSourceQuestion.solution
           : '',
+        // v17.2：同批 Gemini 多出的類題，學生按「下一題」時接著練習
+        extraPool: (aiDetectedSourceQuestion && Array.isArray(aiDetectedSourceQuestion.extraPool))
+          ? aiDetectedSourceQuestion.extraPool.slice(0, 10)
+          : [],
         dividend: 0,
         divisor: 0,
         quotient: 0,
