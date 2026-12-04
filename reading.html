@@ -208,7 +208,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.2</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -5965,12 +5965,23 @@
             return result;
         }
 
-        // PIRLS 層次（寫死規則）
+        // PIRLS 層次（依「新短文6」技能規範第五節的題數配置；題目須由易到難排列）
+        //  新手卷：層次一×6　　中等卷：層次一×5＋層次二×1　認真卷：層次一×3＋層次二×3
+        //  挑戰卷：層次一×1＋層次二×3＋層次三×2　高手卷：層次二×2＋層次三×2＋層次四×2
+        //  進階卷：層次二×1＋層次三×2＋層次四×3　超越卷：層次三×2＋層次四×4
+        const IMPORT_TIER_LEVEL_PLAN = {
+            tierN: [1, 1, 1, 1, 1, 1],
+            tier0: [1, 1, 1, 1, 1, 2],
+            tier1: [1, 1, 1, 2, 2, 2],
+            tier2: [1, 2, 2, 2, 3, 3],
+            tier3: [2, 2, 3, 3, 4, 4],
+            tier5: [2, 3, 3, 4, 4, 4],
+            tier6: [3, 3, 4, 4, 4, 4]
+        };
         function getImportLevelForTier(tierKey, idx) {
-            if (tierKey === 'tier0' || tierKey === 'tierN') return 1;
-            if (tierKey === 'tier1') return idx < 3 ? 1 : 2;
-            if (tierKey === 'tier2') return idx < 3 ? 2 : 3;
-            return idx < 3 ? 3 : 4;
+            const plan = IMPORT_TIER_LEVEL_PLAN[tierKey];
+            if (!plan) return idx < 3 ? 3 : 4;
+            return plan[Math.min(idx, plan.length - 1)];
         }
 
         // 題目工作表：第 1 列為標題列，第 2 列起每列一題
