@@ -266,6 +266,40 @@
       object-fit: contain;
       border-radius: 0.75rem;
     }
+    /* v17.9：直式錯誤提示動畫（箭頭指出錯誤的格子） */
+    @keyframes divHintDraw {
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes divHintFadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes divHintPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.55); transform: scale(1); }
+      50% { box-shadow: 0 0 0 10px rgba(225, 29, 72, 0); transform: scale(1.06); }
+    }
+    .div-hint-ring {
+      position: fixed;
+      border: 4px solid #e11d48;
+      border-radius: 14px;
+      pointer-events: none;
+      animation: divHintPulse 1.1s ease-in-out infinite;
+    }
+    .div-hint-arrow-path {
+      fill: none;
+      stroke: #e11d48;
+      stroke-width: 6;
+      stroke-linecap: round;
+      animation: divHintDraw 0.7s ease-out forwards;
+    }
+    .div-hint-arrow-head {
+      fill: #e11d48;
+      opacity: 0;
+      animation: divHintFadeIn 0.15s ease-out 0.65s forwards;
+    }
+    .div-hint-card {
+      animation: encouragePopIn 0.45s ease-out both;
+    }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
@@ -279,7 +313,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.6</span></h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -439,6 +473,10 @@
         <button type="button" id="btn-too-hard-switch" onclick="manualSwitchToEasierQuestion()"
           class="hidden px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-900 border-2 border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all">
           😅 這題太難，請換題
+        </button>
+        <button type="button" id="btn-div-hint-replay" onclick="showDivisionHint(0)"
+          class="hidden px-3.5 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 active:scale-95 text-rose-800 border-2 border-rose-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all">
+          💡 看錯誤提示
         </button>
         <button type="button" id="btn-reset-quiz" onclick="resetStudentQuiz()"
           class="retry-quiz-flash px-5 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white text-sm sm:text-base font-black tracking-wide shadow-md transition-all">
@@ -5430,6 +5468,7 @@
     };
 
     function loadQuestionForStudent(q, options = {}) {
+      clearDivisionHint(); // v17.9：換題時關掉錯誤提示動畫
       if (!q) {
         activeQuestion = null;
         isStudentAnsweringStarted = false;
@@ -5902,10 +5941,16 @@
         feedbackBox.classList.add('hidden');
         feedbackBox.innerHTML = '';
       }
+
+      // v17.9：除法直式答錯時，自動播放箭頭提示動畫
+      if (pendingDivisionHintSteps.length && isGraded) {
+        setTimeout(() => window.showDivisionHint(0), 250);
+      }
     };
 
     window.resetStudentQuiz = function() {
       if (!activeQuestion) return;
+      clearDivisionHint(); // v17.9
       isDoodleEraserActive = false; // v17.6：重新作答時回到手寫筆
       syncDoodleEraserUI();
       studentAnswers = createEmptyAnswers();
@@ -6904,6 +6949,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (banner) banner.classList.remove('hidden');
 
       if (score === 100) {
+        clearDivisionHint();
         currentQuestionWrongCount = 0;
         consecutiveMultErrorCount = 0;
         if (tempMultHelperActive) {
@@ -6995,6 +7041,12 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         if (errors.subError) diagLines.push('加減法計算或餘數有誤，請檢查進位與退位喔！');
         }
         if (diagLines.length === 0) diagLines.push('加油！檢查紅色框框的地方，再試一次一定會更好！');
+        // v17.9：除法直式答錯時，準備箭頭提示動畫（按「確定」後播放）
+        pendingDivisionHintSteps = buildDivisionHintSteps(activeQuestion, studentAnswers);
+        divisionHintIndex = 0;
+        if (pendingDivisionHintSteps.length) diagLines.push('按「確定」後，會用箭頭告訴你錯在哪裡、該怎麼算喔！');
+        const btnHintReplay = document.getElementById('btn-div-hint-replay');
+        if (btnHintReplay) btnHintReplay.classList.toggle('hidden', !pendingDivisionHintSteps.length);
 
         const useAiFeedback = isAiRecordNow && !!customResultMsg;
         if (msgEl) {
@@ -7149,15 +7201,37 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         return;
       }
 
+      // 除法規則1.1（v17.7）：換題後落在補救等級（超簡單／極簡單／很簡單）時，
+      // 下一題留在補救等級，每級第一次作答滿分 1 題就升一級，一路爬回「簡單」；沒滿分就留在原等級（不往下降）。
+      const REMEDIAL_RANKS = ['super_ultra_easy', 'ultra_easy', 'very_easy'];
       let baseRank = prevQ ? (prevQ.adaptiveProfile || prevQ.difficulty || 'easy') : 'easy';
       if (prevQ && !ADAPTIVE_RANKS.includes(baseRank)) baseRank = 'easy';
-      let baseIdx = Math.max(ADAPTIVE_RANKS.indexOf('easy'), ADAPTIVE_RANKS.indexOf(baseRank));
+      const isRemedialBase = REMEDIAL_RANKS.includes(baseRank);
+      let baseIdx = isRemedialBase
+        ? ADAPTIVE_RANKS.indexOf(baseRank)
+        : Math.max(ADAPTIVE_RANKS.indexOf('easy'), ADAPTIVE_RANKS.indexOf(baseRank));
 
       let targetIdx = baseIdx;
       let toastMsg = '✨ 繼續挑戰同等級新題目！';
-      if (stats.currentPerfectStreak >= 3) {
-        targetIdx = Math.min(ADAPTIVE_RANKS.length - 1, baseIdx + 1);
-        toastMsg = `🔥 連 ${stats.currentPerfectStreak} 題滿分！為你升級更具挑戰性的題目！`;
+      // 除法規則1.2（v17.8）：只計算「在目前這一級」連續第一次作答就 100 分的題數；
+      // 升一級後歸零重新計算，每一級都要再連對 3 題（補救等級 1 題）才升級；沒滿分就歸零、留在原等級。
+      const climbNeed = isRemedialBase ? 1 : 3;
+      const prevRecord = prevQ ? Object.values(allSubmissionsMap).find(
+        (r) => String(r.seat) === String(seat) && r.questionId === prevQ.id && Array.isArray(r.attempts) && r.attempts.length > 0
+      ) : null;
+      const prevFirstPerfect = !!(prevRecord && prevRecord.attempts[0].score === 100);
+      const rankRun = prevFirstPerfect ? (Number(prevQ.rankPerfectRun) || 0) + 1 : 0;
+      let nextRankRun = rankRun;
+      if (rankRun >= climbNeed && baseIdx < ADAPTIVE_RANKS.length - 1) {
+        targetIdx = baseIdx + 1;
+        nextRankRun = 0;
+        toastMsg = isRemedialBase
+          ? (ADAPTIVE_RANKS[targetIdx] === 'easy' ? '🎉 一次就答對！回到「簡單」等級囉！' : '👍 一次就答對！升一級，再挑戰看看！')
+          : `🔥 這一級連 ${rankRun} 題滿分！為你升級更具挑戰性的題目！`;
+      } else if (isRemedialBase) {
+        toastMsg = '💪 再練一題同等級的，一次答對就升級！';
+      } else if (rankRun > 0 && baseIdx < ADAPTIVE_RANKS.length - 1) {
+        toastMsg = `✨ 這一級已連 ${rankRun} 題滿分，再 ${climbNeed - rankRun} 題就升級！`;
       }
 
       const targetRank = ADAPTIVE_RANKS[targetIdx] || 'easy';
@@ -7176,6 +7250,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         prevQuestion: prevQ,
         preventDrop: true
       });
+      newQ.rankPerfectRun = nextRankRun;
 
       loadQuestionForStudent(newQ, { autoStart: true });
       showToast(toastMsg);
@@ -7647,6 +7722,340 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       teacherBoardSortBy = sortBy;
       renderExtraPracticeSection();
     };
+
+    // ==================== v17.9：除法直式錯誤提示動畫 ====================
+    // 學生答錯後，按「確定」關掉成績視窗，就用紅色箭頭指出錯的格子，並說明為什麼錯、應該怎麼判斷。
+    var pendingDivisionHintSteps = []; // var：換題函式可能在初始化時先被呼叫
+    var divisionHintIndex = 0;
+    var divisionHintOpen = false;
+
+    function isLongDivisionHintQuestion(q) {
+      if (!q || isAiModeRecord(q)) return false;
+      if (isArithmeticQuestion(q) || isMeasureQuestion(q)) return false;
+      return getQuestionOperation(q) === 'div';
+    }
+
+    function hintNum(n) {
+      return `<b class="text-rose-600 font-math">${n}</b>`;
+    }
+
+    // 減法說明（含借位）：a − b
+    function explainHintSubtraction(a, b) {
+      const r = a - b;
+      const a1 = a % 10;
+      const b1 = b % 10;
+      const a10 = Math.floor(a / 10);
+      const b10 = Math.floor(b / 10);
+      if (a >= 10 && a1 < b1) {
+        return `${hintNum(a)} − ${hintNum(b)}：個位 ${hintNum(a1)} 不夠減 ${hintNum(b1)}，要向十位借 1，變成 ${hintNum(a1 + 10)} − ${hintNum(b1)} = ${hintNum(a1 + 10 - b1)}；`
+          + `十位 ${hintNum(a10)} 被借走 1 剩 ${hintNum(a10 - 1)}，${hintNum(a10 - 1)} − ${hintNum(b10)} = ${hintNum(a10 - 1 - b10)}。所以答案是 ${hintNum(r)}。`;
+      }
+      if (a >= 10) {
+        return `${hintNum(a)} − ${hintNum(b)}：個位 ${hintNum(a1)} − ${hintNum(b1)} = ${hintNum(a1 - b1)}，十位 ${hintNum(a10)} − ${hintNum(b10)} = ${hintNum(a10 - b10)}，答案是 ${hintNum(r)}。`;
+      }
+      return `${hintNum(a)} − ${hintNum(b)} = ${hintNum(r)}。`;
+    }
+
+    // 估商說明：在「被除的部分」n 裡，學生寫的商 sq 太大或太小
+    function explainHintQuotient(n, div, sq, rightQ) {
+      if (isNaN(sq)) {
+        return { title: '商還沒寫好', body: `想一想：${hintNum(div)} 的幾倍最接近 ${hintNum(n)}，又不能超過 ${hintNum(n)}？答案是 ${hintNum(rightQ)}，因為 ${hintNum(div)} × ${hintNum(rightQ)} = ${hintNum(div * rightQ)}。` };
+      }
+      const prod = div * sq;
+      if (prod > n) {
+        return {
+          title: '商太大了！',
+          body: `${hintNum(div)} × ${hintNum(sq)} = ${hintNum(prod)}，比 ${hintNum(n)} 還大，不夠減！商要再小一點。<br>試試 ${hintNum(rightQ)}：${hintNum(div)} × ${hintNum(rightQ)} = ${hintNum(div * rightQ)}，沒有超過 ${hintNum(n)}，而且最接近。`
+        };
+      }
+      const left = n - prod;
+      if (left >= div) {
+        return {
+          title: '商太小了！',
+          body: `${hintNum(div)} × ${hintNum(sq)} = ${hintNum(prod)}，${hintNum(n)} − ${hintNum(prod)} = ${hintNum(left)}，剩下的 ${hintNum(left)} 沒有比除數 ${hintNum(div)} 小，還可以再分！<br>商要 +1 再算：${hintNum(div)} × ${hintNum(rightQ)} = ${hintNum(div * rightQ)}。`
+        };
+      }
+      return { title: '商寫錯了', body: `${hintNum(div)} 的幾倍最接近 ${hintNum(n)}、又不超過 ${hintNum(n)}？答案是 ${hintNum(rightQ)}（${hintNum(div)} × ${hintNum(rightQ)} = ${hintNum(div * rightQ)}）。` };
+    }
+
+    function buildDivisionHintSteps(q, ans) {
+      if (!isLongDivisionHintQuestion(q)) return [];
+      const correct = getCorrectAnswerMap(q);
+      const isWrong = (k) => !isCellAnswerCorrect(q, k, ans[k] || '', correct);
+      const toInt = (s) => parseInt(s, 10);
+      const div = Number(q.divisor);
+      const steps = [];
+      const remTip = `✔ 算完要確認：餘數要比除數 ${hintNum(div)} 小，否則「商」要 +1 再重算。`;
+
+      if (isTrack3b(q)) {
+        const copyKeys = ['t3_div', 't3_d100', 't3_d10', 't3_d1'].filter(isWrong);
+        if (copyKeys.length) {
+          steps.push({ cells: copyKeys, title: '先檢查題目有沒有抄對', body: `題目是 ${hintNum(q.dividend)} ÷ ${hintNum(div)}：除數 ${hintNum(div)} 寫在「)」左邊，被除數 ${hintNum(q.dividend)} 寫在右邊，一位數字一格。` });
+        }
+        const d100 = Math.floor(q.dividend / 100);
+        const d10 = Math.floor((q.dividend % 100) / 10);
+        const d1 = q.dividend % 10;
+        const q100 = Math.floor(d100 / div);
+        const r100 = d100 - q100 * div;
+        const n10 = r100 * 10 + d10;
+        const q10 = Math.floor(n10 / div);
+        const r10 = n10 - q10 * div;
+        const n1 = r10 * 10 + d1;
+        const q1 = Math.floor(n1 / div);
+        const places = [
+          { name: '百位', n: d100, rq: q100, qKey: 't3_q100', pKeys: ['t3_p100'], rKeys: ['t3_r100'], bKey: 't3_b10', nextDigit: d10, rem: r100 },
+          { name: '十位', n: n10, rq: q10, qKey: 't3_q10', pKeys: ['t3_p10_1', 't3_p10_2'], rKeys: ['t3_r10'], bKey: 't3_b1', nextDigit: d1, rem: r10 },
+          { name: '個位', n: n1, rq: q1, qKey: 't3_q1', pKeys: ['t3_p1_1', 't3_p1_2'], rKeys: ['t3_rem10', 't3_rem1'], bKey: '', nextDigit: null, rem: n1 - q1 * div }
+        ];
+        for (const pl of places) {
+          if (isWrong(pl.qKey)) {
+            if (pl.name === '百位' && pl.rq === 0) {
+              steps.push({ cells: [pl.qKey], title: '百位不夠分', body: `百位的 ${hintNum(d100)} 比除數 ${hintNum(div)} 小，不夠分，所以商的百位空著不寫，改看前兩位 ${hintNum(n10)}。` });
+            } else if (pl.rq === 0) {
+              steps.push({ cells: [pl.qKey], title: `${pl.name}不夠分，要補 0`, body: `現在要分的是 ${hintNum(pl.n)}，比除數 ${hintNum(div)} 小，不夠分，所以商的${pl.name}要寫 ${hintNum(0)} 佔位置，不能空著。` });
+            } else {
+              const ex = explainHintQuotient(pl.n, div, toInt(ans[pl.qKey]), pl.rq);
+              steps.push({ cells: [pl.qKey], title: `${pl.name}的${ex.title}`, body: `現在要分的是 ${hintNum(pl.n)}。${ex.body}`, tip: remTip });
+            }
+            break;
+          }
+          const pWrong = pl.pKeys.filter(isWrong);
+          if (pWrong.length) {
+            steps.push({ cells: pWrong, title: '乘法算錯了', body: `商 ${hintNum(pl.rq)} × 除數 ${hintNum(div)} = ${hintNum(pl.rq * div)}，要寫在 ${hintNum(pl.n)} 的正下方，個位對齊個位。想想 ${hintNum(div)} 的九九乘法！` });
+            break;
+          }
+          const rWrong = pl.rKeys.filter(isWrong);
+          if (rWrong.length) {
+            steps.push({ cells: rWrong, title: '減法算錯了', body: explainHintSubtraction(pl.n, pl.rq * div), tip: remTip });
+            break;
+          }
+          if (pl.bKey && isWrong(pl.bKey)) {
+            steps.push({ cells: [pl.bKey], title: '下一位要移下來', body: `被除數的下一位 ${hintNum(pl.nextDigit)} 要直直移下來，接在剩下的數後面，變成 ${hintNum(pl.rem * 10 + pl.nextDigit)} 再繼續除。` });
+            break;
+          }
+        }
+        const eqQWrong = ['eq_q100', 'eq_q10', 'eq_q1'].filter(isWrong);
+        const vertQOk = !['t3_q100', 't3_q10', 't3_q1'].some(isWrong);
+        const vertROk = !['t3_rem10', 't3_rem1'].some(isWrong);
+        const eqCells = [...(vertQOk ? eqQWrong : []), ...(vertROk && isWrong('eq_r') ? ['eq_r'] : [])];
+        if (eqCells.length) {
+          steps.push({ cells: eqCells, title: '橫式答案要跟直式一樣', body: `直式算出來商是 ${hintNum(q.quotient)}、餘數是 ${hintNum(q.remainder)}，橫式的答案要照抄過來。` });
+        }
+        return steps.slice(0, 3);
+      }
+
+      // 三上：2位數 ÷ 1位數
+      const D = Number(q.dividend);
+      const copyKeys = ['grid_div', 'grid_d1', 'grid_d2'].filter(isWrong);
+      if (copyKeys.length) {
+        steps.push({ cells: copyKeys, title: '先檢查題目有沒有抄對', body: `題目是 ${hintNum(D)} ÷ ${hintNum(div)}：除數 ${hintNum(div)} 寫在「)」左邊，被除數 ${hintNum(D)} 寫在右邊，十位、個位各一格。` });
+      }
+      if (isWrong('grid_q1')) {
+        steps.push({ cells: ['grid_q1'], title: '商要從個位開始寫', body: `十位的 ${hintNum(Math.floor(D / 10))} 比除數 ${hintNum(div)} 小，不夠分，所以商的十位空著，商寫在個位。` });
+      }
+      const sQ = toInt(ans.grid_q || '');
+      if (isWrong('grid_q')) {
+        const ex = explainHintQuotient(D, div, sQ, Number(q.quotient));
+        const cells = ['grid_q'];
+        if (!isNaN(sQ) && div * sQ <= D && D - div * sQ >= div && document.getElementById('cell-grid_rem')) cells.push('grid_rem');
+        steps.push({ cells, title: ex.title, body: ex.body, tip: remTip });
+      } else {
+        const sDiv = toInt(ans.grid_div || '');
+        const sP = toInt(`${ans.grid_p1 || ''}${ans.grid_p2 || ''}`);
+        const pWrong = ['grid_p1', 'grid_p2'].filter(isWrong);
+        if (pWrong.length) {
+          const useDiv = isNaN(sDiv) ? div : sDiv;
+          steps.push({ cells: pWrong, title: '乘法算錯了', body: `商 ${hintNum(sQ)} × 除數 ${hintNum(useDiv)} = ${hintNum(sQ * useDiv)}${isNaN(sP) ? '' : `，不是 ${hintNum(sP)}`}。乘出來的數要寫在被除數正下方，個位對齊個位。想想 ${hintNum(useDiv)} 的九九乘法！` });
+        } else {
+          const remWrong = ['grid_rem1', 'grid_rem'].filter(isWrong);
+          if (remWrong.length) {
+            steps.push({ cells: remWrong, title: '減法算錯了', body: explainHintSubtraction(D, div * Number(q.quotient)), tip: remTip });
+          }
+        }
+      }
+      const vertQOk = !isWrong('grid_q') && !isWrong('grid_q1');
+      const vertROk = !isWrong('grid_rem') && !isWrong('grid_rem1');
+      const eqCells = [...(vertQOk && isWrong('eq_q') ? ['eq_q'] : []), ...(vertROk && isWrong('eq_r') ? ['eq_r'] : [])];
+      if (eqCells.length) {
+        steps.push({ cells: eqCells, title: '橫式答案要跟直式一樣', body: `直式算出來商是 ${hintNum(q.quotient)}、餘數是 ${hintNum(q.remainder)}，橫式的答案要照抄過來。` });
+      }
+      return steps.slice(0, 3);
+    }
+
+    function getVisibleHintCell(key) {
+      const el = document.getElementById(`cell-${key}`);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return null;
+      return r;
+    }
+
+    function ensureDivisionHintOverlay() {
+      let ov = document.getElementById('div-hint-overlay');
+      if (ov) return ov;
+      ov = document.createElement('div');
+      ov.id = 'div-hint-overlay';
+      ov.className = 'hidden fixed inset-0 z-[44] bg-slate-900/25';
+      document.body.appendChild(ov);
+      let hintRelayoutTimer = null;
+      const relayoutHint = () => {
+        if (!divisionHintOpen) return;
+        clearTimeout(hintRelayoutTimer);
+        hintRelayoutTimer = setTimeout(renderDivisionHintStep, 150);
+      };
+      window.addEventListener('resize', relayoutHint);
+      window.addEventListener('scroll', relayoutHint, true);
+      return ov;
+    }
+
+    function renderDivisionHintStep() {
+      const ov = ensureDivisionHintOverlay();
+      const step = pendingDivisionHintSteps[divisionHintIndex];
+      if (!step) { closeDivisionHint(); return; }
+      const total = pendingDivisionHintSteps.length;
+      const isLast = divisionHintIndex >= total - 1;
+      ov.innerHTML = '';
+      ov.classList.remove('hidden');
+
+      const rects = step.cells.map(getVisibleHintCell).filter(Boolean);
+
+      // 說明卡（沿用成績視窗的圓角、配色與按鈕樣式）
+      const card = document.createElement('div');
+      card.className = 'div-hint-card fixed rounded-3xl p-4 sm:p-5 border-2 shadow-2xl bg-white/95 border-rose-300 text-slate-800 flex flex-col gap-3';
+      card.innerHTML = `
+        <div class="flex items-center gap-2 pb-2 border-b border-rose-100">
+          <span class="text-2xl">💡</span>
+          <span class="text-lg sm:text-xl font-black text-rose-700">${step.title}</span>
+          ${total > 1 ? `<span class="ml-auto text-xs font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">提示 ${divisionHintIndex + 1}／${total}</span>` : ''}
+        </div>
+        <div class="text-base sm:text-lg font-bold leading-relaxed">${step.body}</div>
+        ${step.tip ? `<div class="text-sm sm:text-base font-bold leading-relaxed rounded-xl px-3 py-2 bg-amber-50 border border-amber-200 text-amber-900">${step.tip}</div>` : ''}
+        <div class="flex items-center justify-end gap-2.5 pt-1">
+          ${isLast ? '' : `<button type="button" onclick="nextDivisionHint()" class="px-5 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-900 border-2 border-amber-300 text-sm sm:text-base font-black shadow-sm transition-all">下一個提示 ▶</button>`}
+          <button type="button" onclick="closeDivisionHint()" class="px-6 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white text-sm sm:text-base font-black tracking-wide shadow-md transition-all">我知道了</button>
+        </div>`;
+      card.style.width = `${Math.min(window.innerWidth * 0.92, 460)}px`;
+      card.style.visibility = 'hidden';
+      ov.appendChild(card);
+
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const cw = card.offsetWidth;
+      const ch = card.offsetHeight;
+      const margin = 12;
+      const gap = 96; // 箭頭的長度空間
+      let left = (vw - cw) / 2;
+      let top = vh - ch - margin;
+      let side = 'below';
+      if (rects.length) {
+        const minTop = Math.min(...rects.map((r) => r.top));
+        const maxBottom = Math.max(...rects.map((r) => r.bottom));
+        const minLeft = Math.min(...rects.map((r) => r.left));
+        const maxRight = Math.max(...rects.map((r) => r.right));
+        const cx = (minLeft + maxRight) / 2;
+        if (vw - maxRight >= cw + gap + margin) {
+          side = 'right'; left = maxRight + gap; top = Math.min(Math.max(margin, (minTop + maxBottom) / 2 - ch / 2), vh - ch - margin);
+        } else if (minLeft >= cw + gap + margin) {
+          side = 'left'; left = minLeft - gap - cw; top = Math.min(Math.max(margin, (minTop + maxBottom) / 2 - ch / 2), vh - ch - margin);
+        } else if (minTop >= ch + gap + margin) {
+          side = 'above'; top = minTop - gap - ch; left = cx - cw / 2;
+        } else {
+          side = 'below'; top = Math.min(maxBottom + gap, vh - ch - margin); left = cx - cw / 2;
+        }
+        left = Math.min(Math.max(margin, left), vw - cw - margin);
+      }
+      card.style.left = `${left}px`;
+      card.style.top = `${top}px`;
+      card.style.visibility = '';
+
+      // 閃動的紅框
+      rects.forEach((r) => {
+        const ring = document.createElement('div');
+        ring.className = 'div-hint-ring';
+        ring.style.left = `${r.left - 5}px`;
+        ring.style.top = `${r.top - 5}px`;
+        ring.style.width = `${r.width + 10}px`;
+        ring.style.height = `${r.height + 10}px`;
+        ov.appendChild(ring);
+      });
+
+      // 動態箭頭：從說明卡畫到每一個錯的格子
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('class', 'fixed inset-0 pointer-events-none');
+      svg.setAttribute('width', vw);
+      svg.setAttribute('height', vh);
+      const cardRect = { left, top, right: left + cw, bottom: top + ch };
+      rects.forEach((r, i) => {
+        const rcx = r.left + r.width / 2;
+        const rcy = r.top + r.height / 2;
+        let sx; let sy; let ex; let ey;
+        if (side === 'right') { sx = cardRect.left - 4; sy = Math.min(Math.max(cardRect.top + 30, rcy), cardRect.bottom - 30); ex = r.right + 10; ey = rcy; }
+        else if (side === 'left') { sx = cardRect.right + 4; sy = Math.min(Math.max(cardRect.top + 30, rcy), cardRect.bottom - 30); ex = r.left - 10; ey = rcy; }
+        else if (side === 'above') { sx = Math.min(Math.max(cardRect.left + 30, rcx), cardRect.right - 30); sy = cardRect.bottom + 4; ex = rcx; ey = r.top - 10; }
+        else { sx = Math.min(Math.max(cardRect.left + 30, rcx), cardRect.right - 30); sy = cardRect.top - 4; ex = rcx; ey = r.bottom + 10; }
+        const bend = (i % 2 === 0 ? 1 : -1) * Math.max(30, Math.hypot(ex - sx, ey - sy) * 0.25);
+        const mx = (sx + ex) / 2;
+        const my = (sy + ey) / 2;
+        const len0 = Math.hypot(ex - sx, ey - sy) || 1;
+        const nx = -(ey - sy) / len0;
+        const ny = (ex - sx) / len0;
+        const qx = mx + nx * bend;
+        const qy = my + ny * bend;
+        const path = document.createElementNS(svgNS, 'path');
+        path.setAttribute('d', `M ${sx} ${sy} Q ${qx} ${qy} ${ex} ${ey}`);
+        path.setAttribute('class', 'div-hint-arrow-path');
+        svg.appendChild(path);
+        const plen = path.getTotalLength ? path.getTotalLength() : len0;
+        path.style.strokeDasharray = `${plen}`;
+        path.style.strokeDashoffset = `${plen}`;
+        path.style.animationDelay = `${i * 0.25}s`;
+        const ang = Math.atan2(ey - qy, ex - qx);
+        const hs = 18;
+        const p1 = `${ex},${ey}`;
+        const p2 = `${ex - hs * Math.cos(ang - 0.45)},${ey - hs * Math.sin(ang - 0.45)}`;
+        const p3 = `${ex - hs * Math.cos(ang + 0.45)},${ey - hs * Math.sin(ang + 0.45)}`;
+        const head = document.createElementNS(svgNS, 'polygon');
+        head.setAttribute('points', `${p1} ${p2} ${p3}`);
+        head.setAttribute('class', 'div-hint-arrow-head');
+        head.style.animationDelay = `${0.65 + i * 0.25}s`;
+        svg.appendChild(head);
+      });
+      ov.insertBefore(svg, card);
+      divisionHintOpen = true;
+    }
+
+    window.showDivisionHint = function(startIndex = 0) {
+      if (!pendingDivisionHintSteps.length) return;
+      divisionHintIndex = Math.min(Math.max(0, startIndex), pendingDivisionHintSteps.length - 1);
+      const firstKey = (pendingDivisionHintSteps[divisionHintIndex].cells || [])[0];
+      const firstEl = firstKey ? document.getElementById(`cell-${firstKey}`) : null;
+      if (firstEl && firstEl.scrollIntoView) firstEl.scrollIntoView({ block: 'center' });
+      setTimeout(renderDivisionHintStep, 80);
+    };
+
+    window.nextDivisionHint = function() {
+      divisionHintIndex += 1;
+      window.showDivisionHint(divisionHintIndex);
+    };
+
+    function closeDivisionHint() {
+      divisionHintOpen = false;
+      const ov = document.getElementById('div-hint-overlay');
+      if (ov) {
+        ov.classList.add('hidden');
+        ov.innerHTML = '';
+      }
+    }
+    window.closeDivisionHint = closeDivisionHint;
+
+    function clearDivisionHint() {
+      pendingDivisionHintSteps = [];
+      divisionHintIndex = 0;
+      closeDivisionHint();
+      const btn = document.getElementById('btn-div-hint-replay');
+      if (btn) btn.classList.add('hidden');
+    }
 
     // ==================== v17.6：計算題／應用題 ====================
     // 計算題：原本的直式或數字鍵盤作答；應用題：學生手寫作答（收起數字鍵盤、懸浮送出鈕），由 AI 批改
