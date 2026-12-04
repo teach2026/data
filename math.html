@@ -279,7 +279,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.5</span></h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -362,9 +362,10 @@
   <div id="ai-floating-submit" class="hidden fixed z-[45] right-5 bottom-5 select-none touch-none flex items-center gap-1.5 p-1.5 rounded-2xl bg-white/95 border border-slate-200 shadow-xl cursor-move"
     title="按住可拖拉移動位置">
     <span class="px-1 text-slate-400 text-lg font-black leading-none" aria-hidden="true">⠿</span>
-    <button type="button" tabindex="-1" onclick="clearStudentDoodle()"
+    <!-- v17.6：橡皮擦（開啟後手指滑過的地方才會擦掉；再按一次回到手寫筆） -->
+    <button type="button" tabindex="-1" id="btn-floating-eraser" onclick="toggleDoodleEraser()" title="開啟後，手指滑過的筆跡會被擦掉；再按一次回到手寫筆"
       class="touch-manipulation h-12 px-3 rounded-xl bg-pink-50 hover:bg-pink-100 active:scale-95 text-xs sm:text-sm font-extrabold text-pink-700 border border-pink-200 shadow-sm transition-all flex items-center gap-1">
-      <span>🧹</span><span>擦掉</span>
+      <span>🧽</span><span id="floating-eraser-label">橡皮擦</span>
     </button>
     <button type="button" tabindex="-1" onclick="forceRefreshFromTeacher()" title="強制從老師端同步並接收最新派題"
       class="touch-manipulation h-12 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-700 border border-emerald-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all flex items-center gap-1">
@@ -961,18 +962,7 @@
         </span>
       </div>
       <div class="flex flex-wrap items-center gap-2 shrink-0 ml-auto">
-        <!-- 難易度下拉式選單 -->
-        <div class="relative inline-flex items-center">
-          <select id="teacher-difficulty-select" onchange="setDifficulty(this.value)" aria-label="選擇難易度"
-            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-slate-700/95 hover:bg-slate-600 text-white border border-slate-500 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
-            <option value="easy" class="bg-slate-800 text-white font-bold">簡單</option>
-            <option value="medium" class="bg-slate-800 text-white font-bold">中等</option>
-            <option value="hard" class="bg-slate-800 text-white font-bold">稍難</option>
-          </select>
-          <span class="pointer-events-none absolute right-2.5 text-slate-200 text-[10px] font-black">▼</span>
-        </div>
-
-        <!-- 題型下拉式選單（加法、減法、乘法、除法，預設除法） -->
+        <!-- 題型下拉式選單（加法、減法、乘法、除法，預設除法）；v17.6：移到難易度左側 -->
         <div class="relative inline-flex items-center">
           <select id="teacher-operation-select" onchange="setOperation(this.value)" aria-label="選擇題型"
             class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-400 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
@@ -986,6 +976,27 @@
             <option value="ai" class="bg-slate-800 text-white font-bold">AI類題</option>
           </select>
           <span class="pointer-events-none absolute right-2.5 text-indigo-100 text-[10px] font-black">▼</span>
+        </div>
+
+        <!-- 難易度下拉式選單 -->
+        <div class="relative inline-flex items-center">
+          <select id="teacher-difficulty-select" onchange="setDifficulty(this.value)" aria-label="選擇難易度"
+            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-slate-700/95 hover:bg-slate-600 text-white border border-slate-500 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            <option value="easy" class="bg-slate-800 text-white font-bold">簡單</option>
+            <option value="medium" class="bg-slate-800 text-white font-bold">中等</option>
+            <option value="hard" class="bg-slate-800 text-white font-bold">稍難</option>
+          </select>
+          <span class="pointer-events-none absolute right-2.5 text-slate-200 text-[10px] font-black">▼</span>
+        </div>
+
+        <!-- v17.6：計算題（數字鍵盤作答）／應用題（手寫作答、AI 批改） -->
+        <div class="relative inline-flex items-center">
+          <select id="teacher-style-select" onchange="setQuestionStyle(this.value)" aria-label="選擇計算題或應用題"
+            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-slate-700/95 hover:bg-slate-600 text-white border border-slate-500 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            <option value="calc" selected class="bg-slate-800 text-white font-bold">計算題</option>
+            <option value="word" class="bg-slate-800 text-white font-bold">應用題</option>
+          </select>
+          <span class="pointer-events-none absolute right-2.5 text-slate-200 text-[10px] font-black">▼</span>
         </div>
 
         <button type="button" onclick="nextClassQuestion()"
@@ -4270,6 +4281,109 @@
       } catch (e) {}
     }
 
+    // ==================== v17.6：局部橡皮擦 ====================
+    let isDoodleEraserActive = false;
+    const DOODLE_ERASER_RADIUS = 16;
+
+    function distPointToSegment(p, a, b) {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len2 = dx * dx + dy * dy;
+      let t = len2 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+    }
+
+    // 擦掉橡皮擦經過範圍內的筆跡：筆畫被擦斷的地方拆成兩段，其餘筆跡保留
+    function eraseDoodleAt(center) {
+      const r = DOODLE_ERASER_RADIUS;
+      let changed = false;
+      const next = [];
+      doodleStrokes.forEach((rawStroke) => {
+        if (!rawStroke || rawStroke.length === 0) return;
+        // 橡皮擦經過的長線段先補上中間點，只擦掉手指範圍內的部分
+        const stroke = [];
+        for (let i = 0; i < rawStroke.length; i++) {
+          const p = rawStroke[i];
+          if (i > 0) {
+            const a = rawStroke[i - 1];
+            const segLen = Math.hypot(p.x - a.x, p.y - a.y);
+            if (segLen > r / 3 && distPointToSegment(center, a, p) <= r) {
+              const n = Math.ceil(segLen / (r / 3));
+              for (let k = 1; k < n; k++) stroke.push({ x: a.x + ((p.x - a.x) * k) / n, y: a.y + ((p.y - a.y) * k) / n });
+            }
+          }
+          stroke.push(p);
+        }
+        let piece = [];
+        for (let i = 0; i < stroke.length; i++) {
+          const p = stroke[i];
+          const inside = Math.hypot(p.x - center.x, p.y - center.y) <= r;
+          const segCut = i > 0 && piece.length > 0 && distPointToSegment(center, stroke[i - 1], p) <= r;
+          if (inside) {
+            changed = true;
+            if (piece.length) next.push(piece);
+            piece = [];
+            continue;
+          }
+          if (segCut) {
+            changed = true;
+            next.push(piece);
+            piece = [];
+          }
+          piece.push(p);
+        }
+        if (piece.length) next.push(piece);
+      });
+      if (changed) doodleStrokes = next;
+      return changed;
+    }
+
+    function eraseDoodleAlong(from, to) {
+      const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / (DOODLE_ERASER_RADIUS / 2)));
+      for (let i = 0; i <= steps; i++) {
+        eraseDoodleAt({ x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps });
+      }
+      redrawStudentDoodle();
+      // 顯示橡皮擦範圍的圓圈
+      const canvas = document.getElementById('student-doodle-canvas');
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        const dpr = window.devicePixelRatio || 1;
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.strokeStyle = 'rgba(219, 39, 119, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(to.x, to.y, DOODLE_ERASER_RADIUS, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function syncDoodleEraserUI() {
+      const btn = document.getElementById('btn-floating-eraser');
+      const label = document.getElementById('floating-eraser-label');
+      if (btn) {
+        btn.className = 'touch-manipulation h-12 px-3 rounded-xl active:scale-95 text-xs sm:text-sm font-extrabold border shadow-sm transition-all flex items-center gap-1 ' + (isDoodleEraserActive
+          ? 'bg-pink-600 hover:bg-pink-700 text-white border-pink-600'
+          : 'bg-pink-50 hover:bg-pink-100 text-pink-700 border-pink-200');
+      }
+      if (label) label.textContent = isDoodleEraserActive ? '橡皮擦：開' : '橡皮擦';
+    }
+
+    window.toggleDoodleEraser = function(forceState) {
+      isDoodleEraserActive = typeof forceState === 'boolean' ? forceState : !isDoodleEraserActive;
+      if (isDoodleEraserActive && !isDoodleModeActive && getStudentSeat()) {
+        isDoodleModeActive = true;
+        syncDoodleModeUI();
+      }
+      syncDoodleEraserUI();
+      if (typeof forceState !== 'boolean') {
+        showToast(isDoodleEraserActive ? '🧽 橡皮擦已開啟：手指滑過的筆跡會被擦掉' : '🖍️ 已回到手寫筆，可以繼續寫');
+      }
+    };
+
     function ensureDoodleCanvasSize() {
       const canvas = document.getElementById('student-doodle-canvas');
       if (!canvas) return;
@@ -4330,6 +4444,12 @@
         }
         const pt = getPointerPos(e);
         lastDoodlePoint = pt;
+        // v17.6：橡皮擦模式只擦掉手指滑過的地方
+        if (isDoodleEraserActive) {
+          currentDoodleStroke = null;
+          eraseDoodleAlong(pt, pt);
+          return;
+        }
         currentDoodleStroke = [pt];
         doodleStrokes.push(currentDoodleStroke);
         drawDoodleSegment(pt, pt);
@@ -4342,6 +4462,11 @@
         }
         if (e.cancelable) e.preventDefault();
         const pt = getPointerPos(e);
+        if (isDoodleEraserActive) {
+          eraseDoodleAlong(lastDoodlePoint || pt, pt);
+          lastDoodlePoint = pt;
+          return;
+        }
         if (lastDoodlePoint) {
           drawDoodleSegment(lastDoodlePoint, pt);
         }
@@ -4365,6 +4490,10 @@
         lastDoodlePoint = null;
         currentDoodleStroke = null;
         clearBrowserSelectionSafe();
+        if (isDoodleEraserActive) {
+          redrawStudentDoodle(); // 擦完後拿掉橡皮擦的圓圈提示
+          return;
+        }
 
         if (finishedStroke && finishedStroke.length >= 1) {
           const firstPt = finishedStroke[0];
@@ -5428,6 +5557,8 @@
         dCtx.clearRect(0, 0, dCanvas.width, dCanvas.height);
       }
       isDoodleModeActive = autoStart;
+      isDoodleEraserActive = false; // v17.6：換題時回到手寫筆
+      syncDoodleEraserUI();
       isDoodleDrawing = false;
       syncDoodleModeUI();
       updateSeatVisualCaret();
@@ -5775,6 +5906,8 @@
 
     window.resetStudentQuiz = function() {
       if (!activeQuestion) return;
+      isDoodleEraserActive = false; // v17.6：重新作答時回到手寫筆
+      syncDoodleEraserUI();
       studentAnswers = createEmptyAnswers();
       aiFallbackAnswerDigits = '';
       activeCellKey = getActiveFirstCellKey();
@@ -6965,7 +7098,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           extraPoolIdx: nextIdx,
           isExtra: true,
           isGeneralAi: true,
-          isAiSimilar: true,
+          isAiSimilar: !!prevQ.isAiSimilar,
           operation: 'ai',
           gradeTrack: 'ai_general',
           createdAt: nowTs
@@ -7515,7 +7648,228 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       renderExtraPracticeSection();
     };
 
+    // ==================== v17.6：計算題／應用題 ====================
+    // 計算題：原本的直式或數字鍵盤作答；應用題：學生手寫作答（收起數字鍵盤、懸浮送出鈕），由 AI 批改
+    const QUESTION_STYLE_STORAGE = 'math_badge_question_style_v1';
+    let currentQuestionStyle = 'calc';
+    try { if (localStorage.getItem(QUESTION_STYLE_STORAGE) === 'word') currentQuestionStyle = 'word'; } catch (e) {}
+
+    window.setQuestionStyle = function(style) {
+      currentQuestionStyle = style === 'word' ? 'word' : 'calc';
+      try { localStorage.setItem(QUESTION_STYLE_STORAGE, currentQuestionStyle); } catch (e) {}
+      const sel = document.getElementById('teacher-style-select');
+      if (sel && sel.value !== currentQuestionStyle) sel.value = currentQuestionStyle;
+      showToast(currentQuestionStyle === 'word'
+        ? '已切換為「應用題」：學生用手寫作答，請按「指派題目」派出'
+        : '已切換為「計算題」：學生用數字鍵盤作答，請按「指派題目」派出');
+    };
+
+    const WORD_NAMES = ['小明', '小美', '小華', '阿傑', '小安', '小芳', '小宇', '小晴'];
+    const WORD_ITEMS = [
+      { item: '彈珠', unit: '顆' }, { item: '貼紙', unit: '張' }, { item: '鉛筆', unit: '枝' },
+      { item: '糖果', unit: '顆' }, { item: '卡片', unit: '張' }, { item: '氣球', unit: '個' }
+    ];
+    const pickOne = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+    // 依題目數字算出合理答案（除法有餘數時：「最多幾個」＝商，「最少要幾個才夠」＝商＋1）
+    function getWordAnswerOptions(op, a, b) {
+      if (op === 'add') return { main: a + b };
+      if (op === 'sub') return { main: a - b };
+      if (op === 'mul') return { main: a * b };
+      const q = Math.floor(a / b);
+      const r = a % b;
+      return { main: q, quotient: q, remainder: r, plusOne: r > 0 ? q + 1 : null };
+    }
+
+    // 內建應用題模板（沒有 Gemini 金鑰或 AI 出題失敗時使用；答案由程式計算，一定正確）
+    function buildTemplateWordProblem(op, a, b) {
+      const n1 = pickOne(WORD_NAMES);
+      const n2 = pickOne(WORD_NAMES.filter((n) => n !== n1));
+      const it = pickOne(WORD_ITEMS);
+      const ans = getWordAnswerOptions(op, a, b);
+      if (op === 'add') {
+        return { text: `${n1}有 ${a} ${it.unit}${it.item}，${n2}又送給${n1} ${b} ${it.unit}，${n1}現在一共有幾${it.unit}${it.item}？`, answer: ans.main, unit: it.unit, solution: `${a}＋${b}＝${ans.main}` };
+      }
+      if (op === 'sub') {
+        return { text: `${n1}有 ${a} ${it.unit}${it.item}，送給${n2} ${b} ${it.unit}後，${n1}還剩下幾${it.unit}${it.item}？`, answer: ans.main, unit: it.unit, solution: `${a}－${b}＝${ans.main}` };
+      }
+      if (op === 'mul') {
+        return { text: `每一盒有 ${a} ${it.unit}${it.item}，${n1}買了 ${b} 盒，一共有幾${it.unit}${it.item}？`, answer: ans.main, unit: it.unit, solution: `${a}×${b}＝${ans.main}` };
+      }
+      if (!ans.remainder) {
+        return { text: `${n1}有 ${a} ${it.unit}${it.item}，平分給 ${b} 位同學，每位同學可以分到幾${it.unit}？`, answer: ans.quotient, unit: it.unit, solution: `${a}÷${b}＝${ans.quotient}` };
+      }
+      if (Math.random() < 0.5) {
+        return { text: `${n1}有 ${a} ${it.unit}${it.item}，每 ${b} ${it.unit}裝成一袋，最多可以裝滿幾袋？`, answer: ans.quotient, unit: '袋', solution: `${a}÷${b}＝${ans.quotient}…${ans.remainder}` };
+      }
+      return { text: `三年級有 ${a} 位同學要搭車去校外教學，每輛車最多坐 ${b} 人，最少要幾輛車才坐得下？`, answer: ans.plusOne, unit: '輛', solution: `${a}÷${b}＝${ans.quotient}…${ans.remainder}，${ans.quotient}＋1＝${ans.plusOne}` };
+    }
+
+    // 有 Gemini 金鑰時：用程式產生的數字，請 Gemini 寫成情境更自然的應用題（答案經程式驗證，不符就改用模板）
+    async function generateWordProblemWithGemini(op, a, b) {
+      const sym = { add: '＋', sub: '－', mul: '×', div: '÷' }[op];
+      const ans = getWordAnswerOptions(op, a, b);
+      const allowed = op === 'div' && ans.remainder ? [ans.quotient, ans.plusOne] : [ans.main];
+      const ruleText = op === 'div' && ans.remainder
+        ? `這個除法有餘數（${a}÷${b}＝${ans.quotient}…${ans.remainder}）。請二選一：題目問「最多可以…幾個」（答案 ${ans.quotient}），或問「最少要幾個才夠」（答案 ${ans.plusOne}，解法要另外寫出 ${ans.quotient}＋1＝${ans.plusOne}）。`
+        : `答案是 ${ans.main}。`;
+      const prompt = `你是一位台灣國小數學老師。請把算式「${a} ${sym} ${b}」寫成一題生活情境的應用題，讓學生在白板上手寫作答。
+${ruleText}
+要求：
+- 題目必須用到 ${a} 和 ${b} 這兩個數字，只用這一步${op === 'div' && ans.remainder ? '除法（加上必要的＋1）' : '計算'}就能解出答案。
+- 繁體中文、用詞適合國小學生，情境自然有趣，不要出現算式符號。
+回覆欄位：question（題目全文）、answer（答案數字）、unit（答案單位）、solution（算式與步驟）。`;
+      const schema = {
+        type: 'OBJECT',
+        properties: { question: { type: 'STRING' }, answer: { type: 'STRING' }, unit: { type: 'STRING' }, solution: { type: 'STRING' } },
+        required: ['question', 'answer']
+      };
+      const parsed = await callGeminiJson([{ text: prompt }], schema, { timeoutMs: 30000, temperature: 0.9 });
+      if (!parsed || !parsed.question) return null;
+      const num = parseInt(toHalfWidthDigits(String(parsed.answer || '')).replace(/[^\d]/g, ''), 10);
+      if (!allowed.includes(num)) return null;
+      return { text: String(parsed.question).trim(), answer: num, unit: String(parsed.unit || '').trim(), solution: String(parsed.solution || '').trim() };
+    }
+
+    // 長度、面積、容量的應用題（需要 Gemini 出題）
+    async function generateMeasureWordProblemWithGemini(op, difficulty) {
+      const unitName = OPERATION_LABELS[op] || '長度';
+      const diffText = { easy: '簡單', medium: '中等', hard: '稍難' }[difficulty] || '簡單';
+      const prompt = `你是一位台灣國小數學老師。請出一題國小中年級「${unitName}」單元的生活情境應用題，難度：${diffText}，讓學生在白板上手寫作答。
+要求：繁體中文、用詞適合國小學生；答案必須是唯一確定的「整數」，請自行驗算；不要出必須看圖才能作答的題目。
+回覆欄位：question（題目全文）、answer（答案數字，只填整數）、unit（答案單位）、solution（算式與步驟）。`;
+      const schema = {
+        type: 'OBJECT',
+        properties: { question: { type: 'STRING' }, answer: { type: 'STRING' }, unit: { type: 'STRING' }, solution: { type: 'STRING' } },
+        required: ['question', 'answer']
+      };
+      const parsed = await callGeminiJson([{ text: prompt }], schema, { timeoutMs: 30000, temperature: 0.9 });
+      if (!parsed || !parsed.question) return null;
+      const ansDigits = toHalfWidthDigits(String(parsed.answer || '')).replace(/[^\d]/g, '');
+      if (!ansDigits) return null;
+      return { text: String(parsed.question).trim(), answer: ansDigits, unit: String(parsed.unit || '').trim(), solution: String(parsed.solution || '').trim() };
+    }
+
+    // 學生按「下一題」用的應用題（加減乘除：同難度的新數字＋內建模板，答案一定正確）
+    function buildWordProblemPool(op, difficulty, count = 6) {
+      const pool = [];
+      const seen = new Set();
+      for (let i = 0; i < count * 4 && pool.length < count; i++) {
+        const nq = generateQuestion(difficulty, i + 1, { operation: op, gradeTrack: '3a', isExtra: true });
+        const key = `${nq.dividend}_${nq.divisor}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const t = buildTemplateWordProblem(op, nq.dividend, nq.divisor);
+        pool.push({ question: t.text, answer: String(t.answer), unit: t.unit, solution: t.solution });
+      }
+      return pool;
+    }
+
+    let wordDispatchBusy = false;
+    async function dispatchWordProblemQuestion() {
+      if (wordDispatchBusy) {
+        showToast('⏳ 應用題正在產生中，請稍候…');
+        return;
+      }
+      const op = currentOperation;
+      const difficulty = currentDifficulty;
+      const isMeasureOp = MEASURE_OPS.includes(op);
+      const hasGemini = !!getGeminiApiKey() || isRunningInGeminiCanvas();
+      if (isMeasureOp && !hasGemini) {
+        showToast('⚠️ 長度、面積、容量的應用題需要 Gemini 金鑰出題，請先到「設定」輸入金鑰，或改用「計算題」');
+        return;
+      }
+
+      wordDispatchBusy = true;
+      let made = null;
+      try {
+        if (isMeasureOp) {
+          showToast(`🤖 Gemini 正在出${OPERATION_LABELS[op]}應用題…`);
+          made = await generateMeasureWordProblemWithGemini(op, difficulty);
+          if (!made) {
+            showToast(`⚠️ AI 出題失敗，請再按一次「指派題目」（${lastGeminiErrorMsg || '請檢查金鑰'}）`);
+            return;
+          }
+        } else {
+          const baseQ = generateQuestion(difficulty, 1, {
+            operation: op,
+            gradeTrack: '3a',
+            isExtra: false,
+            avoidDividend: classQuestion ? classQuestion.dividend : 0,
+            avoidDivisor: classQuestion ? classQuestion.divisor : 0
+          });
+          if (hasGemini) {
+            showToast('🤖 Gemini 正在把題目寫成應用題…');
+            made = await generateWordProblemWithGemini(op, baseQ.dividend, baseQ.divisor);
+          }
+          if (!made) made = buildTemplateWordProblem(op, baseQ.dividend, baseQ.divisor);
+          made.dividend = baseQ.dividend;
+          made.divisor = baseQ.divisor;
+        }
+      } finally {
+        wordDispatchBusy = false;
+      }
+
+      const nextIdx = classQuestion ? (Number(classQuestion.index) || 0) + 1 : 1;
+      const prevSeq = Math.max(classQuestion ? (Number(classQuestion.dispatchSeq) || 0) : 0, latestObservedTeacherDispatchSeq);
+      const nowTs = Date.now();
+      if (!currentTeacherOwnerToken) {
+        currentTeacherOwnerToken = `tch_${nowTs}_${Math.random().toString(36).slice(2, 8)}`;
+      }
+      const wordQ = {
+        id: `ai_word_${nowTs}_${Math.random().toString(36).slice(2, 7)}`,
+        confirmCode: generateUniqueConfirmCode('ai'),
+        operation: 'ai',
+        gradeTrack: 'ai_general',
+        isGeneralAi: true,
+        isWordProblem: true,
+        wordOp: op,
+        index: nextIdx,
+        difficulty,
+        adaptiveProfile: difficulty,
+        questionText: made.text,
+        expectedAnswer: String(made.answer),
+        unit: made.unit || '',
+        referenceSolution: made.solution || '',
+        extraPool: isMeasureOp ? [] : buildWordProblemPool(op, difficulty),
+        dividend: 0,
+        divisor: 0,
+        quotient: 0,
+        remainder: 0,
+        isExtra: false,
+        isAiSimilar: false,
+        dispatchSeq: prevSeq + 1,
+        dispatchedAt: nowTs,
+        teacherOwnerId: currentTeacherOwnerToken,
+        createdAt: nowTs
+      };
+      classQuestion = wordQ;
+      teacherSettings.teacherOwnerId = currentTeacherOwnerToken;
+      teacherSettings.teacherSessionId = tabClientId;
+      saveLocalState();
+      renderTeacherDashboard();
+      broadcastTeacherState(false, false);
+      showToast(`📢 已指派${OPERATION_LABELS[op] || ''}應用題，學生用手寫作答！`);
+
+      // 長度、面積、容量：「下一題」類題在背景請 Gemini 準備，準備好後隨心跳補給學生
+      if (isMeasureOp) {
+        const targetId = wordQ.id;
+        generateAiExtraPoolWithGemini(made.text, made.text, { difficulty: 'same' })
+          .catch(() => [])
+          .then((pool) => {
+            if (pool && pool.length && classQuestion && classQuestion.id === targetId) {
+              classQuestion.extraPool = pool.slice(0, 10);
+              saveLocalState();
+              broadcastTeacherState(false, true);
+            }
+          });
+      }
+    }
+
     window.nextClassQuestion = function() {
+      if (currentQuestionStyle === 'word') {
+        return dispatchWordProblemQuestion();
+      }
       const sameOpRecords = Object.values(allSubmissionsMap).filter((r) => !r.isExtra && getRecordCategory(r) === currentOperation);
       const maxPrevIdx = sameOpRecords.reduce((max, r) => Math.max(max, Number(r.questionIndex) || 0), 0);
       const currentSameOpIdx = (classQuestion && getQuestionOperation(classQuestion) === currentOperation) ? (Number(classQuestion.index) || 0) : 0;
@@ -7709,7 +8063,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       confirmQuestionAssignedToTeacher(q.id, incomingCode);
 
       const opSym = getQuestionOpSymbol(q);
-      const opName = isGeneralAiQuestion(q) ? 'AI類題' : (OPERATION_LABELS[getQuestionOperation(q)] || '除法');
+      const opName = q.isWordProblem ? `${OPERATION_LABELS[q.wordOp] || ''}應用題` : (isGeneralAiQuestion(q) ? 'AI類題' : (OPERATION_LABELS[getQuestionOperation(q)] || '除法'));
       const desc = isGeneralAiQuestion(q) ? (q.questionText || 'AI 類題') : `${formatQuestionExpr(q, opSym)}`;
       showToast(`📢 老師已指派${opName}第 ${q.index} 題：${desc}`);
     }
@@ -8242,7 +8596,9 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           const opSym = getQuestionOpSymbol(classQuestion);
           const aiPrefix = classQuestion.isAiSimilar ? '【AI類題】' : '';
           if (isGeneralAiQuestion(classQuestion)) {
-            labelText = `${aiPrefix}全班第 ${classQuestion.index} 題`;
+            labelText = classQuestion.isWordProblem
+              ? `${OPERATION_LABELS[classQuestion.wordOp] || ''}應用題第 ${classQuestion.index} 題（${diffLabel}）`
+              : `${aiPrefix}全班第 ${classQuestion.index} 題`;
             bodyText = classQuestion.questionText;
           } else {
             labelText = `${aiPrefix}${opName}第 ${classQuestion.index} 題（${diffLabel}）`;
@@ -11231,6 +11587,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     // ==========================================
     window.addEventListener('DOMContentLoaded', () => {
       initAiFloatingSubmit();
+      { const styleSel = document.getElementById('teacher-style-select'); if (styleSel) styleSel.value = currentQuestionStyle; }
       try {
         isTeacherSession = sessionStorage.getItem(SESSION_TEACHER_KEY) === '1';
       } catch (e) {}
