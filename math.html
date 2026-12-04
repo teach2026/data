@@ -275,11 +275,11 @@
     <div class="max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2.5 sm:gap-4">
         <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-black text-lg shadow-sm">
-            ÷
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-300 via-yellow-400 to-rose-500 text-white flex items-center justify-center text-xl shadow-sm" aria-hidden="true">
+            👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王</h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -933,14 +933,16 @@
   <main id="view-teacher" class="hidden flex-1 max-w-6xl w-full mx-auto px-4 py-5 space-y-4">
 
     <!-- 1. 當前全班題目標題列（難易度下拉式選單 + 題型下拉式選單預設除法 + 指派題目 + AI類題） -->
-    <section class="bg-gradient-to-r from-slate-800 to-slate-900 text-white rounded-2xl px-5 py-3.5 shadow-md flex flex-wrap items-center justify-between gap-3">
+    <!-- v17.0：上排「目前全班題目＋題號（難易度）」靠左、選單與指派按鈕靠右；下排顯示題目內容靠左 -->
+    <section class="bg-gradient-to-r from-slate-800 to-slate-900 text-white rounded-2xl px-5 py-3.5 shadow-md flex flex-col gap-3">
+     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-3">
-        <span class="px-3 py-1 rounded-xl bg-emerald-500 text-white text-xs font-black tracking-wider">目前全班題目</span>
-        <span id="teacher-question-badge" class="text-lg sm:text-2xl font-black font-math tracking-wide">
-          尚未指派題目（請選擇題型後按「指派題目」）
+        <span class="px-3.5 py-1.5 rounded-xl bg-emerald-500 text-white text-sm sm:text-base font-black tracking-wider">目前全班題目</span>
+        <span id="teacher-question-label" class="text-lg sm:text-xl font-black font-math tracking-wide">
+          尚未指派題目
         </span>
       </div>
-      <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <div class="flex flex-wrap items-center gap-2 shrink-0 ml-auto">
         <!-- 難易度下拉式選單 -->
         <div class="relative inline-flex items-center">
           <select id="teacher-difficulty-select" onchange="setDifficulty(this.value)" aria-label="選擇難易度"
@@ -973,6 +975,10 @@
           » 指派題目
         </button>
       </div>
+     </div>
+      <span id="teacher-question-badge" class="block text-left text-lg sm:text-2xl font-black font-math tracking-wide">
+        請選擇題型後按「指派題目」
+      </span>
     </section>
 
     <!-- 2. 即時統計 + 精彩瞬間 + 累計平均 -->
@@ -7244,23 +7250,38 @@
       updateBoardOpTabsUI();
 
       const badgeEl = document.getElementById('teacher-question-badge');
+      // v17.0：題號（難易度）顯示在「目前全班題目」右側，題目內容顯示在下排
+      const labelEl = document.getElementById('teacher-question-label');
       if (badgeEl) {
+        let labelText = '';
+        let bodyText = '';
         if (!classQuestion) {
-          badgeEl.textContent = '尚未指派題目（請選擇題型後按「指派題目」）';
+          labelText = '尚未指派題目';
+          bodyText = '請選擇題型後按「指派題目」';
         } else {
           const diffLabel = DIFFICULTY_LABELS[classQuestion.difficulty] || '簡單';
           const opName = OPERATION_LABELS[getQuestionOperation(classQuestion)] || '除法';
           const opSym = getQuestionOpSymbol(classQuestion);
           const aiPrefix = classQuestion.isAiSimilar ? '【AI類題】' : '';
           if (isGeneralAiQuestion(classQuestion)) {
-            badgeEl.textContent = `${aiPrefix}全班第 ${classQuestion.index} 題：${classQuestion.questionText}`;
-          } else if (isMeasureQuestion(classQuestion)) {
-            badgeEl.textContent = `${aiPrefix}${opName}第 ${classQuestion.index} 題（${diffLabel}）：${classQuestion.dividend}`;
-          } else if (isArithmeticQuestion(classQuestion)) {
-            badgeEl.textContent = `${aiPrefix}${opName}第 ${classQuestion.index} 題（${diffLabel}）：${formatQuestionExpr(classQuestion, opSym)} = (　)`;
+            labelText = `${aiPrefix}全班第 ${classQuestion.index} 題`;
+            bodyText = classQuestion.questionText;
           } else {
-            badgeEl.textContent = `${aiPrefix}${opName}第 ${classQuestion.index} 題（${diffLabel}）：${classQuestion.dividend} ÷ ${classQuestion.divisor} = (　)⋯(　)`;
+            labelText = `${aiPrefix}${opName}第 ${classQuestion.index} 題（${diffLabel}）`;
+            if (isMeasureQuestion(classQuestion)) {
+              bodyText = `${classQuestion.dividend}`;
+            } else if (isArithmeticQuestion(classQuestion)) {
+              bodyText = `${formatQuestionExpr(classQuestion, opSym)} = (　)`;
+            } else {
+              bodyText = `${classQuestion.dividend} ÷ ${classQuestion.divisor} = (　)⋯(　)`;
+            }
           }
+        }
+        if (labelEl) {
+          labelEl.textContent = labelText;
+          badgeEl.textContent = bodyText;
+        } else {
+          badgeEl.textContent = bodyText ? `${labelText}：${bodyText}` : labelText;
         }
       }
 
@@ -8921,7 +8942,7 @@
       if (!el) return;
       if (cloudSyncEnabled || mqttConnected) {
         el.className = 'text-xs font-semibold text-emerald-600 flex items-center gap-1.5';
-        el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>跨裝置即時連線中`;
+        el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>雲端即時連線`;
       } else {
         el.className = 'text-xs font-semibold text-amber-600 flex items-center gap-1.5';
         el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>同機同步中（正在連線雲端...）`;
