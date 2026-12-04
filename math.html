@@ -279,7 +279,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.3</span></h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v17.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -357,6 +357,24 @@
 
   <!-- ==================== 學生端全畫面綠筆手寫計算塗鴉層 ==================== -->
   <canvas id="student-doodle-canvas" class="hidden fixed inset-0 z-20 pointer-events-none touch-none"></canvas>
+
+  <!-- v17.4：AI 應用題手寫時隱藏數字鍵盤，改用右下角懸浮送出鈕（按住可拖拉移動位置） -->
+  <div id="ai-floating-submit" class="hidden fixed z-[45] right-5 bottom-5 select-none touch-none flex items-center gap-1.5 p-1.5 rounded-2xl bg-white/95 border border-slate-200 shadow-xl cursor-move"
+    title="按住可拖拉移動位置">
+    <span class="px-1 text-slate-400 text-lg font-black leading-none" aria-hidden="true">⠿</span>
+    <button type="button" tabindex="-1" onclick="clearStudentDoodle()"
+      class="touch-manipulation h-12 px-3 rounded-xl bg-pink-50 hover:bg-pink-100 active:scale-95 text-xs sm:text-sm font-extrabold text-pink-700 border border-pink-200 shadow-sm transition-all flex items-center gap-1">
+      <span>🧹</span><span>擦掉</span>
+    </button>
+    <button type="button" tabindex="-1" onclick="forceRefreshFromTeacher()" title="強制從老師端同步並接收最新派題"
+      class="touch-manipulation h-12 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-700 border border-emerald-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all flex items-center gap-1">
+      <span>🔄</span><span>同步</span>
+    </button>
+    <button type="button" tabindex="-1" id="btn-floating-submit" onclick="submitQuiz()"
+      class="touch-manipulation h-12 px-5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white text-base font-black shadow-lg shadow-blue-200 transition-all flex items-center justify-center gap-2 whitespace-nowrap">
+      <span>✅ 確定送出</span>
+    </button>
+  </div>
 
   <!-- ==================== 學生作答端 ==================== -->
   <main id="view-student" class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-3 sm:py-4 flex flex-col gap-3">
@@ -4280,6 +4298,7 @@
         if (!target || !target.closest) return false;
         return !!(
           target.closest('#student-keypad-card') ||
+          target.closest('#ai-floating-submit') ||
           target.closest('#mult-helper-panel') ||
           target.closest('#result-banner') ||
           target.closest('#student-inline-result-bar') ||
@@ -5081,6 +5100,7 @@
       syncDoodleModeUI();
       syncAiFallbackAnswerBoxUI();
       if (reasonMsg) showToast(reasonMsg);
+      syncAiWideHandwritingLayout();
     }
 
     function renderMeasureFigureSvg(fig) {
@@ -5419,6 +5439,108 @@
         showStudentStandbyBar();
       }
       broadcastStudentActiveQuestion();
+      syncAiWideHandwritingLayout();
+    }
+
+    // v17.4：AI 應用題手寫作答時，關閉右側數字鍵盤，題目與手寫區延伸到整個寬度；改用右下角懸浮「確定送出」鈕
+    function isAiWideHandwritingLayout() {
+      return currentMode === 'student' && !!activeQuestion && isGeneralAiQuestion(activeQuestion) &&
+        !aiFallbackModeActive && !!getStudentSeat();
+    }
+
+    function syncAiWideHandwritingLayout() {
+      const wide = isAiWideHandwritingLayout();
+      const keypadCard = document.getElementById('student-keypad-card');
+      const boardEl = document.getElementById('ai-handwriting-board');
+      const floatEl = document.getElementById('ai-floating-submit');
+      if (keypadCard) keypadCard.classList.toggle('hidden', wide);
+      if (boardEl) boardEl.style.minHeight = wide ? 'max(460px, calc(100vh - 300px))' : '';
+      if (floatEl) {
+        const showFloat = wide && isStudentAnsweringStarted && !isGraded;
+        floatEl.classList.toggle('hidden', !showFloat);
+        if (showFloat) clampAiFloatingSubmitPosition();
+      }
+      // 懸浮鈕的文字與停用狀態跟原本的送出鈕一致（例如「AI 正在批改…」）
+      const mainBtn = document.getElementById('btn-submit');
+      const floatBtn = document.getElementById('btn-floating-submit');
+      if (mainBtn && floatBtn) {
+        floatBtn.disabled = !!mainBtn.disabled;
+        const busy = !!mainBtn.disabled;
+        const wantHtml = busy ? mainBtn.innerHTML : '<span>✅ 確定送出</span>';
+        if (floatBtn.innerHTML !== wantHtml) floatBtn.innerHTML = wantHtml;
+        floatBtn.classList.toggle('opacity-80', busy);
+      }
+    }
+
+    const AI_FLOAT_POS_STORAGE = 'math_badge_ai_float_submit_pos_v1';
+    function clampAiFloatingSubmitPosition() {
+      const el = document.getElementById('ai-floating-submit');
+      if (!el || !el.style.left) return;
+      const maxX = Math.max(0, window.innerWidth - el.offsetWidth - 4);
+      const maxY = Math.max(0, window.innerHeight - el.offsetHeight - 4);
+      el.style.left = `${Math.min(maxX, Math.max(4, parseFloat(el.style.left) || 0))}px`;
+      el.style.top = `${Math.min(maxY, Math.max(4, parseFloat(el.style.top) || 0))}px`;
+    }
+
+    function initAiFloatingSubmit() {
+      const el = document.getElementById('ai-floating-submit');
+      if (!el || el.dataset.ready) return;
+      el.dataset.ready = '1';
+      try {
+        const saved = JSON.parse(localStorage.getItem(AI_FLOAT_POS_STORAGE) || 'null');
+        if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+          el.style.left = `${saved.x}px`;
+          el.style.top = `${saved.y}px`;
+          el.style.right = 'auto';
+          el.style.bottom = 'auto';
+        }
+      } catch (e) {}
+
+      // 按住拖拉：移動超過 6 像素才算拖拉，拖拉後放開不會誤按到按鈕
+      let drag = null;
+      let suppressClick = false;
+      el.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const r = el.getBoundingClientRect();
+        drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false };
+      });
+      // 移動與放開改在整個視窗監聽：手指或滑鼠移出按鈕範圍（落在手寫層上）時仍能跟著拖拉
+      window.addEventListener('pointermove', (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const dx = e.clientX - drag.sx;
+        const dy = e.clientY - drag.sy;
+        if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+        drag.moved = true;
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        el.style.right = 'auto';
+        el.style.bottom = 'auto';
+        el.style.left = `${drag.ox + dx}px`;
+        el.style.top = `${drag.oy + dy}px`;
+        clampAiFloatingSubmitPosition();
+      }, true);
+      const endDrag = (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        if (drag.moved) {
+          suppressClick = true;
+          setTimeout(() => { suppressClick = false; }, 300);
+          try {
+            localStorage.setItem(AI_FLOAT_POS_STORAGE, JSON.stringify({ x: parseFloat(el.style.left) || 0, y: parseFloat(el.style.top) || 0 }));
+          } catch (err) {}
+        }
+        drag = null;
+      };
+      window.addEventListener('pointerup', endDrag, true);
+      window.addEventListener('pointercancel', endDrag, true);
+      el.addEventListener('click', (e) => {
+        if (suppressClick) {
+          e.stopPropagation();
+          e.preventDefault();
+        }
+      }, true);
+      window.addEventListener('resize', clampAiFloatingSubmitPosition);
+      // 狀態變化的保險：定期同步版面（成本極低）
+      setInterval(syncAiWideHandwritingLayout, 700);
     }
 
     function updateSubmitReadyVisuals() {
@@ -5922,21 +6044,49 @@
       const prompt = `你是一位親切又嚴謹的台灣國小數學老師，請批改學生寫在白板上的手寫作答。圖片最上方一行印著題目，下方是學生的手寫內容。
 題目：${questionText}
 標準答案：${q.expectedAnswer || '（未提供，請自行計算）'} ${q.unit || ''}
-${q.referenceSolution ? `參考解法：${q.referenceSolution}\n` : ''}評分規則（0～100 整數）：
+${q.referenceSolution ? `參考解法：${q.referenceSolution}\n` : ''}
+第一步：先判斷這題是不是「除法應用題」（主要靠除法解題，例如平分、每份幾個、可以分成幾份、最少要幾個才夠、最多可以裝滿幾個）。結果填在 isDivisionProblem。
+
+【若是除法應用題】依下列三部分配分（總分 100），分數分別填在 formulaScore、longDivisionScore、answerScore：
+1. 算式（橫式）：滿分 30 分，填在 formulaScore。
+   - 要寫出除法橫式，例如「38×2÷6」或「76÷6＝12…4」。
+   - 判斷這題是否需要把商＋1（例如「最少要買幾張才夠」「最少要幾輛車才載得完」這類有餘數時還要多 1 個的題目），結果填在 needsPlusOne。
+   - 需要＋1 時：除法橫式 20 分，另外寫出＋1 的算式（例如「12＋1＝13」）10 分；沒寫＋1 的算式，這 10 分不給。
+   - 不需要＋1 時：除法橫式 30 分。
+   - 列式錯誤（例如用錯運算）不給分；列式對但抄錯數字酌量扣分。
+2. 直式：滿分 50 分，填在 longDivisionScore。
+   - 必須寫出除法直式（含商、乘積、相減及餘數）。沒有寫直式得 0 分。
+   - 直式格式與計算都正確 50 分；有計算錯誤（乘錯、減錯、商錯、位置對錯）依錯誤程度扣分。
+   - 若題目先需要其他計算（例如先算 38×2），那一步可寫成橫式或直式，以除法直式為主要評分。
+3. 答：滿分 20 分，填在 answerScore。
+   - 要寫「答：」並寫出最終答案的數字與單位。
+   - 數字正確 12 分（需要＋1 的題目，答案要是＋1 之後的數字才算正確）。
+   - 單位正確 8 分；沒寫單位或單位錯誤，這 8 分不給。
+   - 沒有寫「答：」這一行，0 分。
+score 填三部分加總。feedback 要具體說出缺了哪一部分（例如「少了直式」「忘了寫＋1 的算式」「答要寫單位」）。
+
+【若不是除法應用題】formulaScore、longDivisionScore、answerScore 都填 0，score 依下列規則（0～100 整數）：
 - 最終答案正確，且有合理的算式或過程：100 分。
 - 最終答案正確，但沒有寫算式或過程不完整：80～90 分。
 - 列式正確但計算錯誤導致答案錯：40～70 分（依錯誤程度）。
 - 列式錯誤或答案明顯錯誤：0～30 分。
 - 單位漏寫或寫錯：扣 5～10 分。
-- 字跡潦草但可辨識時，以學生原意判讀，不要因字跡扣分；完全空白或無法辨識給 0 分。
+
+共同原則：字跡潦草但可辨識時，以學生原意判讀，不要因字跡扣分；完全空白或無法辨識給 0 分。
 回覆欄位：
-- score：分數。
+- isDivisionProblem、needsPlusOne、formulaScore、longDivisionScore、answerScore：如上所述。
+- score：總分。
 - recognizedAnswer：你從手寫辨識出的最終答案（含單位）。
-- feedback：用繁體中文、對國小學生說話的口吻，40 字以內，先肯定優點再具體指出要改進的地方。
+- feedback：用繁體中文、對國小學生說話的口吻，50 字以內，先肯定優點再具體指出要改進的地方。
 - copyError：是否抄錯題目數字；quotientError：最終答案是否錯誤；multError：是否有乘法計算錯誤；subError：是否有加法或減法計算錯誤。`;
       const schema = {
         type: 'OBJECT',
         properties: {
+          isDivisionProblem: { type: 'BOOLEAN' },
+          needsPlusOne: { type: 'BOOLEAN' },
+          formulaScore: { type: 'INTEGER' },
+          longDivisionScore: { type: 'INTEGER' },
+          answerScore: { type: 'INTEGER' },
           score: { type: 'INTEGER' },
           recognizedAnswer: { type: 'STRING' },
           feedback: { type: 'STRING' },
@@ -5945,7 +6095,7 @@ ${q.referenceSolution ? `參考解法：${q.referenceSolution}\n` : ''}評分規
           multError: { type: 'BOOLEAN' },
           subError: { type: 'BOOLEAN' }
         },
-        required: ['score', 'feedback']
+        required: ['isDivisionProblem', 'score', 'feedback']
       };
       const parsed = await callGeminiJson(
         [{ text: prompt }, { inlineData: { mimeType: mimeType || 'image/jpeg', data: base64Img } }],
@@ -5953,8 +6103,22 @@ ${q.referenceSolution ? `參考解法：${q.referenceSolution}\n` : ''}評分規
         { timeoutMs: 25000, temperature: 0.2 }
       );
       if (!parsed || typeof parsed.score !== 'number') return null;
+      // v17.5：除法應用題由程式依「算式 30＋直式 50＋答 20」加總，確保配分比例固定
+      let finalScore = Math.round(parsed.score);
+      let breakdown = null;
+      if (parsed.isDivisionProblem && [parsed.formulaScore, parsed.longDivisionScore, parsed.answerScore].every((v) => typeof v === 'number')) {
+        const clampPart = (v, max) => Math.max(0, Math.min(max, Math.round(v)));
+        breakdown = {
+          formula: clampPart(parsed.formulaScore, 30),
+          longDivision: clampPart(parsed.longDivisionScore, 50),
+          answer: clampPart(parsed.answerScore, 20),
+          needsPlusOne: !!parsed.needsPlusOne
+        };
+        finalScore = breakdown.formula + breakdown.longDivision + breakdown.answer;
+      }
       return {
-        score: Math.max(0, Math.min(100, Math.round(parsed.score))),
+        breakdown,
+        score: Math.max(0, Math.min(100, finalScore)),
         feedback: String(parsed.feedback || '已完成 AI 手寫批改！'),
         recognizedAnswer: String(parsed.recognizedAnswer || ''),
         errors: {
@@ -5991,7 +6155,7 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
 - similarQuestion：新出的類似題題目全文。
 - answer：答案的數字（只填整數，不含單位）。
 - unit：答案單位（沒有就留空）。
-- solution：簡短的算式與解題步驟。${extraCount ? '\n- extraQuestions：其他類似題的陣列，每題都有 question、answer、unit、solution。' : ''}`;
+- solution：簡短的算式與解題步驟（除法應用題請寫出除法橫式，例如「76÷6＝12…4」；需要把商＋1 的題目，再寫出＋1 的算式，例如「12＋1＝13」）。${extraCount ? '\n- extraQuestions：其他類似題的陣列，每題都有 question、answer、unit、solution。' : ''}`;
       parts.push({ text: prompt });
       if (imageBlob) {
         const b64 = await blobToBase64(imageBlob);
@@ -6062,7 +6226,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 - 題目使用繁體中文，用詞適合國小學生；每題的數字與情境都要不同，也不要和這一題相同：「${mainQuestion}」。
 - 每題答案都必須是唯一確定的「整數」，請自行驗算確保正確。
 - 不要出必須看圖才能作答的題目。
-回覆 questions 陣列，每題有 question（題目全文）、answer（答案數字，只填整數）、unit（單位，沒有就留空）、solution（簡短算式與步驟）。`;
+回覆 questions 陣列，每題有 question（題目全文）、answer（答案數字，只填整數）、unit（單位，沒有就留空）、solution（簡短算式與步驟；除法應用題寫出除法橫式，需要把商＋1 時再寫出＋1 的算式）。`;
       const schema = {
         type: 'OBJECT',
         properties: {
@@ -6390,7 +6554,10 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
               const recognizedHtml = aiGrade.recognizedAnswer
                 ? `<span class="block text-xs text-slate-500 mt-1">（AI 看到你的答案：${escHtml(aiGrade.recognizedAnswer)}）</span>`
                 : '';
-              feedbackBox.innerHTML = `<span class="text-indigo-700 font-black">🤖 AI 手寫批改結果（${score} 分）：</span>${escHtml(aiGrade.feedback)}${recognizedHtml}`;
+              // v17.5：除法應用題顯示各部分得分（算式／直式／答）
+              lastAiGradeBreakdown = aiGrade.breakdown || null;
+              const breakdownHtml = buildAiBreakdownHtml(aiGrade.breakdown);
+              feedbackBox.innerHTML = `<span class="text-indigo-700 font-black">🤖 AI 手寫批改結果（${score} 分）：</span>${escHtml(aiGrade.feedback)}${breakdownHtml}${recognizedHtml}`;
               feedbackBox.classList.remove('hidden');
             }
           } else {
@@ -6511,12 +6678,29 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (summaryEl) summaryEl.textContent = summaryText;
     }
 
+    // v17.5：除法應用題 AI 批改的分項得分（算式 30／直式 50／答 20）
+    let lastAiGradeBreakdown = null;
+    function buildAiBreakdownHtml(bd) {
+      if (!bd) return '';
+      return `<span class="flex flex-wrap gap-1.5 mt-2 text-xs sm:text-sm font-black">
+          <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">算式${bd.needsPlusOne ? '（含＋1）' : ''} ${bd.formula}／30</span>
+          <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">直式 ${bd.longDivision}／50</span>
+          <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">答（含單位） ${bd.answer}／20</span>
+        </span>`;
+    }
+
     function finalizeGradeSubmission(seat, score, errors, customResultMsg = '') {
+      // v17.5：AI 類題的評語與分項得分要顯示在成績視窗（原本未滿分時只顯示除法直式的通用提示）
+      const isAiRecordNow = isAiModeRecord(activeQuestion);
+      const aiBreakdownHtml = isAiRecordNow ? buildAiBreakdownHtml(lastAiGradeBreakdown) : '';
+      lastAiGradeBreakdown = null;
+      const escAiText = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       const statsCategory = getCurrentStatsCategory();
       const prevStats = computeStudentStats(seat, statsCategory);
       const prevUnlockedSet = new Set(prevStats.unlockedMedals);
 
       isGraded = true;
+      syncAiWideHandwritingLayout();
       activeCellKey = null;
       isDoodleModeActive = false;
       isDoodleDrawing = false;
@@ -6598,7 +6782,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         if (iconEl) iconEl.textContent = '🎉';
         const rawPerfectMsg = customResultMsg || '太棒了！全部答對拿滿分！\n可以點「✨ 挑戰下一題」繼續練習喔！';
         if (msgEl) {
-          msgEl.innerHTML = renderFormattedResultBullets(rawPerfectMsg, isAiModeRecord(activeQuestion));
+          msgEl.innerHTML = renderFormattedResultBullets(isAiRecordNow ? escAiText(rawPerfectMsg) : rawPerfectMsg, isAiRecordNow) + aiBreakdownHtml;
         }
         updateInlineResultBar(100, '🎉', '太棒了！全部答對拿滿分！可以點「✨ 挑戰下一題」繼續練習喔！', 'emerald');
         if (btnExtra) btnExtra.classList.remove('hidden');
@@ -6679,10 +6863,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         }
         if (diagLines.length === 0) diagLines.push('加油！檢查紅色框框的地方，再試一次一定會更好！');
 
+        const useAiFeedback = isAiRecordNow && !!customResultMsg;
         if (msgEl) {
-          msgEl.innerHTML = renderFormattedResultBullets(diagLines.join('\n'), false);
+          msgEl.innerHTML = useAiFeedback
+            ? renderFormattedResultBullets(escAiText(customResultMsg), true) + aiBreakdownHtml
+            : renderFormattedResultBullets(diagLines.join('\n'), false);
         }
-        updateInlineResultBar(score, '💪', '加油！檢查紅色框框的地方，再試一次一定會更好！', 'rose');
+        updateInlineResultBar(score, '💪', useAiFeedback ? customResultMsg : '加油！檢查紅色框框的地方，再試一次一定會更好！', 'rose');
         if (btnExtra) btnExtra.classList.add('hidden');
         if (btnTooHard) btnTooHard.classList.remove('hidden');
         if (btnReset) btnReset.classList.remove('hidden');
@@ -11043,6 +11230,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     // 12. 頁面啟動初始化
     // ==========================================
     window.addEventListener('DOMContentLoaded', () => {
+      initAiFloatingSubmit();
       try {
         isTeacherSession = sessionStorage.getItem(SESSION_TEACHER_KEY) === '1';
       } catch (e) {}
