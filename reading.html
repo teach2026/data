@@ -192,6 +192,9 @@
         .animate-marquee-left:hover {
             animation-play-state: paused;
         }
+        .tier-assign-cell.is-transferred > span,
+        .tier-assign-cell.is-transferred > select { color: #94a3b8; }
+        .tier-assign-cell.is-transferred > select option { color: #334155; }
     </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -205,7 +208,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v13.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v13.9</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -5592,6 +5595,7 @@
                 } else if (seat && activeConfig.studentTiers?.[seat]) {
                     sel.value = activeConfig.studentTiers[seat];
                 }
+                applyTransferredTierStyle(sel);
             });
         }
 
@@ -5648,9 +5652,9 @@
                 const assigned = isTransferredSeat(st.seat) ? 'transferred' : (activeConfig.studentTiers?.[st.seat] || 'tier1');
                 const label = st.name ? `${st.seat} ${st.name}` : `${st.seat}號`;
                 return `
-                    <div class="flex items-center justify-center gap-1.5 bg-slate-50 px-2 py-1.5 rounded-lg border border-slate-200">
+                    <div class="tier-assign-cell ${assigned === 'transferred' ? 'is-transferred' : ''} flex items-center justify-center gap-1.5 bg-slate-50 px-2 py-1.5 rounded-lg border border-slate-200">
                         <span class="text-xs font-black text-slate-700 truncate">${label}</span>
-                        <select data-seat="${st.seat}" class="student-tier-select text-xs font-bold px-1.5 py-1 rounded-md border border-slate-300 bg-white outline-none focus:border-teal-500 shrink-0">
+                        <select data-seat="${st.seat}" onchange="applyTransferredTierStyle(this)" class="student-tier-select text-xs font-bold px-1.5 py-1 rounded-md border border-slate-300 bg-white outline-none focus:border-teal-500 shrink-0">
                             <option value="tierN" ${assigned === 'tierN' ? 'selected' : ''}>新手卷</option>
                             <option value="tier0" ${assigned === 'tier0' ? 'selected' : ''}>中等卷</option>
                             <option value="tier1" ${assigned === 'tier1' ? 'selected' : ''}>認真卷</option>
@@ -5710,8 +5714,16 @@
             document.querySelectorAll('.student-tier-select').forEach(sel => {
                 if (sel.value === 'transferred') return; // 全班批次不改動已轉學學生
                 sel.value = tierId;
+                applyTransferredTierStyle(sel);
             });
         }
+
+        // 已轉學：座號與下拉文字改為灰色（仍可操作）
+        function applyTransferredTierStyle(sel) {
+            const cell = sel && sel.closest('.tier-assign-cell');
+            if (cell) cell.classList.toggle('is-transferred', sel.value === 'transferred');
+        }
+        window.applyTransferredTierStyle = applyTransferredTierStyle;
 
         async function saveTierAssignments() {
             const updatedTiers = { ...(activeConfig.studentTiers || {}) };
@@ -5726,17 +5738,23 @@
                     updatedTiers[sel.dataset.seat] = sel.value;
                 }
             });
-            await persistConfig({ transferredSeats: Array.from(transferredSet) });
             const minSel = document.getElementById('minDisplayTierSelect');
             const minDisplayTier = minSel ? minSel.value : (activeConfig.minDisplayTier || 'tier1');
             closeTierAssignModal();
-            await persistTierSettingsDedicated(updatedTiers, minDisplayTier);
-            await persistConfig({
-                studentTiers: updatedTiers,
-                minDisplayTier,
-                tierUpdatedAt: activeConfig.tierUpdatedAt,
-                tierConfigured: true
-            });
+            showGlobalLoading('儲存卷別設定中...');
+            try {
+                await persistTierSettingsDedicated(updatedTiers, minDisplayTier);
+                // 合併成一次儲存，且不重寫所有文章（卷別設定與題庫無關）
+                await persistConfig({
+                    transferredSeats: Array.from(transferredSet),
+                    studentTiers: updatedTiers,
+                    minDisplayTier,
+                    tierUpdatedAt: activeConfig.tierUpdatedAt,
+                    tierConfigured: true
+                }, false, true);
+            } finally {
+                hideGlobalLoading();
+            }
             showGlobalToast(`🎯 已永久儲存卷別設定（公開最低顯示：${TIER_META[minDisplayTier]?.name || '認真卷'}）！`);
         }
 
