@@ -216,7 +216,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v15.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.5.3</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -4874,6 +4874,23 @@
             });
         }
 
+        // 題庫中從未派發過的文章篇數（目前派發中、曾派發過、或已有學生作答者皆視為已派發）
+        function countUndispatchedStories() {
+            const dispatched = new Set([
+                activeConfig.storyId,
+                ...(Array.isArray(activeConfig.dispatchedStoryIds) ? activeConfig.dispatchedStoryIds : [])
+            ].filter(Boolean));
+            return Object.keys(STORIES).filter(id => {
+                if (!STORIES[id] || dispatched.has(id)) return false;
+                const answered = Object.entries(classStudentsMap).some(([k, stu]) => {
+                    if (!stu || isTransferredRecord(k, stu)) return false;
+                    const rec = getStudentRecordForStory(stu, id);
+                    return rec && (rec.answeredCount || 0) > 0;
+                });
+                return !answered;
+            }).length;
+        }
+
         // 計算並更新短文名稱後方的「尚未作答學生座號」顯示
         function updateStoryUnansweredSeatsBadge(targetStoryId) {
             const badgeEl = document.getElementById('storyUnansweredSeatsBadge');
@@ -4899,12 +4916,15 @@
                         })
                         .map(st => st.seat);
                     if (neverAnsweredSeats.length === 0) {
+                        // v1.5.3：全班皆有完成紀錄時，改以灰色顯示「尚有幾篇未派發文章」
+                        const undispatchedCount = countUndispatchedStories();
+                        const text = undispatchedCount > 0 ? `尚有 ${undispatchedCount} 篇未派發文章` : '文章皆已派發';
                         setUnansweredBadgeContent(
                             badgeEl,
                             innerEl,
-                            '全班皆有已完成文章紀錄',
-                            '全班皆有已完成文章紀錄',
-                            'bg-emerald-50/90 border-emerald-200 text-emerald-700'
+                            text,
+                            `${text}（全班皆有已完成文章紀錄）`,
+                            'bg-slate-100 border-slate-200 text-slate-600'
                         );
                     } else {
                         const text = `尚未完成任何篇：${neverAnsweredSeats.join('、')}`;
