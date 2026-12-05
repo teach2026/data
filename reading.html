@@ -216,7 +216,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v15.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -8104,9 +8104,15 @@
                                 if (marks.length) typeMark = `<span class="absolute top-0 right-0.5 text-[8px] font-black leading-none flex gap-px pointer-events-none">${marks.join('')}</span>`;
                                 // 該格外框隨標示文字上色：否＝紅、誘＝紫（兩者皆有則紅外紫內）
                                 const frameShadows = [];
-                                if (qTypeFlags.negation) frameShadows.push('inset 0 0 0 1.5px #dc2626');
-                                if (qTypeFlags.lure) frameShadows.push(`inset 0 0 0 ${qTypeFlags.negation ? 3 : 1.5}px #7c3aed`);
-                                if (frameShadows.length) typeFrameStyle = ` style="box-shadow: ${frameShadows.join(', ')};"`;
+                                if (qTypeFlags.negation) frameShadows.push('inset 0 0 0 1.5px #f87171');
+                                if (qTypeFlags.lure) frameShadows.push(`inset 0 0 0 ${qTypeFlags.negation ? 3 : 1.5}px #a78bfa`);
+                                if (frameShadows.length) {
+                                    // 位於最左／最右格時，外框配合卡片圓角（rounded-xl 12px − 邊框 1px）
+                                    const edgeRadius = [];
+                                    if (idx === 0) edgeRadius.push('border-bottom-left-radius: 11px;');
+                                    if (idx === totalQCount - 1) edgeRadius.push('border-bottom-right-radius: 11px;');
+                                    typeFrameStyle = ` style="box-shadow: ${frameShadows.join(', ')};${edgeRadius.length ? ' ' + edgeRadius.join(' ') : ''}"`;
+                                }
                             }
                             if (ansItem) {
                                 if (ansItem.isCorrect) {
