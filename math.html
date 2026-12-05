@@ -498,7 +498,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -576,6 +576,8 @@
 
   <!-- ==================== 學生端全畫面綠筆手寫計算塗鴉層 ==================== -->
   <canvas id="student-doodle-canvas" class="hidden fixed inset-0 z-20 pointer-events-none touch-none"></canvas>
+  <!-- v20.7：手寫筆開啟時，右側（數字鍵盤那一欄）從上到下都是「禁止手寫區」，在這裡可以正常上下拉動畫面 -->
+  <div id="doodle-no-draw-strip" class="hidden fixed top-0 bottom-0 right-0 z-[21]" aria-hidden="true"></div>
 
   <!-- v17.4：AI 應用題手寫時隱藏數字鍵盤，改用右下角懸浮送出鈕（按住可拖拉移動位置） -->
   <div id="ai-floating-submit" class="hidden fixed z-[45] right-5 bottom-5 select-none touch-none flex items-center gap-1.5 p-1.5 rounded-2xl bg-white/95 border border-slate-200 shadow-xl cursor-move"
@@ -1200,7 +1202,7 @@
 
       <!-- 右側：平板專用觸控數字鍵盤與送出區 -->
       <!-- v20.6：右側欄＝數字鍵盤＋（作答時）縮小版的「我的平均」與勳章區 -->
-      <div id="student-right-col" class="w-full md:w-[270px] lg:w-[300px] shrink-0 self-start flex flex-col">
+      <div id="student-right-col" class="relative z-[25] w-full md:w-[270px] lg:w-[300px] shrink-0 self-start flex flex-col">
       <section id="student-keypad-card" class="relative z-[25] w-full md:w-[270px] lg:w-[300px] shrink-0 self-start bg-white rounded-2xl p-3.5 sm:p-4 shadow-md border border-slate-200 flex flex-col gap-2.5 select-none">
         <div class="flex items-center justify-between gap-2">
           <span class="text-sm sm:text-base font-extrabold text-slate-700">數字鍵盤</span>
@@ -5616,6 +5618,29 @@
       ctx.restore();
     }
 
+    // v20.7：手寫筆開啟時，右側整欄（數字鍵盤、分數、勳章，從畫面最上到最下）不能手寫，手指在這裡可以正常上下拉動
+    function syncDoodleNoDrawStrip() {
+      const strip = document.getElementById('doodle-no-draw-strip');
+      const col = document.getElementById('student-right-col');
+      if (!strip) return;
+      const on = currentMode === 'student' && isDoodleModeActive && col && col.offsetParent;
+      let left = -1;
+      if (on) {
+        const c = col.getBoundingClientRect();
+        const card = document.getElementById('student-question-card');
+        const q = card ? card.getBoundingClientRect() : null;
+        // 只有右側欄在作答區旁邊（左右並排）時才設；平板直立、欄位疊在下面時不設
+        if (c.width > 0 && (!q || c.left >= q.right - 4)) left = Math.max(0, Math.round(c.left - 6));
+      }
+      if (left < 0) {
+        strip.classList.add('hidden');
+        return;
+      }
+      strip.style.left = `${left}px`;
+      strip.classList.remove('hidden');
+    }
+    window.addEventListener('resize', () => { try { syncDoodleNoDrawStrip(); } catch (e) {} });
+
     function syncDoodleModeUI() {
       const canvas = document.getElementById('student-doodle-canvas');
       const btn = document.getElementById('btn-doodle-mode');
@@ -5634,6 +5659,7 @@
           canvas.classList.add('hidden');
         }
 
+        syncDoodleNoDrawStrip();
         if (currentMode === 'student' && isDoodleModeActive) {
           canvas.classList.remove('pointer-events-none');
           canvas.classList.add('pointer-events-auto', 'cursor-crosshair');
@@ -7894,8 +7920,10 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         .replace(/\\r\\n|\\n|\\r/g, '\n')
         .replace(/^🤖\s*AI\s*老師評語[：:]\s*/i, '')
         .trim();
+      // v20.7：不用「往回看」的正規式（舊版 iPad Safari 不支援，整個程式會無法執行），改先插入分隔記號再切
       let items = cleaned
-        .split(/\r?\n+|[；;]+|(?<=[。！!])\s*(?=[^」』）)])/)
+        .replace(/([。！!])\s*(?=[^」』）)])/g, '$1\u0001')
+        .split(/\r?\n+|[；;]+|\u0001/)
         .map((s) => s.replace(/^(?:\\n|\s)+/, '').replace(/^[•・\-*▪▸\d+.\s、]+/, '').trim())
         .filter(Boolean);
 
