@@ -426,7 +426,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.3</span></h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -8904,13 +8904,26 @@ ${ruleText}
     };
 
     let wordDispatchBusy = false;
+    // v19.4：正在等 AI 出題時，老師改派別的題目（換單元、換難度、改派計算題）就取消舊的請求，不再卡住
+    let wordDispatchToken = 0;
+    let wordDispatchBusyKey = '';
+    function cancelPendingWordDispatch() {
+      if (!wordDispatchBusy) return false;
+      wordDispatchToken++;
+      wordDispatchBusy = false;
+      wordDispatchBusyKey = '';
+      return true;
+    }
     async function dispatchWordProblemQuestion() {
-      if (wordDispatchBusy) {
+      const op = currentOperation;
+      const difficulty = currentDifficulty;
+      const requestKey = `${op}|${teacherGradeTrack}|${difficulty}`;
+      if (wordDispatchBusy && wordDispatchBusyKey === requestKey) {
         showToast('⏳ 應用題正在產生中，請稍候…');
         return;
       }
-      const op = currentOperation;
-      const difficulty = currentDifficulty;
+      const cancelledOld = cancelPendingWordDispatch();
+      const myToken = ++wordDispatchToken;
       const isMeasureOp = MEASURE_OPS.includes(op);
       const hasGemini = !!getGeminiApiKey() || isRunningInGeminiCanvas();
       // v19.1：題庫有符合「年段＋單元＋難度」的題目時，優先從題庫隨機抽題
@@ -8919,8 +8932,12 @@ ${ruleText}
         showToast('⚠️ 長度、面積、容量的應用題需要 Gemini 金鑰出題，請先到「設定」輸入金鑰或匯入題庫，或改用「計算題」');
         return;
       }
+      if (cancelledOld) {
+        showToast('↩️ 已取消上一題還在等待的 AI 出題，改派目前選的題目');
+      }
 
-      wordDispatchBusy = true;
+      wordDispatchBusy = !bankPick;
+      wordDispatchBusyKey = bankPick ? '' : requestKey;
       let made = null;
       try {
         if (bankPick) {
@@ -8929,6 +8946,7 @@ ${ruleText}
         } else if (isMeasureOp) {
           showToast(`🤖 Gemini 正在出${OPERATION_LABELS[op]}應用題…`);
           made = await generateMeasureWordProblemWithGemini(op, difficulty);
+          if (myToken !== wordDispatchToken) return; // v19.4：已被新的派題取消
           if (!made) {
             showToast(`⚠️ AI 出題失敗，請再按一次「指派題目」（${lastGeminiErrorMsg || '請檢查金鑰'}）`);
             return;
@@ -8944,14 +8962,19 @@ ${ruleText}
           if (hasGemini) {
             showToast('🤖 Gemini 正在把題目寫成應用題…');
             made = await generateWordProblemWithGemini(op, baseQ.dividend, baseQ.divisor);
+            if (myToken !== wordDispatchToken) return; // v19.4：已被新的派題取消
           }
           if (!made) made = buildTemplateWordProblem(op, baseQ.dividend, baseQ.divisor);
           made.dividend = baseQ.dividend;
           made.divisor = baseQ.divisor;
         }
       } finally {
-        wordDispatchBusy = false;
+        if (myToken === wordDispatchToken) {
+          wordDispatchBusy = false;
+          wordDispatchBusyKey = '';
+        }
       }
+      if (myToken !== wordDispatchToken) return;
 
       const nextIdx = classQuestion ? (Number(classQuestion.index) || 0) + 1 : 1;
       const prevSeq = Math.max(classQuestion ? (Number(classQuestion.dispatchSeq) || 0) : 0, latestObservedTeacherDispatchSeq);
@@ -9020,6 +9043,8 @@ ${ruleText}
       if (currentQuestionStyle === 'word') {
         return dispatchWordProblemQuestion();
       }
+      // v19.4：改派計算題時，取消還在等待的 AI 應用題，避免 AI 稍後回來把計算題蓋掉
+      cancelPendingWordDispatch();
       const sameOpRecords = Object.values(allSubmissionsMap).filter((r) => !r.isExtra && getRecordCategory(r) === currentOperation);
       const maxPrevIdx = sameOpRecords.reduce((max, r) => Math.max(max, Number(r.questionIndex) || 0), 0);
       const currentSameOpIdx = (classQuestion && getQuestionOperation(classQuestion) === currentOperation) ? (Number(classQuestion.index) || 0) : 0;
