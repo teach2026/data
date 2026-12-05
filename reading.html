@@ -75,6 +75,14 @@
         .blink-alert {
             animation: blinkAlert 1s ease-in-out infinite;
         }
+        /* v1.5.4：學生端文章方塊「老師指定」外框閃爍 */
+        @keyframes assignedFrameBlink {
+            0%, 100% { box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.95); }
+            50% { box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.12); }
+        }
+        .assigned-frame-blink {
+            animation: assignedFrameBlink 1s ease-in-out infinite;
+        }
 
         @keyframes shakeX {
             0%, 100% { transform: translateX(0); }
@@ -216,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.5.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.5.4</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -850,6 +858,27 @@
                     </div>
                 </div>
                 <div class="absolute -right-12 -bottom-16 w-56 h-56 bg-white/10 rounded-full pointer-events-none"></div>
+            </div>
+
+            <!-- v1.5.4：學生選好座號後顯示的文章方塊區（第一列：待完成；第二列：已完成） -->
+            <div id="studentArticleBoard" class="hidden bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-5">
+                <div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <h3 class="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2">
+                            <span>📚</span> 待完成的文章 <span id="studentBoardPendingCount" class="text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200 px-2.5 py-0.5 rounded-full">0 篇</span>
+                        </h3>
+                        <span id="studentBoardHint" class="text-xs font-bold text-slate-500">點選文章，再按「▶ 開始挑戰」</span>
+                    </div>
+                    <div id="studentBoardPendingRow" class="flex gap-3 overflow-x-auto pb-3 pt-1 px-1"></div>
+                </div>
+                <div id="studentBoardDoneWrap">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <h3 class="text-base sm:text-lg font-black text-slate-500 flex items-center gap-2">
+                            <span>✅</span> 已完成的文章 <span id="studentBoardDoneCount" class="text-xs font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">0 篇</span>
+                        </h3>
+                    </div>
+                    <div id="studentBoardDoneRow" class="flex gap-3 overflow-x-auto pb-3 pt-1 px-1"></div>
+                </div>
             </div>
 
             <!-- 尚未作答的歷史派發文章挑戰提示區塊（螢幕中間下方） -->
@@ -2787,22 +2816,215 @@
             return list;
         }
 
+        // v1.5.4：改由首頁下方的「文章方塊區」讓學生選擇尚未完成的文章（舊的清單提示卡不再顯示）
         function showUnansweredArticlesChallengePrompt(seat, name, studentKey, unansweredList) {
-            const card = document.getElementById('unansweredArticlesChallengeCard');
-            const listEl = document.getElementById('unansweredArticlesList');
-            if (!card || !listEl || !Array.isArray(unansweredList) || unansweredList.length === 0) return;
+            const rosterSel = document.getElementById('quickRosterSelect');
+            if (rosterSel && seat) rosterSel.value = `${seat}|${name || ''}`;
+            state.boardSelectedStoryId = null;
+            renderStudentArticleBoard();
+            const board = document.getElementById('studentArticleBoard');
+            if (board && !board.classList.contains('hidden')) {
+                setTimeout(() => board.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+            }
+        }
 
-            state.pendingUnansweredList = unansweredList;
-            state.pendingUnansweredStudent = { seat, name, studentKey };
+        // ==========================================
+        // v1.5.4：學生端文章方塊區
+        //  第一列：已派發、尚未完成的文章（依老師派發時間，最新在左；可左右滑動）
+        //  第二列：已完成的文章（灰色，顯示得分）
+        //  老師「立即派發」的文章若該生尚未完成 → 鎖定該篇（外框閃爍），其他篇變灰不可選
+        // ==========================================
+        function getBoardStudentFromRoster() {
+            const val = document.getElementById('quickRosterSelect')?.value || '';
+            if (!val) return null;
+            const [seat, ...rest] = val.split('|');
+            const name = rest.join('|');
+            return { seat, name, key: `${seat}_${name}` };
+        }
 
-            // 點選文章只會「選取」，必須再按「開始挑戰」才會開始；預設選取優先文章
-            state.selectedUnansweredIdx = 0;
-            renderUnansweredArticlesList();
+        function getStoryDispatchTs(storyId) {
+            return Number(activeConfig.dispatchedAtMap?.[storyId] || 0)
+                || (storyId === activeConfig.storyId ? Number(activeConfig.dispatchedAt || 0) : 0);
+        }
 
-            card.classList.remove('hidden');
-            setTimeout(() => {
-                card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }, 80);
+        function formatBoardDate(ts) {
+            if (!ts) return '';
+            const d = new Date(ts);
+            return `${d.getMonth() + 1}/${d.getDate()}`;
+        }
+
+        function getStudentArticleBoardData(stuInfo) {
+            const stu = classStudentsMap[stuInfo.key] || null;
+            const normSeat = normalizeSeatNumber(stuInfo.seat);
+            const assignedTier = activeConfig.studentTiers?.[stuInfo.seat] || activeConfig.studentTiers?.[normSeat] || 'tier1';
+
+            const pending = getUnansweredPreviouslyDispatchedStories(stuInfo.key).map(item => {
+                const rec = stu ? getStudentRecordForStory(stu, item.storyId) : null;
+                const answered = rec ? (rec.answeredCount || 0) : 0;
+                const total = answered > 0
+                    ? (rec.totalCount || 6)
+                    : (getQuestionsForTier(item.storyId, resolveTierForStory(item.storyId, assignedTier)).length || 6);
+                return { ...item, answered, total, dispatchTs: getStoryDispatchTs(item.storyId) };
+            });
+            pending.sort((a, b) => {
+                if (b.dispatchTs !== a.dispatchTs) return b.dispatchTs - a.dispatchTs;
+                if (a.numOrder !== b.numOrder) return a.numOrder - b.numOrder;
+                return a.fallbackIdx - b.fallbackIdx;
+            });
+
+            const done = [];
+            if (stu) {
+                const histList = Array.isArray(stu.sessionHistory) ? stu.sessionHistory : [];
+                const ids = [];
+                histList.forEach(h => { if (h?.storyId && !ids.includes(h.storyId)) ids.push(h.storyId); });
+                if (stu.storyId && !ids.includes(stu.storyId)) ids.push(stu.storyId);
+                ids.forEach(id => {
+                    if (!STORIES[id] || !hasStudentCompletedArticle(stuInfo.key, id)) return;
+                    const rec = getStudentRecordForStory(stu, id);
+                    const h = histList.find(x => x && x.storyId === id);
+                    done.push({
+                        storyId: id,
+                        storyObj: STORIES[id],
+                        score: rec ? (rec.currentScore || 0) : 0,
+                        correct: rec ? (rec.correctCount || 0) : 0,
+                        total: rec ? (rec.totalCount || 6) : 6,
+                        doneTs: Number(h?.updatedAt || 0) || (stu.storyId === id ? Number(stu.updatedAt || 0) : 0),
+                        pos: histList.indexOf(h)
+                    });
+                });
+                done.sort((a, b) => (b.doneTs - a.doneTs) || (b.pos - a.pos));
+            }
+
+            const dispatchedId = activeConfig.storyId;
+            const lockedId = (dispatchedId && pending.some(p => p.storyId === dispatchedId)) ? dispatchedId : null;
+            return { pending, done, lockedId };
+        }
+
+        function renderStudentArticleBoard() {
+            const board = document.getElementById('studentArticleBoard');
+            if (!board) return;
+            const homeView = document.getElementById('view-home');
+            const stuInfo = getBoardStudentFromRoster();
+            if (state.role !== 'student' || !stuInfo || state.isQuizActive || (homeView && homeView.classList.contains('hidden'))) {
+                if (!stuInfo) board.classList.add('hidden');
+                return;
+            }
+            // 舊的「尚未作答文章」清單卡不再顯示
+            document.getElementById('unansweredArticlesChallengeCard')?.classList.add('hidden');
+
+            if (state._boardStudentKey !== stuInfo.key) {
+                state._boardStudentKey = stuInfo.key;
+                state.boardSelectedStoryId = null;
+            }
+
+            const { pending, done, lockedId } = getStudentArticleBoardData(stuInfo);
+
+            // 決定目前選取的文章：鎖定時只能是老師指定那篇；否則沿用學生選的，預設最新派發的
+            let selId = state.boardSelectedStoryId;
+            if (lockedId) selId = lockedId;
+            else if (!pending.some(p => p.storyId === selId)) selId = pending[0]?.storyId || null;
+            state.boardSelectedStoryId = selId;
+            state.overrideStoryId = selId;
+
+            const titleEl = document.getElementById('studentHomeStoryTitle');
+            if (titleEl && hasLoadedLatestStory) {
+                titleEl.textContent = selId && STORIES[selId]
+                    ? `即將挑戰文章：${formatStoryDisplayLabel(STORIES[selId])}`
+                    : '即將挑戰文章：目前沒有待完成的文章';
+            }
+
+            document.getElementById('studentBoardPendingCount').textContent = `${pending.length} 篇`;
+            document.getElementById('studentBoardDoneCount').textContent = `${done.length} 篇`;
+            const hintEl = document.getElementById('studentBoardHint');
+            if (hintEl) {
+                hintEl.textContent = lockedId
+                    ? '📢 請先完成老師指定的文章（閃爍框）'
+                    : (pending.length > 1 ? '點選文章，再按「▶ 開始挑戰」・可左右滑動' : '點選文章，再按「▶ 開始挑戰」');
+                hintEl.className = lockedId ? 'text-xs font-black text-rose-600' : 'text-xs font-bold text-slate-500';
+            }
+
+            const pendingRow = document.getElementById('studentBoardPendingRow');
+            if (pending.length === 0) {
+                pendingRow.innerHTML = `<div class="w-full text-center text-sm font-bold text-slate-400 py-6">🎉 目前沒有待完成的文章，請等待老師派發新文章！</div>`;
+            } else {
+                pendingRow.innerHTML = pending.map(item => {
+                    const isLockedOther = !!lockedId && item.storyId !== lockedId;
+                    const isAssigned = item.storyId === lockedId;
+                    const isSel = item.storyId === selId;
+                    const pct = Math.min(100, Math.round((item.answered / Math.max(1, item.total)) * 100));
+                    const statusText = item.answered > 0 ? `作答中 ${item.answered}/${item.total}` : `尚未開始 0/${item.total}`;
+                    const tag = isAssigned
+                        ? '<span class="inline-flex items-center gap-1 bg-rose-600 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">📢 老師指定</span>'
+                        : (isLockedOther
+                            ? '<span class="inline-flex items-center gap-1 bg-slate-500/80 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">🔒 稍後再做</span>'
+                            : '<span class="inline-flex items-center gap-1 bg-slate-800/70 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">📖 已派發</span>');
+                    const bandCls = isLockedOther ? 'bg-slate-300' : 'bg-gradient-to-r from-emerald-500 to-teal-600';
+                    const cardCls = isLockedOther
+                        ? 'bg-slate-100 border-slate-200 opacity-60 cursor-not-allowed'
+                        : (isSel
+                            ? 'bg-white border-teal-500 ring-2 ring-teal-200 cursor-pointer'
+                            : 'bg-white border-slate-200 hover:border-teal-300 cursor-pointer');
+                    const dateTxt = item.dispatchTs ? `派發：${formatBoardDate(item.dispatchTs)}` : '派發：—';
+                    const action = isLockedOther
+                        ? '<div class="w-full py-1.5 rounded-full border-2 border-dashed border-slate-300 text-slate-400 text-xs font-black text-center">🔒 先完成指定文章</div>'
+                        : (isSel
+                            ? `<button type="button" onclick="event.stopPropagation(); startAssignedQuiz()" class="w-full py-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white text-xs font-black shadow-sm transition active:scale-95">▶ 開始挑戰</button>`
+                            : '<div class="w-full py-1.5 rounded-full border-2 border-dashed border-teal-300 text-teal-700 text-xs font-black text-center">點選這篇</div>');
+                    return `
+                    <div ${isLockedOther ? '' : `onclick="selectBoardArticle('${item.storyId}')"`} class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 overflow-hidden flex flex-col transition ${cardCls} ${isAssigned ? 'assigned-frame-blink' : ''}">
+                        <div class="h-12 ${bandCls} px-2.5 flex items-center justify-between">
+                            ${tag}
+                            <span class="text-xl">${isSel && !isLockedOther ? '✔️' : '📖'}</span>
+                        </div>
+                        <div class="p-3 flex-1 flex flex-col gap-1.5">
+                            <div class="text-sm font-black ${isLockedOther ? 'text-slate-500' : 'text-slate-800'} leading-snug line-clamp-2 min-h-[2.5rem]">${formatStoryDisplayLabel(item.storyObj)}</div>
+                            <div class="text-[11px] font-bold text-slate-400">${dateTxt}</div>
+                            <div class="text-xs font-black ${isLockedOther ? 'text-slate-400' : (item.answered > 0 ? 'text-amber-600' : 'text-slate-500')}">${statusText}</div>
+                            <div class="h-1.5 rounded-full bg-slate-200 overflow-hidden"><div class="h-full ${isLockedOther ? 'bg-slate-400' : 'bg-amber-400'}" style="width:${pct}%"></div></div>
+                            <div class="mt-auto pt-1.5">${action}</div>
+                        </div>
+                    </div>`;
+                }).join('');
+            }
+
+            const doneWrap = document.getElementById('studentBoardDoneWrap');
+            const doneRow = document.getElementById('studentBoardDoneRow');
+            if (done.length === 0) {
+                doneWrap.classList.add('hidden');
+                doneRow.innerHTML = '';
+            } else {
+                doneWrap.classList.remove('hidden');
+                doneRow.innerHTML = done.map(item => `
+                    <div class="shrink-0 w-44 sm:w-48 rounded-2xl border-2 border-slate-200 bg-slate-100 overflow-hidden flex flex-col">
+                        <div class="h-12 bg-slate-300 px-2.5 flex items-center justify-between">
+                            <span class="inline-flex items-center gap-1 bg-slate-500/80 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">✓ 已完成</span>
+                            <span class="text-xl grayscale">📗</span>
+                        </div>
+                        <div class="p-3 flex-1 flex flex-col gap-1.5">
+                            <div class="text-sm font-black text-slate-500 leading-snug line-clamp-2 min-h-[2.5rem]">${formatStoryDisplayLabel(item.storyObj)}</div>
+                            <div class="text-[11px] font-bold text-slate-400">完成：${item.doneTs ? formatBoardDate(item.doneTs) : '—'}　答對 ${item.correct}/${item.total}</div>
+                            <div class="mt-auto pt-1.5 flex items-baseline justify-between">
+                                <span class="text-xs font-bold text-slate-400">得分</span>
+                                <span class="text-lg font-black text-slate-600">${Number(item.score || 0).toLocaleString()}</span>
+                            </div>
+                        </div>
+                    </div>`).join('');
+            }
+
+            board.classList.remove('hidden');
+        }
+
+        function selectBoardArticle(storyId) {
+            const stuInfo = getBoardStudentFromRoster();
+            if (!stuInfo) return;
+            const { pending, lockedId } = getStudentArticleBoardData(stuInfo);
+            if (lockedId && storyId !== lockedId) {
+                showGlobalToast('📢 請先完成老師指定的文章');
+                return;
+            }
+            if (!pending.some(p => p.storyId === storyId)) return;
+            state.boardSelectedStoryId = storyId;
+            renderStudentArticleBoard();
         }
 
         function dismissUnansweredChallengePrompt() {
@@ -3364,6 +3586,8 @@
                 const onResultView = !document.getElementById('view-result').classList.contains('hidden');
                 if (!state.isQuizActive && !onResultView) {
                     state.overrideStoryId = null;
+                    state.boardSelectedStoryId = null;
+                    renderStudentArticleBoard();
                     const storyObj = STORIES[activeConfig.storyId];
                     showGlobalToast(`📢 新文章：${formatStoryDisplayLabel(storyObj)}`);
                 }
@@ -5047,6 +5271,8 @@
 
             if (state.role === 'teacher') {
                 renderTeacherDashboard();
+            } else {
+                renderStudentArticleBoard();
             }
         }
 
@@ -5099,14 +5325,25 @@
             const ids = [];
             (Array.isArray(stu.sessionHistory) ? stu.sessionHistory : []).forEach(h => { if (h?.storyId && !ids.includes(h.storyId)) ids.push(h.storyId); });
             if (stu.storyId && !ids.includes(stu.storyId)) ids.push(stu.storyId);
+            // v1.5.4：依「最新作答時間」排序，最近作答的文章排最前面
+            const histList = Array.isArray(stu.sessionHistory) ? stu.sessionHistory : [];
+            const lastAnsweredTs = (id) => {
+                const h = histList.find(x => x && x.storyId === id);
+                const ts = Number(h?.updatedAt || 0) || ((stu.storyId === id) ? Number(stu.updatedAt || 0) : 0);
+                return ts;
+            };
+            const histPos = (id) => { const i = histList.findIndex(x => x && x.storyId === id); return i < 0 ? histList.length : i; };
             return ids
                 .filter(id => STORIES[id])
                 .map(id => {
                     const rec = getStudentRecordForStory(stu, id);
-                    return rec ? { key, ...rec, _storyLabel: formatStoryDisplayLabel(STORIES[id]) } : null;
+                    return rec ? { key, ...rec, _storyLabel: formatStoryDisplayLabel(STORIES[id]), _lastTs: lastAnsweredTs(id), _histPos: histPos(id) } : null;
                 })
                 .filter(r => r && (r.answeredCount || 0) > 0)
-                .sort((a, b) => a._storyLabel.localeCompare(b._storyLabel, 'zh-Hant', { numeric: true }));
+                .sort((a, b) => {
+                    if (b._lastTs !== a._lastTs) return b._lastTs - a._lastTs;
+                    return b._histPos - a._histPos;
+                });
         }
 
         // ==========================================
@@ -8661,24 +8898,20 @@
             state.pendingUnansweredList = [];
             state.pendingUnansweredStudent = null;
 
-            if (!val) return;
+            if (!val) {
+                document.getElementById('studentArticleBoard')?.classList.add('hidden');
+                applyActiveConfigToUI();
+                return;
+            }
             document.getElementById('homeErrorMsg').classList.add('hidden');
 
             const [seat, name] = val.split('|');
             const checkKey = `${seat}_${name}`;
             await refreshLatestConfigBeforeStart();
             await refreshStudentRecordBeforeStart(checkKey);
-
-            if (activeConfig.storyId && hasStudentCompletedArticle(checkKey, activeConfig.storyId)) {
-                openAlertModal('✅', '你已經完成這篇文章囉！', `${formatStudentDisplay(seat, name)}，你已完成本篇文章的作答，無法再次進入作答喔！`, () => {
-                    const unansweredList = getUnansweredPreviouslyDispatchedStories(checkKey);
-                    if (unansweredList.length > 0) {
-                        showUnansweredArticlesChallengePrompt(seat, name, checkKey, unansweredList);
-                    } else {
-                        document.getElementById('quickRosterSelect').value = '';
-                    }
-                });
-            }
+            // v1.5.4：選好座號後，下方文章方塊區列出待完成／已完成文章供學生選擇
+            state.boardSelectedStoryId = null;
+            renderStudentArticleBoard();
         }
 
         async function refreshLatestConfigBeforeStart() {
@@ -10301,6 +10534,7 @@
 
         // 將事件函式掛載至全域 window 供 HTML 呼叫
         window.switchRole = switchRole;
+        window.selectBoardArticle = selectBoardArticle;
         window.handleTeacherRoleClick = handleTeacherRoleClick;
         window.switchTeacherTab = switchTeacherTab;
         window.handleTeacherStorySelectChange = handleTeacherStorySelectChange;
