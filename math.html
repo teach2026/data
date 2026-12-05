@@ -498,7 +498,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2002,6 +2002,19 @@
       <div class="mt-6 grid grid-cols-2 gap-3">
         <button type="button" onclick="closeResetAllModal()" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
         <button type="button" onclick="confirmResetAllRecords()" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">確定清空全部</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- v20.8：派應用題時題庫沒有符合「年段＋單元＋難度」的題目，先問老師要不要改用 AI 出題 -->
+  <div id="bank-ai-confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-amber-200 text-center">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-3xl mb-3">📚</div>
+      <h3 class="text-xl font-black text-slate-800">題庫沒有合適的題目，是否改用AI出題？</h3>
+      <p id="bank-ai-confirm-desc" class="text-sm text-slate-500 mt-2"></p>
+      <div class="mt-6 grid grid-cols-2 gap-3">
+        <button type="button" onclick="closeBankAiConfirm(false)" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+        <button type="button" onclick="closeBankAiConfirm(true)" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">改用 AI 出題</button>
       </div>
     </div>
   </div>
@@ -8816,8 +8829,10 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         diffSelect.value = currentDifficulty;
       }
       const opSelect = document.getElementById('teacher-operation-select');
-      if (opSelect && opSelect.value !== currentOperation) {
-        opSelect.value = currentOperation;
+      // v20.8：選單只顯示實際單元，單元不明時預設「除法」
+      const opValue = ALL_OPS.includes(currentOperation) ? currentOperation : 'div';
+      if (opSelect && opSelect.value !== opValue) {
+        opSelect.value = opValue;
       }
     }
 
@@ -9964,7 +9979,27 @@ ${ruleText}
       wordDispatchBusyKey = '';
       return true;
     }
+    // v20.8：「題庫沒有合適的題目，是否改用AI出題？」確認視窗（回傳 true＝改用 AI）
+    let bankAiConfirmResolve = null;
+    function askBankAiConfirm(desc) {
+      const modal = document.getElementById('bank-ai-confirm-modal');
+      if (!modal) return Promise.resolve(true);
+      if (bankAiConfirmResolve) { const old = bankAiConfirmResolve; bankAiConfirmResolve = null; old(false); }
+      const d = document.getElementById('bank-ai-confirm-desc');
+      if (d) d.textContent = desc || '';
+      modal.classList.remove('hidden');
+      return new Promise((resolve) => { bankAiConfirmResolve = resolve; });
+    }
+    window.closeBankAiConfirm = function(ok) {
+      const modal = document.getElementById('bank-ai-confirm-modal');
+      if (modal) modal.classList.add('hidden');
+      const resolve = bankAiConfirmResolve;
+      bankAiConfirmResolve = null;
+      if (resolve) resolve(!!ok);
+    };
+
     async function dispatchWordProblemQuestion() {
+      if (!ALL_OPS.includes(currentOperation)) currentOperation = 'div'; // v20.8：單元不明時一律當作除法
       const op = currentOperation;
       const difficulty = currentDifficulty;
       const requestKey = `${op}|${teacherGradeTrack}|${difficulty}`;
@@ -9978,6 +10013,19 @@ ${ruleText}
       const hasGemini = !!getGeminiApiKey() || isRunningInGeminiCanvas();
       // v19.1：題庫有符合「年段＋單元＋難度」的題目時，優先從題庫隨機抽題
       const bankPick = pickWordBankItem(op, teacherGradeTrack, difficulty);
+      // v20.8：有匯入題庫、但沒有符合這個年段＋單元＋難度的題目時，先問老師要不要改用 AI 出題
+      if (!bankPick && loadWordBank().length > 0) {
+        const sameScope = loadWordBank().filter((it) => it.op === op && it.grade === teacherGradeTrack);
+        const have = ['easy', 'medium', 'hard'].filter((d) => sameScope.some((it) => it.difficulty === d)).map((d) => DIFFICULTY_LABELS[d]);
+        const scopeLabel = `${WORD_BANK_GRADE_LABEL[teacherGradeTrack] || teacherGradeTrack}・${OPERATION_LABELS[op] || op}・${DIFFICULTY_LABELS[difficulty] || difficulty}`;
+        const desc = `題庫裡沒有「${scopeLabel}」的應用題。` + (have.length ? `（這個單元目前有：${have.join('、')}）` : '（這個年段、單元目前沒有匯入題庫）');
+        const useAi = await askBankAiConfirm(desc);
+        if (myToken !== wordDispatchToken) return;
+        if (!useAi) {
+          showToast('已取消派題，可以改選難度或匯入題庫後再派');
+          return;
+        }
+      }
       if (!bankPick && isMeasureOp && !hasGemini) {
         showToast('⚠️ 長度、面積、容量的應用題需要 Gemini 金鑰出題，請先到「設定」輸入金鑰或匯入題庫，或改用「計算題」');
         return;
@@ -10191,7 +10239,8 @@ ${ruleText}
 
       classQuestion = q;
       if (q.difficulty) currentDifficulty = q.difficulty;
-      if (q.operation) currentOperation = q.operation;
+      // v20.8：應用題、AI 類題的 operation 是「ai」，不可拿來當目前單元（否則下拉選單跳到 AI類題、題庫也抽不到）；應用題改用它的單元 wordOp
+      { const qOp = (q.isWordProblem && ALL_OPS.includes(q.wordOp)) ? q.wordOp : q.operation; if (ALL_OPS.includes(qOp)) currentOperation = qOp; }
 
       if (currentMode === 'teacher') {
         renderTeacherDashboard();
