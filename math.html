@@ -456,6 +456,35 @@
     .div-hint-card {
       animation: encouragePopIn 0.45s ease-out both;
     }
+    /* v20.6：數字鍵盤下方的縮小版「我的平均」與勳章區（離鍵盤遠一點、字小一點，不搶作答的注意力） */
+    #student-side-stats {
+      margin-top: 2.25rem;
+    }
+    #student-side-stats #student-personal-stats {
+      gap: 0.75rem;
+      padding: 0.6rem 0.9rem;
+    }
+    #student-side-stats #student-avg-value {
+      font-size: 2.6rem;
+    }
+    #student-side-stats #student-medal-rack {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.6rem;
+      padding: 0.65rem 0.8rem;
+    }
+    #student-side-stats #student-medal-rack > div:first-child {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.2rem;
+    }
+    #student-side-stats #student-medal-slots {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.4rem;
+    }
+    body.div-hint-active #student-side-stats {
+      display: none !important;
+    }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
@@ -469,7 +498,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1170,6 +1199,8 @@
       </section>
 
       <!-- 右側：平板專用觸控數字鍵盤與送出區 -->
+      <!-- v20.6：右側欄＝數字鍵盤＋（作答時）縮小版的「我的平均」與勳章區 -->
+      <div id="student-right-col" class="w-full md:w-[270px] lg:w-[300px] shrink-0 self-start flex flex-col">
       <section id="student-keypad-card" class="relative z-[25] w-full md:w-[270px] lg:w-[300px] shrink-0 self-start bg-white rounded-2xl p-3.5 sm:p-4 shadow-md border border-slate-200 flex flex-col gap-2.5 select-none">
         <div class="flex items-center justify-between gap-2">
           <span class="text-sm sm:text-base font-extrabold text-slate-700">數字鍵盤</span>
@@ -1217,6 +1248,9 @@
           請檢查後再送出哦！
         </p>
       </section>
+      <!-- v20.6：作答時上方的分數、勳章區隱藏，改縮小放在數字鍵盤下方（上下兩區，和鍵盤隔開一段距離） -->
+      <div id="student-side-stats" class="hidden flex flex-col gap-3" aria-label="我的努力成果"></div>
+      </div>
     </div>
   </main>
 
@@ -5996,6 +6030,36 @@
         badgeEl.classList.add('hidden');
       }
     }
+
+    // v20.6：上方「我的平均＋勳章區」在作答時會隱藏；隱藏時把這兩區搬到數字鍵盤下方（縮小、上下兩區），
+    // 不作答時再搬回上方。搬的是同一組元素，分數和勳章更新時兩邊都不用另外處理。
+    function syncStudentSideStats() {
+      const topBar = document.getElementById('student-top-stats-bar');
+      const side = document.getElementById('student-side-stats');
+      const scoreEl = document.getElementById('student-personal-stats');
+      const medalEl = document.getElementById('student-medal-rack');
+      if (!topBar || !side || !scoreEl || !medalEl) return;
+      const answering = topBar.classList.contains('hidden');
+      if (answering) {
+        if (scoreEl.parentElement !== side) side.appendChild(scoreEl);
+        if (medalEl.parentElement !== side) side.appendChild(medalEl);
+        side.classList.remove('hidden');
+      } else {
+        if (scoreEl.parentElement !== topBar) topBar.appendChild(scoreEl);
+        if (medalEl.parentElement !== topBar) topBar.appendChild(medalEl);
+        side.classList.add('hidden');
+      }
+    }
+    (function initStudentSideStats() {
+      const start = () => {
+        const topBar = document.getElementById('student-top-stats-bar');
+        if (!topBar) return;
+        new MutationObserver(syncStudentSideStats).observe(topBar, { attributes: true, attributeFilter: ['class'] });
+        syncStudentSideStats();
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+      else start();
+    })();
 
     function renderStudentMedalRack(newlyUnlockedTier = 0) {
       const container = document.getElementById('student-medal-slots');
