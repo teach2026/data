@@ -307,6 +307,14 @@
       width: 4.25rem;
       height: 2.5rem;
     }
+    /* v20.1：應用題的直式靠左，左緣對齊算式的「(」（箭頭欄寬＋間距） */
+    .word-grid-left {
+      justify-content: flex-start !important;
+      padding-left: calc(4.25rem + 0.375rem);
+    }
+    @media (min-width: 640px) {
+      .word-grid-left { padding-left: calc(4.25rem + 0.5rem); }
+    }
     .word-plus-arrow {
       display: flex;
       align-items: center;
@@ -461,7 +469,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -805,7 +813,7 @@
           </div>
 
           <!-- v19.5：應用題答案要「商＋1」時才出現的算式列（學生送出時選擇「需要」後才顯示） -->
-          <div id="word-plus-row" class="hidden flex flex-wrap items-center gap-1.5 sm:gap-2 text-2xl sm:text-3xl font-black text-slate-800 font-math -mt-1 mb-3.5 sm:mb-4">
+          <div id="word-plus-row" class="hidden flex flex-wrap items-center gap-1.5 sm:gap-2 text-2xl sm:text-3xl font-black text-slate-800 font-math w-fit mt-7 sm:mt-9 mb-8 sm:mb-10"><!-- v19.8：＋1 列上下多留空間，直式往下移；v19.9：再往下移，w-fit 讓放大飛出以這一列的中心為準 -->
             <span class="word-row-slot word-plus-arrow" aria-label="＋1">＋1</span>
             <span class="inline-flex items-center"><span class="font-normal text-slate-700">(</span>
             <button type="button" id="cell-wp_a" data-cell="wp_a" onclick="selectCell('wp_a')"
@@ -1032,6 +1040,19 @@
                   <span class="cell-hint hidden absolute top-0.5 right-0.5 text-[9px] px-1 rounded bg-rose-600 text-white font-bold shadow"></span>
                 </button>
               </div>
+            </div>
+          </div>
+
+          <!-- v20.2：應用題選完「要不要＋1」之後，在作答區右下方出現「答：□ 單位」（單位直接附上，不用學生填） -->
+          <div id="word-ans-row" class="hidden flex justify-end">
+            <div class="inline-flex items-center gap-1.5 sm:gap-2 text-2xl sm:text-3xl font-black text-slate-800 font-math">
+              <span>答：</span>
+              <button type="button" id="cell-wa" data-cell="wa" onclick="selectCell('wa')"
+                class="answer-cell relative mx-0.5 min-w-[2.75rem] sm:min-w-[3rem] px-1.5 h-11 sm:h-12 rounded-xl border-2 border-slate-300 bg-slate-50/70 text-pink-600 font-math text-2xl sm:text-3xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
+                <span class="cell-val"></span>
+                <span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
+              </button>
+              <span id="word-ans-unit" class="text-xl sm:text-2xl text-slate-700"></span>
             </div>
           </div>
 
@@ -1952,22 +1973,29 @@
     </div>
   </div>
 
-  <!-- v19.5：應用題送出前詢問「答案要不要把商加 1」（沿用提醒視窗樣式） -->
-  <div id="word-plus-modal" class="hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) answerWordPlusOne(null)">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border-4 border-amber-400 text-center">
-      <div class="w-20 h-20 mx-auto rounded-3xl bg-amber-100 flex items-center justify-center text-5xl mb-3 shadow-inner">🤔</div>
-      <h3 class="text-2xl sm:text-3xl font-black text-rose-600">答案需要把商加 1 嗎？</h3>
-      <p class="text-base sm:text-lg font-bold text-slate-600 mt-2.5 leading-relaxed">想一想：剩下的也要算進去嗎？（例如最少要幾袋、幾趟才夠）</p>
-      <div class="mt-6 grid grid-cols-2 gap-3">
-        <button type="button" onclick="answerWordPlusOne(true)"
-          class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">
-          需要＋1
-        </button>
-        <button type="button" onclick="answerWordPlusOne(false)"
-          class="w-full py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 border-2 border-slate-200 font-black text-lg shadow-sm transition-all">
-          不需要
-        </button>
-      </div>
+  <!-- v19.9：應用題送出前詢問「答案要不要把商加 1」：改成可拖曳的浮動小視窗，箭頭一直指向商，不擋住計算內容 -->
+  <svg id="word-plus-pop-arrow" class="hidden fixed inset-0 w-full h-full pointer-events-none z-[55]" aria-hidden="true">
+    <defs>
+      <marker id="word-plus-pop-arrowhead" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+        <path d="M0,0 L10,5 L0,10 Z" fill="#f97316"></path>
+      </marker>
+    </defs>
+    <path id="word-plus-pop-arrow-path" d="" fill="none" stroke="#f97316" stroke-width="4" stroke-linecap="round" marker-end="url(#word-plus-pop-arrowhead)"></path>
+  </svg>
+  <div id="word-plus-pop" class="hidden fixed z-[56] w-[272px] bg-white rounded-2xl p-3 shadow-2xl border-[3px] border-amber-400 text-center select-none cursor-move touch-none">
+    <div class="flex items-center justify-center gap-2">
+      <div class="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-2xl shadow-inner shrink-0">🤔</div>
+      <h3 class="text-base sm:text-lg font-black text-rose-600 leading-snug text-left">答案需要把商加 1 嗎？</h3>
+    </div>
+    <div class="mt-2.5 grid grid-cols-2 gap-2">
+      <button type="button" onclick="answerWordPlusOne(true)"
+        class="w-full py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-sm shadow-md transition-all cursor-pointer">
+        需要＋1
+      </button>
+      <button type="button" onclick="answerWordPlusOne(false)"
+        class="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 border-2 border-slate-200 font-black text-sm shadow-sm transition-all cursor-pointer">
+        不需要
+      </button>
     </div>
   </div>
 
@@ -2544,6 +2572,7 @@
       CELL_KEYS_MEASURE.forEach((k) => { obj[k] = ''; });
       WORD_PLUS_KEYS.forEach((k) => { obj[k] = ''; });
       WORD_EXPR_KEYS.forEach((k) => { obj[k] = ''; });
+      obj.wa = ''; // v20.2
       return obj;
     }
 
@@ -2553,7 +2582,8 @@
     const HANDWRITING_PAUSED = true;
     const WORD_PLUS_KEYS = ['wp_a', 'wp_b', 'wp_c'];
     const WORD_EXPR_KEYS = ['wq_a', 'wq_b']; // v19.6：橫式的被除數、除數由學生填
-    const WORD_MULTI_KEYS = WORD_EXPR_KEYS.concat(WORD_PLUS_KEYS);
+    const WORD_ANS_KEYS = ['wa']; // v20.2：「答：□」格
+    const WORD_MULTI_KEYS = WORD_EXPR_KEYS.concat(WORD_PLUS_KEYS, WORD_ANS_KEYS);
 
     function isWordGridQuestion(q = activeQuestion) {
       return !!(q && q.isWordGrid);
@@ -2576,8 +2606,71 @@
         remainder: 0,
         wordPlusChoice: '',
         wordExprCorrect: null,
-        wordPlusDismissed: false
+        wordPlusDismissed: false,
+        wordTrueExpr: null,
+        wordTrueApplied: false
       };
+    }
+
+    // v20.0：從題目文字推出「正確的算式」，公布答案時用它（不是用學生自己列錯的算式）
+    // 依序嘗試：學生寫的算式 → 題目裡的數字兩兩相除 → 題目數字相加／相減後再除；不需要＋1 的優先
+    function inferWordGridTrueExpression(q, D, V, E) {
+      // v20.3：題庫有標示要不要＋1 時，只接受符合標示的算式
+      const wantPlus = (q && typeof q.bankPlusOne === 'boolean') ? q.bankPlusOne : null;
+      if (!(E >= 0)) return null;
+      const is3b = q && q.gradeTrack === '3b';
+      const check = (d, v) => {
+        if (!(d > 0) || !(v >= 2 && v <= 9)) return null;
+        const base = Math.floor(d / v);
+        if (!is3b && base > 9) return null;
+        if (base === E && wantPlus !== true) return { D: d, V: v, quotient: base, remainder: d % v, plus: false };
+        if (base + 1 === E && d % v > 0 && wantPlus !== false) return { D: d, V: v, quotient: base, remainder: d % v, plus: true };
+        return null;
+      };
+      const own = check(D, V);
+      if (own) return own;
+      const text = String(q.questionText || '').replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0));
+      const nums = (text.match(/\d+/g) || []).map((s) => parseInt(s, 10)).filter((n) => n > 0);
+      const search = (dividends) => {
+        let plusCand = null;
+        for (const d of dividends) {
+          for (const v of nums) {
+            if (d === v) continue;
+            const r = check(d, v);
+            if (r && !r.plus) return r;
+            if (r && !plusCand) plusCand = r;
+          }
+        }
+        return plusCand;
+      };
+      const level1 = search(nums);
+      if (level1) return level1;
+      const combos = [];
+      for (let i = 0; i < nums.length; i++) {
+        for (let j = i + 1; j < nums.length; j++) {
+          combos.push(nums[i] + nums[j]);
+          if (nums[i] !== nums[j]) combos.push(Math.abs(nums[i] - nums[j]));
+        }
+      }
+      return search(combos);
+    }
+
+    // 公布答案前，把題目數字換成正確算式（需要＋1 就讓＋1 那行出現並顯示正確數字）
+    function applyWordGridTrueExpression(q) {
+      if (!isWordGridQuestion(q) || q.wordTrueApplied) return;
+      q.wordTrueApplied = true;
+      const t = q.wordTrueExpr;
+      if (!t) return;
+      q.dividend = t.D;
+      q.divisor = t.V;
+      q.quotient = t.quotient;
+      q.remainder = t.remainder;
+      if (t.plus) {
+        q.wordPlusChoice = 'yes';
+        q.wordPlusDismissed = false;
+      } else {
+        q.wordPlusDismissed = true;
+      }
     }
 
     // v19.6：算式以學生在橫式填的被除數、除數為準（直式裡的數字要跟橫式一致，抄錯會被標出來）
@@ -2604,10 +2697,47 @@
       }
     }
 
+    // v20.2：最後答案一律看「答：□」那一格（不再從直式或＋1 列的商拿）
     function getWordGridFinalAnswer(q = activeQuestion) {
-      if (q && q.wordPlusChoice === 'yes') return studentAnswers.wp_c || '';
-      if (q && q.gradeTrack === '3b') return ['eq_q100', 'eq_q10', 'eq_q1'].map((k) => studentAnswers[k] || '').join('').replace(/^0+(?=\d)/, '');
-      return studentAnswers.eq_q || '';
+      return (studentAnswers.wa || '').replace(/^0+(?=\d)/, '');
+    }
+
+    // 題目的標準答案數字（「答」格的正確答案，跟計算過程的數字分開）
+    function getWordGridExpectedNumber(q = activeQuestion) {
+      // v20.3：只取答案裡的第一個數字（「5人，剩4顆」→ 5），不可把所有數字黏在一起變成 54
+      const raw = String((q && (q.expectedAnswerRaw || q.expectedAnswer)) || '').replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0));
+      return parseInt((raw.match(/\d+/) || ['-1'])[0], 10);
+    }
+
+    // 「答」格後面附的單位：先用題目資料的單位，沒有就從題目「幾○」推出來
+    function getWordGridUnit(q = activeQuestion) {
+      if (!q) return '';
+      const u = String(q.unit || '').trim();
+      if (u) return u;
+      const m = String(q.questionText || '').match(/(?:幾|多少)([^\s\d０-９，。？?！!、：:（）()「」]{1})/);
+      return m ? m[1] : '';
+    }
+
+    function isWordAnsRowShown(q = activeQuestion) {
+      return isWordGridQuestion(q) && !isGeneralAiQuestion(q) && (q.wordPlusChoice === 'yes' || q.wordPlusChoice === 'no');
+    }
+
+    // 「答」列放在作答區右下方：直式右邊有空間就跟直式最下面一列同高，不夠就放在直式下方
+    function positionWordAnsRow() {
+      const row = document.getElementById('word-ans-row');
+      if (!row || row.classList.contains('hidden')) return;
+      const gridEl = ['grid-container-3a', 'grid-container-3b']
+        .map((id) => document.getElementById(id))
+        .find((el) => el && !el.classList.contains('hidden'));
+      row.style.marginTop = '0.75rem';
+      if (!gridEl) return;
+      const inner = gridEl.querySelector('.relative') || gridEl.firstElementChild || gridEl;
+      const g = inner.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      const content = row.firstElementChild ? row.firstElementChild.getBoundingClientRect() : r;
+      if (r.right - g.right >= content.width + 24) {
+        row.style.marginTop = `-${Math.round(content.height + 2)}px`;
+      }
     }
 
     function syncWordGridUI() {
@@ -2619,6 +2749,14 @@
       if (box) box.classList.toggle('hidden', !isWord);
       if (plusRow) plusRow.classList.toggle('hidden', !(isWord && q.wordPlusChoice === 'yes' && !q.wordPlusDismissed));
       if (qNumEl) qNumEl.classList.toggle('hidden', isWord);
+      const ansRow = document.getElementById('word-ans-row');
+      if (ansRow) {
+        const showAns = isWordAnsRowShown(q);
+        ansRow.classList.toggle('hidden', !showAns);
+        const unitEl = document.getElementById('word-ans-unit');
+        if (unitEl && showAns) unitEl.textContent = getWordGridUnit(q);
+        if (showAns) positionWordAnsRow();
+      }
       syncWordExprVisibility(isWord);
       if (!isWord) return;
       const numEl = document.getElementById('word-grid-q-number');
@@ -2632,7 +2770,13 @@
         const valSpan = btn.querySelector('.cell-val');
         if (valSpan) valSpan.textContent = studentAnswers[k] || '';
         btn.classList.remove('cell-active', 'cell-correct', 'cell-wrong', 'cell-wrong-pending');
-        if (isGraded) {
+        const truth = q.wordTrueApplied ? q.wordTrueExpr : null;
+        if (isGraded && correctionsRevealed && truth && !divisionHintOpen) {
+          // v20.0：公布答案後，橫式換成正確的被除數、除數（不同的格子顯示紅色正確數字）
+          const want = String(k === 'wq_a' ? truth.D : truth.V);
+          if ((studentAnswers[k] || '') === want) btn.classList.add('cell-correct');
+          else { btn.classList.add('cell-wrong'); if (valSpan) valSpan.textContent = want; }
+        } else if (isGraded) {
           if (q.wordExprCorrect === true) btn.classList.add('cell-correct');
           else if (q.wordExprCorrect === false) btn.classList.add('cell-wrong-pending');
         } else if (activeCellKey === k) {
@@ -2650,6 +2794,11 @@
         const el = document.getElementById(id);
         if (el) el.classList.toggle('hidden', !isWord);
       });
+      // v20.1：應用題的直式靠左，對齊上方算式的左邊（右下方留空間給「答」）
+      ['grid-container-3a', 'grid-container-3b'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('word-grid-left', isWord);
+      });
     }
 
     function getActiveFirstCellKey(q = activeQuestion) {
@@ -2659,8 +2808,11 @@
 
     function getActiveCellKeys(q = activeQuestion) {
       const keys = getActiveCellKeysBase(q);
-      if (isWordGridQuestion(q) && q.wordPlusChoice === 'yes') return keys.concat(WORD_PLUS_KEYS);
-      return keys;
+      if (!isWordGridQuestion(q)) return keys;
+      const extra = [];
+      if (q.wordPlusChoice === 'yes') extra.push(...WORD_PLUS_KEYS);
+      if (isWordAnsRowShown(q)) extra.push(...WORD_ANS_KEYS); // v20.2
+      return extra.length ? keys.concat(extra) : keys;
     }
 
     function isZeroOrBlankAllowedCell(q, key) {
@@ -2681,13 +2833,184 @@
         map.wp_b = '1';
         map.wp_c = String(quo + 1);
       }
+      // v20.2：「答」格的正確答案固定用題目的標準答案，不跟直式、＋1 列的數字混在一起
+      if (isWordAnsRowShown(q)) {
+        const exp = getWordGridExpectedNumber(q);
+        map.wa = exp >= 0 ? String(exp) : '';
+      }
       return map;
     }
 
+    // ===== v19.9：「要不要＋1」浮動小視窗（可拖曳，橘色箭頭一直指向橫式的商） =====
+    let wordPlusPopDrag = null;
+    function getWordPlusTargetEl() {
+      const key = (activeQuestion && activeQuestion.gradeTrack === '3b') ? 'eq_q1' : 'eq_q';
+      return document.getElementById(`cell-${key}`);
+    }
+    function isWordPlusPopOpen() {
+      const pop = document.getElementById('word-plus-pop');
+      return !!(pop && !pop.classList.contains('hidden'));
+    }
+    function clampWordPlusPop(left, top) {
+      const pop = document.getElementById('word-plus-pop');
+      const w = pop ? pop.offsetWidth : 248;
+      const h = pop ? pop.offsetHeight : 110;
+      return {
+        left: Math.max(8, Math.min(window.innerWidth - w - 8, left)),
+        top: Math.max(8, Math.min(window.innerHeight - h - 8, top))
+      };
+    }
+    function updateWordPlusPopArrow() {
+      const pop = document.getElementById('word-plus-pop');
+      const svg = document.getElementById('word-plus-pop-arrow');
+      const path = document.getElementById('word-plus-pop-arrow-path');
+      const target = getWordPlusTargetEl();
+      if (!pop || !svg || !path || !target || !isWordPlusPopOpen()) return;
+      const p = pop.getBoundingClientRect();
+      const t = target.getBoundingClientRect();
+      const tc = { x: t.left + t.width / 2, y: t.top + t.height / 2 };
+      const pc = { x: p.left + p.width / 2, y: p.top + p.height / 2 };
+      // 起點：小視窗邊框上最靠近商的點；終點：商的格子外側一點點
+      const sx = Math.max(p.left, Math.min(p.right, tc.x));
+      const sy = Math.max(p.top, Math.min(p.bottom, tc.y));
+      const dx = tc.x - pc.x;
+      const dy = tc.y - pc.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const rad = Math.max(t.width, t.height) / 2 + 8;
+      const ex = tc.x - (dx / len) * rad;
+      const ey = tc.y - (dy / len) * rad;
+      const insideTarget = sx >= t.left - 4 && sx <= t.right + 4 && sy >= t.top - 4 && sy <= t.bottom + 4;
+      if (insideTarget || Math.hypot(ex - sx, ey - sy) < 12) {
+        path.setAttribute('d', '');
+        return;
+      }
+      // v20.2：小視窗在商的下方時，箭頭從小視窗上緣往上拉一條順順的弧線，從右下方指進商的格子
+      if (p.top > t.bottom + 24) {
+        const ax = Math.max(p.left + 28, Math.min(p.right - 28, tc.x + 64));
+        const ay = p.top - 2;
+        const bx = tc.x + (ax >= tc.x ? 10 : -10);
+        const by = t.bottom + 8;
+        const cy = by + (ay - by) * 0.3;
+        path.setAttribute('d', `M ${ax} ${ay} Q ${ax} ${cy} ${bx} ${by}`);
+        return;
+      }
+      // 直線會穿過直式格子時：改從格子右側繞上去，箭頭從右下方指向商，不壓住學生寫的數字
+      const gridEl = ['grid-container-3a', 'grid-container-3b']
+        .map((id) => document.getElementById(id))
+        .find((el) => el && !el.classList.contains('hidden') && el.offsetParent);
+      if (gridEl) {
+        const gInner = gridEl.querySelector('.relative') || gridEl;
+        const g = gInner.getBoundingClientRect();
+        let hits = false;
+        for (let i = 1; i < 20 && !hits; i++) {
+          const x = sx + ((ex - sx) * i) / 20;
+          const y = sy + ((ey - sy) * i) / 20;
+          if (x > g.left - 6 && x < g.right + 6 && y > g.top - 6 && y < g.bottom + 6) hits = true;
+        }
+        if (hits) {
+          const sideX = g.right + 34;
+          const ax = Math.max(p.left + 18, Math.min(p.right - 18, sideX));
+          const ay = p.top > g.bottom ? p.top : (p.bottom < g.top ? p.bottom : p.top);
+          const bx = t.right + 2;
+          const by = t.bottom + 6;
+          path.setAttribute('d', `M ${ax} ${ay} C ${sideX} ${ay - 60}, ${sideX + 6} ${by + 40}, ${bx} ${by}`);
+          return;
+        }
+      }
+      // 箭頭往右（或往上）彎
+      const segLen = Math.hypot(ex - sx, ey - sy) || 1;
+      let px = -(ey - sy) / segLen;
+      let py = (ex - sx) / segLen;
+      if (px < 0 || (Math.abs(px) < 0.2 && py > 0)) { px = -px; py = -py; }
+      const bend = Math.min(110, segLen * 0.35);
+      const mx = (sx + ex) / 2 + px * bend;
+      const my = (sy + ey) / 2 + py * bend;
+      path.setAttribute('d', `M ${sx} ${sy} Q ${mx} ${my} ${ex} ${ey}`);
+    }
+    function showWordPlusPop() {
+      const pop = document.getElementById('word-plus-pop');
+      const svg = document.getElementById('word-plus-pop-arrow');
+      const target = getWordPlusTargetEl();
+      if (!pop) return;
+      pop.classList.remove('hidden');
+      if (svg) svg.classList.remove('hidden');
+      if (target) {
+        // 第一次出現在直式下方的空白處（作答區中間），不蓋住橫式、直式和右側鍵盤
+        const t = target.getBoundingClientRect();
+        const ws = document.getElementById('standard-division-workspace');
+        const grids = ['grid-container-3a', 'grid-container-3b']
+          .map((id) => document.getElementById(id))
+          .filter((el) => el && !el.classList.contains('hidden'));
+        const gridRect = grids.length ? grids[0].getBoundingClientRect() : null;
+        const wsRect = ws ? ws.getBoundingClientRect() : null;
+        const popW = pop.offsetWidth || 272;
+        const popH = pop.offsetHeight || 110;
+        let left = wsRect ? wsRect.left + (wsRect.width - popW) / 2 : t.right + 40;
+        let top = gridRect ? gridRect.bottom + 16 : t.bottom + 30;
+        // v20.2：預設放在直式右邊（約第二列的高度），箭頭往左上指向商；右邊放不下才放到直式下方
+        const gInnerEl = grids.length ? (grids[0].firstElementChild || grids[0]) : null;
+        const g2 = gInnerEl ? gInnerEl.getBoundingClientRect() : null;
+        const rightLimit = wsRect ? wsRect.right - 8 : window.innerWidth - 8;
+        if (g2 && g2.width > 0) {
+          const sideLeft = Math.min(g2.right + 92, rightLimit - popW);
+          if (sideLeft >= g2.right + 12) {
+            left = sideLeft;
+            top = g2.top + Math.min(90, g2.height * 0.35);
+          }
+        }
+        if (top + popH > window.innerHeight - 8 && gridRect && left < gridRect.right) {
+          // 直式下方放不下時，改放在直式右邊
+          left = gridRect.right + 16;
+          top = gridRect.top;
+        }
+        const pos = clampWordPlusPop(left, top);
+        pop.style.left = `${pos.left}px`;
+        pop.style.top = `${pos.top}px`;
+      }
+      updateWordPlusPopArrow();
+    }
+    function hideWordPlusPop() {
+      const pop = document.getElementById('word-plus-pop');
+      const svg = document.getElementById('word-plus-pop-arrow');
+      if (pop) pop.classList.add('hidden');
+      if (svg) svg.classList.add('hidden');
+      wordPlusPopDrag = null;
+    }
+    (function initWordPlusPopDrag() {
+      const pop = document.getElementById('word-plus-pop');
+      if (!pop) return;
+      pop.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        const r = pop.getBoundingClientRect();
+        wordPlusPopDrag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+        try { pop.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+      });
+      pop.addEventListener('pointermove', (e) => {
+        if (!wordPlusPopDrag || wordPlusPopDrag.id !== e.pointerId) return;
+        const pos = clampWordPlusPop(e.clientX - wordPlusPopDrag.dx, e.clientY - wordPlusPopDrag.dy);
+        pop.style.left = `${pos.left}px`;
+        pop.style.top = `${pos.top}px`;
+        updateWordPlusPopArrow();
+      });
+      const endDrag = (e) => {
+        if (wordPlusPopDrag && wordPlusPopDrag.id === e.pointerId) wordPlusPopDrag = null;
+      };
+      pop.addEventListener('pointerup', endDrag);
+      pop.addEventListener('pointercancel', endDrag);
+      window.addEventListener('scroll', updateWordPlusPopArrow, { passive: true });
+      window.addEventListener('resize', () => {
+        if (!isWordPlusPopOpen()) return;
+        const pos = clampWordPlusPop(parseFloat(pop.style.left) || 0, parseFloat(pop.style.top) || 0);
+        pop.style.left = `${pos.left}px`;
+        pop.style.top = `${pos.top}px`;
+        updateWordPlusPopArrow();
+      });
+    })();
+
     // 送出時的「要不要＋1」詢問
     window.answerWordPlusOne = function(need) {
-      const modal = document.getElementById('word-plus-modal');
-      if (modal) modal.classList.add('hidden');
+      hideWordPlusPop();
       const q = activeQuestion;
       if (need === null || !isWordGridQuestion(q) || isGraded) return;
       if (need) {
@@ -2696,10 +3019,15 @@
         isSeatInputActive = false;
         updateSeatVisualCaret();
         renderStudentCells();
-        showToast('✏️ 請在「＋1」那一行填好算式，再按一次「確認完成作答」');
+        showToast('✏️ 請在「＋1」那一行填好算式，再寫「答」，然後再按一次「確認完成作答」');
       } else {
+        // v20.2：不需要＋1 也要先在右下方的「答」填上答案，再送出
         q.wordPlusChoice = 'no';
-        window.submitQuiz();
+        activeCellKey = 'wa';
+        isSeatInputActive = false;
+        updateSeatVisualCaret();
+        renderStudentCells();
+        showToast('✏️ 請在右下方的「答」填上答案，再按一次「確認完成作答」');
       }
     };
 
@@ -2718,8 +3046,7 @@
         return;
       }
       if (!q.wordPlusChoice) {
-        const modal = document.getElementById('word-plus-modal');
-        if (modal) modal.classList.remove('hidden');
+        if (!isWordPlusPopOpen()) showWordPlusPop(); // v19.9
         return;
       }
       if (q.wordPlusChoice === 'yes') {
@@ -2730,6 +3057,12 @@
           renderStudentCells();
           return;
         }
+      }
+      if (!studentAnswers.wa) {
+        showToast('✏️ 請在右下方的「答」填上答案喔！'); // v20.2
+        activeCellKey = 'wa';
+        renderStudentCells();
+        return;
       }
 
       q.dividend = D;
@@ -2749,7 +3082,7 @@
         });
       }
 
-      const expected = parseInt((toHalfWidthDigits(q.expectedAnswer || '').match(/\d+/) || ['-1'])[0], 10);
+      const expected = getWordGridExpectedNumber(q); // v20.3：只取答案的第一個數字
       const exprResult = q.quotient + (plusYes ? 1 : 0);
       const exprCorrect = exprResult === expected;
       const plusRowOk = !plusYes || (
@@ -2764,7 +3097,11 @@
       const score = (exprCorrect && answerOk && plusRowOk && gridPct === 100) ? 100 : Math.min(99, formulaPts + gridPts + answerPts);
       // v19.7：橫式的除法算式只看「被除數÷除數」有沒有列對（要不要＋1 另外判斷）
       q.wordExprCorrect = (q.quotient === expected || q.quotient + 1 === expected);
-      q.wordPlusNotNeeded = plusYes && q.quotient === expected;
+      // v20.0：推出正確算式，公布答案時用；學生選了＋1 但正確算式不需要＋1，＋1 那行要先飛出
+      q.wordTrueExpr = inferWordGridTrueExpression(q, D, V, expected);
+      q.wordTrueApplied = false;
+      // v20.3：題庫標示「不需要＋1」就直接判定不需要（＋1 那行一定飛出）
+      q.wordPlusNotNeeded = plusYes && (q.bankPlusOne === false || (q.wordTrueExpr ? !q.wordTrueExpr.plus : q.quotient === expected));
       lastAiGradeBreakdown = { formula: formulaPts, longDivision: gridPts, answer: answerPts, needsPlusOne: plusYes, noUnit: true };
 
       const errors = diagnoseErrors(q, studentAnswers);
@@ -6001,6 +6338,7 @@
 
     function loadQuestionForStudent(q, options = {}) {
       pendingTooHardSwitch = null; // v18.3
+      hideWordPlusPop(); // v19.9：換題時收起「要不要＋1」小視窗
       clearDivisionHint(); // v17.9：換題時關掉錯誤提示動畫
       if (!q) {
         activeQuestion = null;
@@ -6403,6 +6741,7 @@
         else if (activeCellKey === 'wq_b') activeCellKey = getActiveFirstCellKeyBase(activeQuestion);
         else if (activeCellKey === 'wp_a' && studentAnswers.wp_a.length >= quoLen) activeCellKey = 'wp_b';
         else if (activeCellKey === 'wp_b') activeCellKey = 'wp_c';
+        else if (activeCellKey === 'wp_c' && studentAnswers.wp_c.length >= String((Number(activeQuestion.quotient) || 0) + 1).length) activeCellKey = 'wa'; // v20.2：＋1 列填好跳到「答」
         renderStudentCells();
         return;
       }
@@ -6470,7 +6809,7 @@
         return;
       }
       studentAnswers = createEmptyAnswers();
-      if (isWordGridQuestion(activeQuestion)) { activeQuestion.wordPlusChoice = ''; activeQuestion.wordExprCorrect = null; activeQuestion.wordPlusDismissed = false; } // v19.5
+      if (isWordGridQuestion(activeQuestion)) { activeQuestion.wordPlusChoice = ''; activeQuestion.wordExprCorrect = null; activeQuestion.wordPlusDismissed = false; activeQuestion.wordTrueExpr = null; activeQuestion.wordTrueApplied = false; } // v19.5
       activeCellKey = getActiveFirstCellKey();
       renderStudentCells();
     };
@@ -6520,7 +6859,8 @@
       syncDoodleEraserUI();
       studentAnswers = createEmptyAnswers();
       aiFallbackAnswerDigits = '';
-      if (isWordGridQuestion(activeQuestion)) { activeQuestion.wordPlusChoice = ''; activeQuestion.wordExprCorrect = null; activeQuestion.wordPlusDismissed = false; } // v19.5：重新作答時重新詢問＋1
+      if (isWordGridQuestion(activeQuestion)) { activeQuestion.wordPlusChoice = ''; activeQuestion.wordExprCorrect = null; activeQuestion.wordPlusDismissed = false; activeQuestion.wordTrueExpr = null; activeQuestion.wordTrueApplied = false; } // v19.5：重新作答時重新詢問＋1
+      hideWordPlusPop(); // v19.9
       activeCellKey = getActiveFirstCellKey();
       isGraded = false;
       isStudentAnsweringStarted = true;
@@ -7752,6 +8092,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           index: extraQuestionCounter,
           questionText: item.question,
           expectedAnswer: toHalfWidthDigits(String(item.answer || '')),
+          expectedAnswerRaw: String(item.answer || ''), // v20.3：保留原始答案（「5人，剩4顆」），應用題「答」只取第一個數字
+          bankPlusOne: typeof item.plusOne === 'boolean' ? item.plusOne : null, // v20.3
           unit: item.unit || '',
           referenceSolution: item.solution || '',
           extraPool: pool,
@@ -8365,6 +8707,26 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     // v18.1：公布正確答案：錯的格子裡，學生的藍色答案消失，彈出紅色的正確數字
     function revealCorrectAnswers() {
       if (!isGraded || !activeQuestion || isGeneralAiQuestion(activeQuestion)) return;
+      // v20.0：應用題公布答案前，先把「不需要的＋1 列」放大飛出，再換成正確的算式來公布各格答案
+      const wq = activeQuestion;
+      if (isWordGridQuestion(wq) && !wq.wordTrueApplied) {
+        if (wq.wordPlusNotNeeded && !wq.wordPlusDismissed) {
+          const plusRow = document.getElementById('word-plus-row');
+          const targetId = wq.id;
+          if (plusRow) {
+            plusRow.classList.add('word-plus-fly-out');
+            setTimeout(() => {
+              plusRow.classList.remove('word-plus-fly-out');
+              if (!activeQuestion || activeQuestion.id !== targetId || !isGraded) return;
+              activeQuestion.wordPlusDismissed = true;
+              applyWordGridTrueExpression(activeQuestion);
+              revealCorrectAnswers();
+            }, 900);
+            return;
+          }
+        }
+        applyWordGridTrueExpression(wq);
+      }
       const correct = getCorrectAnswerMap(activeQuestion);
       const wrongKeys = getActiveCellKeys().filter((k) => !isCellAnswerCorrect(activeQuestion, k, studentAnswers[k] || '', correct));
       correctionsRevealed = true;
@@ -8390,22 +8752,20 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           valSpan.appendChild(inSpan);
         }
       });
-      // v19.7：這題其實不需要＋1：公布答案後，「＋1」那一列（連同箭頭）放大彈出、淡出
-      const q = activeQuestion;
-      if (isWordGridQuestion(q) && q.wordPlusNotNeeded && !q.wordPlusDismissed) {
-        const plusRow = document.getElementById('word-plus-row');
-        const targetId = q.id;
-        setTimeout(() => {
-          if (!plusRow || !activeQuestion || activeQuestion.id !== targetId || !isGraded) return;
-          plusRow.classList.add('word-plus-fly-out');
-          setTimeout(() => {
-            plusRow.classList.remove('word-plus-fly-out');
-            if (activeQuestion && activeQuestion.id === targetId) {
-              activeQuestion.wordPlusDismissed = true;
-              renderStudentCells();
-            }
-          }, 900);
-        }, 900);
+      // v20.0：橫式的被除數、除數格若跟正確算式不同，也一起換成紅色的正確數字
+      if (isWordGridQuestion(wq) && wq.wordTrueApplied && wq.wordTrueExpr) {
+        const want = { wq_a: String(wq.wordTrueExpr.D), wq_b: String(wq.wordTrueExpr.V) };
+        WORD_EXPR_KEYS.forEach((k) => {
+          if ((studentAnswers[k] || '') === want[k]) return;
+          const btn = document.getElementById(`cell-${k}`);
+          const valSpan = btn && btn.querySelector('.cell-val');
+          if (!valSpan) return;
+          valSpan.textContent = '';
+          const inSpan = document.createElement('span');
+          inSpan.className = 'cell-correct-answer-in';
+          inSpan.textContent = want[k];
+          valSpan.appendChild(inSpan);
+        });
       }
     }
 
@@ -9224,7 +9584,8 @@ ${ruleText}
         question: it.question,
         answer: it.answer,
         unit: '',
-        solution: it.plusOne ? '這題有餘數時，答案要把商＋1（例如最少要幾個才夠）。' : ''
+        solution: it.plusOne ? '這題有餘數時，答案要把商＋1（例如最少要幾個才夠）。' : '',
+        plusOne: !!it.plusOne // v20.3：題庫「題型」欄有沒有標示「加1」，學生端批改與公布答案時用
       };
     }
 
@@ -9373,7 +9734,7 @@ ${ruleText}
       try {
         if (bankPick) {
           const entry = bankItemToPoolEntry(bankPick.item);
-          made = { text: entry.question, answer: entry.answer, unit: '', solution: entry.solution };
+          made = { text: entry.question, answer: entry.answer, unit: '', solution: entry.solution, plusOne: entry.plusOne };
         } else if (isMeasureOp) {
           showToast(`🤖 Gemini 正在出${OPERATION_LABELS[op]}應用題…`);
           made = await generateMeasureWordProblemWithGemini(op, difficulty);
@@ -9434,6 +9795,7 @@ ${ruleText}
           ? bankPick.matches.filter((it) => it.id !== bankPick.item.id).sort(() => Math.random() - 0.5).slice(0, 10).map(bankItemToPoolEntry)
           : (isMeasureOp ? [] : buildWordProblemPool(op, difficulty)),
         fromWordBank: !!bankPick,
+        bankPlusOne: bankPick ? !!made.plusOne : null, // v20.3：題庫標示這題要不要＋1（AI 出題時沒有標示）
         wordBankNo: bankPick ? bankPick.item.no : '',
         dividend: 0,
         divisor: 0,
@@ -11895,7 +12257,7 @@ ${ruleText}
     // v19.3：舊版雲端以深層合併寫入題目，計算題可能殘留上一題應用題的欄位（isGeneralAi、questionText…），
     // 讓學生端誤把計算題顯示成應用題；非 AI 題一律清掉這些 AI 專用欄位
     const AI_ONLY_QUESTION_KEYS = ['isGeneralAi', 'isWordProblem', 'wordOp', 'questionText', 'expectedAnswer', 'unit',
-      'referenceSolution', 'extraPool', 'extraPoolIdx', 'isAiSimilar', 'fromWordBank', 'wordBankNo', 'originalSummary'];
+      'referenceSolution', 'extraPool', 'extraPoolIdx', 'isAiSimilar', 'fromWordBank', 'wordBankNo', 'originalSummary', 'bankPlusOne', 'expectedAnswerRaw'];
     function sanitizeMixedClassQuestion(q) {
       if (!q || typeof q !== 'object') return q;
       if (!q.operation || q.operation === 'ai') return q;
