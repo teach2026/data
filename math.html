@@ -422,11 +422,11 @@
     <div class="max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2.5 sm:gap-4">
         <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-300 via-yellow-400 to-rose-500 text-white flex items-center justify-center text-xl shadow-sm" aria-hidden="true">
+          <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-300 via-yellow-400 to-rose-500 text-white flex items-center justify-center text-2xl shadow-sm" aria-hidden="true">
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -674,6 +674,11 @@
 
         <!-- ========== 一般加減乘除直式作答區 ========== -->
         <div id="standard-division-workspace" class="hidden">
+          <!-- v19.5：除法應用題改用格子作答時，題目文字顯示在直式上方 -->
+          <div id="word-grid-question-box" class="hidden rounded-2xl p-4 bg-rose-50/85 border-2 border-rose-200 flex items-start gap-3 mb-3.5">
+            <span id="word-grid-q-number" class="w-8 h-8 rounded-full border-2 border-rose-600 text-rose-600 flex items-center justify-center text-base font-black shrink-0 mt-0.5">1</span>
+            <p id="word-grid-question-text" class="text-lg sm:text-2xl font-black text-slate-800 leading-relaxed whitespace-pre-wrap font-math"></p>
+          </div>
           <!-- 橫式算式 -->
           <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-2xl sm:text-3xl font-black text-slate-800 font-math mb-3.5 sm:mb-4">
             <span id="q-number" class="w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-[#7c9a46] text-[#7c9a46] flex items-center justify-center text-base sm:text-lg font-bold mr-0.5">1</span>
@@ -740,6 +745,34 @@
                 <span class="font-normal text-slate-700">)</span>
               </div>
             </div>
+          </div>
+
+          <!-- v19.5：應用題答案要「商＋1」時才出現的算式列（學生送出時選擇「需要」後才顯示） -->
+          <div id="word-plus-row" class="hidden flex flex-wrap items-center gap-1.5 sm:gap-2 text-2xl sm:text-3xl font-black text-slate-800 font-math -mt-1 mb-3.5 sm:mb-4">
+            <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-xs sm:text-sm font-black mr-1">＋1</span>
+            <span class="font-normal text-slate-700">(</span>
+            <button type="button" id="cell-wp_a" data-cell="wp_a" onclick="selectCell('wp_a')"
+              class="answer-cell relative mx-0.5 min-w-[2.75rem] sm:min-w-[3rem] px-1.5 h-11 sm:h-12 rounded-xl border-2 border-slate-300 bg-slate-50/70 text-pink-600 font-math text-2xl sm:text-3xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
+              <span class="cell-val"></span>
+              <span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
+            </button>
+            <span class="font-normal text-slate-700">)</span>
+            <span>＋</span>
+            <span class="font-normal text-slate-700">(</span>
+            <button type="button" id="cell-wp_b" data-cell="wp_b" onclick="selectCell('wp_b')"
+              class="answer-cell relative mx-0.5 min-w-[2.75rem] sm:min-w-[3rem] px-1.5 h-11 sm:h-12 rounded-xl border-2 border-slate-300 bg-slate-50/70 text-pink-600 font-math text-2xl sm:text-3xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
+              <span class="cell-val"></span>
+              <span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
+            </button>
+            <span class="font-normal text-slate-700">)</span>
+            <span>＝</span>
+            <span class="font-normal text-slate-700">(</span>
+            <button type="button" id="cell-wp_c" data-cell="wp_c" onclick="selectCell('wp_c')"
+              class="answer-cell relative mx-0.5 min-w-[2.75rem] sm:min-w-[3rem] px-1.5 h-11 sm:h-12 rounded-xl border-2 border-slate-300 bg-slate-50/70 text-pink-600 font-math text-2xl sm:text-3xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
+              <span class="cell-val"></span>
+              <span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
+            </button>
+            <span class="font-normal text-slate-700">)</span>
           </div>
 
           <!-- ==================== 三上除法直式格子區（2位數÷1位數） ==================== -->
@@ -1036,7 +1069,7 @@
             <div id="ai-grading-feedback-box" class="hidden relative z-[25] my-auto rounded-2xl p-4 sm:p-5 bg-white/95 border-2 border-indigo-200 shadow-sm text-base sm:text-xl font-black text-slate-800 leading-relaxed"></div>
 
             <div id="ai-fallback-answer-bar" class="hidden relative z-[25] mt-auto pt-3 border-t border-emerald-200/80 flex flex-wrap items-center justify-end gap-2">
-              <span class="text-xs font-bold text-amber-700 mr-auto">⚠️ 目前無法連線 AI 手寫批改，請直接用數字鍵盤輸入答案：</span>
+              <span id="ai-fallback-answer-tip" class="text-xs font-bold text-amber-700 mr-auto">⚠️ 目前無法連線 AI 手寫批改，請直接用數字鍵盤輸入答案：</span>
               <span class="text-xl sm:text-2xl font-black text-slate-800">答：</span>
               <button type="button" id="btn-ai-fallback-box" onclick="selectAiFallbackAnswerBox()"
                 class="min-w-[110px] h-12 px-4 rounded-xl border-2 border-blue-400 bg-white text-pink-600 font-math text-2xl sm:text-3xl font-black flex items-center justify-center shadow-inner transition-all">
@@ -1104,7 +1137,7 @@
 
     <!-- 1. 當前全班題目標題列（難易度下拉式選單 + 題型下拉式選單預設除法 + 指派題目 + AI類題） -->
     <!-- v17.0：上排「目前全班題目＋題號（難易度）」靠左、選單與指派按鈕靠右；下排顯示題目內容靠左 -->
-    <section class="bg-gradient-to-r from-slate-800 to-slate-900 text-white rounded-2xl px-5 py-3.5 shadow-md flex flex-col gap-3">
+    <section class="bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 text-slate-800 border-2 border-amber-200 rounded-2xl px-5 py-3.5 shadow-md flex flex-col gap-3">
      <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-3">
         <span class="px-3.5 py-1.5 rounded-xl bg-emerald-500 text-white text-sm sm:text-base font-black tracking-wider">目前全班題目</span>
@@ -1116,31 +1149,31 @@
         <!-- v18.9：年段下拉式選單（同學生端的年段選單），放在題型左側 -->
         <div class="relative inline-flex items-center">
           <select id="teacher-grade-select" onchange="setTeacherGradeTrack(this.value)" aria-label="選擇年段"
-            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-slate-700/95 hover:bg-slate-600 text-white border border-slate-500 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
-            <option value="3a" selected class="bg-slate-800 text-white font-bold">三上</option>
-            <option value="3b" class="bg-slate-800 text-white font-bold">三下</option>
-            <option value="4a" disabled class="bg-slate-800 text-slate-500">四上</option>
-            <option value="4b" disabled class="bg-slate-800 text-slate-500">四下</option>
-            <option value="5a" disabled class="bg-slate-800 text-slate-500">五上</option>
-            <option value="5b" disabled class="bg-slate-800 text-slate-500">五下</option>
-            <option value="6a" disabled class="bg-slate-800 text-slate-500">六上</option>
-            <option value="6b" disabled class="bg-slate-800 text-slate-500">六下</option>
+            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            <option value="3a" selected class="bg-white text-slate-800 font-bold">三上</option>
+            <option value="3b" class="bg-white text-slate-800 font-bold">三下</option>
+            <option value="4a" disabled class="bg-white text-slate-400">四上</option>
+            <option value="4b" disabled class="bg-white text-slate-400">四下</option>
+            <option value="5a" disabled class="bg-white text-slate-400">五上</option>
+            <option value="5b" disabled class="bg-white text-slate-400">五下</option>
+            <option value="6a" disabled class="bg-white text-slate-400">六上</option>
+            <option value="6b" disabled class="bg-white text-slate-400">六下</option>
           </select>
-          <span class="pointer-events-none absolute right-2.5 text-slate-200 text-[10px] font-black">▼</span>
+          <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
         </div>
 
         <!-- 題型下拉式選單（加法、減法、乘法、除法，預設除法）；v17.6：移到難易度左側 -->
         <div class="relative inline-flex items-center">
           <select id="teacher-operation-select" onchange="setOperation(this.value)" aria-label="選擇題型"
             class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-400 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
-            <option value="add" class="bg-slate-800 text-white font-bold">加法</option>
-            <option value="sub" class="bg-slate-800 text-white font-bold">減法</option>
-            <option value="mul" class="bg-slate-800 text-white font-bold">乘法</option>
-            <option value="div" selected class="bg-slate-800 text-white font-bold">除法</option>
-            <option value="len" class="bg-slate-800 text-white font-bold">長度</option>
-            <option value="area" class="bg-slate-800 text-white font-bold">面積</option>
-            <option value="cap" class="bg-slate-800 text-white font-bold">容量</option>
-            <option value="ai" class="bg-slate-800 text-white font-bold">AI類題</option>
+            <option value="add" class="bg-white text-slate-800 font-bold">加法</option>
+            <option value="sub" class="bg-white text-slate-800 font-bold">減法</option>
+            <option value="mul" class="bg-white text-slate-800 font-bold">乘法</option>
+            <option value="div" selected class="bg-white text-slate-800 font-bold">除法</option>
+            <option value="len" class="bg-white text-slate-800 font-bold">長度</option>
+            <option value="area" class="bg-white text-slate-800 font-bold">面積</option>
+            <option value="cap" class="bg-white text-slate-800 font-bold">容量</option>
+            <option value="ai" class="bg-white text-slate-800 font-bold">AI類題</option>
           </select>
           <span class="pointer-events-none absolute right-2.5 text-indigo-100 text-[10px] font-black">▼</span>
         </div>
@@ -1148,22 +1181,22 @@
         <!-- v17.6：計算題（數字鍵盤作答）／應用題（手寫作答、AI 批改）；v18.9：移到難易度左側 -->
         <div class="relative inline-flex items-center">
           <select id="teacher-style-select" onchange="setQuestionStyle(this.value)" aria-label="選擇計算題或應用題"
-            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-slate-700/95 hover:bg-slate-600 text-white border border-slate-500 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
-            <option value="calc" selected class="bg-slate-800 text-white font-bold">計算題</option>
-            <option value="word" class="bg-slate-800 text-white font-bold">應用題</option>
+            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            <option value="calc" selected class="bg-white text-slate-800 font-bold">計算題</option>
+            <option value="word" class="bg-white text-slate-800 font-bold">應用題</option>
           </select>
-          <span class="pointer-events-none absolute right-2.5 text-slate-200 text-[10px] font-black">▼</span>
+          <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
         </div>
 
         <!-- 難易度下拉式選單 -->
         <div class="relative inline-flex items-center">
           <select id="teacher-difficulty-select" onchange="setDifficulty(this.value)" aria-label="選擇難易度"
-            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-slate-700/95 hover:bg-slate-600 text-white border border-slate-500 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
-            <option value="easy" class="bg-slate-800 text-white font-bold">簡單</option>
-            <option value="medium" class="bg-slate-800 text-white font-bold">中等</option>
-            <option value="hard" class="bg-slate-800 text-white font-bold">稍難</option>
+            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            <option value="easy" class="bg-white text-slate-800 font-bold">簡單</option>
+            <option value="medium" class="bg-white text-slate-800 font-bold">中等</option>
+            <option value="hard" class="bg-white text-slate-800 font-bold">稍難</option>
           </select>
-          <span class="pointer-events-none absolute right-2.5 text-slate-200 text-[10px] font-black">▼</span>
+          <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
         </div>
 
         <button type="button" onclick="nextClassQuestion()"
@@ -1862,6 +1895,25 @@
     </div>
   </div>
 
+  <!-- v19.5：應用題送出前詢問「答案要不要把商加 1」（沿用提醒視窗樣式） -->
+  <div id="word-plus-modal" class="hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) answerWordPlusOne(null)">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border-4 border-amber-400 text-center">
+      <div class="w-20 h-20 mx-auto rounded-3xl bg-amber-100 flex items-center justify-center text-5xl mb-3 shadow-inner">🤔</div>
+      <h3 class="text-2xl sm:text-3xl font-black text-rose-600">答案需要把商加 1 嗎？</h3>
+      <p class="text-base sm:text-lg font-bold text-slate-600 mt-2.5 leading-relaxed">想一想：剩下的也要算進去嗎？（例如最少要幾袋、幾趟才夠）</p>
+      <div class="mt-6 grid grid-cols-2 gap-3">
+        <button type="button" onclick="answerWordPlusOne(true)"
+          class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">
+          需要＋1
+        </button>
+        <button type="button" onclick="answerWordPlusOne(false)"
+          class="w-full py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 border-2 border-slate-200 font-black text-lg shadow-sm transition-all">
+          不需要
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== 學生動態文字鼓勵浮動層 ==================== -->
   <div id="encourage-overlay" class="hidden fixed inset-x-0 top-20 z-50 pointer-events-none flex justify-center px-4">
     <div id="encourage-card" onclick="hideEncourageAnimation()"
@@ -2283,7 +2335,7 @@
       return ['ar_eq1'];
     }
 
-    function getActiveCellKeys(q = activeQuestion) {
+    function getActiveCellKeysBase(q = activeQuestion) {
       if (isMeasureQuestion(q)) return getMeasureCellKeys(q);
       if (isArithmeticQuestion(q)) {
         const eqKeys = getArithActiveEqKeys(q);
@@ -2319,7 +2371,7 @@
       return isTrack3b(q) ? 't3_d100' : 'grid_d1';
     }
 
-    function isZeroOrBlankAllowedCell(q, key) {
+    function isZeroOrBlankAllowedCellBase(q, key) {
       if (!q) return false;
       if (isArithmeticQuestion(q)) {
         const a = Number(q.dividend) || 0;
@@ -2433,7 +2485,243 @@
       const obj = {};
       ALL_COMBINED_CELL_KEYS.forEach((k) => { obj[k] = ''; });
       CELL_KEYS_MEASURE.forEach((k) => { obj[k] = ''; });
+      WORD_PLUS_KEYS.forEach((k) => { obj[k] = ''; });
       return obj;
+    }
+
+    // ==================== v19.5：應用題一律用格子作答（手寫模式暫停） ====================
+    // 除法應用題：題目文字顯示在直式上方，學生自己把算式寫進直式（被除數、除數），
+    // 系統依學生寫的算式批改直式，再比對最後答案；送出時詢問要不要「商＋1」，需要時才出現 □＋□＝□ 一列。
+    const HANDWRITING_PAUSED = true;
+    const WORD_PLUS_KEYS = ['wp_a', 'wp_b', 'wp_c'];
+
+    function isWordGridQuestion(q = activeQuestion) {
+      return !!(q && q.isWordGrid);
+    }
+
+    function toWordGridQuestion(q) {
+      if (!HANDWRITING_PAUSED || !q || !q.isWordProblem || q.wordOp !== 'div') return q;
+      const grade = ['3a', '3b'].includes(q.wordGrade) ? q.wordGrade
+        : ((q.isWordGrid && ['3a', '3b'].includes(q.gradeTrack)) ? q.gradeTrack : '3a');
+      return {
+        ...q,
+        isWordGrid: true,
+        isGeneralAi: false,
+        gradeTrack: grade,
+        wordGrade: grade,
+        operation: 'div',
+        dividend: 0,
+        divisor: 0,
+        quotient: 0,
+        remainder: 0,
+        wordPlusChoice: ''
+      };
+    }
+
+    function readWordGridExpression(q = activeQuestion) {
+      const is3b = q && q.gradeTrack === '3b';
+      const dStr = (is3b ? ['t3_d100', 't3_d10', 't3_d1'] : ['grid_d1', 'grid_d2']).map((k) => studentAnswers[k] || '').join('');
+      const vStr = studentAnswers[is3b ? 't3_div' : 'grid_div'] || '';
+      return { D: dStr ? parseInt(dStr, 10) : 0, V: vStr ? parseInt(vStr, 10) : 0 };
+    }
+
+    // 作答中依學生寫的被除數、除數即時更新題目數字（直式的必填格、補 0 規則都跟著學生的算式）
+    function syncWordGridNumbers(q = activeQuestion) {
+      if (!isWordGridQuestion(q) || isGraded) return;
+      const { D, V } = readWordGridExpression(q);
+      if (D > 0 && V > 0) {
+        q.dividend = D;
+        q.divisor = V;
+        q.quotient = Math.floor(D / V);
+        q.remainder = D % V;
+      } else {
+        q.dividend = D || 0;
+        q.divisor = V || 0;
+        q.quotient = 0;
+        q.remainder = 0;
+      }
+    }
+
+    function getWordGridFinalAnswer(q = activeQuestion) {
+      if (q && q.wordPlusChoice === 'yes') return studentAnswers.wp_c || '';
+      if (q && q.gradeTrack === '3b') return ['eq_q100', 'eq_q10', 'eq_q1'].map((k) => studentAnswers[k] || '').join('').replace(/^0+(?=\d)/, '');
+      return studentAnswers.eq_q || '';
+    }
+
+    function syncWordGridUI() {
+      const q = activeQuestion;
+      const isWord = isWordGridQuestion(q) && !isGeneralAiQuestion(q);
+      const box = document.getElementById('word-grid-question-box');
+      const plusRow = document.getElementById('word-plus-row');
+      const qNumEl = document.getElementById('q-number');
+      if (box) box.classList.toggle('hidden', !isWord);
+      if (plusRow) plusRow.classList.toggle('hidden', !(isWord && q.wordPlusChoice === 'yes'));
+      if (qNumEl) qNumEl.classList.toggle('hidden', isWord);
+      if (!isWord) return;
+      const numEl = document.getElementById('word-grid-q-number');
+      const textEl = document.getElementById('word-grid-question-text');
+      if (numEl) numEl.textContent = q.isExtra ? '★' : (q.index || 1);
+      if (textEl && textEl.textContent !== (q.questionText || '')) textEl.textContent = q.questionText || '';
+      // 橫式的被除數、除數跟著學生在直式寫的數字顯示
+      const { D, V } = readWordGridExpression(q);
+      const divEl = document.getElementById('q-dividend');
+      const dvrEl = document.getElementById('q-divisor');
+      if (divEl) divEl.textContent = D > 0 ? String(D) : '□';
+      if (dvrEl) dvrEl.textContent = V > 0 ? String(V) : '□';
+    }
+
+    function getActiveCellKeys(q = activeQuestion) {
+      const keys = getActiveCellKeysBase(q);
+      if (isWordGridQuestion(q) && q.wordPlusChoice === 'yes') return keys.concat(WORD_PLUS_KEYS);
+      return keys;
+    }
+
+    function isZeroOrBlankAllowedCell(q, key) {
+      if (isWordGridQuestion(q)) {
+        const D = Number(q.dividend) || 0;
+        if (key === 't3_d100' && D < 100) return true;
+        if (key === 'grid_d1' && D < 10) return true;
+        if (!(Number(q.divisor) > 0)) return false;
+      }
+      return isZeroOrBlankAllowedCellBase(q, key);
+    }
+
+    function getCorrectAnswerMap(q) {
+      const map = getCorrectAnswerMapBase(q);
+      if (isWordGridQuestion(q) && q.wordPlusChoice === 'yes') {
+        const quo = Number(q.quotient) || 0;
+        map.wp_a = String(quo);
+        map.wp_b = '1';
+        map.wp_c = String(quo + 1);
+      }
+      return map;
+    }
+
+    // 送出時的「要不要＋1」詢問
+    window.answerWordPlusOne = function(need) {
+      const modal = document.getElementById('word-plus-modal');
+      if (modal) modal.classList.add('hidden');
+      const q = activeQuestion;
+      if (need === null || !isWordGridQuestion(q) || isGraded) return;
+      if (need) {
+        q.wordPlusChoice = 'yes';
+        activeCellKey = 'wp_a';
+        isSeatInputActive = false;
+        updateSeatVisualCaret();
+        renderStudentCells();
+        showToast('✏️ 請在「＋1」那一行填好算式，再按一次「確認完成作答」');
+      } else {
+        q.wordPlusChoice = 'no';
+        window.submitQuiz();
+      }
+    };
+
+    function gradeWordGridSubmission(seat) {
+      const q = activeQuestion;
+      const is3b = q.gradeTrack === '3b';
+      const { D, V } = readWordGridExpression(q);
+      if (!(D > 0) || !(V > 0)) {
+        showCenterAlert('✏️', '請先寫出算式', '請在直式的格子裡寫出被除數和除數，再算算看喔！');
+        activeCellKey = getActiveFirstCellKey(q);
+        renderStudentCells();
+        return;
+      }
+      if (!is3b && Math.floor(D / V) >= 10) {
+        showCenterAlert('✏️', '請再檢查一下算式', '三上的直式只能算「商是一位數」的除法，請再讀一次題目，檢查被除數和除數喔！');
+        return;
+      }
+      if (!q.wordPlusChoice) {
+        const modal = document.getElementById('word-plus-modal');
+        if (modal) modal.classList.remove('hidden');
+        return;
+      }
+      if (q.wordPlusChoice === 'yes') {
+        const emptyKey = WORD_PLUS_KEYS.find((k) => !studentAnswers[k]);
+        if (emptyKey) {
+          showToast('✏️ 請先把「＋1」那一行的算式填完喔！');
+          activeCellKey = emptyKey;
+          renderStudentCells();
+          return;
+        }
+      }
+
+      q.dividend = D;
+      q.divisor = V;
+      q.quotient = Math.floor(D / V);
+      q.remainder = D % V;
+      const plusYes = q.wordPlusChoice === 'yes';
+      const correct = getCorrectAnswerMap(q);
+      const gridKeys = getActiveCellKeysBase(q);
+      let gridPct = 0;
+      if (is3b) {
+        const matched = gridKeys.filter((k) => isCellAnswerCorrect(q, k, studentAnswers[k] || '', correct)).length;
+        gridPct = gridKeys.length ? Math.round((matched / gridKeys.length) * 100) : 0;
+      } else {
+        gridKeys.forEach((k) => {
+          if (isCellAnswerCorrect(q, k, studentAnswers[k] || '', correct)) gridPct += (CELL_POINTS_3A[k] || 0);
+        });
+      }
+
+      const expected = parseInt((toHalfWidthDigits(q.expectedAnswer || '').match(/\d+/) || ['-1'])[0], 10);
+      const exprResult = q.quotient + (plusYes ? 1 : 0);
+      const exprCorrect = exprResult === expected;
+      const plusRowOk = !plusYes || (
+        studentAnswers.wp_a === String(q.quotient) && studentAnswers.wp_b === '1' && studentAnswers.wp_c === String(q.quotient + 1)
+      );
+      const finalAns = parseInt(getWordGridFinalAnswer(q) || '-1', 10);
+      const answerOk = finalAns === expected;
+
+      const formulaPts = exprCorrect ? 30 : 0;
+      const gridPts = Math.round(gridPct * 0.5);
+      const answerPts = answerOk ? 20 : 0;
+      const score = (exprCorrect && answerOk && plusRowOk && gridPct === 100) ? 100 : Math.min(99, formulaPts + gridPts + answerPts);
+      lastAiGradeBreakdown = { formula: formulaPts, longDivision: gridPts, answer: answerPts, needsPlusOne: plusYes, noUnit: true };
+
+      const errors = diagnoseErrors(q, studentAnswers);
+      if (plusYes && !plusRowOk) errors.subError = true;
+
+      const lines = [];
+      if (score === 100) {
+        lines.push('太棒了！算式、直式和答案全部正確！');
+      } else {
+        if (exprCorrect) {
+          lines.push(plusYes ? '算式列對了，也記得把商加 1，很棒！' : '算式列對了！');
+        } else if (q.quotient + (plusYes ? 0 : 1) === expected) {
+          lines.push(plusYes ? '這題不需要把商加 1 喔，再想想題目問的是什麼。' : '這題的答案要把商再加 1 喔（剩下的也要算進去）。');
+        } else {
+          lines.push('算式列得不對，請再讀一次題目，想想要用哪兩個數相除。');
+        }
+        lines.push(gridPct === 100 ? '直式計算正確！' : '直式有算錯的地方，請檢查紅色框框。');
+        if (plusYes && !plusRowOk) lines.push('「＋1」那一行的算式有誤，請再算一次。');
+        lines.push(answerOk ? '最後的答案正確！' : '最後的答案不對喔，再檢查一次。');
+      }
+      finalizeGradeSubmission(seat, score, errors, lines.join('\n'));
+    }
+
+    // 其他應用題（加減乘、長度面積容量、AI 類題）：沒有直式格子，改用「答：（　）」＋數字鍵盤作答
+    function applyHandwritingPausedUI() {
+      if (!HANDWRITING_PAUSED || !activeQuestion || !isGeneralAiQuestion(activeQuestion)) return;
+      aiFallbackModeActive = true;
+      const bar = document.getElementById('ai-fallback-answer-bar');
+      const unitEl = document.getElementById('ai-fallback-unit-text');
+      const badgeEl = document.getElementById('ai-grading-mode-badge');
+      const tipEl = document.getElementById('ai-fallback-answer-tip');
+      const boardEl = document.getElementById('ai-handwriting-board');
+      if (unitEl) unitEl.textContent = activeQuestion.unit || '';
+      if (bar) bar.classList.remove('hidden');
+      if (tipEl) tipEl.textContent = '算式和計算過程寫在紙上，答案用右側數字鍵盤輸入：';
+      if (badgeEl) {
+        badgeEl.textContent = '數字鍵盤作答';
+        badgeEl.className = 'px-2 py-0.5 rounded-full bg-amber-100 text-amber-800';
+      }
+      if (boardEl) {
+        boardEl.style.minHeight = '0px';
+        boardEl.style.flex = '0 0 auto';
+        const label = boardEl.querySelector('div > span');
+        if (label) label.textContent = '📝 作答區';
+      }
+      syncAiFallbackAnswerBoxUI();
+      syncAiWideHandwritingLayout();
     }
 
     // ==========================================
@@ -3216,7 +3504,7 @@
       }
     };
 
-    function getCorrectAnswerMap(q) {
+    function getCorrectAnswerMapBase(q) {
       if (isMeasureQuestion(q)) {
         const map = {};
         getMeasureAnswerParts(q).forEach(({ part, value }) => {
@@ -5524,8 +5812,14 @@
 
       const isGeneralAi = isGeneralAiQuestion(activeQuestion);
       if (isGeneralAi) {
-        if (pillEl) pillEl.textContent = 'AI 類題・手寫筆作答';
-        if (instEl) instEl.textContent = '請使用手寫筆寫出算式、計算過程與「答：」。';
+        if (HANDWRITING_PAUSED) {
+          // v19.5：手寫模式暫停，改用數字鍵盤輸入答案
+          if (pillEl) pillEl.textContent = activeQuestion.isWordProblem ? '應用題・數字鍵盤作答' : 'AI 類題・數字鍵盤作答';
+          if (instEl) instEl.textContent = '把算式和計算過程寫在紙上，再用數字鍵盤輸入「答」。';
+        } else {
+          if (pillEl) pillEl.textContent = 'AI 類題・手寫筆作答';
+          if (instEl) instEl.textContent = '請使用手寫筆寫出算式、計算過程與「答：」。';
+        }
         if (stdWorkspace) stdWorkspace.classList.add('hidden');
         if (aiWorkspace) aiWorkspace.classList.remove('hidden');
         return;
@@ -5580,8 +5874,8 @@
         if (grid3b) grid3b.classList.add('hidden');
         if (gridArith) gridArith.classList.remove('hidden');
       } else {
-        if (instEl) instEl.textContent = '用除法直式算算看。';
-        if (pillEl) pillEl.textContent = is3b ? '三下：3位數 ÷ 1位數' : '三上：2位數 ÷ 1位數';
+        if (instEl) instEl.textContent = isWordGridQuestion(activeQuestion) ? '讀完題目，把算式寫進直式算算看。' : '用除法直式算算看。';
+        if (pillEl) pillEl.textContent = isWordGridQuestion(activeQuestion) ? '除法應用題・格子作答' : (is3b ? '三下：3位數 ÷ 1位數' : '三上：2位數 ÷ 1位數');
         if (grid3a) grid3a.classList.toggle('hidden', is3b);
         if (grid3b) grid3b.classList.toggle('hidden', !is3b);
         if (gridArith) gridArith.classList.add('hidden');
@@ -5648,6 +5942,7 @@
         return;
       }
 
+      q = toWordGridQuestion(q); // v19.5：除法應用題改用格子作答
       if (q.id) {
         handledQuestionIds.add(q.id);
         lastLoadedTeacherQuestionId = q.id;
@@ -5759,6 +6054,7 @@
       }
       broadcastStudentActiveQuestion();
       syncAiWideHandwritingLayout();
+      applyHandwritingPausedUI(); // v19.5：手寫模式暫停，其他應用題改用數字鍵盤作答
     }
 
     // v17.4：AI 應用題手寫作答時，關閉右側數字鍵盤，題目與手寫區延伸到整個寬度；改用右下角懸浮「確定送出」鈕
@@ -5773,7 +6069,7 @@
       const boardEl = document.getElementById('ai-handwriting-board');
       const floatEl = document.getElementById('ai-floating-submit');
       if (keypadCard) keypadCard.classList.toggle('hidden', wide);
-      if (boardEl) boardEl.style.minHeight = wide ? 'max(460px, calc(100vh - 300px))' : '';
+      if (boardEl) boardEl.style.minHeight = wide ? 'max(460px, calc(100vh - 300px))' : (HANDWRITING_PAUSED ? '0px' : ''); // v19.5
       if (floatEl) {
         const showFloat = wide && isStudentAnsweringStarted && !isGraded;
         floatEl.classList.toggle('hidden', !showFloat);
@@ -5889,6 +6185,8 @@
 
     function renderStudentCells() {
       if (!activeQuestion) return;
+      syncWordGridNumbers(); // v19.5
+      syncWordGridUI();
       if (isGeneralAiQuestion(activeQuestion)) {
         syncAiFallbackAnswerBoxUI();
         updateSubmitReadyVisuals();
@@ -6004,6 +6302,16 @@
         }
         return;
       }
+      // v19.5：「＋1」那一列的格子可以填多位數；自動跳格只在這一列裡面跳，不會從直式跳進來
+      if (activeCellKey && WORD_PLUS_KEYS.includes(activeCellKey)) {
+        const cur = studentAnswers[activeCellKey] || '';
+        if (cur.length < 3) studentAnswers[activeCellKey] = cur + String(digit);
+        const quoLen = String(Number(activeQuestion.quotient) || 0).length;
+        if (activeCellKey === 'wp_a' && studentAnswers.wp_a.length >= quoLen) activeCellKey = 'wp_b';
+        else if (activeCellKey === 'wp_b') activeCellKey = 'wp_c';
+        renderStudentCells();
+        return;
+      }
       const flowOrder = getActiveFlowOrder();
       const reqKeys = getRequiredCellKeys();
       if (!activeCellKey) {
@@ -6028,6 +6336,11 @@
           aiFallbackAnswerDigits = aiFallbackAnswerDigits.slice(0, -1);
           syncAiFallbackAnswerBoxUI();
         }
+        return;
+      }
+      if (activeCellKey && WORD_PLUS_KEYS.includes(activeCellKey)) {
+        studentAnswers[activeCellKey] = (studentAnswers[activeCellKey] || '').slice(0, -1); // v19.5
+        renderStudentCells();
         return;
       }
       const flowOrder = getActiveFlowOrder();
@@ -6063,6 +6376,7 @@
         return;
       }
       studentAnswers = createEmptyAnswers();
+      if (isWordGridQuestion(activeQuestion)) activeQuestion.wordPlusChoice = ''; // v19.5
       activeCellKey = getActiveFirstCellKey();
       renderStudentCells();
     };
@@ -6112,6 +6426,7 @@
       syncDoodleEraserUI();
       studentAnswers = createEmptyAnswers();
       aiFallbackAnswerDigits = '';
+      if (isWordGridQuestion(activeQuestion)) activeQuestion.wordPlusChoice = ''; // v19.5：重新作答時重新詢問＋1
       activeCellKey = getActiveFirstCellKey();
       isGraded = false;
       isStudentAnsweringStarted = true;
@@ -6957,6 +7272,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         return;
       }
 
+      if (isWordGridQuestion(activeQuestion)) {
+        gradeWordGridSubmission(seat); // v19.5
+        return;
+      }
+
       const correct = getCorrectAnswerMap(activeQuestion);
       const activeKeys = getActiveCellKeys();
       let score = 0;
@@ -7052,7 +7372,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       return `<span class="flex flex-wrap gap-1.5 mt-2 text-xs sm:text-sm font-black">
           <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">算式${bd.needsPlusOne ? '（含＋1）' : ''} ${bd.formula}／30</span>
           <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">直式 ${bd.longDivision}／50</span>
-          <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">答（含單位） ${bd.answer}／20</span>
+          <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">${bd.noUnit ? '答' : '答（含單位）'} ${bd.answer}／20</span>
         </span>`;
     }
 
@@ -7151,7 +7471,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         if (iconEl) iconEl.textContent = '🎉';
         const rawPerfectMsg = customResultMsg || '太棒了！全部答對拿滿分！\n可以點「✨ 挑戰下一題」繼續練習喔！';
         if (msgEl) {
-          msgEl.innerHTML = renderFormattedResultBullets(isAiRecordNow ? escAiText(rawPerfectMsg) : rawPerfectMsg, isAiRecordNow) + aiBreakdownHtml;
+          msgEl.innerHTML = renderFormattedResultBullets(isAiRecordNow ? escAiText(rawPerfectMsg) : rawPerfectMsg, isAiRecordNow && !isWordGridQuestion(activeQuestion)) + aiBreakdownHtml;
         }
         updateInlineResultBar(100, '🎉', '太棒了！全部答對拿滿分！可以點「✨ 挑戰下一題」繼續練習喔！', 'emerald');
         if (btnExtra) btnExtra.classList.remove('hidden');
@@ -7241,7 +7561,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         const useAiFeedback = isAiRecordNow && !!customResultMsg;
         if (msgEl) {
           msgEl.innerHTML = useAiFeedback
-            ? renderFormattedResultBullets(escAiText(customResultMsg), true) + aiBreakdownHtml
+            ? renderFormattedResultBullets(escAiText(customResultMsg), !isWordGridQuestion(activeQuestion)) + aiBreakdownHtml
             : renderFormattedResultBullets(diagLines.join('\n'), false);
         }
         updateInlineResultBar(score, '💪', useAiFeedback ? customResultMsg : '加油！檢查紅色框框的地方，再試一次一定會更好！', 'rose');
@@ -7316,7 +7636,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (!prevQ) return;
 
       // v17.2：老師派的是 AI 類題時，「下一題」接著出同批 Gemini 準備好的類題，不再退回一般除法題
-      if (isGeneralAiQuestion(prevQ)) {
+      if (isGeneralAiQuestion(prevQ) || isWordGridQuestion(prevQ)) {
         // v17.3：題目先派、類題後補時，從老師心跳更新的全班題目取得類題
         let rawPool = Array.isArray(prevQ.extraPool) ? prevQ.extraPool : [];
         if (!rawPool.length && classQuestion && classQuestion.id === prevQ.id && Array.isArray(classQuestion.extraPool)) {
@@ -8619,7 +8939,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const sel = document.getElementById('teacher-style-select');
       if (sel && sel.value !== currentQuestionStyle) sel.value = currentQuestionStyle;
       showToast(currentQuestionStyle === 'word'
-        ? '已切換為「應用題」：學生用手寫作答，請按「指派題目」派出'
+        ? '已切換為「應用題」：學生用格子作答，請按「指派題目」派出'
         : '已切換為「計算題」：學生用數字鍵盤作答，請按「指派題目」派出');
     };
 
@@ -8990,6 +9310,7 @@ ${ruleText}
         isGeneralAi: true,
         isWordProblem: true,
         wordOp: op,
+        wordGrade: teacherGradeTrack, // v19.5：學生端用這個年段的直式格子作答
         index: nextIdx,
         difficulty,
         adaptiveProfile: difficulty,
@@ -9021,8 +9342,8 @@ ${ruleText}
       renderTeacherDashboard();
       broadcastTeacherState(false, false);
       showToast(bankPick
-        ? `📢 已從題庫指派${WORD_BANK_GRADE_LABEL[teacherGradeTrack] || ''}${OPERATION_LABELS[op] || ''}應用題（${WORD_BANK_DIFF_LABEL[difficulty] || ''}・第 ${bankPick.item.no} 題），學生用手寫作答！`
-        : `📢 已指派${OPERATION_LABELS[op] || ''}應用題，學生用手寫作答！`);
+        ? `📢 已從題庫指派${WORD_BANK_GRADE_LABEL[teacherGradeTrack] || ''}${OPERATION_LABELS[op] || ''}應用題（${WORD_BANK_DIFF_LABEL[difficulty] || ''}・第 ${bankPick.item.no} 題），學生用格子作答！`
+        : `📢 已指派${OPERATION_LABELS[op] || ''}應用題，學生用格子作答！`);
 
       // 長度、面積、容量：「下一題」類題在背景請 Gemini 準備，準備好後隨心跳補給學生
       if (isMeasureOp && !bankPick) {
