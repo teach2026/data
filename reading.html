@@ -208,7 +208,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.4</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -348,6 +348,11 @@
     <!-- 全域提示訊息條 Toast（自動閃避浮動鎖頭且不阻擋點擊） -->
     <div id="globalToast" class="hidden fixed bottom-5 right-5 z-[80] bg-slate-900/95 text-white px-5 py-3 rounded-2xl shadow-xl text-sm font-bold flex items-center gap-2 max-w-md transition-all pointer-events-none">
         <span id="globalToastText"></span>
+    </div>
+
+    <!-- 儲存規則1.0：雲端背景同步狀態（右下角浮動半透明小元件） -->
+    <div id="cloudSyncBadge" onclick="retryFailedCloudWrites()" class="hidden fixed bottom-5 right-5 z-[79] bg-slate-900/60 backdrop-blur-sm text-white px-4 py-2 rounded-2xl shadow-lg text-xs font-bold flex items-center gap-1.5 transition-all duration-500 pointer-events-none select-none">
+        <span id="cloudSyncBadgeText">☁️ 同步中…</span>
     </div>
 
     <!-- 全域等待中遮罩（背景模糊，防止重複點擊） -->
@@ -1547,7 +1552,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
         // 1. 班級名單與題庫容器（預設 15 人分三列顯示；匯入更多名單時自動擴增 16~30 位置）
@@ -2416,12 +2421,16 @@
                 STORIES[id] = { ...storyObj, title: cleanedTitle };
             });
             rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
+            // 儲存規則1.0：本機文章庫讀取完成前，不可寫回（避免開網頁時以空白文章庫覆蓋本機文章）
+            if (!localStoriesReady) return;
             try {
                 localStorage.setItem(LOCAL_STORIES_STORAGE_KEY, JSON.stringify(getCustomStoriesMap()));
             } catch (e) {}
         }
 
+        let localStoriesReady = false;
         function loadLocalFallbackState() {
+            localStoriesReady = true;
             try {
                 const savedShareUrl = localStorage.getItem(GLOBAL_SHARE_URL_FALLBACK_KEY)
                     || localStorage.getItem(LOCAL_SHARE_URL_STORAGE_KEY)
@@ -2520,6 +2529,8 @@
                     activeConfig.storyId = availableIds.length > 0 ? availableIds[0] : '';
                 }
                 applyRosterToApp(activeConfig.classRoster);
+                // 儲存規則1.0：本機設定檔不再夾帶文章，文章以本機文章庫為準
+                activeConfig.customStories = getCustomStoriesMap();
                 const savedStudents = localStorage.getItem(LOCAL_STUDENTS_STORAGE_KEY);
                 if (savedStudents) {
                     classStudentsMap = JSON.parse(savedStudents) || {};
@@ -2980,7 +2991,15 @@
                 const firebaseConfig = JSON.parse(__firebase_config);
                 const app = initializeApp(firebaseConfig);
                 auth = getAuth(app);
-                db = getFirestore(app);
+                // 儲存規則1.0：雲端暫存存在硬碟（IndexedDB），中途關閉網頁、斷網時，未上傳資料下次開啟會自動補傳
+                try {
+                    db = initializeFirestore(app, {
+                        localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+                    });
+                } catch (cacheErr) {
+                    console.warn('Persistent cache unavailable, fallback to memory cache:', cacheErr);
+                    db = getFirestore(app);
+                }
 
                 if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
                     await signInWithCustomToken(auth, __initial_auth_token);
@@ -3277,7 +3296,7 @@
             }
 
             try {
-                localStorage.setItem(LOCAL_CONFIG_STORAGE_KEY, JSON.stringify(activeConfig));
+                saveLocalConfigSnapshot();
                 localStorage.setItem(LOCAL_STORIES_STORAGE_KEY, JSON.stringify(getCustomStoriesMap()));
                 if (activeConfig.shareUrl) {
                     saveShareUrlToLocalStorage(activeConfig.shareUrl, activeConfig.shareUrlUpdatedAt || Date.now());
@@ -3325,8 +3344,172 @@
             }
         }
 
+        // ==========================================
+        // 儲存規則1.0：所有雲端寫入統一由此追蹤
+        // - 先在本機生效，雲端於背景同步；右下角顯示「☁️ 同步中…」→「同步完成！」
+        // - 失敗一律提示老師，並可點右下角重試（不可默默失敗）
+        // ==========================================
+        let cloudPendingCount = 0;
+        let cloudFailedTasks = [];
+        let cloudSyncHadActivity = false;
+        let cloudSyncDoneTimer = null;
+        let cloudFailureAlertShown = false;
+        const CLOUD_CONFIG_WARN_BYTES = 800 * 1024;
+        let cloudConfigSizeWarned = false;
+
+        function positionCloudSyncBadge() {
+            const badge = document.getElementById('cloudSyncBadge');
+            if (!badge || badge.classList.contains('hidden')) return;
+            positionToastAwayFromLock(badge);
+            const toast = document.getElementById('globalToast');
+            if (toast && !toast.classList.contains('hidden')) {
+                const baseBottom = parseInt(toast.style.bottom || '20', 10) || 20;
+                badge.style.bottom = `${baseBottom + toast.offsetHeight + 10}px`;
+            }
+        }
+
+        function renderCloudSyncBadge() {
+            const badge = document.getElementById('cloudSyncBadge');
+            const textEl = document.getElementById('cloudSyncBadgeText');
+            if (!badge || !textEl) return;
+            if (cloudSyncDoneTimer) { clearTimeout(cloudSyncDoneTimer); cloudSyncDoneTimer = null; }
+            const setLook = (mode) => {
+                badge.classList.remove('bg-slate-900/60', 'bg-emerald-600/70', 'bg-rose-600/85', 'pointer-events-none', 'cursor-pointer', 'opacity-0');
+                if (mode === 'fail') badge.classList.add('bg-rose-600/85', 'cursor-pointer');
+                else if (mode === 'done') badge.classList.add('bg-emerald-600/70', 'pointer-events-none');
+                else badge.classList.add('bg-slate-900/60', 'pointer-events-none');
+            };
+            // 只在教師端顯示（學生端照常背景同步）
+            if (state.role !== 'teacher') { badge.classList.add('hidden'); return; }
+            if (cloudPendingCount > 0) {
+                setLook('sync');
+                textEl.textContent = '☁️ 同步中…';
+                badge.classList.remove('hidden');
+            } else if (cloudFailedTasks.length > 0) {
+                setLook('fail');
+                textEl.textContent = '⚠️ 同步失敗，點此重試';
+                badge.classList.remove('hidden');
+            } else if (cloudSyncHadActivity) {
+                setLook('done');
+                textEl.textContent = '同步完成！';
+                badge.classList.remove('hidden');
+                cloudSyncDoneTimer = setTimeout(() => {
+                    badge.classList.add('opacity-0');
+                    cloudSyncDoneTimer = setTimeout(() => {
+                        badge.classList.add('hidden');
+                        badge.classList.remove('opacity-0');
+                        cloudSyncHadActivity = false;
+                    }, 500);
+                }, 2500);
+            } else {
+                badge.classList.add('hidden');
+            }
+            positionCloudSyncBadge();
+        }
+
+        function notifyCloudWriteFailure() {
+            if (cloudFailureAlertShown || state.role !== 'teacher') return;
+            const modalEl = document.getElementById('confirmModal');
+            if (modalEl && !modalEl.classList.contains('hidden')) return; // 不打斷老師正在操作的視窗，右下角仍會顯示失敗
+            cloudFailureAlertShown = true;
+            openAlertModal('⚠️', '雲端儲存失敗', '剛才的資料已存在這台電腦，但尚未存到雲端，學生端可能收不到。\n請確認網路後，按右下角「⚠️ 同步失敗，點此重試」。');
+        }
+
+        // taskFn：回傳雲端寫入的 Promise；key 相同的失敗工作只保留最新一筆。回傳 true／false，不會丟出錯誤
+        function trackCloudWrite(taskFn, key = '') {
+            if (!useFirestore || !db || !currentUser) return Promise.resolve(true);
+            cloudPendingCount++;
+            cloudSyncHadActivity = true;
+            renderCloudSyncBadge();
+            let p;
+            try { p = Promise.resolve(taskFn()); } catch (e) { p = Promise.reject(e); }
+            return p.then(() => true, (err) => {
+                console.warn('Cloud write failed:', key, err);
+                if (key) cloudFailedTasks = cloudFailedTasks.filter(t => t.key !== key);
+                cloudFailedTasks.push({ taskFn, key });
+                notifyCloudWriteFailure();
+                return false;
+            }).finally(() => {
+                cloudPendingCount = Math.max(0, cloudPendingCount - 1);
+                renderCloudSyncBadge();
+            });
+        }
+
+        function retryFailedCloudWrites() {
+            if (cloudPendingCount > 0 || cloudFailedTasks.length === 0) return;
+            const tasks = cloudFailedTasks;
+            cloudFailedTasks = [];
+            cloudFailureAlertShown = false;
+            tasks.forEach(t => trackCloudWrite(t.taskFn, t.key));
+        }
+        window.retryFailedCloudWrites = retryFailedCloudWrites;
+
+        // 設定檔不夾帶文章全文（每篇文章各自存在 reading_stories），避免超過雲端 1 MB 上限
+        function buildSlimConfig(cfg) {
+            const { customStories, ...rest } = cfg || {};
+            return rest;
+        }
+
+        function saveLocalConfigSnapshot() {
+            try {
+                localStorage.setItem(LOCAL_CONFIG_STORAGE_KEY, JSON.stringify(buildSlimConfig(activeConfig)));
+            } catch (e) { console.warn('Save local config failed:', e); }
+        }
+
+        function writeCloudConfigNow() {
+            const payload = sanitizeForFirestore(buildSlimConfig(activeConfig));
+            try {
+                const bytes = new Blob([JSON.stringify(payload)]).size;
+                if (bytes > CLOUD_CONFIG_WARN_BYTES && !cloudConfigSizeWarned && state.role === 'teacher') {
+                    cloudConfigSizeWarned = true;
+                    openAlertModal('⚠️', '雲端設定檔接近容量上限', `目前設定檔約 ${Math.round(bytes / 1024)} KB（上限約 1024 KB）。\n請將此畫面拍照告知程式維護者。`);
+                }
+            } catch (e) {}
+            return setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active'), payload);
+        }
+
+        function saveStoryDocToCloud(storyObj) {
+            if (!storyObj || !storyObj.id || BUILTIN_STORY_IDS.includes(storyObj.id)) return Promise.resolve(true);
+            const storyId = storyObj.id;
+            return trackCloudWrite(
+                () => setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', storyId), sanitizeForFirestore(STORIES[storyId] || storyObj)),
+                'story:' + storyId
+            );
+        }
+
+        // 舊版資料：文章可能只夾帶在設定檔裡。每次開啟網頁後第一次儲存設定時檢查一次，雲端缺少的文章補傳到 reading_stories
+        let storiesCloudCheckDone = false;
+        async function ensureStoriesInCloudOnce() {
+            if (storiesCloudCheckDone || !useFirestore || !db || !currentUser) return;
+            storiesCloudCheckDone = true;
+            try {
+                const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'reading_stories'));
+                const existing = new Set();
+                snap.forEach(d => existing.add(d.id));
+                const deletedSet = getDeletedStoryIdSet();
+                Object.values(getCustomStoriesMap()).forEach(s => {
+                    if (s && s.id && !existing.has(s.id) && !deletedSet.has(s.id)) saveStoryDocToCloud(s);
+                });
+            } catch (e) {
+                storiesCloudCheckDone = false;
+                console.warn('Check stories in cloud failed:', e);
+            }
+        }
+
+        // 大動作：等待雲端完成，但最多等 maxMs；逾時後關閉等待畫面，由右下角小元件繼續顯示同步狀態
+        async function waitCloudWrites(promises, maxMs = 20000) {
+            const list = (promises || []).filter(Boolean);
+            if (list.length === 0) return true;
+            let timer = null;
+            const timeout = new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), maxMs); });
+            const result = await Promise.race([Promise.all(list), timeout]);
+            clearTimeout(timer);
+            if (result === 'timeout') return null;
+            return result.every(ok => ok !== false);
+        }
+
         async function persistStoryToBackend(storyObj) {
-            if (!storyObj || !storyObj.id) return;
+            if (!storyObj || !storyObj.id) return true;
             STORIES[storyObj.id] = {
                 ...storyObj,
                 title: cleanStoryTitle(storyObj.title),
@@ -3334,11 +3517,9 @@
             };
             syncCustomStoriesFromConfig({ [storyObj.id]: STORIES[storyObj.id] });
             if (useFirestore && currentUser) {
-                try {
-                    const storyRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', storyObj.id);
-                    await setDoc(storyRef, sanitizeForFirestore(STORIES[storyObj.id]));
-                } catch (e) { console.warn('Save story doc failed:', e); }
+                return saveStoryDocToCloud(STORIES[storyObj.id]);
             }
+            return true;
         }
 
         async function persistConfig(newConfig, replaceCustomStories = false, skipAllStoryDocs = false) {
@@ -3416,7 +3597,7 @@
                 }
             } catch (e) {}
             try {
-                localStorage.setItem(LOCAL_CONFIG_STORAGE_KEY, JSON.stringify(activeConfig));
+                saveLocalConfigSnapshot();
             } catch (e) { console.warn('Save local config failed:', e); }
             try {
                 localStorage.setItem(LOCAL_STORIES_STORAGE_KEY, JSON.stringify(mergedCustomStories));
@@ -3427,30 +3608,24 @@
                     syncChannel.postMessage({ type: 'CONFIG_UPDATED', config: activeConfig });
                 } catch (e) {}
             }
+            // 儲存規則1.0：雲端改為背景同步，不再重傳所有文章；設定檔不夾帶文章全文
             if (useFirestore && currentUser) {
-                try {
-                    if (resolvedActiveStory && resolvedActiveStory.id && !BUILTIN_STORY_IDS.includes(resolvedActiveStory.id)) {
-                        await setDoc(
-                            doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', resolvedActiveStory.id),
-                            sanitizeForFirestore(resolvedActiveStory)
-                        );
-                    }
-                    const ref = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active');
-                    await setDoc(ref, sanitizeForFirestore(activeConfig));
-                    // 匯入題庫時，各篇文章已個別上傳，不必整批重寫
-                    if (!skipAllStoryDocs) await Promise.allSettled(
-                        Object.values(mergedCustomStories)
-                            .filter(sObj => sObj && sObj.id && sObj.id !== resolvedActiveStory?.id)
-                            .map(sObj => setDoc(
-                                doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', sObj.id),
-                                sanitizeForFirestore(sObj)
-                            ))
-                    );
-                } catch (e) { console.warn('Save config failed:', e); }
+                // 只有本次有指定「派發中文章」時才上傳那一篇
+                if (newConfig.activeStoryData !== undefined && resolvedActiveStory && resolvedActiveStory.id && !BUILTIN_STORY_IDS.includes(resolvedActiveStory.id)) {
+                    saveStoryDocToCloud(resolvedActiveStory);
+                }
+                ensureStoriesInCloudOnce();
+                trackCloudWrite(() => writeCloudConfigNow(), 'config'); // 不等待：先顯示、背景存
             }
+            return true;
         }
 
+        // 儲存規則1.0：一般呼叫不等待雲端（先顯示、背景存）；需要等待時改用 saveStudentRecordTracked
         async function persistStudentProgress(studentId, recordData, skipUiRefresh = false) {
+            saveStudentRecordTracked(studentId, recordData, skipUiRefresh);
+        }
+
+        function saveStudentRecordTracked(studentId, recordData, skipUiRefresh = false) {
             classStudentsMap[studentId] = recordData;
             try {
                 localStorage.setItem(LOCAL_STUDENTS_STORAGE_KEY, JSON.stringify(classStudentsMap));
@@ -3466,11 +3641,11 @@
                 if (state.activeDetailStudentKey === studentId) openStudentDetail(studentId);
             }
             if (useFirestore && currentUser) {
-                try {
-                    const ref = doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentId);
-                    await setDoc(ref, sanitizeForFirestore(recordData));
-                } catch (e) { console.warn('Save student failed:', e); }
+                const ref = doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentId);
+                const payload = sanitizeForFirestore(recordData);
+                return trackCloudWrite(() => setDoc(ref, payload), 'student:' + studentId);
             }
+            return true;
         }
 
         async function clearAllStudentRecords() {
@@ -3488,17 +3663,18 @@
             rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
             renderTeacherDashboard();
             if (useFirestore && currentUser) {
-                for (const k of keys) {
-                    try {
-                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', k));
-                    } catch (e) { console.warn('Delete failed:', e); }
-                }
+                // 儲存規則1.0：同時刪除，不逐筆等待
+                await waitCloudWrites(keys.map(k => trackCloudWrite(
+                    () => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', k)),
+                    'delstudent:' + k
+                )));
             }
         }
 
         // 僅清除指定文章（左邊點選的文章）的作答數據，完整保留未點選文章的所有數據
         async function clearCurrentStoryStudentRecords(targetStoryId) {
             const studentKeys = Object.keys(classStudentsMap);
+            const cloudWrites = []; // 儲存規則1.0：同時送出，不逐筆等待
             for (const studentKey of studentKeys) {
                 const s = classStudentsMap[studentKey];
                 if (!s) continue;
@@ -3520,7 +3696,7 @@
                     } catch (e) {}
                     if (useFirestore && currentUser) {
                         try {
-                            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey));
+                            cloudWrites.push(trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey));
                         } catch (e) { console.warn('Delete student doc failed:', e); }
                     }
                     continue;
@@ -3580,9 +3756,10 @@
                     updatedAt: Date.now()
                 };
 
-                await persistStudentProgress(studentKey, updatedRec);
+                cloudWrites.push(saveStudentRecordTracked(studentKey, updatedRec));
             }
 
+            await waitCloudWrites(cloudWrites);
             closeStudentDetail();
             rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
             renderTeacherDashboard();
@@ -3634,7 +3811,7 @@
 
             if (useFirestore && currentUser) {
                 try {
-                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', targetStoryId));
+                    trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', targetStoryId)), 'delstory:' + targetStoryId);
                 } catch (e) { console.warn('Delete story doc failed:', e); }
             }
 
@@ -4082,7 +4259,8 @@
             el.classList.remove('hidden');
             positionToastAwayFromLock(el);
             if (toastTimer) clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+            toastTimer = setTimeout(() => { el.classList.add('hidden'); positionCloudSyncBadge(); }, 3200);
+            positionCloudSyncBadge();
         }
 
         function showGlobalLoading(text = '匯入中，請稍候...') {
@@ -4494,6 +4672,7 @@
         }
 
         function switchRole(role) {
+            setTimeout(renderCloudSyncBadge, 0); // 儲存規則1.0：同步小元件只在教師端顯示
             if (role === 'teacher' && !state.teacherUnlocked) return;
             state.role = role;
             const headerInner = document.getElementById('headerInnerContainer');
@@ -4894,28 +5073,32 @@
                     shareUrlUpdatedAt: nowTs,
                     updatedAt: nowTs
                 };
-                try {
-                    const logDocRef = doc(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_share_urls', recordId);
-                    await setDoc(logDocRef, sanitizeForFirestore(payload));
-                } catch (e) { console.warn('Save independent share url record failed:', e); }
-
-                try {
-                    const shareMetaRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'share_meta');
-                    await setDoc(shareMetaRef, {
-                        shareUrl: trimmed,
-                        shareUrlUpdatedAt: nowTs,
-                        updatedAt: nowTs
-                    }, { merge: true });
-                } catch (e) { console.warn('Save share_meta failed:', e); }
-
-                try {
-                    const activeRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active');
-                    await setDoc(activeRef, {
-                        shareUrl: trimmed,
-                        shareUrlUpdatedAt: nowTs
-                    }, { merge: true });
-                } catch (e) { console.warn('Merge shareUrl to active config failed:', e); }
+                // 儲存規則1.0：三處同時送出、背景同步（右下角顯示同步狀態）
+                const logDocRef = doc(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_share_urls', recordId);
+                const shareMetaRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'share_meta');
+                const activeRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active');
+                return Promise.all([
+                    trackCloudWrite(() => setDoc(logDocRef, sanitizeForFirestore(payload)), 'shareLog:' + recordId),
+                    trackCloudWrite(() => setDoc(shareMetaRef, { shareUrl: trimmed, shareUrlUpdatedAt: nowTs, updatedAt: nowTs }, { merge: true }), 'shareMeta'),
+                    trackCloudWrite(() => setDoc(activeRef, { shareUrl: trimmed, shareUrlUpdatedAt: nowTs }, { merge: true }), 'shareActive')
+                ]);
             }
+            return [true];
+        }
+
+        // 儲存規則1.0：歷史紀錄只保留最近 keepCount 筆，較舊的在背景刪除（不顯示同步狀態、不影響操作）
+        function pruneOldLogDocs(snapshot, colPathParts, keepCount = 10) {
+            if (!snapshot || !useFirestore || !db || !currentUser) return;
+            const items = [];
+            snapshot.forEach(d => {
+                const item = d.data() || {};
+                items.push({ id: d.id, ts: Number(item.updatedAt || item.shareUrlUpdatedAt || item.tierUpdatedAt || 0) });
+            });
+            if (items.length <= keepCount) return;
+            items.sort((a, b) => b.ts - a.ts);
+            items.slice(keepCount).forEach(it => {
+                deleteDoc(doc(db, ...colPathParts, it.id)).catch(err => console.warn('Prune old log failed:', err));
+            });
         }
 
         async function openShareModal() {
@@ -4925,6 +5108,7 @@
                 inputEl.value = savedUrl;
             }
             shareModalInitialUrl = savedUrl;
+            shareUrlDirty = false;
             renderShareQrCode(savedUrl);
             document.getElementById('shareQrModal').classList.remove('hidden');
 
@@ -4943,7 +5127,7 @@
                             latestDoc = item;
                         }
                     });
-                    if (latestDoc && (latestTs >= Number(activeConfig.shareUrlUpdatedAt || 0) || !savedUrl)) {
+                    if (latestDoc && !shareUrlDirty && (latestTs >= Number(activeConfig.shareUrlUpdatedAt || 0) || !savedUrl)) {
                         const cloudUrl = String(latestDoc.shareUrl || '').trim();
                         activeConfig.shareUrl = cloudUrl;
                         activeConfig.shareUrlUpdatedAt = Math.max(latestTs, Number(activeConfig.shareUrlUpdatedAt || 0));
@@ -4954,21 +5138,19 @@
                             renderShareQrCode(cloudUrl);
                         }
                     }
+                    pruneOldLogDocs(shareLogsSnap, ['artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_share_urls'], 10);
                 } catch (e) { console.warn('Fetch independent share urls on modal open failed:', e); }
             }
         }
 
-        async function saveShareUrlExplicitly() {
+        // 儲存規則1.0：先關閉視窗並提示，雲端在背景同步（右下角顯示同步狀態）
+        function saveShareUrlExplicitly() {
             const inputEl = document.getElementById('shareUrlInput');
             if (!inputEl) return;
             const trimmed = String(inputEl.value || '').trim();
-            if (shareSaveTimer) {
-                clearTimeout(shareSaveTimer);
-                shareSaveTimer = null;
-            }
+            shareUrlDirty = false;
             shareModalInitialUrl = trimmed;
             renderShareQrCode(trimmed);
-            await persistShareUrlDedicated(trimmed);
             // 儲存後自動關閉分享視窗
             document.getElementById('shareQrModal').classList.add('hidden');
             if (trimmed) {
@@ -4976,24 +5158,22 @@
             } else {
                 showGlobalToast('🗑️ 已清空分享網址！');
             }
+            persistShareUrlDedicated(trimmed);
         }
 
-        async function closeShareModal() {
+        function closeShareModal() {
             const inputEl = document.getElementById('shareUrlInput');
+            document.getElementById('shareQrModal').classList.add('hidden');
             if (inputEl) {
                 const trimmed = String(inputEl.value || '').trim();
-                const hasPendingSave = !!shareSaveTimer;
-                if (shareSaveTimer) {
-                    clearTimeout(shareSaveTimer);
-                    shareSaveTimer = null;
-                }
-                // 僅在網址有變更或尚有待存計時器時才寫入，避免空值覆蓋雲端既有網址
+                const hasPendingSave = shareUrlDirty;
+                shareUrlDirty = false;
+                // 僅在網址有變更時才寫入，避免空值覆蓋雲端既有網址
                 if (hasPendingSave || trimmed !== shareModalInitialUrl) {
                     shareModalInitialUrl = trimmed;
-                    await persistShareUrlDedicated(trimmed);
+                    persistShareUrlDedicated(trimmed);
                 }
             }
-            document.getElementById('shareQrModal').classList.add('hidden');
         }
 
         function renderShareQrCode(urlStr) {
@@ -5031,7 +5211,8 @@
             }
         }
 
-        let shareSaveTimer = null;
+        // 儲存規則1.0：打字時只更新 QR Code 與本機，按「儲存網址」或關閉視窗時才寫雲端一次
+        let shareUrlDirty = false;
         function handleShareUrlChange(val) {
             const trimmed = String(val || '').trim();
             const nowTs = Date.now();
@@ -5039,27 +5220,19 @@
             activeConfig.shareUrlUpdatedAt = nowTs;
             renderShareQrCode(trimmed);
             saveShareUrlToLocalStorage(trimmed, nowTs);
-            if (shareSaveTimer) clearTimeout(shareSaveTimer);
-            shareSaveTimer = setTimeout(() => {
-                shareSaveTimer = null;
-                shareModalInitialUrl = trimmed;
-                persistShareUrlDedicated(trimmed);
-            }, 250);
+            shareUrlDirty = true;
         }
 
-        async function fillCurrentPageUrl() {
+        function fillCurrentPageUrl() {
             const currentHref = window.location.href;
             const inputEl = document.getElementById('shareUrlInput');
             if (inputEl) {
                 inputEl.value = currentHref;
-                if (shareSaveTimer) {
-                    clearTimeout(shareSaveTimer);
-                    shareSaveTimer = null;
-                }
+                shareUrlDirty = false;
                 shareModalInitialUrl = currentHref;
                 renderShareQrCode(currentHref);
-                await persistShareUrlDedicated(currentHref);
                 showGlobalToast('🌐 已填入目前頁面網址並永久儲存！');
+                persistShareUrlDedicated(currentHref);
             }
         }
 
@@ -5180,8 +5353,9 @@
                     updatedTiers[st.seat] = activeConfig.studentTiers?.[st.seat] || 'tier1';
                 });
 
-                await persistTierSettingsDedicated(updatedTiers, activeConfig.minDisplayTier || 'tier1');
-                await persistConfig({
+                // 儲存規則1.0：先在本機生效並提示，雲端在背景同步
+                persistTierSettingsDedicated(updatedTiers, activeConfig.minDisplayTier || 'tier1');
+                persistConfig({
                     classRoster: parsedRoster,
                     studentTiers: updatedTiers,
                     tierConfigured: true
@@ -5205,7 +5379,7 @@
             state.teacherViewStoryId = storyId;
 
             if (!BUILTIN_STORY_IDS.includes(storyId) && targetStory) {
-                await persistStoryToBackend(targetStory);
+                persistStoryToBackend(targetStory); // 儲存規則1.0：背景同步
             }
 
             const dispatchedHistoryIds = Array.from(new Set([...(activeConfig.dispatchedStoryIds || []), storyId]));
@@ -5345,6 +5519,7 @@
         async function clearRecordsForStoryIds(targetStoryIdSet) {
             if (!targetStoryIdSet || targetStoryIdSet.size === 0) return;
             const studentKeys = Object.keys(classStudentsMap);
+            const cloudWrites = []; // 儲存規則1.0：同時送出，不逐筆等待
 
             for (const studentKey of studentKeys) {
                 const s = classStudentsMap[studentKey];
@@ -5367,7 +5542,7 @@
                     } catch (e) {}
                     if (useFirestore && currentUser) {
                         try {
-                            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey));
+                            cloudWrites.push(trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey));
                         } catch (e) { console.warn('Delete student doc failed:', e); }
                     }
                     continue;
@@ -5427,9 +5602,10 @@
                     updatedAt: Date.now()
                 };
 
-                await persistStudentProgress(studentKey, updatedRec, true);
+                cloudWrites.push(saveStudentRecordTracked(studentKey, updatedRec, true));
             }
 
+            await waitCloudWrites(cloudWrites);
             closeStudentDetail();
             renderTeacherDashboard();
         }
@@ -5473,7 +5649,7 @@
                 simStoryIds.forEach(id => {
                     delete STORIES[id];
                     if (useFirestore && currentUser) {
-                        deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', id)).catch(() => {});
+                        trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', id)), 'delstory:' + id);
                     }
                 });
 
@@ -5540,7 +5716,7 @@
                 importedStoryIds.forEach(id => {
                     delete STORIES[id];
                     if (useFirestore && currentUser) {
-                        deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', id)).catch(() => {});
+                        trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', id)), 'delstory:' + id);
                     }
                 });
 
@@ -5595,11 +5771,11 @@
                 showGlobalToast('✅ 已關閉「自動上鎖」！');
             }
             if (useFirestore && db && currentUser) {
-                setDoc(
+                trackCloudWrite(() => setDoc(
                     doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'share_meta'),
                     { autoLockEnabled, updatedAt: Date.now() },
                     { merge: true }
-                ).catch(err => console.warn('Save autoLockEnabled to share_meta failed:', err));
+                ), 'shareMetaAutoLock');
             }
             persistConfig({ autoLockEnabled }).catch(err => console.warn('Save teacher settings failed:', err));
         }
@@ -5666,11 +5842,11 @@
                     tierUpdatedAt: nowTs,
                     updatedAt: nowTs
                 };
-                try {
-                    const logDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_tier_settings', recordId);
-                    await setDoc(logDocRef, sanitizeForFirestore(payload));
-                } catch (e) { console.warn('Save independent tier settings record failed:', e); }
+                // 儲存規則1.0：背景同步（右下角顯示同步狀態）
+                const logDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_tier_settings', recordId);
+                return trackCloudWrite(() => setDoc(logDocRef, sanitizeForFirestore(payload)), 'tierLog:' + recordId);
             }
+            return true;
         }
 
         function renderTierAssignGridContent() {
@@ -5739,6 +5915,8 @@
                         saveTierSettingsToLocalStorage(activeConfig.studentTiers, activeConfig.minDisplayTier, activeConfig.tierUpdatedAt);
                         renderTierAssignGridContent();
                     }
+                    // 儲存規則1.0：卷別紀錄只保留最近 10 筆
+                    pruneOldLogDocs(tierLogsSnap, ['artifacts', appId, 'public', 'data', 'reading_tier_settings'], 10);
                 } catch (e) { console.warn('Fetch independent tier settings on modal open failed:', e); }
             }
         }
@@ -5778,20 +5956,15 @@
             const minSel = document.getElementById('minDisplayTierSelect');
             const minDisplayTier = minSel ? minSel.value : (activeConfig.minDisplayTier || 'tier1');
             closeTierAssignModal();
-            showGlobalLoading('儲存卷別設定中...');
-            try {
-                await persistTierSettingsDedicated(updatedTiers, minDisplayTier);
-                // 合併成一次儲存，且不重寫所有文章（卷別設定與題庫無關）
-                await persistConfig({
-                    transferredSeats: Array.from(transferredSet),
-                    studentTiers: updatedTiers,
-                    minDisplayTier,
-                    tierUpdatedAt: activeConfig.tierUpdatedAt,
-                    tierConfigured: true
-                }, false, true);
-            } finally {
-                hideGlobalLoading();
-            }
+            // 儲存規則1.0：先在本機生效並提示，雲端在背景同步（右下角顯示同步狀態）
+            persistTierSettingsDedicated(updatedTiers, minDisplayTier);
+            persistConfig({
+                transferredSeats: Array.from(transferredSet),
+                studentTiers: updatedTiers,
+                minDisplayTier,
+                tierUpdatedAt: activeConfig.tierUpdatedAt,
+                tierConfigured: true
+            }, false, true);
             showGlobalToast(`🎯 已永久儲存卷別設定（公開最低顯示：${TIER_META[minDisplayTier]?.name || '認真卷'}）！`);
         }
 
@@ -6256,6 +6429,8 @@
 
             // 逐一匯入每個檔案；某一檔有誤不影響其他檔
             const results = [];
+            pendingImportCloudWrites = [];
+            let importCloudOk = true;
             try {
                 for (let i = 0; i < files.length; i++) {
                     const file = files[i];
@@ -6276,7 +6451,13 @@
                     showGlobalLoading('儲存題庫中，請稍候...');
                     await persistConfig({ ...patch, customStories: { ...(activeConfig.customStories || {}) } }, false, true);
                 }
+                // 儲存規則1.0：等待文章上傳雲端（最多 20 秒，逾時改由右下角小元件繼續顯示同步狀態）
+                if (pendingImportCloudWrites.length > 0) {
+                    showGlobalLoading('儲存題庫中，請稍候...');
+                    importCloudOk = await waitCloudWrites(pendingImportCloudWrites);
+                }
             } finally {
+                pendingImportCloudWrites = [];
                 pendingImportConfigPatch = null;
                 hideGlobalLoading();
                 isImportingQuestions = false;
@@ -6319,12 +6500,16 @@
             const summaryParts = [`成功 ${okResults.length} 個`];
             if (failResults.length > 0) summaryParts.push(`失敗 ${failResults.length} 個`);
             if (cancelResults.length > 0) summaryParts.push(`取消 ${cancelResults.length} 個`);
-            const icon = failResults.length > 0 ? '⚠️' : '📥';
+            if (importCloudOk === false) {
+                lines.push('', '⚠️ 文章已存在這台電腦，但尚未存到雲端，請按右下角「⚠️ 同步失敗，點此重試」。');
+            }
+            const icon = (failResults.length > 0 || importCloudOk === false) ? '⚠️' : '📥';
             openAlertModal(icon, `題庫匯入：${summaryParts.join('、')}`, lines.join('\n'));
         }
 
         // 匯入單一題庫 Excel 檔；回傳 { status: 'ok' | 'error' | 'cancel', ... }
         let pendingImportConfigPatch = null;
+        let pendingImportCloudWrites = [];
         async function importSingleQuestionFile(file, loadingText = '匯入中，請稍候...') {
             let failResult = null;
             const failImport = (title, desc) => {
@@ -6487,7 +6672,7 @@
                 STORIES[storyId] = finalStory;
 
                 // 只上傳這一篇；設定檔待全部檔案匯入後再統一儲存一次
-                await persistStoryToBackend(finalStory);
+                pendingImportCloudWrites.push(persistStoryToBackend(finalStory)); // 儲存規則1.0：全部檔案處理完再一起等待
                 activeConfig.customStories = {
                     ...(activeConfig.customStories || {}),
                     [storyId]: STORIES[storyId]
@@ -6791,15 +6976,22 @@
                         localStorage.setItem(LOCAL_STUDENTS_STORAGE_KEY, JSON.stringify(classStudentsMap));
                     } catch (err) {}
 
+                    // 儲存規則1.0：所有雲端寫入同時送出，最後一起等待（逾時改由右下角小元件繼續顯示）
+                    const backupCloudWrites = [];
                     if (useFirestore && currentUser && importedEntries.length > 0) {
-                        await Promise.allSettled(
-                            importedEntries.map(([k, rec]) =>
-                                setDoc(
-                                    doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', k),
-                                    sanitizeForFirestore(rec)
-                                )
-                            )
-                        );
+                        importedEntries.forEach(([k, rec]) => {
+                            const payload = sanitizeForFirestore(rec);
+                            backupCloudWrites.push(trackCloudWrite(
+                                () => setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', k), payload),
+                                'student:' + k
+                            ));
+                        });
+                    }
+                    // 文章各自上傳到 reading_stories（設定檔不再夾帶文章）
+                    if (useFirestore && currentUser) {
+                        Object.values(restoredStories).forEach(s => {
+                            if (s && s.id) backupCloudWrites.push(saveStoryDocToCloud(s));
+                        });
                     }
 
                     // 3. 一次套用班級名單、卷別與文章設定
@@ -6817,10 +7009,10 @@
                                 : {});
                         const restoredMinTier = parsed.minDisplayTier || parsed.activeConfig?.minDisplayTier || activeConfig.minDisplayTier || 'tier1';
                         if (Object.keys(restoredTiers).length > 0) {
-                            await persistTierSettingsDedicated(restoredTiers, restoredMinTier);
+                            backupCloudWrites.push(persistTierSettingsDedicated(restoredTiers, restoredMinTier));
                         }
                         if (parsed.activeConfig?.shareUrl) {
-                            await persistShareUrlDedicated(parsed.activeConfig.shareUrl);
+                            backupCloudWrites.push(persistShareUrlDedicated(parsed.activeConfig.shareUrl).then(arr => (Array.isArray(arr) ? arr.every(ok => ok !== false) : arr)));
                         }
                         await persistConfig({
                             ...(parsed.activeConfig || {}),
@@ -6836,12 +7028,20 @@
                         });
                     }
 
+                    // 等待雲端寫入完成（最多 30 秒）
+                    const backupCloudOk = await waitCloudWrites(backupCloudWrites, 30000);
+
                     state.teacherViewStoryId = ALL_ANSWERED_STORY_ID;
                     rebuildStorySelectOptions(ALL_ANSWERED_STORY_ID);
 
                     // 4. 全部資料就緒後一次性渲染畫面
                     renderTeacherDashboard();
-                    showGlobalToast('📥 已完整匯入並還原文章題庫、學生名單、卷別與歷次作答資料！請挑選文章後按「立即派發」。');
+                    if (backupCloudOk === false) {
+                        cloudFailureAlertShown = true;
+                        openAlertModal('⚠️', '匯入完成，但部分資料未存到雲端', '資料已完整還原到這台電腦，但有部分資料尚未存到雲端，學生端可能收不到。\n請確認網路後，按右下角「⚠️ 同步失敗，點此重試」。');
+                    } else {
+                        showGlobalToast('📥 已完整匯入並還原文章題庫、學生名單、卷別與歷次作答資料！請挑選文章後按「立即派發」。');
+                    }
                 } catch (err) {
                     console.error(err);
                     showGlobalToast('⚠️ 資料匯入失敗，請確認選取的是本程式匯出的備份檔（JSON 或 Excel）！');
@@ -7106,7 +7306,7 @@
                     } catch (e) {}
                     if (useFirestore && currentUser) {
                         try {
-                            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey));
+                            trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey);
                         } catch (e) { console.warn('Delete single student doc failed:', e); }
                     }
                     closeStudentDetail();
@@ -7271,7 +7471,7 @@
                 const selectEl = document.getElementById('teacherStorySelect');
                 if (selectEl) selectEl.value = storyId;
 
-                await persistStoryToBackend(storyObj);
+                persistStoryToBackend(storyObj); // 儲存規則1.0：背景同步
                 await persistConfig({
                     customStories: getCustomStoriesMap()
                 });
@@ -8474,7 +8674,7 @@
                                 syncCustomStoriesFromConfig({ [activeConfig.storyId]: sSnap.data() });
                             }
                         }
-                        try { localStorage.setItem(LOCAL_CONFIG_STORAGE_KEY, JSON.stringify(activeConfig)); } catch (e) {}
+                        saveLocalConfigSnapshot();
                     }
                 } catch (e) { console.warn('Refresh config before start failed:', e); }
             }
