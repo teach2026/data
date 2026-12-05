@@ -498,7 +498,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.0.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1948,6 +1948,7 @@
             <input type="file" id="setting-word-bank-file" accept=".xlsx,.xls" class="hidden" onchange="importWordBankFile(this)" />
           </label>
           <button type="button" onclick="clearWordBank()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">清除題庫</button>
+          <button type="button" onclick="resetWordBankProgress()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">重設派題紀錄</button>
         </div>
         <p id="setting-word-bank-status" class="text-xs font-bold text-slate-500 whitespace-pre-line"></p>
       </div>
@@ -2015,6 +2016,20 @@
       <div class="mt-6 grid grid-cols-2 gap-3">
         <button type="button" onclick="closeBankAiConfirm(false)" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
         <button type="button" onclick="closeBankAiConfirm(true)" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">改用 AI 出題</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- v2.0.9：匯入題庫時已經有題庫，詢問要覆蓋或新增 -->
+  <div id="bank-import-mode-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-amber-200 text-center">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-3xl mb-3">📚</div>
+      <h3 class="text-xl font-black text-slate-800">要覆蓋已存在的題庫，或新增題庫？</h3>
+      <p id="bank-import-mode-desc" class="text-sm text-slate-500 mt-2 whitespace-pre-line text-left"></p>
+      <div class="mt-6 grid grid-cols-3 gap-3">
+        <button type="button" onclick="closeBankImportMode('')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+        <button type="button" onclick="closeBankImportMode('append')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">新增</button>
+        <button type="button" onclick="closeBankImportMode('replace')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">覆蓋</button>
       </div>
     </div>
   </div>
@@ -4172,6 +4187,8 @@
     // ==========================================
     function formatQuestionExpr(obj, sym) {
       if (!obj) return '';
+      // v2.0.9：題庫應用題換題時顯示難度與題號
+      if (obj.isWordProblem && obj.wordBankUid) return `${DIFFICULTY_LABELS[obj.difficulty] || ''}應用題第 ${obj.wordBankNo} 題`;
       if (MEASURE_OPS.includes(obj.operation)) return String(obj.questionText || obj.dividend || '');
       return `${obj.dividend} ${sym} ${obj.divisor}`;
     }
@@ -4710,6 +4727,16 @@
     }
 
     function generateEasierQuestionFrom(prevQ, avgScore = 50, slowResponse = false) {
+      // v2.0.9：題庫應用題換簡單題：從題庫低一級難度（已是簡單就同級）接著出下一題
+      if (isWordGridQuestion(prevQ) && Array.isArray(prevQ.bankPool) && prevQ.bankPool.length && prevQ.bankScope) {
+        const seat = getStudentSeat();
+        const idx = Math.max(0, BANK_DIFF_ORDER.indexOf(prevQ.difficulty));
+        const order = BANK_DIFF_ORDER.slice(0, idx === 0 ? 1 : idx).reverse();
+        for (const d of order) {
+          const picked = pickStudentBankEntry(seat, prevQ, d);
+          if (picked) return buildStudentBankQuestion(prevQ, picked.entry, d);
+        }
+      }
       if (isArithmeticQuestion(prevQ) || isMeasureQuestion(prevQ)) {
         extraQuestionCounter += 1;
         return generateQuestion('easy', extraQuestionCounter, {
@@ -8055,6 +8082,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         attempt: attemptObj,
         sessionEpoch
       };
+      // v2.0.9：題庫題目記下專屬編號、題號與題庫範圍，用來接續每個學生在各難度的作答進度
+      if (activeQuestion.wordBankUid) {
+        submissionPayload.bankUid = activeQuestion.wordBankUid;
+        submissionPayload.bankNo = Number(activeQuestion.wordBankNo) || 0;
+        submissionPayload.bankScope = activeQuestion.bankScope || '';
+        markStudentBankProgress(seat, activeQuestion);
+      }
 
       removeHiddenSeat(seat);
       mergeRecordIntoMap(submissionPayload);
@@ -8264,6 +8298,21 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (!prevQ) return;
 
       // v17.2：老師派的是 AI 類題時，「下一題」接著出同批 Gemini 準備好的類題，不再退回一般除法題
+      // v2.0.9：題庫應用題：依學生作答情況選難度，從題庫接著出這個學生還沒做過的下一題
+      if (isWordGridQuestion(prevQ) && Array.isArray(prevQ.bankPool) && prevQ.bankPool.length && prevQ.bankScope) {
+        const { target, raised } = chooseStudentBankDifficulty(seat, prevQ);
+        const picked = pickStudentBankEntry(seat, prevQ, target);
+        if (picked) {
+          const nq = buildStudentBankQuestion(prevQ, picked.entry, target);
+          loadQuestionForStudent(nq, { autoStart: true });
+          const lbl = DIFFICULTY_LABELS[target] || target;
+          if (raised) showToast(`🚀 連續答對，升級挑戰「${lbl}」題庫第 ${picked.entry.no} 題！`);
+          else if (picked.restarted) showToast(`🔁「${lbl}」題庫都練過一輪了，再練一次第 ${picked.entry.no} 題！`);
+          else showToast(`✨ 繼續挑戰「${lbl}」題庫第 ${picked.entry.no} 題！`);
+          return;
+        }
+      }
+
       if (isGeneralAiQuestion(prevQ) || isWordGridQuestion(prevQ)) {
         // v17.3：題目先派、類題後補時，從老師心跳更新的全班題目取得類題
         let rawPool = Array.isArray(prevQ.extraPool) ? prevQ.extraPool : [];
@@ -9717,9 +9766,42 @@ ${ruleText}
     const WORD_BANK_DIFF_LABEL = { easy: '易', medium: '中', hard: '難' };
     const WORD_BANK_GRADE_LABEL = { '3a': '三上', '3b': '三下' };
 
+    // v2.0.9：老師派題進度（每個「單元|年段|難度」記錄最後派到的題號與已派過的專屬編號）
+    const WORD_BANK_PROGRESS_STORAGE = 'math_badge_word_bank_progress_v1';
+    // v2.0.9：學生在每個難度的作答進度（存在學生這台裝置，另外也從作答紀錄推算）
+    const WORD_BANK_STUDENT_PROGRESS_STORAGE = 'math_badge_word_bank_student_progress_v1';
+    const BANK_DIFF_ORDER = ['easy', 'medium', 'hard'];
+
+    function hashBankText(text) {
+      let h = 5381;
+      const s = String(text || '').replace(/\s+/g, '');
+      for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+      return h.toString(36);
+    }
+
+    // v2.0.9：每題的專屬編號（年段-單元-難度-題號-題目指紋），用來記錄哪些題目派過、做過
+    function makeBankUid(it) {
+      return `wb-${it.grade}-${it.op}-${it.difficulty}-${it.no}-${hashBankText(it.question)}`;
+    }
+
     function loadWordBank() {
       const list = readLocalJson(WORD_BANK_STORAGE, []);
-      return Array.isArray(list) ? list.filter((it) => it && it.question && it.answer) : [];
+      if (!Array.isArray(list)) return [];
+      return list.filter((it) => it && it.question && it.answer).map((it, idx) => {
+        const no = Number(it.no) > 0 ? Number(it.no) : (parseInt(String(it.no || '').replace(/\D/g, ''), 10) || idx + 1);
+        const out = { ...it, no };
+        if (!out.uid) out.uid = makeBankUid(out);
+        return out;
+      });
+    }
+
+    function loadBankProgress() {
+      const p = readLocalJson(WORD_BANK_PROGRESS_STORAGE, {});
+      return p && typeof p === 'object' ? p : {};
+    }
+
+    function saveBankProgress(p) {
+      try { localStorage.setItem(WORD_BANK_PROGRESS_STORAGE, JSON.stringify(p)); } catch (e) {}
     }
 
     function saveWordBank(list) {
@@ -9753,25 +9835,24 @@ ${ruleText}
     }
 
     function getWordBankMatches(op, grade, diff) {
-      return loadWordBank().filter((it) => it.op === op && it.grade === grade && it.difficulty === diff);
+      return loadWordBank().filter((it) => it.op === op && it.grade === grade && it.difficulty === diff)
+        .sort((a, b) => a.no - b.no);
     }
 
-    // 隨機抽一題：同一組（年段＋單元＋難度）抽過的先不重複，全部抽完一輪才重新開始
+    // v2.0.9：依題號順序派題，派過的題目（專屬編號）不再重複；這個難度全部派完時回傳 exhausted
     function pickWordBankItem(op, grade, diff) {
       const matches = getWordBankMatches(op, grade, diff);
       if (!matches.length) return null;
-      const usedMap = readLocalJson(WORD_BANK_USED_STORAGE, {}) || {};
+      const prog = loadBankProgress();
       const key = wordBankGroupKey(op, grade, diff);
-      let used = Array.isArray(usedMap[key]) ? usedMap[key] : [];
-      let pool = matches.filter((it) => !used.includes(it.id));
-      if (!pool.length) {
-        used = [];
-        pool = matches;
-      }
-      const item = pool[Math.floor(Math.random() * pool.length)];
-      used.push(item.id);
-      usedMap[key] = used;
-      try { localStorage.setItem(WORD_BANK_USED_STORAGE, JSON.stringify(usedMap)); } catch (e) {}
+      const p = prog[key] && typeof prog[key] === 'object' ? prog[key] : { lastNo: 0, done: [] };
+      const done = new Set(Array.isArray(p.done) ? p.done : []);
+      const lastNo = Number(p.lastNo) || 0;
+      const item = matches.find((it) => it.no > lastNo && !done.has(it.uid)) || matches.find((it) => !done.has(it.uid));
+      if (!item) return { item: null, matches, exhausted: true };
+      done.add(item.uid);
+      prog[key] = { lastNo: item.no, done: Array.from(done) };
+      saveBankProgress(prog);
       return { item, matches };
     }
 
@@ -9781,8 +9862,129 @@ ${ruleText}
         answer: it.answer,
         unit: '',
         solution: it.plusOne ? '這題有餘數時，答案要把商＋1（例如最少要幾個才夠）。' : '',
-        plusOne: !!it.plusOne // v20.3：題庫「題型」欄有沒有標示「加1」，學生端批改與公布答案時用
+        plusOne: !!it.plusOne, // v20.3：題庫「題型」欄有沒有標示「加1」，學生端批改與公布答案時用
+        uid: it.uid || '',
+        no: it.no || 0,
+        difficulty: it.difficulty || ''
       };
+    }
+
+    // v2.0.9：派題時把這個年段＋單元的整份題庫（三種難度）精簡後一起送給學生，讓「挑戰下一題」能依程度從題庫出題
+    function buildCompactBankPool(op, grade) {
+      return loadWordBank().filter((it) => it.op === op && it.grade === grade)
+        .sort((a, b) => (BANK_DIFF_ORDER.indexOf(a.difficulty) - BANK_DIFF_ORDER.indexOf(b.difficulty)) || (a.no - b.no))
+        .map((it) => {
+          const c = { u: it.uid, n: it.no, d: it.difficulty, q: it.question, a: it.answer };
+          if (it.plusOne) c.p = 1;
+          return c;
+        });
+    }
+
+    function compactBankToPoolEntry(c) {
+      return bankItemToPoolEntry({ uid: c.u, no: c.n, difficulty: c.d, question: c.q, answer: c.a, plusOne: !!c.p });
+    }
+
+    // v2.0.9：學生在這個題庫範圍、某個難度做過哪些題（作答紀錄＋這台裝置的紀錄），以及最後做到第幾題
+    function getStudentBankProgress(seat, scope, diff) {
+      const done = new Set();
+      let lastNo = 0;
+      let lastTs = 0;
+      Object.values(allSubmissionsMap || {}).forEach((r) => {
+        if (!r || String(r.seat) !== String(seat) || r.bankScope !== scope || r.difficulty !== diff || !r.bankUid) return;
+        done.add(r.bankUid);
+        const ts = (r.attempts && r.attempts.length) ? (r.attempts[0].timestamp || 0) : 0;
+        if (ts >= lastTs) { lastTs = ts; lastNo = Number(r.bankNo) || lastNo; }
+      });
+      const local = readLocalJson(WORD_BANK_STUDENT_PROGRESS_STORAGE, {}) || {};
+      const lp = local[`${seat}|${scope}|${diff}`];
+      if (lp && typeof lp === 'object') {
+        (Array.isArray(lp.done) ? lp.done : []).forEach((u) => done.add(u));
+        if ((Number(lp.ts) || 0) > lastTs) lastNo = Number(lp.lastNo) || lastNo;
+      }
+      return { done, lastNo };
+    }
+
+    function markStudentBankProgress(seat, q) {
+      if (!seat || !q || !q.wordBankUid || !q.bankScope) return;
+      const local = readLocalJson(WORD_BANK_STUDENT_PROGRESS_STORAGE, {}) || {};
+      const key = `${seat}|${q.bankScope}|${q.difficulty}`;
+      const lp = local[key] && typeof local[key] === 'object' ? local[key] : { done: [] };
+      const done = new Set(Array.isArray(lp.done) ? lp.done : []);
+      done.add(q.wordBankUid);
+      local[key] = { done: Array.from(done), lastNo: Number(q.wordBankNo) || 0, ts: Date.now() };
+      try { localStorage.setItem(WORD_BANK_STUDENT_PROGRESS_STORAGE, JSON.stringify(local)); } catch (e) {}
+    }
+
+    // v2.0.9：從題庫挑這個學生在指定難度的下一題（題號＋1、沒做過的優先；都做過就從頭再練）
+    function pickStudentBankEntry(seat, q, diff) {
+      const pool = (Array.isArray(q && q.bankPool) ? q.bankPool : []).filter((c) => c && c.d === diff && c.q);
+      if (!pool.length) return null;
+      pool.sort((a, b) => a.n - b.n);
+      const { done, lastNo } = getStudentBankProgress(seat, q.bankScope, diff);
+      const skip = new Set([q.wordBankUid]);
+      let c = pool.find((x) => x.n > lastNo && !done.has(x.u) && !skip.has(x.u))
+        || pool.find((x) => !done.has(x.u) && !skip.has(x.u));
+      let restarted = false;
+      if (!c) {
+        restarted = true;
+        c = pool.find((x) => x.n > lastNo && !skip.has(x.u)) || pool.find((x) => !skip.has(x.u)) || pool[0];
+      }
+      return { entry: compactBankToPoolEntry(c), restarted, total: pool.length };
+    }
+
+    // v2.0.9：依學生作答情況決定下一題難度（系統只會往上調；要變簡單由學生自己按「換簡單題」）
+    function chooseStudentBankDifficulty(seat, q) {
+      const base = BANK_DIFF_ORDER.includes(q.difficulty) ? q.difficulty : 'easy';
+      const recs = Object.values(allSubmissionsMap || {})
+        .filter((r) => r && String(r.seat) === String(seat) && r.bankScope === q.bankScope && r.bankUid && r.attempts && r.attempts.length)
+        .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0));
+      let streak = 0;
+      for (let i = recs.length - 1; i >= 0; i--) {
+        const r = recs[i];
+        if (r.difficulty !== base || r.attempts[0].score !== 100) break;
+        streak += 1;
+      }
+      const has = (d) => (q.bankPool || []).some((c) => c && c.d === d);
+      let target = base;
+      if (streak >= 2) {
+        const up = BANK_DIFF_ORDER[BANK_DIFF_ORDER.indexOf(base) + 1];
+        if (up && has(up)) target = up;
+      }
+      if (!has(target)) target = BANK_DIFF_ORDER.find((d) => has(d)) || base;
+      return { target, raised: target !== base && BANK_DIFF_ORDER.indexOf(target) > BANK_DIFF_ORDER.indexOf(base), streak };
+    }
+
+    // v2.0.9：把題庫題目做成學生端的下一題（沿用老師派的應用題設定）
+    function buildStudentBankQuestion(prevQ, entry, diff) {
+      extraQuestionCounter += 1;
+      const nowTs = Date.now();
+      const nq = {
+        ...prevQ,
+        id: `ai_extra_${nowTs}_${Math.random().toString(36).slice(2, 7)}`,
+        index: extraQuestionCounter,
+        difficulty: diff,
+        adaptiveProfile: diff,
+        questionText: entry.question,
+        expectedAnswer: toHalfWidthDigits(String(entry.answer || '')),
+        expectedAnswerRaw: String(entry.answer || ''),
+        bankPlusOne: !!entry.plusOne,
+        unit: '',
+        referenceSolution: entry.solution || '',
+        fromWordBank: true,
+        wordBankUid: entry.uid,
+        wordBankNo: entry.no,
+        extraPoolIdx: -1,
+        isExtra: true,
+        isGeneralAi: true,
+        operation: 'ai',
+        gradeTrack: 'ai_general',
+        createdAt: nowTs
+      };
+      delete nq.confirmCode;
+      delete nq.dispatchSeq;
+      delete nq.dispatchedAt;
+      delete nq.teacherOwnerId;
+      return nq;
     }
 
     function summarizeWordBank(list) {
@@ -9791,11 +9993,21 @@ ${ruleText}
         // v20.5：單元不明（例如舊版誤歸到「ai」）的題目派題時抽不到，標出來提醒老師重新匯入
         const badScope = !WORD_BANK_GRADE_LABEL[it.grade] || !ALL_OPS.includes(it.op);
         const g = `${WORD_BANK_GRADE_LABEL[it.grade] || it.grade}${OPERATION_LABELS[it.op] || it.op}${badScope ? '（⚠️ 單元不明，派題抽不到，請重新匯入）' : ''}`;
-        if (!groups[g]) groups[g] = { easy: 0, medium: 0, hard: 0 };
+        if (!groups[g]) groups[g] = { easy: 0, medium: 0, hard: 0, sent: { easy: 0, medium: 0, hard: 0 }, op: it.op, grade: it.grade };
         groups[g][it.difficulty] = (groups[g][it.difficulty] || 0) + 1;
       });
+      // v2.0.9：一併顯示每個難度已經派過幾題
+      const prog = loadBankProgress();
+      Object.values(groups).forEach((c) => {
+        BANK_DIFF_ORDER.forEach((d) => {
+          const p = prog[wordBankGroupKey(c.op, c.grade, d)];
+          const uids = new Set(list.filter((it) => it.op === c.op && it.grade === c.grade && it.difficulty === d).map((it) => it.uid));
+          c.sent[d] = p && Array.isArray(p.done) ? p.done.filter((u) => uids.has(u)).length : 0;
+        });
+      });
+      const fmt = (c, d) => `${WORD_BANK_DIFF_LABEL[d]} ${c[d]}${c.sent[d] ? `（已派 ${c.sent[d]}）` : ''}`;
       return Object.entries(groups)
-        .map(([g, c]) => `${g}：易 ${c.easy}・中 ${c.medium}・難 ${c.hard}（共 ${c.easy + c.medium + c.hard} 題）`)
+        .map(([g, c]) => `${g}：${BANK_DIFF_ORDER.map((d) => fmt(c, d)).join('・')}（共 ${c.easy + c.medium + c.hard} 題）`)
         .join('\n');
     }
 
@@ -9893,12 +10105,14 @@ ${ruleText}
           const cT = col('題型'); const cG = col('年段'); const cU = col('單元');
           const sheetGrade = detectBankGrade(sheetName);
           const sheetOp = detectBankOp(sheetName);
+          // v2.0.9：工作表名稱就是難度（簡單／中等／稍難）時，沒有「難度」欄也能匯入
+          const sheetDiff = normalizeBankDifficulty(sheetName) || normalizeBankDifficulty(String(sheetName).replace(/題$|題目$|篇$/, ''));
           rows.slice(headerIdx + 1).forEach((r, i) => {
             if (!Array.isArray(r)) return;
             const question = String(r[cQ] ?? '').trim();
             const answer = String(r[cA] ?? '').trim();
             if (!question && !answer) return;
-            const difficulty = normalizeBankDifficulty(cD >= 0 ? r[cD] : '');
+            const difficulty = normalizeBankDifficulty(cD >= 0 ? r[cD] : '') || sheetDiff;
             // v20.5：看不出年段或單元時先留空，等老師在小視窗選（不再默默套用目前畫面的單元）
             const grade = (cG >= 0 && detectBankGrade(r[cG])) || fileGrade || sheetGrade || '';
             const op = (cU >= 0 && detectBankOp(r[cU])) || fileOp || sheetOp || '';
@@ -9906,7 +10120,7 @@ ${ruleText}
             const no = cNo >= 0 ? String(r[cNo] ?? '').trim() : String(i + 1);
             items.push({
               id: `${grade}_${op}_${no || i + 1}_${items.length}`,
-              no,
+              no: parseInt(String(no).replace(/\D/g, ''), 10) || 0,
               question,
               answer,
               difficulty,
@@ -9917,7 +10131,7 @@ ${ruleText}
           });
         });
         if (!items.length) {
-          renderWordBankSettings('⚠️ 沒有讀到題目：請確認第一列有「題目」「答案」「難度」欄位，難度填「易／中／難」');
+          renderWordBankSettings('⚠️ 沒有讀到題目：請確認第一列有「題目」「答案」欄位，並有「難度」欄（易／中／難）或工作表名稱是「簡單／中等／稍難」');
           return;
         }
         // v20.5：有題目看不出年段或單元時，跳出小視窗請老師選
@@ -9937,35 +10151,126 @@ ${ruleText}
           });
           guessNote = `（年段／單元依你選的：${[needGrade ? WORD_BANK_GRADE_LABEL[picked.grade] : '', needOp ? OPERATION_LABELS[picked.op] : ''].filter(Boolean).join('、')}）`;
         }
-        // 同一個年段＋單元重新匯入時，取代舊的那一份；其他單元的題庫保留
         const groupsInFile = new Set(items.map((it) => `${it.grade}|${it.op}`));
-        // v20.5：之前被歸到錯誤單元（例如「ai」）的同一批題目，重新匯入時一併取代
-        const newQuestions = new Set(items.map((it) => it.question));
-        const kept = loadWordBank().filter((it) => !groupsInFile.has(`${it.grade}|${it.op}`)
-          && !(!ALL_OPS.includes(it.op) && newQuestions.has(it.question)));
-        if (!saveWordBank(kept.concat(items))) {
+        const existing = loadWordBank();
+        // v2.0.9：已經有題庫時，先問老師要覆蓋還是新增
+        let mode = 'replace';
+        if (existing.length) {
+          mode = await askBankImportMode(file.name, existing, items);
+          if (!mode) {
+            renderWordBankSettings(`已取消匯入「${file.name}」`);
+            return;
+          }
+        }
+        let kept;
+        let dupSkipped = 0;
+        if (mode === 'replace') {
+          // 覆蓋：同一個年段＋單元的舊題目換成這份檔案；其他單元的題庫保留
+          // v20.5：之前被歸到錯誤單元（例如「ai」）的同一批題目，重新匯入時一併取代
+          const newQuestions = new Set(items.map((it) => it.question));
+          kept = existing.filter((it) => !groupsInFile.has(`${it.grade}|${it.op}`)
+            && !(!ALL_OPS.includes(it.op) && newQuestions.has(it.question)));
+        } else {
+          kept = existing;
+        }
+        // v2.0.9：編題號（每個年段＋單元＋難度各自編號）。覆蓋時沿用檔案的題號；新增時接在舊題目最大題號＋1 往下編，題目重複的略過
+        const groupMax = {};
+        const groupQs = {};
+        kept.forEach((it) => {
+          const k = wordBankGroupKey(it.op, it.grade, it.difficulty);
+          groupMax[k] = Math.max(groupMax[k] || 0, Number(it.no) || 0);
+          (groupQs[`${it.grade}|${it.op}`] = groupQs[`${it.grade}|${it.op}`] || new Set()).add(String(it.question).replace(/\s+/g, ''));
+        });
+        const finalItems = [];
+        const usedNo = {};
+        items.forEach((it) => {
+          const scopeKey = `${it.grade}|${it.op}`;
+          const qKey = String(it.question).replace(/\s+/g, '');
+          if (groupQs[scopeKey] && groupQs[scopeKey].has(qKey)) { dupSkipped += 1; return; }
+          (groupQs[scopeKey] = groupQs[scopeKey] || new Set()).add(qKey);
+          const k = wordBankGroupKey(it.op, it.grade, it.difficulty);
+          const used = (usedNo[k] = usedNo[k] || new Set());
+          let no;
+          if (mode === 'append' && (groupMax[k] || 0) > 0) {
+            no = (groupMax[k] || 0) + 1;
+          } else {
+            no = (it.no > 0 && !used.has(it.no) && it.no > (groupMax[k] || 0)) ? it.no : (groupMax[k] || 0) + 1;
+          }
+          groupMax[k] = Math.max(groupMax[k] || 0, no);
+          used.add(no);
+          const out = { ...it, no };
+          out.uid = makeBankUid(out);
+          out.id = out.uid;
+          finalItems.push(out);
+        });
+        if (!finalItems.length) {
+          renderWordBankSettings(`⚠️「${file.name}」的題目都已經在題庫裡了，沒有新增題目`);
+          return;
+        }
+        if (!saveWordBank(kept.concat(finalItems))) {
           renderWordBankSettings('⚠️ 題庫太大，無法儲存在這台電腦');
           return;
         }
-        const usedMap = readLocalJson(WORD_BANK_USED_STORAGE, {}) || {};
-        Object.keys(usedMap).forEach((k) => {
-          const [op, grade] = k.split('|');
-          if (groupsInFile.has(`${grade}|${op}`)) delete usedMap[k];
-        });
-        try { localStorage.setItem(WORD_BANK_USED_STORAGE, JSON.stringify(usedMap)); } catch (e) {}
-        renderWordBankSettings(`✅ 已匯入「${file.name}」${items.length} 題${skipped ? `，略過 ${skipped} 列（缺題目、答案或難度）` : ''}${guessNote}`);
-        showToast(`📚 已匯入應用題題庫 ${items.length} 題`);
+        if (mode === 'replace') {
+          // 覆蓋時，這個年段＋單元的派題紀錄從頭開始
+          const prog = loadBankProgress();
+          Object.keys(prog).forEach((k) => {
+            const [op, grade] = k.split('|');
+            if (groupsInFile.has(`${grade}|${op}`)) delete prog[k];
+          });
+          saveBankProgress(prog);
+        }
+        try { localStorage.removeItem(WORD_BANK_USED_STORAGE); } catch (e) {}
+        const modeLabel = mode === 'append' ? '新增' : (existing.length ? '覆蓋' : '匯入');
+        renderWordBankSettings(`✅ 已${modeLabel}「${file.name}」${finalItems.length} 題${skipped ? `，略過 ${skipped} 列（缺題目、答案或難度）` : ''}${dupSkipped ? `，${dupSkipped} 題已在題庫中略過` : ''}${guessNote}`);
+        showToast(`📚 已${modeLabel}應用題題庫 ${finalItems.length} 題`);
       } catch (err) {
         renderWordBankSettings(`⚠️ 讀取失敗：${err && err.message ? err.message : '檔案格式不正確'}`);
       }
+    };
+
+    // v2.0.9：已有題庫時詢問「覆蓋／新增／取消」（回傳 'replace'、'append'，取消回傳 ''）
+    let bankImportModeResolve = null;
+    function askBankImportMode(fileName, existing, items) {
+      const modal = document.getElementById('bank-import-mode-modal');
+      if (!modal) return Promise.resolve('replace');
+      const scopes = Array.from(new Set(items.map((it) => `${it.grade}|${it.op}`)));
+      const scopeLabels = scopes.map((s) => {
+        const [g, o] = s.split('|');
+        return `${WORD_BANK_GRADE_LABEL[g] || g}${OPERATION_LABELS[o] || o}`;
+      }).join('、');
+      const sameCount = existing.filter((it) => scopes.includes(`${it.grade}|${it.op}`)).length;
+      const d = document.getElementById('bank-import-mode-desc');
+      if (d) {
+        d.textContent = `題庫裡已經有 ${existing.length} 題（「${scopeLabels}」有 ${sameCount} 題）。\n`
+          + `・覆蓋：「${scopeLabels}」的舊題目換成「${fileName}」，派題紀錄從頭開始（其他單元保留）。\n`
+          + '・新增：保留舊題目，新題目的題號接在同難度最後一題後面，重複的題目會略過。';
+      }
+      if (bankImportModeResolve) { const old = bankImportModeResolve; bankImportModeResolve = null; old(''); }
+      modal.classList.remove('hidden');
+      return new Promise((resolve) => { bankImportModeResolve = resolve; });
+    }
+    window.closeBankImportMode = function(mode) {
+      const modal = document.getElementById('bank-import-mode-modal');
+      if (modal) modal.classList.add('hidden');
+      const resolve = bankImportModeResolve;
+      bankImportModeResolve = null;
+      if (resolve) resolve(mode || '');
     };
 
     window.clearWordBank = function() {
       try {
         localStorage.removeItem(WORD_BANK_STORAGE);
         localStorage.removeItem(WORD_BANK_USED_STORAGE);
+        localStorage.removeItem(WORD_BANK_PROGRESS_STORAGE);
       } catch (e) {}
       renderWordBankSettings('已清除題庫，之後指派應用題會改用 AI 出題。');
+    };
+
+    // v2.0.9：派題紀錄歸零（題庫保留），下次派題從每個難度的第 1 題開始
+    window.resetWordBankProgress = function() {
+      try { localStorage.removeItem(WORD_BANK_PROGRESS_STORAGE); } catch (e) {}
+      renderWordBankSettings('已重設派題紀錄，下次派題會從每個難度的第 1 題開始。');
     };
 
     let wordDispatchBusy = false;
@@ -10012,13 +10317,18 @@ ${ruleText}
       const isMeasureOp = MEASURE_OPS.includes(op);
       const hasGemini = !!getGeminiApiKey() || isRunningInGeminiCanvas();
       // v19.1：題庫有符合「年段＋單元＋難度」的題目時，優先從題庫隨機抽題
-      const bankPick = pickWordBankItem(op, teacherGradeTrack, difficulty);
+      let bankPick = pickWordBankItem(op, teacherGradeTrack, difficulty);
+      // v2.0.9：這個難度的題目都派過了
+      const bankExhausted = !!(bankPick && bankPick.exhausted);
+      if (bankExhausted) bankPick = null;
       // v20.8：有匯入題庫、但沒有符合這個年段＋單元＋難度的題目時，先問老師要不要改用 AI 出題
       if (!bankPick && loadWordBank().length > 0) {
         const sameScope = loadWordBank().filter((it) => it.op === op && it.grade === teacherGradeTrack);
         const have = ['easy', 'medium', 'hard'].filter((d) => sameScope.some((it) => it.difficulty === d)).map((d) => DIFFICULTY_LABELS[d]);
         const scopeLabel = `${WORD_BANK_GRADE_LABEL[teacherGradeTrack] || teacherGradeTrack}・${OPERATION_LABELS[op] || op}・${DIFFICULTY_LABELS[difficulty] || difficulty}`;
-        const desc = `題庫裡沒有「${scopeLabel}」的應用題。` + (have.length ? `（這個單元目前有：${have.join('、')}）` : '（這個年段、單元目前沒有匯入題庫）');
+        const desc = bankExhausted
+          ? `「${scopeLabel}」題庫的 ${getWordBankMatches(op, teacherGradeTrack, difficulty).length} 題都已經派發過了。（想從第 1 題重新派，可到「設定」按「重設派題紀錄」）`
+          : `題庫裡沒有「${scopeLabel}」的應用題。` + (have.length ? `（這個單元目前有：${have.join('、')}）` : '（這個年段、單元目前沒有匯入題庫）');
         const useAi = await askBankAiConfirm(desc);
         if (myToken !== wordDispatchToken) return;
         if (!useAi) {
@@ -10097,12 +10407,17 @@ ${ruleText}
         unit: made.unit || '',
         referenceSolution: made.solution || '',
         // v19.1：題庫出題時，學生按「下一題」也從題庫同年段、同單元、同難度的其他題目練習
+        // v2.0.9：題庫出題時，備用題改成接在這題後面的題號（不再隨機）
         extraPool: bankPick
-          ? bankPick.matches.filter((it) => it.id !== bankPick.item.id).sort(() => Math.random() - 0.5).slice(0, 10).map(bankItemToPoolEntry)
+          ? bankPick.matches.filter((it) => it.no > bankPick.item.no).concat(bankPick.matches.filter((it) => it.no < bankPick.item.no)).slice(0, 10).map(bankItemToPoolEntry)
           : (isMeasureOp ? [] : buildWordProblemPool(op, difficulty)),
         fromWordBank: !!bankPick,
         bankPlusOne: bankPick ? !!made.plusOne : null, // v20.3：題庫標示這題要不要＋1（AI 出題時沒有標示）
         wordBankNo: bankPick ? bankPick.item.no : '',
+        wordBankUid: bankPick ? bankPick.item.uid : '', // v2.0.9：這題的專屬編號
+        bankScope: bankPick ? `${op}|${teacherGradeTrack}` : '',
+        // v2.0.9：整份同年段＋單元題庫（三種難度），學生「挑戰下一題」依程度從這裡出題
+        bankPool: bankPick ? buildCompactBankPool(op, teacherGradeTrack) : [],
         dividend: 0,
         divisor: 0,
         quotient: 0,
@@ -12531,6 +12846,11 @@ ${ruleText}
           attempts: []
         };
       }
+      if (payload.bankUid && !allSubmissionsMap[key].bankUid) {
+        allSubmissionsMap[key].bankUid = payload.bankUid;
+        allSubmissionsMap[key].bankNo = Number(payload.bankNo) || 0;
+        allSubmissionsMap[key].bankScope = payload.bankScope || '';
+      }
 
       const incomingAttempts = Array.isArray(payload.allAttempts)
         ? payload.allAttempts
@@ -12564,7 +12884,7 @@ ${ruleText}
     // v19.3：舊版雲端以深層合併寫入題目，計算題可能殘留上一題應用題的欄位（isGeneralAi、questionText…），
     // 讓學生端誤把計算題顯示成應用題；非 AI 題一律清掉這些 AI 專用欄位
     const AI_ONLY_QUESTION_KEYS = ['isGeneralAi', 'isWordProblem', 'wordOp', 'questionText', 'expectedAnswer', 'unit',
-      'referenceSolution', 'extraPool', 'extraPoolIdx', 'isAiSimilar', 'fromWordBank', 'wordBankNo', 'originalSummary', 'bankPlusOne', 'expectedAnswerRaw'];
+      'referenceSolution', 'extraPool', 'extraPoolIdx', 'isAiSimilar', 'fromWordBank', 'wordBankNo', 'originalSummary', 'bankPlusOne', 'expectedAnswerRaw', 'wordBankUid', 'bankScope', 'bankPool'];
     function sanitizeMixedClassQuestion(q) {
       if (!q || typeof q !== 'object') return q;
       if (!q.operation || q.operation === 'ai') return q;
