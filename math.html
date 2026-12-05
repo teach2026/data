@@ -426,7 +426,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.0</span></h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1774,6 +1774,25 @@
           <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-xs font-bold text-blue-600 hover:underline">如何取得金鑰？（Google AI Studio）</a>
         </div>
         <p id="setting-gemini-status" class="text-xs font-bold text-slate-500"></p>
+      </div>
+
+      <!-- v19.1：應用題題庫（老師校正過的題目，指派應用題時依難度隨機抽題，優先於 AI 出題） -->
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 mb-4 space-y-3">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-sm sm:text-base font-extrabold text-slate-800">📚 應用題題庫（Excel 匯入）</p>
+            <p class="text-xs text-slate-500 mt-0.5">欄位：題號、題目、答案、難度（易／中／難）、題型（加1）。檔名含「三上／三下」與「除法／乘法…」會自動判斷年段與單元。指派「應用題」時，會依上方選單的年段、單元、難度從題庫隨機抽題；題庫沒有符合的題目才改用 AI 出題。題庫只存在這台老師電腦。</p>
+          </div>
+          <span id="setting-word-bank-badge" class="shrink-0 px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-black">未匯入</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs sm:text-sm font-black shadow-sm transition-all cursor-pointer">
+            📥 匯入題庫檔
+            <input type="file" id="setting-word-bank-file" accept=".xlsx,.xls" class="hidden" onchange="importWordBankFile(this)" />
+          </label>
+          <button type="button" onclick="clearWordBank()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">清除題庫</button>
+        </div>
+        <p id="setting-word-bank-status" class="text-xs font-bold text-slate-500 whitespace-pre-line"></p>
       </div>
 
       <div class="flex justify-end pb-5 mb-5 border-b border-slate-200">
@@ -6904,7 +6923,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
             selectAiFallbackAnswerBox();
             return;
           }
-          const expectedDigits = toHalfWidthDigits(activeQuestion.expectedAnswer || '');
+          // v19.1：題庫答案可能是文字（例如「7袋，剩下4個」），鍵盤只能輸入一個數字，比對答案裡的第一個數字
+          const expectedDigits = (toHalfWidthDigits(activeQuestion.expectedAnswer || '').match(/\d+/) || [''])[0];
           const isMatch = expectedDigits !== '' && aiFallbackAnswerDigits === expectedDigits;
           score = isMatch ? 100 : 0;
           errors.quotientError = !isMatch;
@@ -8680,7 +8700,7 @@ ${ruleText}
       const pool = [];
       const seen = new Set();
       for (let i = 0; i < count * 4 && pool.length < count; i++) {
-        const nq = generateQuestion(difficulty, i + 1, { operation: op, gradeTrack: '3a', isExtra: true });
+        const nq = generateQuestion(difficulty, i + 1, { operation: op, gradeTrack: teacherGradeTrack, isExtra: true });
         const key = `${nq.dividend}_${nq.divisor}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -8689,6 +8709,185 @@ ${ruleText}
       }
       return pool;
     }
+
+    // ===== v19.1：應用題題庫（Excel 匯入，只存在老師電腦） =====
+    const WORD_BANK_STORAGE = 'math_badge_word_bank_v1';
+    const WORD_BANK_USED_STORAGE = 'math_badge_word_bank_used_v1';
+    const WORD_BANK_DIFF_LABEL = { easy: '易', medium: '中', hard: '難' };
+    const WORD_BANK_GRADE_LABEL = { '3a': '三上', '3b': '三下' };
+
+    function loadWordBank() {
+      const list = readLocalJson(WORD_BANK_STORAGE, []);
+      return Array.isArray(list) ? list.filter((it) => it && it.question && it.answer) : [];
+    }
+
+    function saveWordBank(list) {
+      try { localStorage.setItem(WORD_BANK_STORAGE, JSON.stringify(list)); return true; } catch (e) { return false; }
+    }
+
+    function normalizeBankDifficulty(v) {
+      const s = String(v || '').trim().toLowerCase();
+      if (/^(易|簡單|容易|easy)$/.test(s)) return 'easy';
+      if (/^(中|中等|普通|medium)$/.test(s)) return 'medium';
+      if (/^(難|稍難|困難|hard)$/.test(s)) return 'hard';
+      return '';
+    }
+
+    function detectBankGrade(text) {
+      const s = String(text || '');
+      if (/三上|3上|3a/i.test(s)) return '3a';
+      if (/三下|3下|3b/i.test(s)) return '3b';
+      return '';
+    }
+
+    function detectBankOp(text) {
+      const s = String(text || '');
+      const map = [['除法', 'div'], ['乘法', 'mul'], ['加法', 'add'], ['減法', 'sub'], ['長度', 'len'], ['面積', 'area'], ['容量', 'cap']];
+      const hit = map.find(([k]) => s.includes(k));
+      return hit ? hit[1] : '';
+    }
+
+    function wordBankGroupKey(op, grade, diff) {
+      return `${op}|${grade}|${diff}`;
+    }
+
+    function getWordBankMatches(op, grade, diff) {
+      return loadWordBank().filter((it) => it.op === op && it.grade === grade && it.difficulty === diff);
+    }
+
+    // 隨機抽一題：同一組（年段＋單元＋難度）抽過的先不重複，全部抽完一輪才重新開始
+    function pickWordBankItem(op, grade, diff) {
+      const matches = getWordBankMatches(op, grade, diff);
+      if (!matches.length) return null;
+      const usedMap = readLocalJson(WORD_BANK_USED_STORAGE, {}) || {};
+      const key = wordBankGroupKey(op, grade, diff);
+      let used = Array.isArray(usedMap[key]) ? usedMap[key] : [];
+      let pool = matches.filter((it) => !used.includes(it.id));
+      if (!pool.length) {
+        used = [];
+        pool = matches;
+      }
+      const item = pool[Math.floor(Math.random() * pool.length)];
+      used.push(item.id);
+      usedMap[key] = used;
+      try { localStorage.setItem(WORD_BANK_USED_STORAGE, JSON.stringify(usedMap)); } catch (e) {}
+      return { item, matches };
+    }
+
+    function bankItemToPoolEntry(it) {
+      return {
+        question: it.question,
+        answer: it.answer,
+        unit: '',
+        solution: it.plusOne ? '這題有餘數時，答案要把商＋1（例如最少要幾個才夠）。' : ''
+      };
+    }
+
+    function summarizeWordBank(list) {
+      const groups = {};
+      list.forEach((it) => {
+        const g = `${WORD_BANK_GRADE_LABEL[it.grade] || it.grade}${OPERATION_LABELS[it.op] || it.op}`;
+        if (!groups[g]) groups[g] = { easy: 0, medium: 0, hard: 0 };
+        groups[g][it.difficulty] = (groups[g][it.difficulty] || 0) + 1;
+      });
+      return Object.entries(groups)
+        .map(([g, c]) => `${g}：易 ${c.easy}・中 ${c.medium}・難 ${c.hard}（共 ${c.easy + c.medium + c.hard} 題）`)
+        .join('\n');
+    }
+
+    function renderWordBankSettings(extraMsg = '') {
+      const list = loadWordBank();
+      const badge = document.getElementById('setting-word-bank-badge');
+      const status = document.getElementById('setting-word-bank-status');
+      if (badge) {
+        badge.textContent = list.length ? `已匯入 ${list.length} 題` : '未匯入';
+        badge.className = `shrink-0 px-2 py-0.5 rounded-full text-[11px] font-black ${list.length ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`;
+      }
+      if (status) {
+        const summary = list.length ? summarizeWordBank(list) : '尚未匯入題庫：指派應用題時會使用 AI 出題。';
+        status.textContent = extraMsg ? `${extraMsg}\n${summary}` : summary;
+        status.className = `text-xs font-bold whitespace-pre-line ${extraMsg && extraMsg.startsWith('⚠️') ? 'text-rose-600' : (list.length ? 'text-emerald-700' : 'text-slate-500')}`;
+      }
+    }
+
+    window.importWordBankFile = async function(inputEl) {
+      const file = inputEl && inputEl.files && inputEl.files[0];
+      if (inputEl) inputEl.value = '';
+      if (!file) return;
+      if (typeof XLSX === 'undefined') {
+        renderWordBankSettings('⚠️ Excel 元件尚未載入完成，請稍後再試');
+        return;
+      }
+      try {
+        const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        const fileGrade = detectBankGrade(file.name);
+        const fileOp = detectBankOp(file.name);
+        const items = [];
+        let skipped = 0;
+        wb.SheetNames.forEach((sheetName) => {
+          const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' });
+          const headerIdx = rows.findIndex((r) => Array.isArray(r) && r.some((c) => String(c).trim() === '題目') && r.some((c) => String(c).trim() === '答案'));
+          if (headerIdx < 0) return;
+          const header = rows[headerIdx].map((c) => String(c).trim());
+          const col = (name) => header.indexOf(name);
+          const cNo = col('題號'); const cQ = col('題目'); const cA = col('答案'); const cD = col('難度');
+          const cT = col('題型'); const cG = col('年段'); const cU = col('單元');
+          const sheetGrade = detectBankGrade(sheetName);
+          const sheetOp = detectBankOp(sheetName);
+          rows.slice(headerIdx + 1).forEach((r, i) => {
+            if (!Array.isArray(r)) return;
+            const question = String(r[cQ] ?? '').trim();
+            const answer = String(r[cA] ?? '').trim();
+            if (!question && !answer) return;
+            const difficulty = normalizeBankDifficulty(cD >= 0 ? r[cD] : '');
+            const grade = (cG >= 0 && detectBankGrade(r[cG])) || fileGrade || sheetGrade || teacherGradeTrack;
+            const op = (cU >= 0 && detectBankOp(r[cU])) || fileOp || sheetOp || currentOperation;
+            if (!question || !answer || !difficulty) { skipped += 1; return; }
+            const no = cNo >= 0 ? String(r[cNo] ?? '').trim() : String(i + 1);
+            items.push({
+              id: `${grade}_${op}_${no || i + 1}_${items.length}`,
+              no,
+              question,
+              answer,
+              difficulty,
+              plusOne: cT >= 0 && /加\s*1|\+\s*1|＋\s*1/.test(String(r[cT] ?? '')),
+              grade,
+              op
+            });
+          });
+        });
+        if (!items.length) {
+          renderWordBankSettings('⚠️ 沒有讀到題目：請確認第一列有「題目」「答案」「難度」欄位，難度填「易／中／難」');
+          return;
+        }
+        // 同一個年段＋單元重新匯入時，取代舊的那一份；其他單元的題庫保留
+        const groupsInFile = new Set(items.map((it) => `${it.grade}|${it.op}`));
+        const kept = loadWordBank().filter((it) => !groupsInFile.has(`${it.grade}|${it.op}`));
+        if (!saveWordBank(kept.concat(items))) {
+          renderWordBankSettings('⚠️ 題庫太大，無法儲存在這台電腦');
+          return;
+        }
+        const usedMap = readLocalJson(WORD_BANK_USED_STORAGE, {}) || {};
+        Object.keys(usedMap).forEach((k) => {
+          const [op, grade] = k.split('|');
+          if (groupsInFile.has(`${grade}|${op}`)) delete usedMap[k];
+        });
+        try { localStorage.setItem(WORD_BANK_USED_STORAGE, JSON.stringify(usedMap)); } catch (e) {}
+        const guessNote = (!fileGrade || !fileOp) ? '（檔名沒有標示年段或單元的部分，已依目前上方選單判斷）' : '';
+        renderWordBankSettings(`✅ 已匯入「${file.name}」${items.length} 題${skipped ? `，略過 ${skipped} 列（缺題目、答案或難度）` : ''}${guessNote}`);
+        showToast(`📚 已匯入應用題題庫 ${items.length} 題`);
+      } catch (err) {
+        renderWordBankSettings(`⚠️ 讀取失敗：${err && err.message ? err.message : '檔案格式不正確'}`);
+      }
+    };
+
+    window.clearWordBank = function() {
+      try {
+        localStorage.removeItem(WORD_BANK_STORAGE);
+        localStorage.removeItem(WORD_BANK_USED_STORAGE);
+      } catch (e) {}
+      renderWordBankSettings('已清除題庫，之後指派應用題會改用 AI 出題。');
+    };
 
     let wordDispatchBusy = false;
     async function dispatchWordProblemQuestion() {
@@ -8700,15 +8899,20 @@ ${ruleText}
       const difficulty = currentDifficulty;
       const isMeasureOp = MEASURE_OPS.includes(op);
       const hasGemini = !!getGeminiApiKey() || isRunningInGeminiCanvas();
-      if (isMeasureOp && !hasGemini) {
-        showToast('⚠️ 長度、面積、容量的應用題需要 Gemini 金鑰出題，請先到「設定」輸入金鑰，或改用「計算題」');
+      // v19.1：題庫有符合「年段＋單元＋難度」的題目時，優先從題庫隨機抽題
+      const bankPick = pickWordBankItem(op, teacherGradeTrack, difficulty);
+      if (!bankPick && isMeasureOp && !hasGemini) {
+        showToast('⚠️ 長度、面積、容量的應用題需要 Gemini 金鑰出題，請先到「設定」輸入金鑰或匯入題庫，或改用「計算題」');
         return;
       }
 
       wordDispatchBusy = true;
       let made = null;
       try {
-        if (isMeasureOp) {
+        if (bankPick) {
+          const entry = bankItemToPoolEntry(bankPick.item);
+          made = { text: entry.question, answer: entry.answer, unit: '', solution: entry.solution };
+        } else if (isMeasureOp) {
           showToast(`🤖 Gemini 正在出${OPERATION_LABELS[op]}應用題…`);
           made = await generateMeasureWordProblemWithGemini(op, difficulty);
           if (!made) {
@@ -8718,7 +8922,7 @@ ${ruleText}
         } else {
           const baseQ = generateQuestion(difficulty, 1, {
             operation: op,
-            gradeTrack: '3a',
+            gradeTrack: teacherGradeTrack, // v19.1：沒有題庫時，內建應用題也依年段選單出數字
             isExtra: false,
             avoidDividend: classQuestion ? classQuestion.dividend : 0,
             avoidDivisor: classQuestion ? classQuestion.divisor : 0
@@ -8756,7 +8960,12 @@ ${ruleText}
         expectedAnswer: String(made.answer),
         unit: made.unit || '',
         referenceSolution: made.solution || '',
-        extraPool: isMeasureOp ? [] : buildWordProblemPool(op, difficulty),
+        // v19.1：題庫出題時，學生按「下一題」也從題庫同年段、同單元、同難度的其他題目練習
+        extraPool: bankPick
+          ? bankPick.matches.filter((it) => it.id !== bankPick.item.id).sort(() => Math.random() - 0.5).slice(0, 10).map(bankItemToPoolEntry)
+          : (isMeasureOp ? [] : buildWordProblemPool(op, difficulty)),
+        fromWordBank: !!bankPick,
+        wordBankNo: bankPick ? bankPick.item.no : '',
         dividend: 0,
         divisor: 0,
         quotient: 0,
@@ -8774,10 +8983,12 @@ ${ruleText}
       saveLocalState();
       renderTeacherDashboard();
       broadcastTeacherState(false, false);
-      showToast(`📢 已指派${OPERATION_LABELS[op] || ''}應用題，學生用手寫作答！`);
+      showToast(bankPick
+        ? `📢 已從題庫指派${WORD_BANK_GRADE_LABEL[teacherGradeTrack] || ''}${OPERATION_LABELS[op] || ''}應用題（${WORD_BANK_DIFF_LABEL[difficulty] || ''}・第 ${bankPick.item.no} 題），學生用手寫作答！`
+        : `📢 已指派${OPERATION_LABELS[op] || ''}應用題，學生用手寫作答！`);
 
       // 長度、面積、容量：「下一題」類題在背景請 Gemini 準備，準備好後隨心跳補給學生
-      if (isMeasureOp) {
+      if (isMeasureOp && !bankPick) {
         const targetId = wordQ.id;
         generateAiExtraPoolWithGemini(made.text, made.text, { difficulty: 'same' })
           .catch(() => [])
@@ -10347,6 +10558,7 @@ ${ruleText}
 
     function renderSettingsModal() {
       try { renderGeminiKeySettings(); } catch (e) {}
+      try { renderWordBankSettings(); } catch (e) {} // v19.1
       const selectedSet = new Set(normalizeHelperSeatList(teacherSettings.multHelperSeats));
       const countEl = document.getElementById('setting-helper-count');
       if (countEl) countEl.textContent = selectedSet.size;
