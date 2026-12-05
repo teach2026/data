@@ -68,6 +68,14 @@
             animation: popScale 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
         }
 
+        @keyframes blinkAlert {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.25; }
+        }
+        .blink-alert {
+            animation: blinkAlert 1s ease-in-out infinite;
+        }
+
         @keyframes shakeX {
             0%, 100% { transform: translateX(0); }
             20% { transform: translateX(-6px); }
@@ -208,7 +216,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.8</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -8040,15 +8048,34 @@
                 cardGrid.classList.remove('hidden');
                 emptyState.classList.add('hidden');
 
+                // 前三名門檻（同分並列）：平均答對率、累計平均、累計總分
+                const top3Threshold = (vals) => {
+                    const sorted = vals.filter(v => Number.isFinite(v)).sort((a, b) => b - a);
+                    return sorted.length ? sorted[Math.min(2, sorted.length - 1)] : Infinity;
+                };
+                const top3Metrics = filtered.map(st => getStudentPerformanceMetrics(st));
+                const top3AccMin = top3Threshold(top3Metrics.filter(m => m.avgAccuracy !== null).map(m => Number(m.avgAccuracy)));
+                const top3AvgMin = top3Threshold(top3Metrics.filter(m => m.totalSessions > 0).map(m => Number(m.cumulativeAvgScore)));
+                const top3TotalMin = top3Threshold(top3Metrics.filter(m => m.cumulativeTotalScore > 0).map(m => Number(m.cumulativeTotalScore)));
+
                 filtered.forEach(s => {
                     const isDone = s.status === 'done';
                     const metrics = getStudentPerformanceMetrics(s);
+                    const accTop3Cls = (metrics.avgAccuracy !== null && Number(metrics.avgAccuracy) >= top3AccMin) ? 'blink-alert' : '';
+                    const avgTop3Cls = (metrics.totalSessions > 0 && Number(metrics.cumulativeAvgScore) >= top3AvgMin) ? 'blink-alert' : '';
+                    const totalTop3Cls = (metrics.cumulativeTotalScore > 0 && Number(metrics.cumulativeTotalScore) >= top3TotalMin) ? 'blink-alert' : '';
+                    const isLowFinalScore = isDone && (s.answeredCount || 0) > 0 && metrics.currentScore < 1800;
+                    const avgTimeNum = Number(s.avgTime) || 0;
+                    const avgTimeColorCls = s.answeredCount > 0
+                        ? (avgTimeNum > 90 ? 'text-rose-600 blink-alert' : (avgTimeNum > 60 ? 'text-orange-500' : 'text-slate-400'))
+                        : 'text-slate-400';
 
                     const avgAccColor = metrics.avgAccuracy === null
                         ? 'text-slate-400'
                         : (metrics.avgAccuracy >= 80 ? 'text-emerald-600' : (metrics.avgAccuracy >= 60 ? 'text-amber-600' : 'text-rose-600'));
                     const currentScoreColor = s.answeredCount === 0
                         ? 'text-slate-300'
+                        : !isDone ? 'text-slate-400'
                         : (metrics.currentScore >= 3000 ? 'text-emerald-600' : (metrics.currentScore >= 2400 ? 'text-indigo-600' : 'text-rose-600'));
 
                     const totalQCount = s.totalCount || 6;
@@ -8120,7 +8147,7 @@
                     const safeJsKey = String(s.key || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                     const starBadgeMiniHtml = `<span class="inline-flex items-center gap-0.5 text-[10px] font-black ${availableStars > 0 ? 'text-amber-600' : 'text-slate-400'} shrink-0" title="剩餘兌換星星：${availableStars} 顆（2400分獲1顆、3000分以上獲2顆）">⭐<span class="font-mono">×${availableStars}</span></span>`;
                     const exchangeGroupHtml = `<div class="inline-flex items-center gap-1 ml-auto shrink-0">
-                        <button type="button" data-exchange-btn="true" onclick="exchangeStudentMedals('${safeJsKey}', event)" ${canExchange ? '' : 'disabled'} class="w-4 h-4 rounded-full inline-flex items-center justify-center text-[9px] font-black leading-none shrink-0 transition ${canExchange ? 'bg-sky-200 hover:bg-sky-300 text-sky-900 border border-sky-300 shadow-2xs active:scale-90 cursor-pointer' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}" title="${canExchange ? '消耗 1 顆兌換星星，將 2 枚同階勳章升級' : (availableStars <= 0 ? '需持有至少 1 顆兌換星星才能兌換' : '同階勳章滿 2 枚且持有兌換星星即可兌換')}">換</button>
+                        <button type="button" data-exchange-btn="true" onclick="exchangeStudentMedals('${safeJsKey}', event)" ${canExchange ? '' : 'disabled'} class="w-4 h-4 rounded-full inline-flex items-center justify-center text-[9px] font-black leading-none shrink-0 transition ${canExchange ? 'blink-alert bg-sky-200 hover:bg-sky-300 text-sky-900 border border-sky-300 shadow-2xs active:scale-90 cursor-pointer' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}" title="${canExchange ? '消耗 1 顆兌換星星，將 2 枚同階勳章升級' : (availableStars <= 0 ? '需持有至少 1 顆兌換星星才能兌換' : '同階勳章滿 2 枚且持有兌換星星即可兌換')}">換</button>
                         ${starBadgeMiniHtml}
                     </div>`;
 
@@ -8137,7 +8164,7 @@
                            </div>`;
 
                     cardGrid.innerHTML += `
-                        <div data-student-key="${safeAttrKey}" role="button" tabindex="0" class="student-grid-card cursor-pointer select-none rounded-2xl border border-slate-200/90 bg-slate-100/70 hover:bg-slate-100 p-3 flex flex-col justify-between space-y-2 shadow-2xs">
+                        <div data-student-key="${safeAttrKey}" role="button" tabindex="0" class="student-grid-card cursor-pointer select-none rounded-2xl ${isLowFinalScore ? 'border-2 border-rose-500' : 'border border-slate-200/90'} bg-slate-100/70 hover:bg-slate-100 p-3 flex flex-col justify-between space-y-2 shadow-2xs">
                             <!-- 頂部：座號姓名、作答進度（靠左）與目前獲得金幣數量（靠右） -->
                             <div class="flex items-center justify-between gap-1.5">
                                 <div class="flex items-center gap-1.5 min-w-0">
@@ -8172,7 +8199,7 @@
                                             <span class="text-[10px] font-bold text-slate-400">/3600</span>
                                         </div>
                                     </div>
-                                    <span class="text-[10px] font-bold text-slate-400 shrink-0">
+                                    <span class="text-[10px] font-bold ${avgTimeColorCls} shrink-0">
                                         ${avgTimeLabelText}
                                     </span>
                                 </div>
@@ -8184,15 +8211,15 @@
                                 <div class="grid grid-cols-3 gap-0.5 text-center py-1.5 px-1">
                                     <div>
                                         <p class="text-[9px] font-medium text-slate-500 leading-tight">平均答對率</p>
-                                        <p class="text-[11px] font-black ${avgAccColor} mt-0.5 leading-none">${metrics.avgAccuracy !== null ? metrics.avgAccuracy + '%' : '--'}</p>
+                                        <p class="text-[11px] font-black ${avgAccColor} ${accTop3Cls} mt-0.5 leading-none">${metrics.avgAccuracy !== null ? metrics.avgAccuracy + '%' : '--'}</p>
                                     </div>
                                     <div class="border-x border-slate-200">
                                         <p class="text-[9px] font-medium text-slate-500 leading-tight">累計平均</p>
-                                        <p class="text-[11px] font-black text-slate-700 mt-0.5 leading-none">${metrics.totalSessions > 0 ? metrics.cumulativeAvgScore.toLocaleString() : '--'}</p>
+                                        <p class="text-[11px] font-black text-slate-700 ${avgTop3Cls} mt-0.5 leading-none">${metrics.totalSessions > 0 ? metrics.cumulativeAvgScore.toLocaleString() : '--'}</p>
                                     </div>
                                     <div>
                                         <p class="text-[9px] font-medium text-slate-500 leading-tight">累計總分</p>
-                                        <p class="text-[11px] font-black text-slate-700 mt-0.5 leading-none">${metrics.cumulativeTotalScore.toLocaleString()}</p>
+                                        <p class="text-[11px] font-black text-slate-700 ${totalTop3Cls} mt-0.5 leading-none">${metrics.cumulativeTotalScore.toLocaleString()}</p>
                                     </div>
                                 </div>
                                 ${badgeRowHtml}
@@ -8959,7 +8986,7 @@
             const rule = getClassBatchExchangeRule();
             if (rule) {
                 btn.disabled = false;
-                btn.className = 'px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-black transition bg-sky-200 hover:bg-sky-300 text-sky-900 border border-sky-300 shadow-2xs active:scale-95 cursor-pointer';
+                btn.className = 'blink-alert px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-black transition bg-sky-200 hover:bg-sky-300 text-sky-900 border border-sky-300 shadow-2xs active:scale-95 cursor-pointer';
                 btn.title = `全班統一消耗 1 顆兌換星星，以${rule.label}`;
             } else {
                 btn.disabled = true;
@@ -9086,7 +9113,7 @@
             const safeStudentKey = String(studentKey || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const starCounterHtml = `<span id="hudStarCounterBadge" class="inline-flex items-center gap-0.5 text-xs sm:text-sm font-black ${availableStars > 0 ? 'text-amber-600' : 'text-slate-400'} ml-0.5 select-none" title="剩餘兌換星星（單篇達 2400 分獲 1 顆、達 3000 分以上獲 2 顆）"><span>⭐</span><span id="hudStarCountNum">×${availableStars}</span></span>`;
             const exchangeBtnHtml = studentKey
-                ? `<button type="button" onclick="exchangeStudentMedals('${safeStudentKey}', event)" ${canExchange ? '' : 'disabled'} class="w-6 h-6 sm:w-7 sm:h-7 rounded-full inline-flex items-center justify-center text-xs sm:text-sm font-black leading-none shrink-0 ml-1 transition ${canExchange ? 'bg-sky-200 hover:bg-sky-300 text-sky-900 border border-sky-300 shadow-xs active:scale-90 cursor-pointer' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}" title="${canExchange ? '點選消耗 1 顆兌換星星，將 2 枚同階勳章升級' : (availableStars <= 0 ? '需持有至少 1 顆兌換星星才能兌換' : '同階勳章滿 2 枚且持有兌換星星即可兌換')}">換</button>${starCounterHtml}`
+                ? `<button type="button" onclick="exchangeStudentMedals('${safeStudentKey}', event)" ${canExchange ? '' : 'disabled'} class="w-6 h-6 sm:w-7 sm:h-7 rounded-full inline-flex items-center justify-center text-xs sm:text-sm font-black leading-none shrink-0 ml-1 transition ${canExchange ? 'blink-alert bg-sky-200 hover:bg-sky-300 text-sky-900 border border-sky-300 shadow-xs active:scale-90 cursor-pointer' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}" title="${canExchange ? '點選消耗 1 顆兌換星星，將 2 枚同階勳章升級' : (availableStars <= 0 ? '需持有至少 1 顆兌換星星才能兌換' : '同階勳章滿 2 枚且持有兌換星星即可兌換')}">換</button>${starCounterHtml}`
                 : '';
 
             if (badgeIcons.length === 0) {
