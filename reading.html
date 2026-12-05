@@ -208,7 +208,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.7</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2036,7 +2036,7 @@
             await persistConfig({ markedSeats: Array.from(current) });
             renderTeacherDashboard();
             openStudentDetail(studentKey);
-            showGlobalToast(nowMarked ? `🚩 已標記 ${seatKey} 號` : `已取消 ${seatKey} 號的標記`);
+            showGlobalToast(nowMarked ? `🚩 已標記 ${seatKey} 號` : `🏳️ 已取消 ${seatKey} 號標記`);
         }
 
         // 計算單篇文章的全班派發狀態、作答人數與全班平均正確率
@@ -2915,7 +2915,7 @@
                         }
                         if (state.role === 'teacher') {
                             unlockTeacherScreen(false);
-                            showGlobalToast('🔓 已透過遠端載具成功解鎖教師端！');
+                            showGlobalToast('🔓 已遠端解鎖');
                         }
                     }
                 };
@@ -3316,7 +3316,7 @@
             if (state.role === 'teacher' && prevLocked !== !!activeConfig.teacherLocked) {
                 applyTeacherLockVisualState(!!activeConfig.teacherLocked, false);
                 if (!activeConfig.teacherLocked && prevLocked) {
-                    showGlobalToast('🔓 教師端已遠端解鎖！');
+                    showGlobalToast('🔓 已遠端解鎖');
                 }
             }
 
@@ -3343,7 +3343,7 @@
                 if (!state.isQuizActive && !onResultView) {
                     state.overrideStoryId = null;
                     const storyObj = STORIES[activeConfig.storyId];
-                    showGlobalToast(`📢 老師已派發新文章：${formatStoryDisplayLabel(storyObj)}`);
+                    showGlobalToast(`📢 新文章：${formatStoryDisplayLabel(storyObj)}`);
                 }
             }
         }
@@ -4350,7 +4350,7 @@
         function lockTeacherScreen(reasonText = '教師已手動上鎖') {
             playSound('wrong');
             applyTeacherLockVisualState(true, true, reasonText);
-            showGlobalToast('🔒 教師端已進入模糊上鎖狀態！');
+            showGlobalToast('🔒 教師端已上鎖');
         }
 
         function unlockTeacherScreen(persistState = true) {
@@ -4487,9 +4487,9 @@
             unlockTeacherScreen(false);
 
             if (newCustomPwd) {
-                showGlobalToast(`✅ 密碼已成功變更並永久儲存！教師端已解鎖。`);
+                showGlobalToast('✅ 密碼已變更，已解鎖');
             } else {
-                showGlobalToast('🔓 密碼驗證通過，教師端已解鎖！');
+                showGlobalToast('🔓 已解鎖');
             }
         }
 
@@ -4545,7 +4545,7 @@
                         if (val === BACKUP_TEACHER_PASSWORD || val.toLowerCase() === MASTER_ADMIN_PASSWORD) {
                             input.value = '';
                             playSound('wrong');
-                            showGlobalToast('⚠️ 新密碼不可與系統保留密碼相同，請重新輸入！');
+                            showGlobalToast('⚠️ 不可使用系統保留密碼');
                             return;
                         }
                         input.value = '';
@@ -4562,13 +4562,13 @@
                     if (unlockStepMode === 'new_password') {
                         if (val.length < 4) {
                             playSound('wrong');
-                            showGlobalToast('⚠️ 新密碼至少需輸入 4 位數字！');
+                            showGlobalToast('⚠️ 新密碼至少 4 位數');
                             return;
                         }
                         if (val === BACKUP_TEACHER_PASSWORD || val.toLowerCase() === MASTER_ADMIN_PASSWORD) {
                             input.value = '';
                             playSound('wrong');
-                            showGlobalToast('⚠️ 新密碼不可與系統保留密碼相同！');
+                            showGlobalToast('⚠️ 不可使用系統保留密碼');
                             return;
                         }
                         input.value = '';
@@ -4671,9 +4671,9 @@
                 } else {
                     lastTapTime = now;
                     if (activeConfig.teacherLocked) {
-                        showGlobalToast('💡 再按一下鎖頭即可喚起解鎖鍵盤！');
+                        showGlobalToast('💡 再按一下鎖頭可解鎖');
                     } else {
-                        showGlobalToast('💡 連按兩下鎖頭可立即模糊鎖定教師端畫面（按住可拖曳移動）');
+                        showGlobalToast('💡 雙擊鎖頭上鎖，按住可拖曳');
                     }
                 }
             });
@@ -4694,7 +4694,7 @@
                 state.teacherUnlocked = true;
                 state.teacherUnlockClicks = 0;
                 playSound('unlock');
-                showGlobalToast('🔓 教師端已解鎖！現在可自由切換學生端與教師端。');
+                showGlobalToast('🔓 教師端已解鎖');
                 switchRole('teacher');
             }
         }
@@ -5274,7 +5274,7 @@
             const inputEl = document.getElementById('shareUrlInput');
             const val = inputEl ? inputEl.value.trim() : '';
             if (!val) {
-                showGlobalToast('⚠️ 尚未輸入任何分享網址喔！');
+                showGlobalToast('⚠️ 尚未輸入網址');
                 return;
             }
             const tempInput = document.createElement('input');
@@ -5283,9 +5283,9 @@
             tempInput.select();
             try {
                 document.execCommand('copy');
-                showGlobalToast('📋 已複製分享網址！');
+                showGlobalToast('📋 已複製網址');
             } catch (e) {
-                showGlobalToast('⚠️ 複製失敗，請手動選取網址複製');
+                showGlobalToast('⚠️ 複製失敗，請手動複製');
             }
             document.body.removeChild(tempInput);
         }
@@ -5331,7 +5331,7 @@
 
             try {
                 if (typeof XLSX === 'undefined') {
-                    showGlobalToast('⚠️ 表格解析元件尚未載入完成，請稍候再試！');
+                    showGlobalToast('⚠️ 元件載入中，請稍候再試');
                     return;
                 }
                 const buffer = await file.arrayBuffer();
@@ -5341,7 +5341,7 @@
                 const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
 
                 if (!rows || rows.length < 2) {
-                    showGlobalToast('⚠️ 檔案內容為空或缺少學生資料列！');
+                    showGlobalToast('⚠️ 檔案中沒有學生資料');
                     return;
                 }
 
@@ -5378,7 +5378,7 @@
                 }
 
                 if (parsedRoster.length === 0) {
-                    showGlobalToast('⚠️ 未解析到有效的「座號」與「姓名」資料，請確認格式！');
+                    showGlobalToast('⚠️ 找不到座號、姓名欄位');
                     return;
                 }
 
@@ -5399,7 +5399,7 @@
                 showGlobalToast(`🧑‍🎓 已匯入名單（${parsedRoster.length} 位）`);
             } catch (err) {
                 console.error('Import roster error:', err);
-                showGlobalToast('⚠️ 學生名單匯入失敗，請確認檔案為包含「座號、姓名」的 Excel 或 CSV 檔！');
+                showGlobalToast('⚠️ 名單匯入失敗：需含座號、姓名');
             } finally {
                 event.target.value = '';
             }
@@ -5449,12 +5449,12 @@
         async function dispatchQuizConfig() {
             const storyId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || '';
             if (storyId === ALL_ANSWERED_STORY_ID) {
-                showGlobalToast('⚠️ 「全部已作答文章」為全班作答總覽模式，請先從下拉選單選擇要派發的單篇閱讀短文！');
+                showGlobalToast('⚠️ 請先選一篇文章再派發');
                 return;
             }
             const targetStory = storyId ? STORIES[storyId] : null;
             if (!storyId || !targetStory) {
-                showGlobalToast('⚠️ 請先透過「題庫匯入」匯入閱讀短文並選取後再派發！');
+                showGlobalToast('⚠️ 請先匯入並選取文章');
                 return;
             }
             const cooldownSec = parseInt(document.getElementById('teacherCooldownSelect').value, 10);
@@ -5506,12 +5506,12 @@
         function openDeleteStoryConfirm() {
             const targetStoryId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || activeConfig.storyId;
             if (targetStoryId === ALL_ANSWERED_STORY_ID) {
-                showGlobalToast('⚠️ 請先從下拉選單選擇要刪除的單一文章！');
+                showGlobalToast('⚠️ 請先選擇要刪除的文章');
                 return;
             }
             const targetStoryObj = targetStoryId ? STORIES[targetStoryId] : null;
             if (!targetStoryId || !targetStoryObj) {
-                showGlobalToast('⚠️ 目前沒有可刪除的文章！');
+                showGlobalToast('⚠️ 沒有可刪除的文章');
                 return;
             }
             const storyLabel = formatStoryDisplayLabel(targetStoryObj);
@@ -5522,7 +5522,7 @@
                 `將永久刪除「${storyLabel}」的文章題庫，以及全班所有學生在該篇文章的作答紀錄與成績，且無法復原！`,
                 async () => {
                     await deleteStoryAndAllData(targetStoryId);
-                    showGlobalToast(`❌ 已刪除「${storyLabel}」及該篇所有學生作答資料！`);
+                    showGlobalToast(`❌ 已刪除：${storyLabel}`);
                 }
             );
         }
@@ -5658,7 +5658,7 @@
                     }
                 });
                 await clearRecordsForStoryIds(simIds);
-                showGlobalToast('🧹 已清空所有模擬作答資料，模擬文章已完整保留！');
+                showGlobalToast('🧹 模擬作答已清空');
             });
         }
 
@@ -5708,7 +5708,7 @@
                 }, true);
 
                 renderTeacherDashboard();
-                showGlobalToast('❌ 已刪除所有模擬文章及模擬作答資料！');
+                showGlobalToast('❌ 模擬文章與作答已刪除');
             });
         }
 
@@ -5725,7 +5725,7 @@
                     tierConfigured: true
                 });
                 renderTeacherDashboard();
-                showGlobalToast('🗑️ 已清空所有學生作答資料，匯入文章已完整保留！');
+                showGlobalToast('🗑️ 作答資料已清空（文章保留）');
             });
         }
 
@@ -5775,7 +5775,7 @@
                 }, true);
 
                 renderTeacherDashboard();
-                showGlobalToast('🔥 已刪除所有匯入文章及相關作答資料！');
+                showGlobalToast('🔥 匯入文章與作答已刪除');
             });
         }
 
@@ -5790,8 +5790,8 @@
             if (defaultRole !== prevDefaultRole) {
                 setTimeout(() => {
                     showGlobalToast(defaultRole === 'teacher'
-                        ? '🖥️ 此裝置之後開啟網頁將預設進入「教師端」！'
-                        : '🖥️ 此裝置之後開啟網頁將預設進入「學生端」！');
+                        ? '🖥️ 此裝置預設：教師端'
+                        : '🖥️ 此裝置預設：學生端');
                 }, 1800);
             }
             try {
@@ -6434,7 +6434,7 @@
             if (dropped.length > 0) {
                 updateSelectedWaygroundFilesUI(dropped);
             } else {
-                showGlobalToast('⚠️ 請拖曳 .xlsx 或 .xls 格式的 Excel 檔案！');
+                showGlobalToast('⚠️ 只接受 Excel 檔');
             }
         }
 
@@ -6443,7 +6443,7 @@
             const fileInput = document.getElementById('waygroundFilesInput');
             const files = selectedWaygroundFiles.length > 0 ? selectedWaygroundFiles : Array.from(fileInput?.files || []);
             if (files.length === 0) {
-                showGlobalToast('⚠️ 請先選取題庫 Excel 檔案！');
+                showGlobalToast('⚠️ 請先選取 Excel 檔');
                 return;
             }
             if (!files.some(f => /\.xlsx?$/i.test(f.name))) {
@@ -6451,7 +6451,7 @@
                 return;
             }
             if (typeof XLSX === 'undefined') {
-                showGlobalToast('⚠️ Excel 解析元件尚未載入完成，請稍候再試！');
+                showGlobalToast('⚠️ 元件載入中，請稍候再試');
                 return;
             }
 
@@ -6516,10 +6516,9 @@
             if (results.length === 1) {
                 const r = results[0];
                 if (r.status === 'ok') {
-                    const tail = r.actionText === '覆蓋更新' ? '，學生作答資料已保留' : '，請於需要時按「立即派發」';
-                    showGlobalToast(`📥 已${r.actionText}「${r.label}」（包含：${r.tierNames}）${r.modeHint}${tail}！`);
+                    showGlobalToast(`📥 已${r.actionText}：${r.label}`);
                 } else if (r.status === 'cancel') {
-                    showGlobalToast('已取消匯入。');
+                    showGlobalToast('已取消匯入');
                 } else {
                     openAlertModal('⚠️', r.title, r.desc);
                 }
@@ -6766,7 +6765,7 @@
         // 匯出完整資料（Excel）：前面為可閱讀的工作表，最後的「系統備份資料」供匯入時完整還原
         function exportAllTeacherDataExcel() {
             if (typeof XLSX === 'undefined') {
-                showGlobalToast('⚠️ Excel 元件尚未載入完成，請稍候再試！');
+                showGlobalToast('⚠️ 元件載入中，請稍候再試');
                 return;
             }
             const payload = buildFullBackupPayload();
@@ -6900,7 +6899,7 @@
             wb.Workbook = { Sheets: wb.SheetNames.map(n => ({ Hidden: n === EXCEL_BACKUP_SHEET_NAME ? 1 : 0 })) };
 
             XLSX.writeFile(wb, `閱讀練功坊_完整資料備份_${new Date().toISOString().slice(0, 10)}.xlsx`);
-            showGlobalToast('📤 已匯出 Excel：含教師設定、學生名單卷別、作答總覽、逐題明細與文章題庫！');
+            showGlobalToast('📤 已匯出 Excel');
         }
 
         // 從備份檔讀出完整資料（支援 .json 與 .xlsx / .xls）
@@ -6950,7 +6949,7 @@
             a.click();
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
-            showGlobalToast('📤 已完整匯出文章題庫、學生名單、卷別設定與全班作答紀錄！');
+            showGlobalToast('📤 已匯出完整資料');
         }
 
         let isImportingBackupData = false;
@@ -7074,11 +7073,11 @@
                         cloudFailureAlertShown = true;
                         openAlertModal('⚠️', '匯入完成，但部分資料未存到雲端', '資料已完整還原到這台電腦，但有部分資料尚未存到雲端，學生端可能收不到。\n請確認網路後，按右下角「⚠️ 同步失敗，點此重試」。');
                     } else {
-                        showGlobalToast('📥 已完整匯入並還原文章題庫、學生名單、卷別與歷次作答資料！請挑選文章後按「立即派發」。');
+                        showGlobalToast('📥 完整資料已匯入');
                     }
                 } catch (err) {
                     console.error(err);
-                    showGlobalToast('⚠️ 資料匯入失敗，請確認選取的是本程式匯出的備份檔（JSON 或 Excel）！');
+                    showGlobalToast('⚠️ 匯入失敗：檔案格式不符');
                 } finally {
                     clearTimeout(loadingTimer);
                     hideGlobalLoading();
@@ -7099,7 +7098,7 @@
             };
             await persistStudentProgress(studentKey, updated);
             playSound('correct', 3);
-            showGlobalToast(`⭐ 已送出鼓勵讚給 ${formatStudentDisplay(rec.seat, rec.name)}（+10 金幣）！`);
+            showGlobalToast(`⭐ 已鼓勵 ${formatStudentDisplay(rec.seat, rec.name)}（+10 金幣）`);
         }
 
         // 萃取「全部已作答文章」模式下該生的整體作答資料（完成幾篇、最新得分、全部文章平均秒數）
@@ -7346,7 +7345,7 @@
                     closeStudentDetail();
                     rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
                     renderTeacherDashboard();
-                    showGlobalToast(`🗑️ 已清除 ${formatStudentDisplay(s.seat, s.name)} 的《${storyLabel}》作答紀錄！`);
+                    showGlobalToast(`🗑️ 已清除 ${formatStudentDisplay(s.seat, s.name)}《${storyLabel}》紀錄`);
                     return;
                 }
 
@@ -7405,7 +7404,7 @@
 
                 await persistStudentProgress(studentKey, updatedRec);
                 openStudentDetail(studentKey);
-                showGlobalToast(`🗑️ 已清除 ${formatStudentDisplay(s.seat, s.name)} 的《${storyLabel}》作答紀錄！`);
+                showGlobalToast(`🗑️ 已清除 ${formatStudentDisplay(s.seat, s.name)}《${storyLabel}》紀錄`);
             });
         }
 
@@ -7414,13 +7413,13 @@
         function handleStartSimulateCurrentStory() {
             const storyId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || activeConfig.storyId;
             if (storyId === ALL_ANSWERED_STORY_ID) {
-                showGlobalToast('⚠️ 請先從下拉選單選擇要進行模擬的單一文章，或點擊「新增模擬文章」！');
+                showGlobalToast('⚠️ 請先選一篇文章');
                 return;
             }
             const storyObj = storyId ? STORIES[storyId] : null;
 
             if (!storyId || !storyObj) {
-                showGlobalToast('⚠️ 目前沒有選取任何文章，請先匯入題庫或點擊「新增模擬文章」！');
+                showGlobalToast('⚠️ 尚未選取文章');
                 return;
             }
 
@@ -7516,7 +7515,7 @@
 
                 renderTeacherDashboard();
                 hideGlobalLoading();
-                showGlobalToast(`✨ 已新增模擬文章「${formatStoryDisplayLabel(storyObj)}」！`);
+                showGlobalToast('✨ 已新增模擬文章');
 
                 openModal(
                     '⚡',
@@ -7553,7 +7552,7 @@
 
                 if (!storyId || !storyObj) {
                     hideGlobalLoading();
-                    showGlobalToast('⚠️ 請先透過「題庫匯入」匯入閱讀短文，或點擊「新增模擬文章」！');
+                    showGlobalToast('⚠️ 請先匯入文章');
                     return;
                 }
 
@@ -7716,7 +7715,7 @@
                 }
 
                 playSound('finish');
-                showGlobalToast(`⚡ 已模擬完成《${formatStoryDisplayLabel(storyObj)}》全班作答（累計第 ${Object.keys(STORIES).length} 篇）！`);
+                showGlobalToast(`⚡ 已模擬全班作答：${formatStoryDisplayLabel(storyObj)}`);
             } finally {
                 hideGlobalLoading();
                 isSimulatingClass = false;
@@ -8972,7 +8971,7 @@
         async function exchangeClassMedalsBatch() {
             const rule = getClassBatchExchangeRule();
             if (!rule) {
-                showGlobalToast('⚠️ 目前全班尚未同時符合「持有兌換星星且同階勳章滿 2 枚」的條件喔！');
+                showGlobalToast('⚠️ 目前沒有學生可兌換');
                 return;
             }
 
@@ -9000,7 +8999,7 @@
 
             const availableStars = getStudentAvailableStars(rawStudent);
             if (availableStars < 1) {
-                showGlobalToast('⚠️ 兌換星星不足（0 顆）！單篇達 2400 分可獲 1 顆、達 3000 分以上可獲 2 顆。');
+                showGlobalToast('⚠️ 星星不足：單篇 2400 分得 1 顆');
                 return;
             }
 
@@ -9031,7 +9030,7 @@
                 exchangedMsg = '2 枚白色鑽石兌換 1 枚藍色超級鑽石';
                 exchangedTierLevel = 5;
             } else {
-                showGlobalToast('⚠️ 目前沒有滿 2 枚同階勳章可兌換喔！');
+                showGlobalToast('⚠️ 同階勳章未滿 2 枚');
                 return;
             }
 
@@ -9355,7 +9354,7 @@
                 return;
             }
             if (!isTeacherAssigned && !activeConfig.allowedTiers.includes(tierKey)) {
-                showGlobalToast('🔒 老師本場尚未開放這張卷別喔！');
+                showGlobalToast('🔒 這張卷尚未開放');
                 return;
             }
             const rosterVal = document.getElementById('quickRosterSelect').value;
@@ -9550,7 +9549,7 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
 
             if (resumedRecords.length > 0) {
-                showGlobalToast(`🔄 歡迎回來，${formatStudentDisplay(seat, name)}！已為你接續第 ${resumedRecords.length + 1} 題作答。`);
+                showGlobalToast(`🔄 歡迎回來，接續第 ${resumedRecords.length + 1} 題`);
             }
 
             syncCurrentStudentState('playing');
@@ -10157,12 +10156,12 @@
         function openClearConfirm() {
             const targetStoryId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || activeConfig.storyId;
             if (targetStoryId === ALL_ANSWERED_STORY_ID) {
-                showGlobalToast('⚠️ 請先從下拉選單選擇要清除紀錄的單一文章！');
+                showGlobalToast('⚠️ 請先選擇文章');
                 return;
             }
             const targetStoryObj = targetStoryId ? STORIES[targetStoryId] : null;
             if (!targetStoryId || !targetStoryObj) {
-                showGlobalToast('⚠️ 目前沒有可清空的文章數據！');
+                showGlobalToast('⚠️ 沒有可清空的資料');
                 return;
             }
             const storyLabel = formatStoryDisplayLabel(targetStoryObj);
@@ -10174,7 +10173,7 @@
                 async () => {
                     await clearCurrentStoryStudentRecords(targetStoryId);
                     await resetStoryDispatchStatus(targetStoryId);
-                    showGlobalToast(`🗑️ 已刪除「${storyLabel}」的此篇紀錄，其他文章數據已完整保留！`);
+                    showGlobalToast(`🗑️ 已清除：${storyLabel} 的紀錄`);
                 }
             );
         }
