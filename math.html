@@ -426,7 +426,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -683,8 +683,28 @@
           <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-2xl sm:text-3xl font-black text-slate-800 font-math mb-3.5 sm:mb-4">
             <span id="q-number" class="w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-[#7c9a46] text-[#7c9a46] flex items-center justify-center text-base sm:text-lg font-bold mr-0.5">1</span>
             <span id="q-dividend">--</span>
+            <!-- v19.6：應用題的被除數由學生自己填 -->
+            <span id="word-expr-a-wrap" class="hidden inline-flex items-center">
+              <span class="font-normal text-slate-700">(</span>
+              <button type="button" id="cell-wq_a" data-cell="wq_a" onclick="selectCell('wq_a')"
+                class="answer-cell relative mx-0.5 min-w-[2.75rem] sm:min-w-[3rem] px-1.5 h-11 sm:h-12 rounded-xl border-2 border-slate-300 bg-slate-50/70 text-pink-600 font-math text-2xl sm:text-3xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
+                <span class="cell-val"></span>
+                <span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
+              </button>
+              <span class="font-normal text-slate-700">)</span>
+            </span>
             <span id="q-op-symbol">÷</span>
             <span id="q-divisor">-</span>
+            <!-- v19.6：應用題的除數由學生自己填 -->
+            <span id="word-expr-b-wrap" class="hidden inline-flex items-center">
+              <span class="font-normal text-slate-700">(</span>
+              <button type="button" id="cell-wq_b" data-cell="wq_b" onclick="selectCell('wq_b')"
+                class="answer-cell relative mx-0.5 min-w-[2.75rem] sm:min-w-[3rem] px-1.5 h-11 sm:h-12 rounded-xl border-2 border-slate-300 bg-slate-50/70 text-pink-600 font-math text-2xl sm:text-3xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
+                <span class="cell-val"></span>
+                <span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
+              </button>
+              <span class="font-normal text-slate-700">)</span>
+            </span>
             <span>＝</span>
             <div class="inline-flex items-center">
               <span class="font-normal text-slate-700">(</span>
@@ -2363,7 +2383,7 @@
       return isTrack3b(q) ? FLOW_ORDER_3B : FLOW_ORDER_3A;
     }
 
-    function getActiveFirstCellKey(q = activeQuestion) {
+    function getActiveFirstCellKeyBase(q = activeQuestion) {
       if (isMeasureQuestion(q)) return getMeasureCellKeys(q)[0] || null;
       if (isArithmeticQuestion(q)) {
         return (q && q.dividend >= 100) ? 'ar_a100' : 'ar_a10';
@@ -2486,6 +2506,7 @@
       ALL_COMBINED_CELL_KEYS.forEach((k) => { obj[k] = ''; });
       CELL_KEYS_MEASURE.forEach((k) => { obj[k] = ''; });
       WORD_PLUS_KEYS.forEach((k) => { obj[k] = ''; });
+      WORD_EXPR_KEYS.forEach((k) => { obj[k] = ''; });
       return obj;
     }
 
@@ -2494,6 +2515,8 @@
     // 系統依學生寫的算式批改直式，再比對最後答案；送出時詢問要不要「商＋1」，需要時才出現 □＋□＝□ 一列。
     const HANDWRITING_PAUSED = true;
     const WORD_PLUS_KEYS = ['wp_a', 'wp_b', 'wp_c'];
+    const WORD_EXPR_KEYS = ['wq_a', 'wq_b']; // v19.6：橫式的被除數、除數由學生填
+    const WORD_MULTI_KEYS = WORD_EXPR_KEYS.concat(WORD_PLUS_KEYS);
 
     function isWordGridQuestion(q = activeQuestion) {
       return !!(q && q.isWordGrid);
@@ -2514,14 +2537,15 @@
         divisor: 0,
         quotient: 0,
         remainder: 0,
-        wordPlusChoice: ''
+        wordPlusChoice: '',
+        wordExprCorrect: null
       };
     }
 
+    // v19.6：算式以學生在橫式填的被除數、除數為準（直式裡的數字要跟橫式一致，抄錯會被標出來）
     function readWordGridExpression(q = activeQuestion) {
-      const is3b = q && q.gradeTrack === '3b';
-      const dStr = (is3b ? ['t3_d100', 't3_d10', 't3_d1'] : ['grid_d1', 'grid_d2']).map((k) => studentAnswers[k] || '').join('');
-      const vStr = studentAnswers[is3b ? 't3_div' : 'grid_div'] || '';
+      const dStr = studentAnswers.wq_a || '';
+      const vStr = studentAnswers.wq_b || '';
       return { D: dStr ? parseInt(dStr, 10) : 0, V: vStr ? parseInt(vStr, 10) : 0 };
     }
 
@@ -2557,17 +2581,42 @@
       if (box) box.classList.toggle('hidden', !isWord);
       if (plusRow) plusRow.classList.toggle('hidden', !(isWord && q.wordPlusChoice === 'yes'));
       if (qNumEl) qNumEl.classList.toggle('hidden', isWord);
+      syncWordExprVisibility(isWord);
       if (!isWord) return;
       const numEl = document.getElementById('word-grid-q-number');
       const textEl = document.getElementById('word-grid-question-text');
       if (numEl) numEl.textContent = q.isExtra ? '★' : (q.index || 1);
       if (textEl && textEl.textContent !== (q.questionText || '')) textEl.textContent = q.questionText || '';
-      // 橫式的被除數、除數跟著學生在直式寫的數字顯示
-      const { D, V } = readWordGridExpression(q);
-      const divEl = document.getElementById('q-dividend');
-      const dvrEl = document.getElementById('q-divisor');
-      if (divEl) divEl.textContent = D > 0 ? String(D) : '□';
-      if (dvrEl) dvrEl.textContent = V > 0 ? String(V) : '□';
+      // v19.6：橫式的被除數、除數改成學生自己填的格子
+      WORD_EXPR_KEYS.forEach((k) => {
+        const btn = document.getElementById(`cell-${k}`);
+        if (!btn) return;
+        const valSpan = btn.querySelector('.cell-val');
+        if (valSpan) valSpan.textContent = studentAnswers[k] || '';
+        btn.classList.remove('cell-active', 'cell-correct', 'cell-wrong', 'cell-wrong-pending');
+        if (isGraded) {
+          if (q.wordExprCorrect === true) btn.classList.add('cell-correct');
+          else if (q.wordExprCorrect === false) btn.classList.add('cell-wrong-pending');
+        } else if (activeCellKey === k) {
+          btn.classList.add('cell-active');
+        }
+      });
+    }
+
+    function syncWordExprVisibility(isWord) {
+      ['q-dividend', 'q-divisor'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('hidden', isWord);
+      });
+      ['word-expr-a-wrap', 'word-expr-b-wrap'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('hidden', !isWord);
+      });
+    }
+
+    function getActiveFirstCellKey(q = activeQuestion) {
+      if (isWordGridQuestion(q) && !isGeneralAiQuestion(q)) return 'wq_a';
+      return getActiveFirstCellKeyBase(q);
     }
 
     function getActiveCellKeys(q = activeQuestion) {
@@ -2621,7 +2670,7 @@
       const is3b = q.gradeTrack === '3b';
       const { D, V } = readWordGridExpression(q);
       if (!(D > 0) || !(V > 0)) {
-        showCenterAlert('✏️', '請先寫出算式', '請在直式的格子裡寫出被除數和除數，再算算看喔！');
+        showCenterAlert('✏️', '請先寫出算式', '請在上面橫式的（　）÷（　）填入被除數和除數，再用直式算算看喔！');
         activeCellKey = getActiveFirstCellKey(q);
         renderStudentCells();
         return;
@@ -2675,6 +2724,7 @@
       const gridPts = Math.round(gridPct * 0.5);
       const answerPts = answerOk ? 20 : 0;
       const score = (exprCorrect && answerOk && plusRowOk && gridPct === 100) ? 100 : Math.min(99, formulaPts + gridPts + answerPts);
+      q.wordExprCorrect = exprCorrect; // v19.6：橫式算式格依「算式是否列對」標示
       lastAiGradeBreakdown = { formula: formulaPts, longDivision: gridPts, answer: answerPts, needsPlusOne: plusYes, noUnit: true };
 
       const errors = diagnoseErrors(q, studentAnswers);
@@ -6303,11 +6353,15 @@
         return;
       }
       // v19.5：「＋1」那一列的格子可以填多位數；自動跳格只在這一列裡面跳，不會從直式跳進來
-      if (activeCellKey && WORD_PLUS_KEYS.includes(activeCellKey)) {
+      // v19.6：橫式的被除數、除數格也可以填多位數；填好除數後跳到直式第一格
+      if (activeCellKey && WORD_MULTI_KEYS.includes(activeCellKey)) {
         const cur = studentAnswers[activeCellKey] || '';
         if (cur.length < 3) studentAnswers[activeCellKey] = cur + String(digit);
         const quoLen = String(Number(activeQuestion.quotient) || 0).length;
-        if (activeCellKey === 'wp_a' && studentAnswers.wp_a.length >= quoLen) activeCellKey = 'wp_b';
+        const dividendLen = activeQuestion.gradeTrack === '3b' ? 3 : 2;
+        if (activeCellKey === 'wq_a' && studentAnswers.wq_a.length >= dividendLen) activeCellKey = 'wq_b';
+        else if (activeCellKey === 'wq_b') activeCellKey = getActiveFirstCellKeyBase(activeQuestion);
+        else if (activeCellKey === 'wp_a' && studentAnswers.wp_a.length >= quoLen) activeCellKey = 'wp_b';
         else if (activeCellKey === 'wp_b') activeCellKey = 'wp_c';
         renderStudentCells();
         return;
@@ -6338,7 +6392,7 @@
         }
         return;
       }
-      if (activeCellKey && WORD_PLUS_KEYS.includes(activeCellKey)) {
+      if (activeCellKey && WORD_MULTI_KEYS.includes(activeCellKey)) {
         studentAnswers[activeCellKey] = (studentAnswers[activeCellKey] || '').slice(0, -1); // v19.5
         renderStudentCells();
         return;
@@ -6376,7 +6430,7 @@
         return;
       }
       studentAnswers = createEmptyAnswers();
-      if (isWordGridQuestion(activeQuestion)) activeQuestion.wordPlusChoice = ''; // v19.5
+      if (isWordGridQuestion(activeQuestion)) { activeQuestion.wordPlusChoice = ''; activeQuestion.wordExprCorrect = null; } // v19.5
       activeCellKey = getActiveFirstCellKey();
       renderStudentCells();
     };
@@ -6426,7 +6480,7 @@
       syncDoodleEraserUI();
       studentAnswers = createEmptyAnswers();
       aiFallbackAnswerDigits = '';
-      if (isWordGridQuestion(activeQuestion)) activeQuestion.wordPlusChoice = ''; // v19.5：重新作答時重新詢問＋1
+      if (isWordGridQuestion(activeQuestion)) { activeQuestion.wordPlusChoice = ''; activeQuestion.wordExprCorrect = null; } // v19.5：重新作答時重新詢問＋1
       activeCellKey = getActiveFirstCellKey();
       isGraded = false;
       isStudentAnsweringStarted = true;
