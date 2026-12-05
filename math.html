@@ -469,7 +469,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1980,6 +1980,28 @@
         class="mt-6 w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">
         我知道了
       </button>
+    </div>
+  </div>
+
+  <!-- v20.5：匯入應用題題庫時，若欄位、檔名、工作表都看不出年段或單元，請老師選擇 -->
+  <div id="bank-scope-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border-4 border-amber-400 text-center">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-3xl mb-3">📚</div>
+      <h3 class="text-xl font-black text-slate-800">這份題庫是哪個年段、哪個單元？</h3>
+      <p id="bank-scope-desc" class="text-sm text-slate-500 mt-2 leading-relaxed"></p>
+      <div id="bank-scope-grade-wrap" class="mt-4">
+        <div class="text-sm font-black text-slate-600 mb-2">年段</div>
+        <div id="bank-scope-grade" class="flex flex-wrap justify-center gap-2"></div>
+      </div>
+      <div id="bank-scope-op-wrap" class="mt-4">
+        <div class="text-sm font-black text-slate-600 mb-2">單元</div>
+        <div id="bank-scope-op" class="flex flex-wrap justify-center gap-2"></div>
+      </div>
+      <p id="bank-scope-tip" class="text-xs font-bold text-slate-400 mt-4">小提醒：檔名含「三上除法」等字樣，或在 Excel 加「年段」「單元」欄位，下次就不用再選。</p>
+      <div class="mt-5 grid grid-cols-2 gap-3">
+        <button type="button" onclick="closeBankScopeModal(false)" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消匯入</button>
+        <button type="button" id="bank-scope-ok" onclick="closeBankScopeModal(true)" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm disabled:opacity-40 disabled:cursor-not-allowed">確定匯入</button>
+      </div>
     </div>
   </div>
 
@@ -9659,7 +9681,9 @@ ${ruleText}
     function summarizeWordBank(list) {
       const groups = {};
       list.forEach((it) => {
-        const g = `${WORD_BANK_GRADE_LABEL[it.grade] || it.grade}${OPERATION_LABELS[it.op] || it.op}`;
+        // v20.5：單元不明（例如舊版誤歸到「ai」）的題目派題時抽不到，標出來提醒老師重新匯入
+        const badScope = !WORD_BANK_GRADE_LABEL[it.grade] || !ALL_OPS.includes(it.op);
+        const g = `${WORD_BANK_GRADE_LABEL[it.grade] || it.grade}${OPERATION_LABELS[it.op] || it.op}${badScope ? '（⚠️ 單元不明，派題抽不到，請重新匯入）' : ''}`;
         if (!groups[g]) groups[g] = { easy: 0, medium: 0, hard: 0 };
         groups[g][it.difficulty] = (groups[g][it.difficulty] || 0) + 1;
       });
@@ -9682,6 +9706,61 @@ ${ruleText}
         status.className = `text-xs font-bold whitespace-pre-line ${extraMsg && extraMsg.startsWith('⚠️') ? 'text-rose-600' : (list.length ? 'text-emerald-700' : 'text-slate-500')}`;
       }
     }
+
+    // v20.5：匯入題庫時選年段、單元的小視窗（回傳 {grade, op}，取消則回傳 null）
+    let bankScopeResolve = null;
+    let bankScopeChoice = { grade: '', op: '' };
+    function renderBankScopeChoices(needGrade, needOp) {
+      const chip = (on) => `px-4 py-2 rounded-xl font-black text-sm transition-all ${on ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}`;
+      const gradeBox = document.getElementById('bank-scope-grade');
+      const opBox = document.getElementById('bank-scope-op');
+      if (gradeBox) {
+        gradeBox.innerHTML = Object.keys(WORD_BANK_GRADE_LABEL).map((g) =>
+          `<button type="button" class="${chip(bankScopeChoice.grade === g)}" onclick="pickBankScope('grade','${g}')">${WORD_BANK_GRADE_LABEL[g]}</button>`).join('');
+      }
+      if (opBox) {
+        opBox.innerHTML = ALL_OPS.map((o) =>
+          `<button type="button" class="${chip(bankScopeChoice.op === o)}" onclick="pickBankScope('op','${o}')">${OPERATION_LABELS[o] || o}</button>`).join('');
+      }
+      const ok = document.getElementById('bank-scope-ok');
+      if (ok) ok.disabled = (needGrade && !bankScopeChoice.grade) || (needOp && !bankScopeChoice.op);
+    }
+    function askBankScope(fileName, needGrade, needOp) {
+      const modal = document.getElementById('bank-scope-modal');
+      if (!modal) return Promise.resolve(null);
+      bankScopeChoice = {
+        grade: needGrade && WORD_BANK_GRADE_LABEL[teacherGradeTrack] ? teacherGradeTrack : '',
+        op: needOp && ALL_OPS.includes(currentOperation) ? currentOperation : ''
+      };
+      bankScopeChoice.needGrade = needGrade;
+      bankScopeChoice.needOp = needOp;
+      const missing = [needGrade ? '年段' : '', needOp ? '單元' : ''].filter(Boolean).join('和');
+      const desc = document.getElementById('bank-scope-desc');
+      if (desc) desc.textContent = `「${fileName}」的欄位、檔名和工作表名稱都看不出${missing}，請選一下，題庫才會在派題時被抽到。`;
+      const gw = document.getElementById('bank-scope-grade-wrap');
+      const ow = document.getElementById('bank-scope-op-wrap');
+      if (gw) gw.classList.toggle('hidden', !needGrade);
+      if (ow) ow.classList.toggle('hidden', !needOp);
+      renderBankScopeChoices(needGrade, needOp);
+      modal.classList.remove('hidden');
+      return new Promise((resolve) => { bankScopeResolve = resolve; });
+    }
+    window.pickBankScope = function(kind, value) {
+      bankScopeChoice[kind] = value;
+      renderBankScopeChoices(bankScopeChoice.needGrade, bankScopeChoice.needOp);
+    };
+    window.closeBankScopeModal = function(ok) {
+      const modal = document.getElementById('bank-scope-modal');
+      if (modal) modal.classList.add('hidden');
+      const resolve = bankScopeResolve;
+      bankScopeResolve = null;
+      if (!resolve) return;
+      if (ok && (!bankScopeChoice.needGrade || bankScopeChoice.grade) && (!bankScopeChoice.needOp || bankScopeChoice.op)) {
+        resolve({ grade: bankScopeChoice.grade, op: bankScopeChoice.op });
+      } else {
+        resolve(null);
+      }
+    };
 
     window.importWordBankFile = async function(inputEl) {
       const file = inputEl && inputEl.files && inputEl.files[0];
@@ -9713,8 +9792,9 @@ ${ruleText}
             const answer = String(r[cA] ?? '').trim();
             if (!question && !answer) return;
             const difficulty = normalizeBankDifficulty(cD >= 0 ? r[cD] : '');
-            const grade = (cG >= 0 && detectBankGrade(r[cG])) || fileGrade || sheetGrade || teacherGradeTrack;
-            const op = (cU >= 0 && detectBankOp(r[cU])) || fileOp || sheetOp || currentOperation;
+            // v20.5：看不出年段或單元時先留空，等老師在小視窗選（不再默默套用目前畫面的單元）
+            const grade = (cG >= 0 && detectBankGrade(r[cG])) || fileGrade || sheetGrade || '';
+            const op = (cU >= 0 && detectBankOp(r[cU])) || fileOp || sheetOp || '';
             if (!question || !answer || !difficulty) { skipped += 1; return; }
             const no = cNo >= 0 ? String(r[cNo] ?? '').trim() : String(i + 1);
             items.push({
@@ -9733,9 +9813,29 @@ ${ruleText}
           renderWordBankSettings('⚠️ 沒有讀到題目：請確認第一列有「題目」「答案」「難度」欄位，難度填「易／中／難」');
           return;
         }
+        // v20.5：有題目看不出年段或單元時，跳出小視窗請老師選
+        const needGrade = items.some((it) => !it.grade);
+        const needOp = items.some((it) => !it.op);
+        let guessNote = '';
+        if (needGrade || needOp) {
+          const picked = await askBankScope(file.name, needGrade, needOp);
+          if (!picked) {
+            renderWordBankSettings(`已取消匯入「${file.name}」`);
+            return;
+          }
+          items.forEach((it, idx) => {
+            if (!it.grade) it.grade = picked.grade;
+            if (!it.op) it.op = picked.op;
+            it.id = `${it.grade}_${it.op}_${it.no || idx + 1}_${idx}`;
+          });
+          guessNote = `（年段／單元依你選的：${[needGrade ? WORD_BANK_GRADE_LABEL[picked.grade] : '', needOp ? OPERATION_LABELS[picked.op] : ''].filter(Boolean).join('、')}）`;
+        }
         // 同一個年段＋單元重新匯入時，取代舊的那一份；其他單元的題庫保留
         const groupsInFile = new Set(items.map((it) => `${it.grade}|${it.op}`));
-        const kept = loadWordBank().filter((it) => !groupsInFile.has(`${it.grade}|${it.op}`));
+        // v20.5：之前被歸到錯誤單元（例如「ai」）的同一批題目，重新匯入時一併取代
+        const newQuestions = new Set(items.map((it) => it.question));
+        const kept = loadWordBank().filter((it) => !groupsInFile.has(`${it.grade}|${it.op}`)
+          && !(!ALL_OPS.includes(it.op) && newQuestions.has(it.question)));
         if (!saveWordBank(kept.concat(items))) {
           renderWordBankSettings('⚠️ 題庫太大，無法儲存在這台電腦');
           return;
@@ -9746,7 +9846,6 @@ ${ruleText}
           if (groupsInFile.has(`${grade}|${op}`)) delete usedMap[k];
         });
         try { localStorage.setItem(WORD_BANK_USED_STORAGE, JSON.stringify(usedMap)); } catch (e) {}
-        const guessNote = (!fileGrade || !fileOp) ? '（檔名沒有標示年段或單元的部分，已依目前上方選單判斷）' : '';
         renderWordBankSettings(`✅ 已匯入「${file.name}」${items.length} 題${skipped ? `，略過 ${skipped} 列（缺題目、答案或難度）` : ''}${guessNote}`);
         showToast(`📚 已匯入應用題題庫 ${items.length} 題`);
       } catch (err) {
