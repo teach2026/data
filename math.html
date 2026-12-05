@@ -47,20 +47,55 @@
       font-variant-numeric: tabular-nums;
     }
     /* 學生作答格狀態樣式 */
+    /* v18.1：學生填的數字一律用藍色，紅色只留給訂正 */
+    .answer-cell {
+      color: #2563eb !important;
+    }
     .cell-active {
       background-color: #eff6ff !important;
       box-shadow: inset 0 0 0 3px #3b82f6;
       z-index: 10;
     }
+    /* v18.1：答對改成淡綠色，降低干擾 */
     .cell-correct {
-      background-color: #ecfdf5 !important;
-      box-shadow: inset 0 0 0 3px #10b981;
-      color: #059669 !important;
+      background-color: #f0fdf4 !important;
+      box-shadow: inset 0 0 0 2px #bbf7d0;
+      color: #4ade80 !important;
     }
+    /* v18.1：答錯、還沒公布正確答案時：淡紅框，數字維持學生寫的藍色 */
+    .cell-wrong-pending {
+      background-color: #fff1f2 !important;
+      box-shadow: inset 0 0 0 2px #fda4af;
+    }
+    /* v18.1：公布正確答案後：格子直接換成紅色的正確數字 */
     .cell-wrong {
       background-color: #fff1f2 !important;
-      box-shadow: inset 0 0 0 3px #f43f5e;
+      box-shadow: inset 0 0 0 2px #fda4af;
       color: #e11d48 !important;
+    }
+    @keyframes cellOldAnswerOut {
+      0% { opacity: 1; transform: scale(1); }
+      100% { opacity: 0; transform: scale(0.3) rotate(-12deg); }
+    }
+    @keyframes cellCorrectAnswerIn {
+      0% { opacity: 0; transform: scale(0.2); }
+      60% { opacity: 1; transform: scale(1.35); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+    .cell-old-answer-out {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #2563eb;
+      pointer-events: none;
+      animation: cellOldAnswerOut 0.45s ease-in forwards;
+    }
+    .cell-correct-answer-in {
+      display: inline-block;
+      opacity: 0;
+      animation: cellCorrectAnswerIn 0.5s ease-out 0.4s forwards;
     }
     /* 隱藏數字輸入框預設上下箭頭 */
     input[type="number"]::-webkit-inner-spin-button,
@@ -266,7 +301,7 @@
       object-fit: contain;
       border-radius: 0.75rem;
     }
-    /* v17.9：直式錯誤提示動畫（箭頭指出錯誤的格子） */
+    /* v17.9：直式錯誤提示動畫（箭頭指出錯誤的格子）；v18.6：箭頭與閃動框改橘色，跟紅色答錯數字區隔 */
     @keyframes divHintDraw {
       to { stroke-dashoffset: 0; }
     }
@@ -275,31 +310,32 @@
       to { opacity: 1; }
     }
     @keyframes divHintPulse {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.55); transform: scale(1); }
-      50% { box-shadow: 0 0 0 10px rgba(225, 29, 72, 0); transform: scale(1.06); }
+      0%, 100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.55); transform: scale(1); }
+      50% { box-shadow: 0 0 0 10px rgba(249, 115, 22, 0); transform: scale(1.06); }
     }
     .div-hint-ring {
       position: fixed;
-      border: 4px solid #e11d48;
+      border: 4px solid #f97316;
       border-radius: 14px;
       pointer-events: none;
       animation: divHintPulse 1.1s ease-in-out infinite;
     }
     .div-hint-arrow-path {
       fill: none;
-      stroke: #e11d48;
+      stroke: #f97316;
       stroke-width: 6;
       stroke-linecap: round;
       animation: divHintDraw 0.7s ease-out forwards;
     }
     .div-hint-arrow-head {
-      fill: #e11d48;
+      fill: #f97316;
       opacity: 0;
       animation: divHintFadeIn 0.15s ease-out 0.65s forwards;
     }
     /* v18.0：提示畫面出現時，關掉紅框與正確數字小標，其他數字改成淡灰色，只留要看的格子 */
     body.div-hint-active .answer-cell,
     body.div-hint-active .answer-cell.cell-wrong,
+    body.div-hint-active .answer-cell.cell-wrong-pending,
     body.div-hint-active .answer-cell.cell-correct {
       background-color: #ffffff !important;
       box-shadow: none !important;
@@ -308,15 +344,71 @@
     body.div-hint-active .answer-cell .cell-hint {
       display: none !important;
     }
+    /* v18.2：錯誤解析時，被框起來的格子數字維持答錯的紅色，右下角標小小的紅色 X */
     body.div-hint-active .answer-cell.div-hint-target {
       background-color: #fef9c3 !important;
-      color: #0f172a !important;
+      color: #e11d48 !important;
+    }
+    body.div-hint-active .answer-cell::after {
+      content: none !important;
+    }
+    body.div-hint-active .answer-cell.div-hint-target::after {
+      content: '✕' !important;
+      position: absolute;
+      right: 3px;
+      bottom: 1px;
+      font-size: 13px;
+      font-weight: 900;
+      line-height: 1;
+      color: #e11d48;
+    }
+    /* 數字搬家：原本的格子先空出來，由飛行的數字搬到正確位置 */
+    body.div-hint-active .answer-cell.div-hint-move-src .cell-val {
+      visibility: hidden;
+    }
+    /* v18.6：移除目的地格子的藍色底與藍色虛線框，避免視覺干擾 */
+    @keyframes divHintMoveDigit {
+      0%, 14% { transform: translate(var(--dx), var(--dy)) scale(1); opacity: 1; }
+      45% { transform: translate(var(--mx), var(--my)) scale(1.15); opacity: 1; }
+      70%, 90% { transform: translate(0, 0) scale(1); opacity: 1; }
+      100% { transform: translate(0, 0) scale(1); opacity: 0; }
+    }
+    .div-hint-move-digit {
+      position: fixed;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #e11d48;
+      pointer-events: none;
+      animation: divHintMoveDigit 2.6s ease-in-out 0.5s infinite both;
+    }
+    /* v18.2：公布答案後，系統給的正確答案標小小的紅色圈圈，答對的格子標小小的綠色勾勾 */
+    .answer-cell.cell-wrong::after,
+    .answer-cell.cell-correct::after {
+      position: absolute;
+      right: 3px;
+      bottom: 1px;
+      font-size: 13px;
+      font-weight: 900;
+      line-height: 1;
+    }
+    .answer-cell.cell-wrong::after {
+      content: '○';
+      color: #e11d48;
+    }
+    .answer-cell.cell-correct::after {
+      content: '✓';
+      color: #22c55e;
     }
     body.div-hint-active #student-keypad-card,
-    body.div-hint-active #mult-helper-panel,
-    body.div-hint-active #student-inline-result-bar {
+    body.div-hint-active #mult-helper-panel {
       opacity: 0.35;
       transition: opacity 0.2s;
+    }
+    /* v18.4：教學畫面時暫時隱藏「我的平均／勳章區」與「本次得分」列，讓教學區上移、學生專心 */
+    body.div-hint-active #student-top-stats-bar,
+    body.div-hint-active #student-inline-result-bar {
+      display: none !important;
     }
     .div-hint-card {
       animation: encouragePopIn 0.45s ease-out both;
@@ -334,7 +426,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v18.0</span></h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1021,6 +1113,22 @@
         </span>
       </div>
       <div class="flex flex-wrap items-center gap-2 shrink-0 ml-auto">
+        <!-- v18.9：年段下拉式選單（同學生端的年段選單），放在題型左側 -->
+        <div class="relative inline-flex items-center">
+          <select id="teacher-grade-select" onchange="setTeacherGradeTrack(this.value)" aria-label="選擇年段"
+            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-slate-700/95 hover:bg-slate-600 text-white border border-slate-500 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            <option value="3a" selected class="bg-slate-800 text-white font-bold">三上</option>
+            <option value="3b" class="bg-slate-800 text-white font-bold">三下</option>
+            <option value="4a" disabled class="bg-slate-800 text-slate-500">四上</option>
+            <option value="4b" disabled class="bg-slate-800 text-slate-500">四下</option>
+            <option value="5a" disabled class="bg-slate-800 text-slate-500">五上</option>
+            <option value="5b" disabled class="bg-slate-800 text-slate-500">五下</option>
+            <option value="6a" disabled class="bg-slate-800 text-slate-500">六上</option>
+            <option value="6b" disabled class="bg-slate-800 text-slate-500">六下</option>
+          </select>
+          <span class="pointer-events-none absolute right-2.5 text-slate-200 text-[10px] font-black">▼</span>
+        </div>
+
         <!-- 題型下拉式選單（加法、減法、乘法、除法，預設除法）；v17.6：移到難易度左側 -->
         <div class="relative inline-flex items-center">
           <select id="teacher-operation-select" onchange="setOperation(this.value)" aria-label="選擇題型"
@@ -1037,6 +1145,16 @@
           <span class="pointer-events-none absolute right-2.5 text-indigo-100 text-[10px] font-black">▼</span>
         </div>
 
+        <!-- v17.6：計算題（數字鍵盤作答）／應用題（手寫作答、AI 批改）；v18.9：移到難易度左側 -->
+        <div class="relative inline-flex items-center">
+          <select id="teacher-style-select" onchange="setQuestionStyle(this.value)" aria-label="選擇計算題或應用題"
+            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-slate-700/95 hover:bg-slate-600 text-white border border-slate-500 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            <option value="calc" selected class="bg-slate-800 text-white font-bold">計算題</option>
+            <option value="word" class="bg-slate-800 text-white font-bold">應用題</option>
+          </select>
+          <span class="pointer-events-none absolute right-2.5 text-slate-200 text-[10px] font-black">▼</span>
+        </div>
+
         <!-- 難易度下拉式選單 -->
         <div class="relative inline-flex items-center">
           <select id="teacher-difficulty-select" onchange="setDifficulty(this.value)" aria-label="選擇難易度"
@@ -1044,16 +1162,6 @@
             <option value="easy" class="bg-slate-800 text-white font-bold">簡單</option>
             <option value="medium" class="bg-slate-800 text-white font-bold">中等</option>
             <option value="hard" class="bg-slate-800 text-white font-bold">稍難</option>
-          </select>
-          <span class="pointer-events-none absolute right-2.5 text-slate-200 text-[10px] font-black">▼</span>
-        </div>
-
-        <!-- v17.6：計算題（數字鍵盤作答）／應用題（手寫作答、AI 批改） -->
-        <div class="relative inline-flex items-center">
-          <select id="teacher-style-select" onchange="setQuestionStyle(this.value)" aria-label="選擇計算題或應用題"
-            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-slate-700/95 hover:bg-slate-600 text-white border border-slate-500 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
-            <option value="calc" selected class="bg-slate-800 text-white font-bold">計算題</option>
-            <option value="word" class="bg-slate-800 text-white font-bold">應用題</option>
           </select>
           <span class="pointer-events-none absolute right-2.5 text-slate-200 text-[10px] font-black">▼</span>
         </div>
@@ -5489,6 +5597,7 @@
     };
 
     function loadQuestionForStudent(q, options = {}) {
+      pendingTooHardSwitch = null; // v18.3
       clearDivisionHint(); // v17.9：換題時關掉錯誤提示動畫
       if (!q) {
         activeQuestion = null;
@@ -5777,7 +5886,8 @@
         const val = studentAnswers[key] || '';
         if (valSpan) valSpan.textContent = val;
 
-        btn.classList.remove('cell-active', 'cell-correct', 'cell-wrong');
+        btn.classList.remove('cell-active', 'cell-correct', 'cell-wrong', 'cell-wrong-pending');
+        // v18.1：不再用格子右上角的小數字標示正確答案
         if (hintSpan) {
           hintSpan.classList.add('hidden');
           hintSpan.textContent = '';
@@ -5786,13 +5896,14 @@
         if (isGraded && correct) {
           const expected = correct[key];
           if (isCellAnswerCorrect(activeQuestion, key, val, correct)) {
-            btn.classList.add('cell-correct');
-          } else {
+            // 空白而且答對的格子維持原本樣子，不特別標示
+            if (val !== '') btn.classList.add('cell-correct');
+          } else if (correctionsRevealed && !divisionHintOpen) {
+            // 公布答案後：直接換成紅色的正確數字
             btn.classList.add('cell-wrong');
-            if (hintSpan) {
-              hintSpan.textContent = expected === '' ? '空' : expected;
-              hintSpan.classList.remove('hidden');
-            }
+            if (valSpan) valSpan.textContent = expected;
+          } else {
+            btn.classList.add('cell-wrong-pending');
           }
         } else if (activeCellKey === key) {
           btn.classList.add('cell-active');
@@ -5966,6 +6077,12 @@
       // v17.9：除法直式答錯時，自動播放箭頭提示動畫
       if (pendingDivisionHintSteps.length && isGraded) {
         setTimeout(() => window.showDivisionHint(0), 250);
+      } else if (isGraded && !correctionsRevealed) {
+        // v18.1：沒有箭頭提示的題目（例如加減乘），按「確定」後直接公布正確答案
+        setTimeout(revealCorrectAnswers, 250);
+        runPendingTooHardSwitch(1600); // v18.3：先看完正確答案，再跳出換簡單題視窗
+      } else {
+        runPendingTooHardSwitch(250);
       }
     };
 
@@ -6087,7 +6204,8 @@
     const GEMINI_AUTO_MODEL_STORAGE = 'math_badge_gemini_auto_model_v1';
     const GEMINI_MODEL_LIST_STORAGE = 'math_badge_gemini_model_list_v1';
     const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
-    const GEMINI_FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    // v19.0：gemini-2.0-flash 已停用，不再當備用模型；其他模型都失敗時，會再向 Google 查詢目前可用的最新模型
+    const GEMINI_FALLBACK_MODELS = ['gemini-2.5-flash'];
     const GEMINI_CANVAS_MODEL = 'gemini-3-flash-preview';
     let lastGeminiErrorMsg = '';
 
@@ -6169,8 +6287,24 @@
       if (schema) generationConfig.responseSchema = schema;
       if (typeof options.temperature === 'number') generationConfig.temperature = options.temperature;
       const body = JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig });
+      // v19.0：記下「第一個（老師選的）模型」的錯誤原因；全部失敗時優先顯示它，不被備用模型的錯誤蓋掉
+      let primaryErrorMsg = '';
+      let refreshedModelList = false;
 
-      for (let i = 0; i < models.length; i++) {
+      for (let i = 0; i < models.length || (apiKey && !refreshedModelList); i++) {
+        if (i >= models.length) {
+          // 名單上的模型都失敗：向 Google 查詢目前可用的模型，再試一次最新的那一個
+          refreshedModelList = true;
+          try {
+            const available = await listGeminiModels(apiKey);
+            const best = pickBestGeminiModel(available.filter((n) => !models.includes(n)));
+            if (!best) break;
+            models.push(best);
+          } catch (e) {
+            break;
+          }
+        }
+        if (i > 0 && !primaryErrorMsg && lastGeminiErrorMsg) primaryErrorMsg = lastGeminiErrorMsg;
         const model = models[i];
         for (let attempt = 0; attempt < 2; attempt++) {
           const controller = new AbortController();
@@ -6220,6 +6354,7 @@
           }
         }
       }
+      if (primaryErrorMsg) lastGeminiErrorMsg = primaryErrorMsg;
       return null;
     }
 
@@ -6899,6 +7034,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const prevUnlockedSet = new Set(prevStats.unlockedMedals);
 
       isGraded = true;
+      correctionsRevealed = false; // v18.1：剛批改完先顯示學生自己的答案，之後再公布正確答案
       syncAiWideHandwritingLayout();
       activeCellKey = null;
       isDoodleModeActive = false;
@@ -7121,7 +7257,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           const isSlow = elapsedSec >= 45;
           const prevQ = activeQuestion;
           const avgNow = newStats.avg !== null ? newStats.avg : 50;
-          showCenterAlert(
+          // v18.3：先不要馬上換題；等學生看完錯誤說明與正確答案後，再跳出「換簡單題」視窗
+          pendingTooHardSwitch = () => showCenterAlert(
             '🤗',
             '這題是否太難了呢？換一題簡單的吧！',
             '沒關係，我們先從比較簡單的題目開始暖身，你一定可以的！',
@@ -7133,6 +7270,9 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
               showToast(`🌱 已幫你換成更簡單的題目：${formatQuestionExpr(easierQ, opSym)}`);
             }
           );
+          if (!document.getElementById('result-banner') || document.getElementById('result-banner').classList.contains('hidden')) {
+            runPendingTooHardSwitch(0);
+          }
         }
       }
     }
@@ -7710,6 +7850,19 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       }
     }
 
+    // v18.9：教師端年段選單（三上：2位數÷1位數；三下：3位數÷1位數），影響之後指派的除法計算題
+    let teacherGradeTrack = '3a';
+    window.setTeacherGradeTrack = function(track) {
+      const sel = document.getElementById('teacher-grade-select');
+      if (!['3a', '3b'].includes(track)) {
+        if (sel) sel.value = teacherGradeTrack;
+        return;
+      }
+      teacherGradeTrack = track;
+      if (sel) sel.value = track;
+      showToast(track === '3b' ? '📘 已切換為「三下：3位數 ÷ 1位數」，下一題指派時生效' : '📗 已切換為「三上：2位數 ÷ 1位數」，下一題指派時生效');
+    };
+
     window.setDifficulty = function(diff) {
       currentDifficulty = diff;
       updateDifficultyButtonsUI();
@@ -7746,9 +7899,57 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
     // ==================== v17.9：除法直式錯誤提示動畫 ====================
     // 學生答錯後，按「確定」關掉成績視窗，就用紅色箭頭指出錯的格子，並說明為什麼錯、應該怎麼判斷。
+    var pendingTooHardSwitch = null; // v18.3：連錯3次時，延後到解析看完才換題
+    function runPendingTooHardSwitch(delay) {
+      if (!pendingTooHardSwitch) return;
+      const fn = pendingTooHardSwitch;
+      setTimeout(() => {
+        if (pendingTooHardSwitch !== fn) return;
+        pendingTooHardSwitch = null;
+        fn();
+      }, delay || 0);
+    }
     var pendingDivisionHintSteps = []; // var：換題函式可能在初始化時先被呼叫
     var divisionHintIndex = 0;
     var divisionHintOpen = false;
+    var correctionsRevealed = false; // v18.1：是否已把錯的格子換成正確答案
+
+    // v18.1：公布正確答案：錯的格子裡，學生的藍色答案消失，彈出紅色的正確數字
+    function revealCorrectAnswers() {
+      if (!isGraded || !activeQuestion || isGeneralAiQuestion(activeQuestion)) return;
+      const correct = getCorrectAnswerMap(activeQuestion);
+      const wrongKeys = getActiveCellKeys().filter((k) => !isCellAnswerCorrect(activeQuestion, k, studentAnswers[k] || '', correct));
+      correctionsRevealed = true;
+      renderStudentCells();
+      wrongKeys.forEach((k) => {
+        const btn = document.getElementById(`cell-${k}`);
+        if (!btn) return;
+        const old = studentAnswers[k] || '';
+        if (old) {
+          const oldSpan = document.createElement('span');
+          oldSpan.className = 'cell-old-answer-out';
+          oldSpan.textContent = old;
+          btn.appendChild(oldSpan);
+          setTimeout(() => oldSpan.remove(), 700);
+        }
+        const valSpan = btn.querySelector('.cell-val');
+        if (valSpan && valSpan.textContent) {
+          const txt = valSpan.textContent;
+          valSpan.textContent = '';
+          const inSpan = document.createElement('span');
+          inSpan.className = 'cell-correct-answer-in';
+          inSpan.textContent = txt;
+          valSpan.appendChild(inSpan);
+        }
+      });
+    }
+
+    // 看完最後一個提示：關掉提示畫面，再公布正確答案
+    window.finishDivisionHint = function() {
+      closeDivisionHint();
+      revealCorrectAnswers();
+      runPendingTooHardSwitch(1600); // v18.3：看完解析與正確答案後，才跳出換簡單題視窗
+    };
 
     function isLongDivisionHintQuestion(q) {
       if (!q || isAiModeRecord(q)) return false;
@@ -7793,10 +7994,58 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (left >= div) {
         return {
           title: '商太小了！',
-          body: `${hintNum(div)} × ${hintNum(sq)} = ${hintNum(prod)}，${hintNum(n)} − ${hintNum(prod)} = ${hintNum(left)}，剩下的 ${hintNum(left)} 沒有比除數 ${hintNum(div)} 小，還可以再分！<br>商要 +1 再算：${hintNum(div)} × ${hintNum(rightQ)} = ${hintNum(div * rightQ)}。`
+          body: `${hintNum(div)} × ${hintNum(sq)} = ${hintNum(prod)}，${hintNum(n)} − ${hintNum(prod)} = ${hintNum(left)}，剩下的 ${hintNum(left)} 沒有比除數 ${hintNum(div)} 小，還可以再分！<br>${rightQ - sq === 1 ? `商要 +1 再算` : `商要再大一點，試試 ${hintNum(rightQ)}`}：${hintNum(div)} × ${hintNum(rightQ)} = ${hintNum(div * rightQ)}。`
         };
       }
       return { title: '商寫錯了', body: `${hintNum(div)} 的幾倍最接近 ${hintNum(n)}、又不超過 ${hintNum(n)}？答案是 ${hintNum(rightQ)}（${hintNum(div)} × ${hintNum(rightQ)} = ${hintNum(div * rightQ)}）。` };
+    }
+
+    // v18.2：找出「數字對了、但寫錯位置」的格子（例如商 5 寫在十位，應該寫在個位）
+    // keys 由左到右排列；回傳要移動的格子 [{ from, to, digit }]，沒有就回傳 null
+    function findShiftMoves(q, keys, ans, correct) {
+      const present = keys.filter((k) => document.getElementById(`cell-${k}`));
+      if (present.length < 2) return null;
+      const stu = present.map((k) => ans[k] || '');
+      const exp = present.map((k) => (isCellAnswerCorrect(q, k, '', correct) ? '' : (correct[k] || '')));
+      const sDigits = stu.filter(Boolean).join('');
+      const eDigits = exp.filter(Boolean).join('');
+      if (!sDigits || sDigits !== eDigits) return null;
+      if (stu.every((v, i) => v === exp[i])) return null;
+      const sIdx = stu.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
+      const eIdx = exp.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
+      const moves = sIdx
+        .map((si, j) => ({ from: present[si], to: present[eIdx[j]], digit: stu[si], shift: eIdx[j] - si }))
+        .filter((m) => m.from !== m.to);
+      return moves.length ? moves : null;
+    }
+
+    function describeShiftMoves(moves) {
+      return moves.map((m) => `${hintNum(m.digit)} 要往${m.shift > 0 ? '右' : '左'}移 ${Math.abs(m.shift)} 格`).join('，');
+    }
+
+    // v18.5：橫式的商和餘數左右寫顛倒時，改用「兩個數字交換」的動畫說明
+    function buildEqSwapStep(q, ans, qKeys) {
+      const qStr = String(q.quotient);
+      const rStr = String(q.remainder);
+      if (qStr === rStr) return null;
+      const present = qKeys.filter((k) => document.getElementById(`cell-${k}`));
+      if (!present.length) return null;
+      const filled = present.filter((k) => (ans[k] || '') !== '');
+      if (filled.length !== 1) return null;
+      const srcQ = filled[0];
+      if ((ans[srcQ] || '') !== rStr || (ans.eq_r || '') !== qStr) return null;
+      // 商要寫回的格子：只有一格就用那格；三下的商有百十個三格，單位數的商寫在個位
+      const destQ = present.length === 1 ? present[0] : present[present.length - 1];
+      if (present.length > 1 && qStr.length !== 1) return null;
+      return {
+        cells: [srcQ, 'eq_r'],
+        moves: [
+          { from: srcQ, to: 'eq_r', digit: rStr, arc: -1 },
+          { from: 'eq_r', to: destQ, digit: qStr, arc: 1 }
+        ],
+        title: '商和餘數寫顛倒了',
+        body: `直式算出來商是 ${hintNum(qStr)}、餘數是 ${hintNum(rStr)}。橫式「＝」後面先寫商 ${hintNum(qStr)}，「…」後面才寫餘數 ${hintNum(rStr)}，兩個數要交換過來。`
+      };
     }
 
     function buildDivisionHintSteps(q, ans) {
@@ -7828,8 +8077,14 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           { name: '十位', n: n10, rq: q10, qKey: 't3_q10', pKeys: ['t3_p10_1', 't3_p10_2'], rKeys: ['t3_r10'], bKey: 't3_b1', nextDigit: d1, rem: r10 },
           { name: '個位', n: n1, rq: q1, qKey: 't3_q1', pKeys: ['t3_p1_1', 't3_p1_2'], rKeys: ['t3_rem10', 't3_rem1'], bKey: '', nextDigit: null, rem: n1 - q1 * div }
         ];
+        // v18.2：商的數字都對、只是寫錯位置 → 用動畫把數字移到正確的位置
+        const qMoves3b = findShiftMoves(q, ['t3_q100', 't3_q10', 't3_q1'], ans, correct);
+        if (qMoves3b) {
+          const lead = q100 === 0 ? `百位的 ${hintNum(d100)} 比除數 ${hintNum(div)} 小，不夠分，所以商的百位空著；` : '';
+          steps.push({ cells: qMoves3b.map((m) => m.from), moves: qMoves3b, title: '商的位置寫錯了', body: `${lead}每一位的商要寫在正在分的那一位的正上方。${describeShiftMoves(qMoves3b)}。` });
+        }
         for (const pl of places) {
-          if (isWrong(pl.qKey)) {
+          if (!qMoves3b && isWrong(pl.qKey)) {
             if (pl.name === '百位' && pl.rq === 0) {
               steps.push({ cells: [pl.qKey], title: '百位不夠分', body: `百位的 ${hintNum(d100)} 比除數 ${hintNum(div)} 小，不夠分，所以商的百位空著不寫，改看前兩位 ${hintNum(n10)}。` });
             } else if (pl.rq === 0) {
@@ -7840,9 +8095,19 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
             }
             break;
           }
+          const pMoves3b = findShiftMoves(q, pl.pKeys, ans, correct);
+          if (pMoves3b) {
+            steps.push({ cells: pMoves3b.map((m) => m.from), moves: pMoves3b, title: '乘出來的數寫錯位置', body: `${hintNum(pl.rq)} × ${hintNum(div)} = ${hintNum(pl.rq * div)}，要寫在 ${hintNum(pl.n)} 的正下方，個位對齊個位。${describeShiftMoves(pMoves3b)}。` });
+            break;
+          }
           const pWrong = pl.pKeys.filter(isWrong);
           if (pWrong.length) {
             steps.push({ cells: pWrong, title: '乘法算錯了', body: `商 ${hintNum(pl.rq)} × 除數 ${hintNum(div)} = ${hintNum(pl.rq * div)}，要寫在 ${hintNum(pl.n)} 的正下方，個位對齊個位。想想 ${hintNum(div)} 的九九乘法！` });
+            break;
+          }
+          const rMoves3b = findShiftMoves(q, pl.rKeys, ans, correct);
+          if (rMoves3b) {
+            steps.push({ cells: rMoves3b.map((m) => m.from), moves: rMoves3b, title: '餘數寫錯位置', body: `相減的結果要對齊個位寫。${describeShiftMoves(rMoves3b)}。` });
             break;
           }
           const rWrong = pl.rKeys.filter(isWrong);
@@ -7856,10 +8121,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           }
         }
         const eqQWrong = ['eq_q100', 'eq_q10', 'eq_q1'].filter(isWrong);
-        const vertQOk = !['t3_q100', 't3_q10', 't3_q1'].some(isWrong);
+        const vertQOk = !!qMoves3b || !['t3_q100', 't3_q10', 't3_q1'].some(isWrong);
         const vertROk = !['t3_rem10', 't3_rem1'].some(isWrong);
         const eqCells = [...(vertQOk ? eqQWrong : []), ...(vertROk && isWrong('eq_r') ? ['eq_r'] : [])];
-        if (eqCells.length) {
+        const eqSwap3b = vertQOk && vertROk ? buildEqSwapStep(q, ans, ['eq_q100', 'eq_q10', 'eq_q1']) : null;
+        if (eqSwap3b) {
+          steps.push(eqSwap3b);
+        } else if (eqCells.length) {
           steps.push({ cells: eqCells, title: '橫式答案要跟直式一樣', body: `直式算出來商是 ${hintNum(q.quotient)}、餘數是 ${hintNum(q.remainder)}，橫式的答案要照抄過來。` });
         }
         return steps.slice(0, 3);
@@ -7871,16 +8139,32 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (copyKeys.length) {
         steps.push({ cells: copyKeys, title: '先檢查題目有沒有抄對', body: `題目是 ${hintNum(D)} ÷ ${hintNum(div)}：除數 ${hintNum(div)} 寫在「)」左邊，被除數 ${hintNum(D)} 寫在右邊，十位、個位各一格。` });
       }
-      if (isWrong('grid_q1')) {
-        steps.push({ cells: ['grid_q1'], title: '商要從個位開始寫', body: `十位的 ${hintNum(Math.floor(D / 10))} 比除數 ${hintNum(div)} 小，不夠分，所以商的十位空著，商寫在個位。` });
-      }
-      const sQ = toInt(ans.grid_q || '');
-      if (isWrong('grid_q')) {
-        const ex = explainHintQuotient(D, div, sQ, Number(q.quotient));
-        const cells = ['grid_q'];
-        if (!isNaN(sQ) && div * sQ <= D && D - div * sQ >= div && document.getElementById('cell-grid_rem')) cells.push('grid_rem');
-        steps.push({ cells, title: ex.title, body: ex.body, tip: remTip });
+      // v18.2：商的數字對、只是寫在十位 → 合併成一個步驟，用動畫把數字移到個位
+      const qMoves = findShiftMoves(q, ['grid_q1', 'grid_q'], ans, correct);
+      let sQ = toInt(ans.grid_q || '');
+      let quotientOk = !isWrong('grid_q') && !isWrong('grid_q1');
+      if (qMoves) {
+        steps.push({ cells: qMoves.map((m) => m.from), moves: qMoves, title: '商要從個位開始寫', body: `十位的 ${hintNum(Math.floor(D / 10))} 比除數 ${hintNum(div)} 小，不夠分，所以商的十位空著。${describeShiftMoves(qMoves)}，寫在個位。` });
+        sQ = Number(q.quotient);
+        quotientOk = true;
       } else {
+        if (isWrong('grid_q1')) {
+          steps.push({ cells: ['grid_q1'], title: '商要從個位開始寫', body: `十位的 ${hintNum(Math.floor(D / 10))} 比除數 ${hintNum(div)} 小，不夠分，所以商的十位空著，商寫在個位。` });
+        }
+        if (isWrong('grid_q')) {
+          const ex = explainHintQuotient(D, div, sQ, Number(q.quotient));
+          const cells = ['grid_q'];
+          if (!isNaN(sQ) && div * sQ <= D && D - div * sQ >= div && document.getElementById('cell-grid_rem')) cells.push('grid_rem');
+          steps.push({ cells, title: ex.title, body: ex.body, tip: remTip });
+        }
+      }
+      const pMoves = quotientOk ? findShiftMoves(q, ['grid_p1', 'grid_p2'], ans, correct) : null;
+      const rMoves = quotientOk && !pMoves ? findShiftMoves(q, ['grid_rem1', 'grid_rem'], ans, correct) : null;
+      if (pMoves) {
+        steps.push({ cells: pMoves.map((m) => m.from), moves: pMoves, title: '乘出來的數寫錯位置', body: `${hintNum(sQ)} × ${hintNum(div)} = ${hintNum(sQ * div)}，要寫在被除數正下方，個位對齊個位。${describeShiftMoves(pMoves)}。` });
+      } else if (rMoves) {
+        steps.push({ cells: rMoves.map((m) => m.from), moves: rMoves, title: '餘數寫錯位置', body: `相減的結果要對齊個位寫。${describeShiftMoves(rMoves)}。` });
+      } else if (quotientOk) {
         const sDiv = toInt(ans.grid_div || '');
         const sP = toInt(`${ans.grid_p1 || ''}${ans.grid_p2 || ''}`);
         const pWrong = ['grid_p1', 'grid_p2'].filter(isWrong);
@@ -7894,10 +8178,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           }
         }
       }
-      const vertQOk = !isWrong('grid_q') && !isWrong('grid_q1');
+      const vertQOk = quotientOk;
       const vertROk = !isWrong('grid_rem') && !isWrong('grid_rem1');
       const eqCells = [...(vertQOk && isWrong('eq_q') ? ['eq_q'] : []), ...(vertROk && isWrong('eq_r') ? ['eq_r'] : [])];
-      if (eqCells.length) {
+      const eqSwap = vertQOk && vertROk ? buildEqSwapStep(q, ans, ['eq_q']) : null;
+      if (eqSwap) {
+        steps.push(eqSwap);
+      } else if (eqCells.length) {
         steps.push({ cells: eqCells, title: '橫式答案要跟直式一樣', body: `直式算出來商是 ${hintNum(q.quotient)}、餘數是 ${hintNum(q.remainder)}，橫式的答案要照抄過來。` });
       }
       return steps.slice(0, 3);
@@ -8013,7 +8300,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
       // 進入提示模式：關掉紅框與正確數字小標，只把要看的格子標出來
       document.body.classList.add('div-hint-active');
-      document.querySelectorAll('.answer-cell.div-hint-target').forEach((c) => c.classList.remove('div-hint-target'));
+      document.querySelectorAll('.answer-cell.div-hint-target, .answer-cell.div-hint-move-src, .answer-cell.div-hint-dest').forEach((c) => c.classList.remove('div-hint-target', 'div-hint-move-src', 'div-hint-dest'));
       const targets = step.cells
         .map((k) => document.getElementById(`cell-${k}`))
         .filter((el) => el && el.getBoundingClientRect().width > 1);
@@ -8056,30 +8343,50 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         ${step.tip ? `<div class="text-sm sm:text-base font-bold leading-relaxed rounded-xl px-3 py-2 bg-amber-50 border border-amber-200 text-amber-900">${step.tip}</div>` : ''}
         <div class="flex items-center justify-end gap-2.5 pt-1">
           ${isLast ? '' : `<button type="button" onclick="nextDivisionHint()" class="px-5 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-900 border-2 border-amber-300 text-sm sm:text-base font-black shadow-sm transition-all">下一個提示 ▶</button>`}
-          <button type="button" onclick="closeDivisionHint()" class="px-6 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white text-sm sm:text-base font-black tracking-wide shadow-md transition-all">我知道了</button>
+          ${isLast ? `<button type="button" onclick="finishDivisionHint()" class="px-6 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white text-sm sm:text-base font-black tracking-wide shadow-md transition-all">看正確答案 ▶</button>` : ""}
         </div>`;
-      card.style.width = `${Math.min(vw * 0.92, 440)}px`;
+      // v18.8：說明卡要避開「整個題目區」（橫式＋直式所有已作答的格子），不只避開被指出的格子
+      let area = obs;
+      getActiveCellKeys().forEach((k) => {
+        const el = document.getElementById(`cell-${k}`);
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 1 || r.height <= 1) return;
+        area = area
+          ? { left: Math.min(area.left, r.left), top: Math.min(area.top, r.top), right: Math.max(area.right, r.right), bottom: Math.max(area.bottom, r.bottom) }
+          : { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      });
+      const margin = 10;
+      const gap = 64;
+      const minCardW = 280;
+      let cardW = Math.min(vw * 0.92, 440);
+      // 右邊空間不夠放 440 寬時，把說明卡縮窄一點，盡量放在題目右邊
+      if (area) {
+        const rightSpace = vw - area.right - gap - margin;
+        const leftSpace = area.left - gap - margin;
+        if (rightSpace < cardW && rightSpace >= minCardW) cardW = rightSpace;
+        else if (rightSpace < minCardW && leftSpace < cardW && leftSpace >= minCardW) cardW = leftSpace;
+      }
+      card.style.width = `${cardW}px`;
       card.style.visibility = 'hidden';
       ov.appendChild(card);
 
       const cw = card.offsetWidth;
       const ch = card.offsetHeight;
-      const margin = 10;
-      const gap = 64;
       let left = (vw - cw) / 2;
       let top = vh - ch - margin;
       let side = 'below';
-      if (obs) {
-        const midY = (obs.top + obs.bottom) / 2;
-        const midX = (obs.left + obs.right) / 2;
-        if (vw - obs.right >= cw + gap + margin) {
-          side = 'right'; left = obs.right + gap; top = midY - ch / 2;
-        } else if (obs.left >= cw + gap + margin) {
-          side = 'left'; left = obs.left - gap - cw; top = midY - ch / 2;
-        } else if (vh - obs.bottom >= ch + gap + margin) {
-          side = 'below'; top = obs.bottom + gap; left = midX - cw / 2;
-        } else if (obs.top >= ch + gap + margin) {
-          side = 'above'; top = obs.top - gap - ch; left = midX - cw / 2;
+      if (area) {
+        const midY = obs ? (obs.top + obs.bottom) / 2 : (area.top + area.bottom) / 2; // 左右擺放時，卡片高度對齊被指出的格子
+        const midX = (area.left + area.right) / 2;
+        if (vw - area.right >= cw + gap + margin) {
+          side = 'right'; left = area.right + gap; top = midY - ch / 2;
+        } else if (area.left >= cw + gap + margin) {
+          side = 'left'; left = area.left - gap - cw; top = midY - ch / 2;
+        } else if (vh - area.bottom >= ch + gap + margin) {
+          side = 'below'; top = area.bottom + gap; left = midX - cw / 2;
+        } else if (area.top >= ch + gap + margin) {
+          side = 'above'; top = area.top - gap - ch; left = midX - cw / 2;
         } else {
           side = 'below'; top = vh - ch - margin; left = midX - cw / 2;
         }
@@ -8102,6 +8409,38 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         ov.appendChild(ring);
       });
 
+      // v18.2：數字寫錯位置時，用動畫把數字從原本的格子「搬」到正確的格子
+      (step.moves || []).forEach((m) => {
+        const fromEl = document.getElementById(`cell-${m.from}`);
+        const toEl = document.getElementById(`cell-${m.to}`);
+        if (!fromEl || !toEl) return;
+        fromEl.classList.add('div-hint-move-src');
+        toEl.classList.add('div-hint-dest');
+        const fr = fromEl.getBoundingClientRect();
+        const tr = toEl.getBoundingClientRect();
+        // v18.6：教學模式不再畫藍色虛線框，避免視覺干擾
+        const valEl = fromEl.querySelector('.cell-val') || fromEl;
+        const cs = getComputedStyle(valEl);
+        const fly = document.createElement('div');
+        fly.className = 'div-hint-move-digit font-math';
+        fly.textContent = m.digit;
+        fly.style.left = `${tr.left}px`;
+        fly.style.top = `${tr.top}px`;
+        fly.style.width = `${tr.width}px`;
+        fly.style.height = `${tr.height}px`;
+        fly.style.fontSize = cs.fontSize;
+        fly.style.fontWeight = cs.fontWeight;
+        const dx = fr.left - tr.left;
+        const dy = fr.top - tr.top;
+        fly.style.setProperty('--dx', `${dx}px`);
+        fly.style.setProperty('--dy', `${dy}px`);
+        fly.style.setProperty('--mx', `${dx / 2}px`);
+        // v18.5：兩個數字交換時，一個從上方繞、一個從下方繞，避免在中間撞在一起
+        const arcDir = m.arc === 1 ? 1 : -1;
+        fly.style.setProperty('--my', `${dy / 2 + arcDir * Math.max(24, tr.height * 0.6)}px`);
+        ov.appendChild(fly);
+      });
+
       // 紅色箭頭：從說明卡出發，沿著直式區外圍（上下繞開）走，最後從外側指向目標格
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
@@ -8112,15 +8451,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const clampY = (y) => Math.min(Math.max(6, y), vh - 6);
       const facing = { right: 'right', left: 'left', below: 'bottom', above: 'top' }[side];
 
+      // v18.6：同一排、從上方（或下方）進來的箭頭共用同一條線，最後才分岔成兩個箭頭，減少交錯
+      const sharedLanePad = {};
+      let laneCount = 0;
       rects.forEach((r, i) => {
         if (!obs) return;
-        const pad = 22 + i * 12;
-        const lane = {
-          left: clampX(obs.left - pad),
-          top: clampY(obs.top - pad),
-          right: clampX(obs.right + pad),
-          bottom: clampY(obs.bottom + pad)
-        };
         const cellW = Math.max(1, r.height); // 格子接近正方形，合併後用高度當一格的寬
         const cellH = Math.max(1, r.height);
         const cx = r.left + r.width / 2;
@@ -8134,9 +8469,23 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         ].map((o) => ({ ...o, pri: o.pri - (o.s === facing ? 0.5 : 0) }));
         options.sort((a, b) => (a.n - b.n) || (a.pri - b.pri));
         const entry = options[0].s;
+        let pad;
+        if (entry === 'top' || entry === 'bottom') {
+          const rowKey = `${entry}:${Math.round(r.top / 4)}`;
+          if (sharedLanePad[rowKey] === undefined) sharedLanePad[rowKey] = 46 + (laneCount++) * 12; // v18.7：上下進來的箭頭拉長，箭頭不再擠在橫線上
+          pad = sharedLanePad[rowKey];
+        } else {
+          pad = 22 + (laneCount++) * 12;
+        }
+        const lane = {
+          left: clampX(obs.left - pad),
+          top: clampY(obs.top - pad),
+          right: clampX(obs.right + pad),
+          bottom: clampY(obs.bottom + pad)
+        };
         let E; let P;
-        if (entry === 'top') { E = { x: cx, y: obs.top - 4 }; P = { x: cx, y: lane.top }; }
-        else if (entry === 'bottom') { E = { x: cx, y: obs.bottom + 4 }; P = { x: cx, y: lane.bottom }; }
+        if (entry === 'top') { E = { x: cx, y: obs.top - 10 }; P = { x: cx, y: lane.top }; }
+        else if (entry === 'bottom') { E = { x: cx, y: obs.bottom + 10 }; P = { x: cx, y: lane.bottom }; }
         else if (entry === 'left') { E = { x: obs.left - 4, y: cy }; P = { x: lane.left, y: cy }; }
         else { E = { x: obs.right + 4, y: cy }; P = { x: lane.right, y: cy }; }
 
@@ -8189,6 +8538,9 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         return;
       }
       divisionHintIndex = Math.min(Math.max(0, startIndex), pendingDivisionHintSteps.length - 1);
+      divisionHintOpen = true; // v18.1：提示時格子顯示學生自己的答案（提示內容是根據學生的答案說明）
+      document.body.classList.add('div-hint-active'); // v18.4：先隱藏上方獎勵區，再捲動到教學位置
+      renderStudentCells();
       const firstKey = (pendingDivisionHintSteps[divisionHintIndex].cells || [])[0];
       const firstEl = firstKey ? document.getElementById(`cell-${firstKey}`) : null;
       if (firstEl && firstEl.scrollIntoView) firstEl.scrollIntoView({ block: 'center' });
@@ -8204,7 +8556,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       divisionHintOpen = false;
       // v18.0：離開提示模式，恢復紅框與正確數字小標
       document.body.classList.remove('div-hint-active');
-      document.querySelectorAll('.answer-cell.div-hint-target').forEach((c) => c.classList.remove('div-hint-target'));
+      document.querySelectorAll('.answer-cell.div-hint-target, .answer-cell.div-hint-move-src, .answer-cell.div-hint-dest').forEach((c) => c.classList.remove('div-hint-target', 'div-hint-move-src', 'div-hint-dest'));
       const ov = document.getElementById('div-hint-overlay');
       if (ov) {
         ov.classList.add('hidden');
@@ -8297,7 +8649,7 @@ ${ruleText}
         properties: { question: { type: 'STRING' }, answer: { type: 'STRING' }, unit: { type: 'STRING' }, solution: { type: 'STRING' } },
         required: ['question', 'answer']
       };
-      const parsed = await callGeminiJson([{ text: prompt }], schema, { timeoutMs: 30000, temperature: 0.9 });
+      const parsed = await callGeminiJson([{ text: prompt }], schema, { timeoutMs: 60000, temperature: 0.9 }); // v19.0：新版模型會先思考再回答，等待時間放寬為 60 秒
       if (!parsed || !parsed.question) return null;
       const num = parseInt(toHalfWidthDigits(String(parsed.answer || '')).replace(/[^\d]/g, ''), 10);
       if (!allowed.includes(num)) return null;
@@ -8316,7 +8668,7 @@ ${ruleText}
         properties: { question: { type: 'STRING' }, answer: { type: 'STRING' }, unit: { type: 'STRING' }, solution: { type: 'STRING' } },
         required: ['question', 'answer']
       };
-      const parsed = await callGeminiJson([{ text: prompt }], schema, { timeoutMs: 30000, temperature: 0.9 });
+      const parsed = await callGeminiJson([{ text: prompt }], schema, { timeoutMs: 60000, temperature: 0.9 }); // v19.0：新版模型會先思考再回答，等待時間放寬為 60 秒
       if (!parsed || !parsed.question) return null;
       const ansDigits = toHalfWidthDigits(String(parsed.answer || '')).replace(/[^\d]/g, '');
       if (!ansDigits) return null;
@@ -8455,7 +8807,7 @@ ${ruleText}
 
       const newQ = generateQuestion(currentDifficulty, nextIdx, {
         operation: currentOperation,
-        gradeTrack: '3a',
+        gradeTrack: teacherGradeTrack, // v18.9：依教師端年段選單出題
         isExtra: false,
         avoidDividend: classQuestion ? classQuestion.dividend : 0,
         avoidDivisor: classQuestion ? classQuestion.divisor : 0
