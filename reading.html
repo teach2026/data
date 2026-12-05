@@ -216,7 +216,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v15.0</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v15.1</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3019,6 +3019,7 @@
 
                 useFirestore = true;
                 dot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>雲端即時連線`;
+                startCloudInitialLoading();
 
                 const configDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active');
                 const shareMetaDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'share_meta');
@@ -3167,7 +3168,13 @@
                 }, (err) => console.warn('Config listener error:', err));
 
                 const studentsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'reading_students');
-                onSnapshot(studentsColRef, (snapshot) => {
+                let studentsSnapshotSeen = false;
+                onSnapshot(studentsColRef, { includeMetadataChanges: true }, (snapshot) => {
+                    // v15.1：雲端（非本機暫存）的學生資料第一次進來，才算「資料同步完成」
+                    if (cloudInitialLoading && !snapshot.metadata.fromCache) finishCloudInitialLoading();
+                    // 只有狀態變化（無資料異動）時不重繪看板
+                    if (studentsSnapshotSeen && snapshot.docChanges().length === 0) return;
+                    studentsSnapshotSeen = true;
                     const updated = {};
                     snapshot.forEach(d => {
                         updated[d.id] = d.data();
@@ -3180,9 +3187,16 @@
                         renderTeacherDashboard();
                         if (state.activeDetailStudentKey) openStudentDetail(state.activeDetailStudentKey);
                     }
-                }, (err) => console.warn('Students listener error:', err));
+                }, (err) => {
+                    console.warn('Students listener error:', err);
+                    if (cloudInitialLoading) {
+                        finishCloudInitialLoading(false);
+                        if (state.role === 'teacher') openAlertModal('⚠️', '資料同步失敗', `學生作答資料無法從雲端讀取（${String(err?.code || err?.message || '').slice(0, 60)}）。\n請確認網路後重新整理網頁。`);
+                    }
+                });
 
             } catch (err) {
+                if (cloudInitialLoading) finishCloudInitialLoading(false);
                 useFirestore = false;
                 dot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>單機展示模式`;
                 hasLoadedLatestStory = true;
@@ -3366,6 +3380,18 @@
         let cloudSyncHadActivity = false;
         let cloudSyncDoneTimer = null;
         let cloudFailureAlertShown = false;
+        // v15.1：剛開啟網頁、雲端資料尚未進來時，右下角顯示「☁️ 資料同步中…」，進來後顯示「同步完成！」
+        let cloudInitialLoading = false;
+        function startCloudInitialLoading() {
+            cloudInitialLoading = true;
+            renderCloudSyncBadge();
+        }
+        function finishCloudInitialLoading(ok = true) {
+            if (!cloudInitialLoading) return;
+            cloudInitialLoading = false;
+            if (ok) cloudSyncHadActivity = true;
+            renderCloudSyncBadge();
+        }
         const CLOUD_CONFIG_WARN_BYTES = 800 * 1024;
         let cloudConfigSizeWarned = false;
 
@@ -3394,7 +3420,11 @@
             };
             // 只在教師端顯示（學生端照常背景同步）
             if (state.role !== 'teacher') { badge.classList.add('hidden'); return; }
-            if (cloudPendingCount > 0) {
+            if (cloudInitialLoading) {
+                setLook('sync');
+                textEl.textContent = '☁️ 資料同步中…';
+                badge.classList.remove('hidden');
+            } else if (cloudPendingCount > 0) {
                 setLook('sync');
                 textEl.textContent = '☁️ 同步中…';
                 badge.classList.remove('hidden');
