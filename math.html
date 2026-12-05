@@ -469,7 +469,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v20.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1053,6 +1053,16 @@
                 <span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
               </button>
               <span id="word-ans-unit" class="text-xl sm:text-2xl text-slate-700"></span>
+              <!-- v20.4：答案有兩個數字（例如「5人，餘4顆」）時的第二格，單位分別附上 -->
+              <span id="word-ans-part2" class="hidden inline-flex items-center gap-1.5 sm:gap-2">
+                <span id="word-ans-sep2" class="text-xl sm:text-2xl text-slate-700"></span>
+                <button type="button" id="cell-wa2" data-cell="wa2" onclick="selectCell('wa2')"
+                  class="answer-cell relative mx-0.5 min-w-[2.75rem] sm:min-w-[3rem] px-1.5 h-11 sm:h-12 rounded-xl border-2 border-slate-300 bg-slate-50/70 text-pink-600 font-math text-2xl sm:text-3xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
+                  <span class="cell-val"></span>
+                  <span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
+                </button>
+                <span id="word-ans-unit2" class="text-xl sm:text-2xl text-slate-700"></span>
+              </span>
             </div>
           </div>
 
@@ -2572,7 +2582,7 @@
       CELL_KEYS_MEASURE.forEach((k) => { obj[k] = ''; });
       WORD_PLUS_KEYS.forEach((k) => { obj[k] = ''; });
       WORD_EXPR_KEYS.forEach((k) => { obj[k] = ''; });
-      obj.wa = ''; // v20.2
+      obj.wa = ''; obj.wa2 = ''; // v20.2、v20.4
       return obj;
     }
 
@@ -2582,7 +2592,7 @@
     const HANDWRITING_PAUSED = true;
     const WORD_PLUS_KEYS = ['wp_a', 'wp_b', 'wp_c'];
     const WORD_EXPR_KEYS = ['wq_a', 'wq_b']; // v19.6：橫式的被除數、除數由學生填
-    const WORD_ANS_KEYS = ['wa']; // v20.2：「答：□」格
+    const WORD_ANS_KEYS = ['wa', 'wa2']; // v20.4：答案有兩個數字時多一格 wa2 // v20.2：「答：□」格
     const WORD_MULTI_KEYS = WORD_EXPR_KEYS.concat(WORD_PLUS_KEYS, WORD_ANS_KEYS);
 
     function isWordGridQuestion(q = activeQuestion) {
@@ -2616,13 +2626,16 @@
     // 依序嘗試：學生寫的算式 → 題目裡的數字兩兩相除 → 題目數字相加／相減後再除；不需要＋1 的優先
     function inferWordGridTrueExpression(q, D, V, E) {
       // v20.3：題庫有標示要不要＋1 時，只接受符合標示的算式
-      const wantPlus = (q && typeof q.bankPlusOne === 'boolean') ? q.bankPlusOne : null;
+      // v20.4：答案含餘數時也確定不需要＋1，而且算式的餘數要跟答案的餘數一樣
+      const remPart = getWordGridRemainderPart(q);
+      const wantPlus = isWordPlusKnownNotNeeded(q) ? false : ((q && typeof q.bankPlusOne === 'boolean') ? q.bankPlusOne : null);
       if (!(E >= 0)) return null;
       const is3b = q && q.gradeTrack === '3b';
       const check = (d, v) => {
         if (!(d > 0) || !(v >= 2 && v <= 9)) return null;
         const base = Math.floor(d / v);
         if (!is3b && base > 9) return null;
+        if (remPart && d % v !== remPart.num) return null;
         if (base === E && wantPlus !== true) return { D: d, V: v, quotient: base, remainder: d % v, plus: false };
         if (base + 1 === E && d % v > 0 && wantPlus !== false) return { D: d, V: v, quotient: base, remainder: d % v, plus: true };
         return null;
@@ -2705,17 +2718,52 @@
     // 題目的標準答案數字（「答」格的正確答案，跟計算過程的數字分開）
     function getWordGridExpectedNumber(q = activeQuestion) {
       // v20.3：只取答案裡的第一個數字（「5人，剩4顆」→ 5），不可把所有數字黏在一起變成 54
-      const raw = String((q && (q.expectedAnswerRaw || q.expectedAnswer)) || '').replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0));
-      return parseInt((raw.match(/\d+/) || ['-1'])[0], 10);
+      const parts = getWordGridAnswerParts(q);
+      return parts.length ? parts[0].num : -1;
     }
 
-    // 「答」格後面附的單位：先用題目資料的單位，沒有就從題目「幾○」推出來
+    // v20.4：把題庫答案拆成一段一段（用「，」分開）：「5顆，餘4顆」→ [{num:5, unit:'顆'}, {pre:'餘', num:4, unit:'顆'}]
+    function getWordGridAnswerParts(q = activeQuestion) {
+      const raw = String((q && (q.expectedAnswerRaw || q.expectedAnswer)) || '')
+        .replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0));
+      const parts = [];
+      raw.split(/[，,、；;]/).forEach((seg) => {
+        const m = seg.trim().match(/^(\D*?)(\d+)(.*)$/);
+        if (!m || parts.length >= 2) return;
+        parts.push({
+          pre: m[1].trim(),
+          num: parseInt(m[2], 10),
+          unit: m[3].replace(/[。．.！!？?\s]+$/g, '').trim()
+        });
+      });
+      return parts;
+    }
+
+    // 答案的第二段是「餘數／剩下」嗎（「5人，餘4顆」）：這種題目一定不需要＋1
+    function getWordGridRemainderPart(q = activeQuestion) {
+      const parts = getWordGridAnswerParts(q);
+      if (parts.length < 2) return null;
+      return /餘|剩/.test(parts[1].pre + parts[1].unit) ? parts[1] : null;
+    }
+
+    // v20.4：系統確定這題不需要＋1（題庫標示沒有「加1」，或答案本身含有餘數）
+    function isWordPlusKnownNotNeeded(q = activeQuestion) {
+      return !!(q && (q.bankPlusOne === false || getWordGridRemainderPart(q)));
+    }
+
+    // 「答」格後面附的單位：先用題庫答案裡的單位，再用題目資料的單位，都沒有就從題目「幾○」推出來
     function getWordGridUnit(q = activeQuestion) {
       if (!q) return '';
+      const parts = getWordGridAnswerParts(q);
+      if (parts.length && parts[0].unit) return parts[0].unit;
       const u = String(q.unit || '').trim();
       if (u) return u;
       const m = String(q.questionText || '').match(/(?:幾|多少)([^\s\d０-９，。？?！!、：:（）()「」]{1})/);
       return m ? m[1] : '';
+    }
+
+    function hasWordSecondAnswer(q = activeQuestion) {
+      return getWordGridAnswerParts(q).length >= 2;
     }
 
     function isWordAnsRowShown(q = activeQuestion) {
@@ -2755,6 +2803,16 @@
         ansRow.classList.toggle('hidden', !showAns);
         const unitEl = document.getElementById('word-ans-unit');
         if (unitEl && showAns) unitEl.textContent = getWordGridUnit(q);
+        // v20.4：答案有兩個數字時，出現第二格（前面的字和後面的單位照題庫答案顯示）
+        const part2 = document.getElementById('word-ans-part2');
+        const parts = showAns ? getWordGridAnswerParts(q) : [];
+        if (part2) part2.classList.toggle('hidden', !(showAns && parts.length >= 2));
+        if (showAns && parts.length >= 2) {
+          const sep = document.getElementById('word-ans-sep2');
+          const unit2 = document.getElementById('word-ans-unit2');
+          if (sep) sep.textContent = `，${parts[1].pre}`;
+          if (unit2) unit2.textContent = parts[1].unit || '';
+        }
         if (showAns) positionWordAnsRow();
       }
       syncWordExprVisibility(isWord);
@@ -2811,7 +2869,7 @@
       if (!isWordGridQuestion(q)) return keys;
       const extra = [];
       if (q.wordPlusChoice === 'yes') extra.push(...WORD_PLUS_KEYS);
-      if (isWordAnsRowShown(q)) extra.push(...WORD_ANS_KEYS); // v20.2
+      if (isWordAnsRowShown(q)) extra.push(...(hasWordSecondAnswer(q) ? WORD_ANS_KEYS : ['wa'])); // v20.2、v20.4
       return extra.length ? keys.concat(extra) : keys;
     }
 
@@ -2837,6 +2895,8 @@
       if (isWordAnsRowShown(q)) {
         const exp = getWordGridExpectedNumber(q);
         map.wa = exp >= 0 ? String(exp) : '';
+        const parts = getWordGridAnswerParts(q);
+        if (parts.length >= 2) map.wa2 = String(parts[1].num); // v20.4：第二個答案（例如餘數）
       }
       return map;
     }
@@ -3058,9 +3118,10 @@
           return;
         }
       }
-      if (!studentAnswers.wa) {
-        showToast('✏️ 請在右下方的「答」填上答案喔！'); // v20.2
-        activeCellKey = 'wa';
+      const emptyAnsKey = (hasWordSecondAnswer(q) ? WORD_ANS_KEYS : ['wa']).find((k) => !studentAnswers[k]);
+      if (emptyAnsKey) {
+        showToast(emptyAnsKey === 'wa2' ? '✏️ 「答」還有一格沒填喔！' : '✏️ 請在右下方的「答」填上答案喔！'); // v20.2、v20.4
+        activeCellKey = emptyAnsKey;
         renderStudentCells();
         return;
       }
@@ -3089,7 +3150,10 @@
         studentAnswers.wp_a === String(q.quotient) && studentAnswers.wp_b === '1' && studentAnswers.wp_c === String(q.quotient + 1)
       );
       const finalAns = parseInt(getWordGridFinalAnswer(q) || '-1', 10);
-      const answerOk = finalAns === expected;
+      // v20.4：答案有兩個數字時，兩格都要對
+      const ansParts = getWordGridAnswerParts(q);
+      const secondOk = ansParts.length < 2 || parseInt((studentAnswers.wa2 || '-1'), 10) === ansParts[1].num;
+      const answerOk = finalAns === expected && secondOk;
 
       const formulaPts = exprCorrect ? 30 : 0;
       const gridPts = Math.round(gridPct * 0.5);
@@ -3101,7 +3165,8 @@
       q.wordTrueExpr = inferWordGridTrueExpression(q, D, V, expected);
       q.wordTrueApplied = false;
       // v20.3：題庫標示「不需要＋1」就直接判定不需要（＋1 那行一定飛出）
-      q.wordPlusNotNeeded = plusYes && (q.bankPlusOne === false || (q.wordTrueExpr ? !q.wordTrueExpr.plus : q.quotient === expected));
+      // v20.4：題庫標示不用＋1、或答案含餘數時，一律判定不需要＋1（就算＋1 那行算得對，也要移除）
+      q.wordPlusNotNeeded = plusYes && (isWordPlusKnownNotNeeded(q) || (q.wordTrueExpr ? !q.wordTrueExpr.plus : q.quotient === expected));
       lastAiGradeBreakdown = { formula: formulaPts, longDivision: gridPts, answer: answerPts, needsPlusOne: plusYes, noUnit: true };
 
       const errors = diagnoseErrors(q, studentAnswers);
@@ -6742,6 +6807,8 @@
         else if (activeCellKey === 'wp_a' && studentAnswers.wp_a.length >= quoLen) activeCellKey = 'wp_b';
         else if (activeCellKey === 'wp_b') activeCellKey = 'wp_c';
         else if (activeCellKey === 'wp_c' && studentAnswers.wp_c.length >= String((Number(activeQuestion.quotient) || 0) + 1).length) activeCellKey = 'wa'; // v20.2：＋1 列填好跳到「答」
+        else if (activeCellKey === 'wa' && hasWordSecondAnswer(activeQuestion)
+          && studentAnswers.wa.length >= String((Number(activeQuestion.quotient) || 0) + (activeQuestion.wordPlusChoice === 'yes' ? 1 : 0)).length) activeCellKey = 'wa2'; // v20.4：第一格填好跳到第二格
         renderStudentCells();
         return;
       }
