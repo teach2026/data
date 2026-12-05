@@ -216,7 +216,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v15.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v15.2</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3401,6 +3401,10 @@
             positionToastAwayFromLock(badge);
             const toast = document.getElementById('globalToast');
             if (toast && !toast.classList.contains('hidden')) {
+                // v15.2：下方提示與同步小元件一起避開鎖頭，並以右側對齊
+                positionToastAwayFromLock(toast);
+                badge.style.left = toast.style.left;
+                badge.style.right = toast.style.right;
                 const baseBottom = parseInt(toast.style.bottom || '20', 10) || 20;
                 badge.style.bottom = `${baseBottom + toast.offsetHeight + 10}px`;
             }
@@ -4327,6 +4331,12 @@
             if (toastTimer) clearTimeout(toastTimer);
             toastTimer = setTimeout(() => { el.classList.add('hidden'); positionCloudSyncBadge(); }, 3200);
             positionCloudSyncBadge();
+            // 提示出現後鎖頭才顯示（如剛解鎖切到教師端）時，再對齊一次位置
+            setTimeout(() => {
+                if (el.classList.contains('hidden')) return;
+                positionToastAwayFromLock(el);
+                positionCloudSyncBadge();
+            }, 60);
         }
 
         function showGlobalLoading(text = '匯入中，請稍候...') {
