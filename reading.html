@@ -216,7 +216,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.9</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -8075,7 +8075,7 @@
                         : (metrics.avgAccuracy >= 80 ? 'text-emerald-600' : (metrics.avgAccuracy >= 60 ? 'text-amber-600' : 'text-rose-600'));
                     const currentScoreColor = s.answeredCount === 0
                         ? 'text-slate-300'
-                        : !isDone ? 'text-slate-400'
+                        : !isDone ? 'text-slate-300'
                         : (metrics.currentScore >= 3000 ? 'text-emerald-600' : (metrics.currentScore >= 2400 ? 'text-indigo-600' : 'text-rose-600'));
 
                     const totalQCount = s.totalCount || 6;
@@ -8094,6 +8094,7 @@
                             let titleTxt = `第 ${idx + 1} 題：尚未作答`;
                             // 誘答題／否定題：在已作答（綠／紅）格子右上角標示迷你「誘」「否」
                             let typeMark = '';
+                            let typeFrameStyle = '';
                             if (ansItem || idx < (s.answeredCount || 0)) {
                                 let qTypeFlags = { lure: false, negation: false };
                                 try { qTypeFlags = getQuestionTypeFlags(getAnswerQuestionType(s.storyId, s.tierId, ansItem, idx)); } catch (e) {}
@@ -8101,6 +8102,11 @@
                                 if (qTypeFlags.lure) marks.push('<span class="text-violet-600">誘</span>');
                                 if (qTypeFlags.negation) marks.push('<span class="text-red-600">否</span>');
                                 if (marks.length) typeMark = `<span class="absolute top-0 right-0.5 text-[8px] font-black leading-none flex gap-px pointer-events-none">${marks.join('')}</span>`;
+                                // 該格外框隨標示文字上色：否＝紅、誘＝紫（兩者皆有則紅外紫內）
+                                const frameShadows = [];
+                                if (qTypeFlags.negation) frameShadows.push('inset 0 0 0 1.5px #dc2626');
+                                if (qTypeFlags.lure) frameShadows.push(`inset 0 0 0 ${qTypeFlags.negation ? 3 : 1.5}px #7c3aed`);
+                                if (frameShadows.length) typeFrameStyle = ` style="box-shadow: ${frameShadows.join(', ')};"`;
                             }
                             if (ansItem) {
                                 if (ansItem.isCorrect) {
@@ -8115,7 +8121,7 @@
                                 cellCls = isApproxOk ? 'bg-emerald-100/80 text-emerald-700/25' : 'bg-rose-100/80 text-rose-700/25';
                                 titleTxt = `第 ${idx + 1} 題`;
                             }
-                            return `<div class="relative h-6 flex items-center justify-center text-[11px] font-bold ${cellCls}" title="${titleTxt}">${idx + 1}${typeMark}</div>`;
+                            return `<div class="relative h-6 flex items-center justify-center text-[11px] font-bold ${cellCls}"${typeFrameStyle} title="${titleTxt}">${idx + 1}${typeMark}</div>`;
                         }).join('');
 
                         questionBarHtml = `
