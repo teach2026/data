@@ -426,7 +426,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.2</span></h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -11435,8 +11435,25 @@ ${ruleText}
       }
     }
 
+    // v19.3：舊版雲端以深層合併寫入題目，計算題可能殘留上一題應用題的欄位（isGeneralAi、questionText…），
+    // 讓學生端誤把計算題顯示成應用題；非 AI 題一律清掉這些 AI 專用欄位
+    const AI_ONLY_QUESTION_KEYS = ['isGeneralAi', 'isWordProblem', 'wordOp', 'questionText', 'expectedAnswer', 'unit',
+      'referenceSolution', 'extraPool', 'extraPoolIdx', 'isAiSimilar', 'fromWordBank', 'wordBankNo', 'originalSummary'];
+    function sanitizeMixedClassQuestion(q) {
+      if (!q || typeof q !== 'object') return q;
+      if (!q.operation || q.operation === 'ai') return q;
+      if (!AI_ONLY_QUESTION_KEYS.some((k) => k in q) && q.gradeTrack !== 'ai_general') return q;
+      const clean = { ...q };
+      AI_ONLY_QUESTION_KEYS.forEach((k) => { delete clean[k]; });
+      if (clean.gradeTrack === 'ai_general') delete clean.gradeTrack;
+      return clean;
+    }
+
     function applyRemoteTeacherState(state, force = false, meta = {}) {
       if (!state) return;
+      if (state.classQuestion && state.classQuestion.id) {
+        state = { ...state, classQuestion: sanitizeMixedClassQuestion(state.classQuestion) };
+      }
       const incomingOwnerToken = String(
         (state.classQuestion && state.classQuestion.teacherOwnerId) ||
         (state.teacherSettings && state.teacherSettings.teacherOwnerId) ||
@@ -12481,7 +12498,8 @@ ${ruleText}
                 roomUpdateData.updatedAt = Date.now();
               }
               await Promise.all([
-                setDoc(roomStateRef, roomUpdateData, { merge: true }),
+                // v19.3：mergeFields 讓 classQuestion 整個取代，不再與上一題（例如應用題）的欄位深層合併成「混合題」
+                setDoc(roomStateRef, roomUpdateData, { mergeFields: Object.keys(roomUpdateData) }),
                 payload.teacherSettings ? this.pushPriorityConfig(payload.teacherSettings) : Promise.resolve()
               ]);
             } catch (e) {}
