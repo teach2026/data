@@ -208,7 +208,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v14.5</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3015,7 +3015,9 @@
                 const configDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active');
                 const shareMetaDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'share_meta');
                 // 獨立集合（比照學生作答資料集合架構，獨立寫入、只增不刪）
-                const shareLogsColRef = collection(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_share_urls');
+                // v14.5：分享網址紀錄改存在本程式自己的雲端區（appId）；舊位置只讀取、讀不到也不影響
+                const shareLogsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'reading_share_urls');
+                const shareLegacyColRef = collection(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_share_urls');
                 const tierLogsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'reading_tier_settings');
                 const tierLegacyColRef = collection(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_tier_settings');
                 const storiesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'reading_stories');
@@ -3093,13 +3095,15 @@
 
                 // 1. 優先讀取獨立只增不刪集合中的最新「分享網址」與「卷別設定」
                 try {
-                    const [shareLogsSnap, tierLogsSnap, tierLegacySnap] = await Promise.all([
-                        getDocs(shareLogsColRef),
-                        getDocs(tierLogsColRef),
+                    const [shareLogsSnap, shareLegacySnap, tierLogsSnap, tierLegacySnap] = await Promise.all([
+                        getDocs(shareLogsColRef).catch(() => null),
+                        getDocs(shareLegacyColRef).catch(() => null),
+                        getDocs(tierLogsColRef).catch(() => null),
                         getDocs(tierLegacyColRef).catch(() => null)
                     ]);
-                    applyLatestShareLogsSnapshot(shareLogsSnap);
-                    applyLatestTierLogsSnapshot(tierLogsSnap);
+                    if (shareLegacySnap) applyLatestShareLogsSnapshot(shareLegacySnap);
+                    if (shareLogsSnap) applyLatestShareLogsSnapshot(shareLogsSnap);
+                    if (tierLogsSnap) applyLatestTierLogsSnapshot(tierLogsSnap);
                     if (tierLegacySnap) applyLatestTierLogsSnapshot(tierLegacySnap);
                 } catch (e) { console.warn('Initial independent logs fetch error:', e); }
 
@@ -3407,15 +3411,35 @@
             positionCloudSyncBadge();
         }
 
+        // 失敗項目的中文名稱（顯示在提示視窗，方便判斷是哪一項沒存到）
+        function describeCloudTaskKey(key) {
+            const k = String(key || '');
+            if (k === 'config') return '主設定（派發、各項設定）';
+            if (k === 'shareLog') return '分享網址紀錄';
+            if (k === 'shareMeta' || k === 'shareActive') return '分享網址';
+            if (k === 'shareMetaAutoLock') return '自動上鎖設定';
+            if (k === 'tierLog') return '卷別設定';
+            if (k.startsWith('story:')) return `文章「${formatStoryDisplayLabel(STORIES[k.slice(6)] || { title: k.slice(6) })}」`;
+            if (k.startsWith('student:')) return `學生作答紀錄（${k.slice(8)}）`;
+            if (k.startsWith('delstudent:')) return `刪除學生紀錄（${k.slice(11)}）`;
+            if (k.startsWith('delstory:')) return '刪除文章';
+            return k || '其他資料';
+        }
+
         function notifyCloudWriteFailure() {
             if (cloudFailureAlertShown || state.role !== 'teacher') return;
             const modalEl = document.getElementById('confirmModal');
             if (modalEl && !modalEl.classList.contains('hidden')) return; // 不打斷老師正在操作的視窗，右下角仍會顯示失敗
             cloudFailureAlertShown = true;
-            openAlertModal('⚠️', '雲端儲存失敗', '剛才的資料已存在這台電腦，但尚未存到雲端，學生端可能收不到。\n請確認網路後，按右下角「⚠️ 同步失敗，點此重試」。');
+            // 稍等其他同時送出的寫入結束，再一次列出所有失敗項目
+            setTimeout(() => {
+                if (cloudFailedTasks.length === 0) { cloudFailureAlertShown = false; return; }
+                const lines = Array.from(new Set(cloudFailedTasks.map(t => `・${describeCloudTaskKey(t.key)}${t.code ? `（${t.code}）` : ''}`)));
+                openAlertModal('⚠️', '雲端儲存失敗', `剛才的資料已存在這台電腦，但下列項目尚未存到雲端：\n${lines.join('\n')}\n\n請確認網路後，按右下角「⚠️ 同步失敗，點此重試」。`);
+            }, 800);
         }
 
-        // taskFn：回傳雲端寫入的 Promise；key 相同的失敗工作只保留最新一筆。回傳 true／false，不會丟出錯誤
+        // taskFn：回傳雲端寫入的 Promise；key 相同的工作只保留最新一筆（較新的成功會取代較舊的失敗）。回傳 true／false，不會丟出錯誤
         function trackCloudWrite(taskFn, key = '') {
             if (!useFirestore || !db || !currentUser) return Promise.resolve(true);
             cloudPendingCount++;
@@ -3423,10 +3447,13 @@
             renderCloudSyncBadge();
             let p;
             try { p = Promise.resolve(taskFn()); } catch (e) { p = Promise.reject(e); }
-            return p.then(() => true, (err) => {
+            return p.then(() => {
+                if (key) cloudFailedTasks = cloudFailedTasks.filter(t => t.key !== key);
+                return true;
+            }, (err) => {
                 console.warn('Cloud write failed:', key, err);
                 if (key) cloudFailedTasks = cloudFailedTasks.filter(t => t.key !== key);
-                cloudFailedTasks.push({ taskFn, key });
+                cloudFailedTasks.push({ taskFn, key, code: String(err?.code || err?.message || '').slice(0, 60) });
                 notifyCloudWriteFailure();
                 return false;
             }).finally(() => {
@@ -5074,11 +5101,11 @@
                     updatedAt: nowTs
                 };
                 // 儲存規則1.0：三處同時送出、背景同步（右下角顯示同步狀態）
-                const logDocRef = doc(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_share_urls', recordId);
+                const logDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_share_urls', recordId);
                 const shareMetaRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'share_meta');
                 const activeRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active');
                 return Promise.all([
-                    trackCloudWrite(() => setDoc(logDocRef, sanitizeForFirestore(payload)), 'shareLog:' + recordId),
+                    trackCloudWrite(() => setDoc(logDocRef, sanitizeForFirestore(payload)), 'shareLog'),
                     trackCloudWrite(() => setDoc(shareMetaRef, { shareUrl: trimmed, shareUrlUpdatedAt: nowTs, updatedAt: nowTs }, { merge: true }), 'shareMeta'),
                     trackCloudWrite(() => setDoc(activeRef, { shareUrl: trimmed, shareUrlUpdatedAt: nowTs }, { merge: true }), 'shareActive')
                 ]);
@@ -5115,10 +5142,16 @@
             // 每次打開「分享」彈窗，主動從獨立集合取回最後一次儲存的網址
             if (useFirestore && db) {
                 try {
-                    const shareLogsSnap = await getDocs(collection(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_share_urls'));
+                    const [shareLogsSnap, shareLegacySnap] = await Promise.all([
+                        getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'reading_share_urls')).catch(() => null),
+                        getDocs(collection(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_share_urls')).catch(() => null)
+                    ]);
                     let latestDoc = null;
                     let latestTs = -1;
-                    shareLogsSnap.forEach(d => {
+                    const shareDocs = [];
+                    if (shareLegacySnap) shareLegacySnap.forEach(d => shareDocs.push(d));
+                    if (shareLogsSnap) shareLogsSnap.forEach(d => shareDocs.push(d));
+                    shareDocs.forEach(d => {
                         const item = d.data();
                         if (!item || item.shareUrl === undefined) return;
                         const ts = Number(item.updatedAt || item.shareUrlUpdatedAt || 0);
@@ -5138,7 +5171,7 @@
                             renderShareQrCode(cloudUrl);
                         }
                     }
-                    pruneOldLogDocs(shareLogsSnap, ['artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_share_urls'], 10);
+                    pruneOldLogDocs(shareLogsSnap, ['artifacts', appId, 'public', 'data', 'reading_share_urls'], 10);
                 } catch (e) { console.warn('Fetch independent share urls on modal open failed:', e); }
             }
         }
@@ -5844,7 +5877,7 @@
                 };
                 // 儲存規則1.0：背景同步（右下角顯示同步狀態）
                 const logDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_tier_settings', recordId);
-                return trackCloudWrite(() => setDoc(logDocRef, sanitizeForFirestore(payload)), 'tierLog:' + recordId);
+                return trackCloudWrite(() => setDoc(logDocRef, sanitizeForFirestore(payload)), 'tierLog');
             }
             return true;
         }
