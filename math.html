@@ -426,7 +426,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.1</span></h1>
+            <h1 id="app-main-title" class="text-xl sm:text-2xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v19.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -6666,10 +6666,23 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         }
         if (mqttClient && mqttConnected) {
           try {
-            mqttClient.publish(`tw_math_div_v5/${roomCode}/events`, JSON.stringify(payload), { qos: 1 });
+            // v19.2：手寫圖片改送到只有老師端訂閱的頻道，學生平板不再收到全班同學的圖片（避免連線塞爆、收不到新題目）
+            mqttClient.publish(getAiGradeTopic(), JSON.stringify(payload), { qos: 1 });
           } catch (e) {}
         }
       });
+    }
+
+    function getAiGradeTopic() {
+      return `tw_math_div_v5/${roomCode}/aigrade`;
+    }
+
+    function syncAiGradeTopicSubscription() {
+      if (!mqttClient || !mqttConnected) return;
+      try {
+        if (currentMode === 'teacher') mqttClient.subscribe(getAiGradeTopic());
+        else mqttClient.unsubscribe(getAiGradeTopic());
+      } catch (e) {}
     }
 
     function handleAiGradeReply(data) {
@@ -7790,6 +7803,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
     window.switchMode = function(mode) {
       currentMode = mode;
+      syncAiGradeTopicSubscription(); // v19.2：只有老師端接收手寫批改圖片
       const viewStudent = document.getElementById('view-student');
       const viewTeacher = document.getElementById('view-teacher');
       if (mode === 'teacher') {
@@ -12230,6 +12244,7 @@ ${ruleText}
               `tw_math_div_v5/${roomCode}/submissions`,
               `tw_math_div_v5/${roomCode}/events`
             ]);
+            syncAiGradeTopicSubscription(); // v19.2：老師端另外訂閱手寫批改頻道
 
             const existingLocalUrl = getSavedTeacherShareUrl();
             if (existingLocalUrl) {
