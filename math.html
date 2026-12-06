@@ -443,6 +443,28 @@
       opacity: 0;
       animation: divHintFadeIn 0.15s ease-out forwards;
     }
+    /* v2.3.6：箭頭到了答案格，錯的數字換成正確答案，右下角 ✕ 換成 ✓ */
+    .div-hint-fix-cell {
+      position: fixed;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #dcfce7;
+      color: #16a34a;
+      font-weight: 900;
+      pointer-events: none;
+      opacity: 0;
+      animation: divHintFadeIn 0.35s ease-out 2.45s forwards;
+    }
+    .div-hint-fix-check {
+      position: absolute;
+      right: 3px;
+      bottom: 1px;
+      font-size: 13px;
+      font-weight: 900;
+      line-height: 1;
+      color: #16a34a;
+    }
     /* 數字搬家：原本的格子先空出來，由飛行的數字搬到正確位置 */
     body.div-hint-active .answer-cell.div-hint-move-src .cell-val {
       visibility: hidden;
@@ -550,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9600,6 +9622,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           const forgot = stuOnes !== '' && Number(stuOnes) === b1 - a1;
           steps.push({
             cells: ['ar_c1'],
+            // v2.3.6：十位劃一撇寫小一號的數，個位上方寫借來後的數，箭頭帶出個位相減
+            borrowFlow: { strike: 'ar_a10', strikeNote: String(a10 - 1), start: 'ar_a1', startNote: String(a1 + 10), sub: 'ar_b1', result: 'ar_c1', answer: String(a1 + 10 - b1), side: 'right' },
             title: '個位不夠減，要向十位借 1',
             body: `個位是 ${hintNum(a1)} − ${hintNum(b1)}，${hintNum(a1)} 比 ${hintNum(b1)} 小，不夠減！${forgot ? `不能倒過來用 ${hintNum(b1)} − ${hintNum(a1)}。` : ''}<br>要向十位借 1（借來的 1 就是 10），個位變成 ${hintNum(a1 + 10)}，${hintNum(a1 + 10)} − ${hintNum(b1)} = ${hintNum(a1 + 10 - b1)}，個位寫 ${hintNum(a1 + 10 - b1)}。`
           });
@@ -9615,15 +9639,15 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         if (borrow) {
           const forgot = stuTens !== '' && Number(stuTens) === a10 - b10;
           steps.push({
-            cells: tensCells.concat(eqWrong),
-            borrowFlow: { from: 'ar_a10', note: String(a10 - 1), sub: 'ar_b10', result: 'ar_c10' }, // v2.3.5
+            cells: tensCells, // v2.3.6：直式有錯時不標橫式，直式改對了學生自己會填
+            borrowFlow: { strike: 'ar_a10', strikeNote: String(a10 - 1), sub: 'ar_b10', result: 'ar_c10', answer: t === 0 ? '' : String(t), side: 'left' }, // v2.3.5、v2.3.6
             title: '十位被借走 1 了',
             body: `剛才個位向十位借了 1，十位的 ${hintNum(a10)} 只剩下 ${hintNum(a10 - 1)}。${forgot ? `你寫 ${hintNum(stuTens)}，是忘了先減掉借走的 1。` : ''}<br>十位是 ${hintNum(a10 - 1)} − ${hintNum(b10)} = ${hintNum(t)}。${zeroNote}`,
             tip: `✔ 算完可以驗算：${hintNum(r)} + ${hintNum(b)} = ${hintNum(a)}，加回去等於被減數就對了！`
           });
         } else {
           steps.push({
-            cells: tensCells.concat(eqWrong),
+            cells: tensCells, // v2.3.6：直式有錯時不標橫式，直式改對了學生自己會填
             title: '十位算錯了',
             body: `十位是 ${hintNum(a10)} − ${hintNum(b10)} = ${hintNum(t)}。${zeroNote}`,
             tip: `✔ 算完可以驗算：${hintNum(r)} + ${hintNum(b)} = ${hintNum(a)}，加回去等於被減數就對了！`
@@ -9633,9 +9657,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
       if (!onesWrong && !tensWrong && eqWrong.length) {
         steps.push({ cells: eqWrong, title: '橫式答案要跟直式一樣', body: `直式算出來是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
-      } else if (onesWrong && !tensWrong && eqWrong.length) {
-        steps.push({ cells: eqWrong, title: '橫式答案也要改', body: `直式的答案是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
-      }
+      } // v2.3.6：直式有錯時不再另外提示橫式，直式改對了學生自己會填
       return steps.slice(0, 3);
     }
 
@@ -9841,17 +9863,23 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     }
 
     // v2.3.5：減法借位教學：被借的數字（例如 8）劃一撇、數字保留，上方寫借完剩下的數（7），
-    // 再用藍紫色箭頭依序帶出 7 → 2（7 − 2）→ 答案格（= 5）；箭頭從直式左側繞，不蓋住數字
+    // 再用藍紫色箭頭依序帶出 7 → 2（7 − 2）→ 答案格（= 5）
+    // v2.3.6：個位借位也用：個位上方寫借來後的數（例如 12），箭頭 12 → 減數 → 個位答案；
+    //         箭頭到答案格後，錯的數字換成正確答案，右下角 ✕ 換成 ✓
+    // f = { strike, strikeNote, start?, startNote?, sub, result, answer, side: 'left' | 'right' }
     function renderHintBorrowFlow(ov, card, f) {
-      const srcEl = document.getElementById(`cell-${f.from}`);
+      const strikeEl = document.getElementById(`cell-${f.strike}`);
       const subEl = document.getElementById(`cell-${f.sub}`);
       const resEl = document.getElementById(`cell-${f.result}`);
-      if (!srcEl || !subEl || !resEl) return;
-      const sr = srcEl.getBoundingClientRect();
+      const startEl = f.start ? document.getElementById(`cell-${f.start}`) : strikeEl;
+      if (!strikeEl || !subEl || !resEl || !startEl) return;
+      const kr = strikeEl.getBoundingClientRect();
+      const sr = startEl.getBoundingClientRect();
       const br = subEl.getBoundingClientRect();
       const rr = resEl.getBoundingClientRect();
-      if (sr.width < 2 || br.width < 2 || rr.width < 2) return;
-      srcEl.classList.add('div-hint-focus');
+      if (kr.width < 2 || sr.width < 2 || br.width < 2 || rr.width < 2) return;
+      strikeEl.classList.add('div-hint-focus');
+      startEl.classList.add('div-hint-focus');
       subEl.classList.add('div-hint-focus');
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
@@ -9877,40 +9905,64 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         h.style.animationDelay = `${delay}s`;
         svg.appendChild(h);
       };
-      // 1. 在被借的數字上劃一撇（數字還在）
-      const cx = sr.left + sr.width / 2;
-      const cy = sr.top + sr.height / 2;
-      const sw = Math.min(sr.width, sr.height) * 0.3;
+      const noteSize = Math.max(22, Math.round(kr.height * 0.42));
+      const boxSize = noteSize + 8;
+      const addNote = (r, text) => {
+        const note = document.createElement('div');
+        note.className = 'div-hint-borrow-note font-math';
+        note.textContent = text;
+        const w = boxSize + (String(text).length - 1) * noteSize * 0.6;
+        note.style.width = `${w}px`;
+        note.style.height = `${boxSize}px`;
+        note.style.fontSize = `${noteSize}px`;
+        const left = r.left + r.width / 2 - w / 2;
+        const top = r.top - boxSize * 0.75;
+        note.style.left = `${left}px`;
+        note.style.top = `${top}px`;
+        ov.insertBefore(note, card);
+        return { left, top, right: left + w, bottom: top + boxSize, cy: top + boxSize / 2 };
+      };
+      // 1. 在被借的數字上劃一撇（數字還在），上方寫借完剩下的數
+      const cx = kr.left + kr.width / 2;
+      const cy = kr.top + kr.height / 2;
+      const sw = Math.min(kr.width, kr.height) * 0.3;
       addPath(`M ${cx - sw} ${cy + sw} L ${cx + sw} ${cy - sw}`, 'div-hint-strike-path');
-      // 2. 上方寫借完剩下的數
-      const noteSize = Math.max(22, Math.round(sr.height * 0.42));
-      const note = document.createElement('div');
-      note.className = 'div-hint-borrow-note font-math';
-      note.textContent = f.note;
-      note.style.width = `${noteSize + 8}px`;
-      note.style.height = `${noteSize + 8}px`;
-      note.style.fontSize = `${noteSize}px`;
-      const noteLeft = cx - (noteSize + 8) / 2;
-      const noteTop = sr.top - (noteSize + 8) * 0.75;
-      note.style.left = `${noteLeft}px`;
-      note.style.top = `${noteTop}px`;
-      // 3. 箭頭：上方的小數字 → 減數 → 答案格（從左側彎過去）
+      const strikeNote = addNote(kr, f.strikeNote);
+      // 2. 箭頭的起點：被借數字上方的小數字，或個位上方借來後的數（例如 12）
+      const startNote = f.start ? addNote(sr, f.startNote) : strikeNote;
+      // 3. 箭頭：起點小數字 → 減數 → 答案格；十位從左側彎，個位從右側彎（不穿過其他數字）
+      const right = f.side === 'right';
       const bulge = Math.max(18, sr.width * 0.32);
-      const ny = noteTop + (noteSize + 8) / 2;
-      const nx = noteLeft;
       const by = br.top + br.height / 2;
-      const bx = br.left + br.width * 0.22;
-      const leftX = Math.min(sr.left, br.left) - bulge;
-      addPath(`M ${nx} ${ny} C ${leftX} ${ny}, ${leftX} ${by}, ${bx} ${by}`, 'div-hint-flow-path', 1.0);
-      addHead(bx, by, 0, 1.55);
       const ry = rr.top + rr.height / 2;
-      const rx = rr.left + rr.width * 0.22;
-      const leftX2 = Math.min(br.left, rr.left) - bulge;
-      const b2x = br.left + br.width * 0.12;
-      addPath(`M ${b2x} ${by + br.height * 0.18} C ${leftX2} ${by + br.height * 0.18}, ${leftX2} ${ry}, ${rx} ${ry}`, 'div-hint-flow-path', 1.75);
-      addHead(rx, ry, 0, 2.3);
+      const nx = right ? startNote.right : startNote.left;
+      const ny = startNote.cy;
+      const bx = right ? br.right - br.width * 0.22 : br.left + br.width * 0.22;
+      const rx = right ? rr.right - rr.width * 0.22 : rr.left + rr.width * 0.22;
+      const outX = right ? Math.max(sr.right, br.right) + bulge : Math.min(sr.left, br.left) - bulge;
+      const outX2 = right ? Math.max(br.right, rr.right) + bulge : Math.min(br.left, rr.left) - bulge;
+      const b2x = right ? br.right - br.width * 0.12 : br.left + br.width * 0.12;
+      const headAng = right ? Math.PI : 0;
+      addPath(`M ${nx} ${ny} C ${outX} ${ny}, ${outX} ${by}, ${bx} ${by}`, 'div-hint-flow-path', 1.0);
+      addHead(bx, by, headAng, 1.55);
+      addPath(`M ${b2x} ${by + br.height * 0.18} C ${outX2} ${by + br.height * 0.18}, ${outX2} ${ry}, ${rx} ${ry}`, 'div-hint-flow-path', 1.75);
+      addHead(rx, ry, headAng, 2.3);
       ov.insertBefore(svg, card);
-      ov.insertBefore(note, card);
+      // 4. 箭頭到了答案格：錯的數字換成正確答案，✕ 換成 ✓
+      if (f.answer !== undefined) { // 答案是空白（十位是 0 不用寫）時，只把錯的數字擦掉、標 ✓
+        const valEl = resEl.querySelector('.cell-val') || resEl;
+        const fix = document.createElement('div');
+        fix.className = 'div-hint-fix-cell font-math';
+        fix.innerHTML = `<span>${f.answer}</span><span class="div-hint-fix-check">✓</span>`;
+        fix.style.left = `${rr.left}px`;
+        fix.style.top = `${rr.top}px`;
+        fix.style.width = `${rr.width}px`;
+        fix.style.height = `${rr.height}px`;
+        const cs = getComputedStyle(valEl);
+        fix.style.fontSize = cs.fontSize;
+        fix.style.borderRadius = getComputedStyle(resEl).borderRadius;
+        ov.insertBefore(fix, card);
+      }
     }
 
     function renderDivisionHintStep() {
