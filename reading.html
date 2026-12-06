@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.2</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -860,6 +860,7 @@
                                 <select id="quickRosterSelect" onfocus="refreshLatestConfigBeforeStart()" onchange="handleRosterChange()" class="w-full px-3.5 py-2.5 rounded-xl border-2 border-teal-200 focus:border-teal-500 bg-teal-50/40 focus:bg-white text-slate-800 text-sm font-black outline-none transition">
                                     <option value="">-- 請點選自己的名字 --</option>
                                 </select>
+                                <p id="seatLockedHint" class="hidden text-[11px] font-bold text-slate-500 mt-1">🔒 座號已鎖定在這台裝置，如需更換請找老師解鎖</p>
                                 <!-- v1.7.1：座號已被其他裝置選取時的浮動提醒（電腦版在左側綠底處、箭頭向右；手機版在上方） -->
                                 <div id="seatTakenTip" class="hidden seat-taken-tip absolute z-20 pointer-events-none bottom-full mb-2 left-0 md:bottom-auto md:mb-0 md:left-auto md:right-full md:mr-4 md:top-1/2 md:-translate-y-1/2">
                                     <div class="relative bg-rose-500 text-white text-sm font-black px-3.5 py-2 rounded-xl shadow-lg whitespace-nowrap">
@@ -1529,7 +1530,7 @@
                 <div class="bg-indigo-50/80 rounded-2xl px-3 py-3 border border-indigo-200 flex items-center justify-between gap-2">
                     <div class="min-w-0">
                         <h4 class="text-sm font-black text-indigo-950">測試專用帳號</h4>
-                        <p class="text-xs text-indigo-700/90 mt-0.5">名單最後加 1 號</p>
+                        <p class="text-xs text-indigo-700/90 mt-0.5">固定 99 號</p>
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer shrink-0">
                         <input type="checkbox" id="settingTestAccountEnabled" class="sr-only peer">
@@ -1588,6 +1589,20 @@
                     </div>
                 </div>
               </div>
+
+                <!-- v1.7.2：座號鎖定管理（點座號立即解鎖） -->
+                <div class="bg-teal-50/80 rounded-2xl px-4 py-3 border border-teal-200 space-y-2">
+                    <div class="flex items-center justify-between gap-3">
+                        <div>
+                            <h4 class="text-sm font-black text-teal-900">座號鎖定管理</h4>
+                            <p class="text-xs text-teal-700/90 mt-0.5">學生裝置會鎖定第一次選的座號；點座號即可解鎖（學生重新整理後可重選）</p>
+                        </div>
+                        <button type="button" onclick="unlockAllSeatsFromTeacher()" class="shrink-0 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs shadow-xs transition active:scale-95">
+                            🔓 全部解鎖
+                        </button>
+                    </div>
+                    <div id="seatLockList" class="flex flex-wrap gap-1.5 min-h-[28px] items-center"></div>
+                </div>
 
                 <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
                     <button type="button" onclick="closeTeacherSettingsModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">取消</button>
@@ -2126,7 +2141,7 @@
         // v1.7.1：測試專用帳號固定為 99 號（不受名單人數增減影響；教師可設定的最後一號上限為 98）
         const TEST_ACCOUNT_SEAT = '99';
         // v1.5.6～v1.7.0 測試帳號為「名單最後一號 +1」（本班為 16 號）；該座號不在名單內時，其舊測試資料一律視為測試資料
-        const LEGACY_TEST_ACCOUNT_SEATS = ['16'];
+        const LEGACY_TEST_ACCOUNT_SEATS = []; // v1.7.2：舊版 16 號未曾留下測試資料，不需特別處理
 
         function getTestAccountSeat() {
             return TEST_ACCOUNT_SEAT;
@@ -3223,6 +3238,10 @@
             if (done.length === 0) {
                 doneWrap.classList.add('hidden');
                 doneRow.innerHTML = '';
+            } else if (isSeatRecordHiddenForThisDevice()) {
+                // v1.7.2：此座號已綁定其他裝置 → 不顯示已完成文章的作答紀錄
+                doneWrap.classList.remove('hidden');
+                doneRow.innerHTML = `<div class="w-full text-center text-sm font-bold text-slate-400 py-6">🔒 已完成的作答紀錄只能在你第一次登入的裝置查看<br><span class="text-xs">如果換了裝置，請找老師在教師端解鎖座號</span></div>`;
             } else {
                 doneWrap.classList.remove('hidden');
                 doneRow.innerHTML = done.map(item => `
@@ -3253,6 +3272,7 @@
         function openStudentReviewModal(storyId) {
             const stuInfo = getBoardStudentFromRoster();
             if (!stuInfo) return;
+            if (isSeatRecordHiddenForThisDevice()) return; // v1.7.2：座號綁定其他裝置時不開啟
             const stu = classStudentsMap[stuInfo.key];
             if (!stu) return;
             const histList = Array.isArray(stu.sessionHistory) ? stu.sessionHistory : [];
@@ -3925,6 +3945,8 @@
                 studentSeatSyncState = ok ? 'done' : 'idle';
             }
             renderCloudSyncBadge();
+            // v1.7.2：雲端連線完成後，學生端自動帶入並鎖定上次選的座號
+            if (ok && state.role !== 'teacher') setTimeout(applyStudentSeatLockOnLoad, 0);
         }
         const CLOUD_CONFIG_WARN_BYTES = 800 * 1024;
         let cloudConfigSizeWarned = false;
@@ -5311,6 +5333,7 @@
             setTimeout(renderCloudSyncBadge, 0); // 儲存規則1.0：同步小元件只在教師端顯示
             if (role === 'teacher' && !state.teacherUnlocked) return;
             state.role = role;
+            if (role !== 'teacher') setTimeout(applyStudentSeatLockOnLoad, 0); // v1.7.2
             const headerInner = document.getElementById('headerInnerContainer');
             const btnStu = document.getElementById('btnRoleStudent');
             const btnTea = document.getElementById('btnRoleTeacher');
@@ -6237,6 +6260,7 @@
 
         // --- 教師端「⚙️ 設定」彈窗 ---
         function openTeacherSettingsModal() {
+            loadSeatLockList(); // v1.7.2：讀取目前鎖定的座號
             const autoLockEl = document.getElementById('settingAutoLockEnabled');
             if (autoLockEl) {
                 autoLockEl.checked = activeConfig.autoLockEnabled === true;
@@ -9519,6 +9543,162 @@
             if (seatTakenTipTimer) { clearTimeout(seatTakenTipTimer); seatTakenTipTimer = null; }
         }
 
+        // ---- v1.7.2：座號鎖定（每台裝置第一次選的座號綁定在這台裝置；教師端可解鎖） ----
+        // 本機記住座號並鎖住下拉選單；雲端 reading_seat_locks/{座號} 記錄綁定的裝置，供教師端列出與解鎖
+        // 99 號（教師測試用）不鎖定；單機展示模式（無雲端）不鎖定
+        const SEAT_LOCK_COLLECTION = 'reading_seat_locks';
+        const LOCAL_SEAT_LOCK_KEY = 'reading_seat_lock';
+        let seatLockAppliedOnce = false;
+
+        function seatLockDocRef(seatKey) {
+            return doc(db, 'artifacts', appId, 'public', 'data', SEAT_LOCK_COLLECTION, seatKey);
+        }
+
+        function getLocalSeatLock() {
+            try { return JSON.parse(localStorage.getItem(LOCAL_SEAT_LOCK_KEY) || 'null'); } catch (e) { return null; }
+        }
+
+        function setLocalSeatLock(lock) {
+            try {
+                if (lock) localStorage.setItem(LOCAL_SEAT_LOCK_KEY, JSON.stringify(lock));
+                else localStorage.removeItem(LOCAL_SEAT_LOCK_KEY);
+            } catch (e) {}
+        }
+
+        // 回傳：'none'（尚未綁定）／'mine'（綁定這台裝置）／'other'（綁定其他裝置）
+        async function checkSeatLock(seat) {
+            if (!canUseSeatClaims()) return 'none';
+            try {
+                const snap = await getDoc(seatLockDocRef(normalizeSeatKey(seat)));
+                if (!snap.exists()) return 'none';
+                const l = snap.data() || {};
+                if (!l.deviceId || l.unlocked) return 'none';
+                return l.deviceId === getMyDeviceId() ? 'mine' : 'other';
+            } catch (e) {
+                console.warn('Seat lock check failed:', e);
+                return 'none';
+            }
+        }
+
+        async function bindSeatToThisDevice(seat, name) {
+            const seatKey = normalizeSeatKey(seat);
+            if (!canUseSeatClaims() || seatKey === TEST_ACCOUNT_SEAT) return;
+            const lockedAt = Date.now();
+            // 同一次開啟中改選座號：先解除這台裝置原本綁定的座號（下拉選單要到下次開啟才鎖住，選錯可當場更正）
+            const prev = getLocalSeatLock();
+            if (prev && prev.seatKey && prev.seatKey !== seatKey) {
+                if (await checkSeatLock(prev.seat) === 'mine') {
+                    try { await setDoc(seatLockDocRef(prev.seatKey), { deviceId: '', lockedAt: 0, unlocked: true, unlockedAt: Date.now() }); } catch (e) {}
+                }
+            }
+            try {
+                await setDoc(seatLockDocRef(seatKey), { deviceId: getMyDeviceId(), lockedAt, unlocked: false });
+                setLocalSeatLock({ seat, name: name || '', seatKey, lockedAt });
+            } catch (e) { console.warn('Seat lock write failed:', e); }
+        }
+
+        function setRosterSelectLocked(locked) {
+            const sel = document.getElementById('quickRosterSelect');
+            if (sel) {
+                sel.disabled = !!locked;
+                sel.classList.toggle('cursor-not-allowed', !!locked);
+            }
+            const hint = document.getElementById('seatLockedHint');
+            if (hint) hint.classList.toggle('hidden', !locked);
+        }
+
+        // 學生端開啟（雲端連線完成）時：自動帶入上次的座號並鎖定；若教師已解鎖則恢復可選
+        async function applyStudentSeatLockOnLoad() {
+            if (state.role === 'teacher' || !canUseSeatClaims()) return;
+            const local = getLocalSeatLock();
+            if (!local || !local.seat) { setRosterSelectLocked(false); return; }
+            const status = await checkSeatLock(local.seat);
+            if (status !== 'mine') {
+                setLocalSeatLock(null);
+                setRosterSelectLocked(false);
+                showGlobalToast('🔓 座號鎖定已解除，請重新選擇你的座號');
+                seatLockAppliedOnce = true;
+                return;
+            }
+            seatLockAppliedOnce = true;
+            const sel = document.getElementById('quickRosterSelect');
+            const val = `${local.seat}|${local.name || ''}`;
+            if (sel && [...sel.options].some(o => o.value === val)) {
+                if (sel.value !== val) {
+                    sel.value = val;
+                    setRosterSelectLocked(true);
+                    handleRosterChange();
+                } else {
+                    setRosterSelectLocked(true);
+                }
+            } else {
+                // 座號已不在名單內（例如已轉學）：解除本機鎖定
+                setLocalSeatLock(null);
+                setRosterSelectLocked(false);
+            }
+        }
+
+        // 已完成文章的作答紀錄，是否只能在綁定的裝置查看（座號綁定其他裝置時隱藏）
+        function isSeatRecordHiddenForThisDevice() {
+            return state.seatBoundToOtherDevice === true;
+        }
+
+        // 教師端：列出／解鎖
+        async function loadSeatLockList() {
+            const listEl = document.getElementById('seatLockList');
+            if (!listEl) return;
+            if (!canUseSeatClaims()) {
+                listEl.innerHTML = '<span class="text-xs font-bold text-slate-400">單機展示模式不使用座號鎖定</span>';
+                return;
+            }
+            listEl.innerHTML = '<span class="text-xs font-bold text-slate-400">讀取中…</span>';
+            try {
+                const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', SEAT_LOCK_COLLECTION));
+                const seats = [];
+                snap.forEach(d => {
+                    const l = d.data() || {};
+                    if (l.deviceId && !l.unlocked) seats.push(d.id);
+                });
+                seats.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+                listEl.innerHTML = seats.length === 0
+                    ? '<span class="text-xs font-bold text-slate-400">目前沒有鎖定的座號</span>'
+                    : seats.map(s => `<button type="button" onclick="unlockSeatFromTeacher('${s}')" title="點一下解鎖" class="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-100 border border-teal-200 text-teal-800 font-black text-xs transition active:scale-95">🔒 ${s}號</button>`).join('');
+            } catch (e) {
+                console.warn('Load seat locks failed:', e);
+                listEl.innerHTML = '<span class="text-xs font-bold text-rose-500">讀取失敗，請稍後再試</span>';
+            }
+        }
+
+        async function unlockSeatFromTeacher(seatKey) {
+            if (!canUseSeatClaims()) return;
+            try {
+                await setDoc(seatLockDocRef(seatKey), { deviceId: '', lockedAt: 0, unlocked: true, unlockedAt: Date.now() });
+                showGlobalToast(`🔓 已解鎖 ${seatKey} 號（學生重新整理網頁後即可重新選擇）`);
+            } catch (e) {
+                showGlobalToast('⚠️ 解鎖失敗，請稍後再試');
+            }
+            loadSeatLockList();
+        }
+
+        function unlockAllSeatsFromTeacher() {
+            openModal('🔓', '確定解除全部座號鎖定？', '所有學生裝置的座號鎖定都會解除，學生重新整理網頁後可重新選擇座號（下次選定後會再次鎖定）。', async () => {
+                if (!canUseSeatClaims()) return;
+                try {
+                    const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', SEAT_LOCK_COLLECTION));
+                    const writes = [];
+                    snap.forEach(d => {
+                        const l = d.data() || {};
+                        if (l.deviceId && !l.unlocked) writes.push(setDoc(seatLockDocRef(d.id), { deviceId: '', lockedAt: 0, unlocked: true, unlockedAt: Date.now() }));
+                    });
+                    await Promise.all(writes);
+                    showGlobalToast(`🔓 已解除 ${writes.length} 個座號鎖定`);
+                } catch (e) {
+                    showGlobalToast('⚠️ 解鎖失敗，請稍後再試');
+                }
+                loadSeatLockList();
+            });
+        }
+
         function showSeatAlreadyLoggedInAlert() {
             openAlertModal('⚠️', '已有同學登入，請選擇正確座號！', '這個座號已經有同學按下「開始閱讀挑戰」了，請確認後選擇你自己的座號。');
         }
@@ -9526,6 +9706,7 @@
         async function handleRosterChange() {
             const val = document.getElementById('quickRosterSelect').value;
             hideSeatTakenTip();
+            state.seatBoundToOtherDevice = false;
             const challengeCard = document.getElementById('unansweredArticlesChallengeCard');
             if (challengeCard) challengeCard.classList.add('hidden');
             state.overrideStoryId = null;
@@ -9560,6 +9741,11 @@
                 return;
             }
             claimSeat(seat);
+            // v1.7.2：座號綁定——尚未綁定則綁到這台裝置；已綁定其他裝置則不顯示已完成文章的作答紀錄
+            const lockStatus = await checkSeatLock(seat);
+            if (rosterSelNow && rosterSelNow.value !== val) return;
+            state.seatBoundToOtherDevice = (lockStatus === 'other');
+            if (lockStatus === 'none') bindSeatToThisDevice(seat, name);
             try {
                 await refreshLatestConfigBeforeStart();
                 await refreshStudentRecordBeforeStart(checkKey);
@@ -11236,6 +11422,8 @@
         window.closeExportImportModal = closeExportImportModal;
         window.triggerImportRosterFile = triggerImportRosterFile;
         window.openRosterCountModal = openRosterCountModal;
+        window.unlockSeatFromTeacher = unlockSeatFromTeacher;
+        window.unlockAllSeatsFromTeacher = unlockAllSeatsFromTeacher;
         window.closeRosterCountModal = closeRosterCountModal;
         window.saveRosterCountFromModal = saveRosterCountFromModal;
         window.importStudentRosterFile = importStudentRosterFile;
