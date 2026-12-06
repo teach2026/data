@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.5</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -258,6 +258,12 @@
 
                 <!-- 學生作答中顯示座號與姓名於音效開關旁 -->
                 <span id="hudStudent" class="hidden px-3 py-1.5 rounded-xl bg-teal-50 border border-teal-200 text-sm sm:text-base font-black text-teal-800">01號</span>
+
+                <!-- v1.7.5：學生今日閱讀電量（每完成一篇扣一格；正極朝左） -->
+                <div id="studentBattery" class="hidden items-center gap-0.5 px-2 py-1.5 rounded-xl bg-slate-100 border border-slate-300" title="今日閱讀電量">
+                    <span class="w-1.5 h-3 rounded-l-sm bg-slate-500"></span>
+                    <span id="studentBatteryCells" class="flex items-center gap-0.5 p-0.5 rounded-md border-2 border-slate-500 bg-white"></span>
+                </div>
 
                 <button id="btnSound" onclick="toggleSound()" class="flex items-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold transition">
                     <span id="soundIcon">🔊</span>
@@ -1441,14 +1447,13 @@
                     <input id="settingHighlightNegation" type="checkbox" onchange="toggleHighlightNegation(this.checked)" class="w-5 h-5 accent-rose-600 shrink-0 cursor-pointer">
                 </label>
 
-                <!-- 學生作答：限制一天作答文章數量（預設不限制） -->
+                <!-- 學生作答：限制一天作答文章數量（v1.7.5：1～5 篇，預設 5 篇＝學生端電池格數） -->
                 <div class="flex-1 bg-violet-50/70 rounded-2xl p-4 border border-violet-200 flex items-center justify-between gap-3">
                     <div>
                         <h4 class="text-sm font-black text-violet-900">限制學生一天作答文章數量</h4>
-                        <p class="text-xs text-violet-700 mt-0.5">每位學生一天最多可作答的文章篇數，達到上限後當天不能再開始新的文章（預設不限制）。</p>
+                        <p class="text-xs text-violet-700 mt-0.5">每位學生一天最多完成的文章篇數，也就是學生端🔋電池的格數；每完成一篇扣一格，用完後當天進入「休眠充電中」，隔天自動充飽（預設 5 篇）。</p>
                     </div>
                     <select id="settingDailyArticleLimit" onchange="changeDailyArticleLimit(this.value)" class="shrink-0 h-[38px] px-2.5 rounded-xl border border-violet-200 bg-white focus:border-violet-500 outline-none text-xs sm:text-sm font-bold text-slate-800 shadow-2xs transition cursor-pointer">
-                        <option value="0">不限制</option>
                         <option value="1">1 篇</option>
                         <option value="2">2 篇</option>
                         <option value="3">3 篇</option>
@@ -1642,6 +1647,16 @@
                 <button id="modalExtraBtn" class="hidden flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm">新增測驗</button>
                 <button id="modalConfirmBtn" class="flex-1 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-sm">確定</button>
             </div>
+        </div>
+    </div>
+
+    <!-- v1.7.5：電量用完 → 畫面慢慢變灰模糊，顯示「休眠充電中...」（不能關閉） -->
+    <div id="batterySleepOverlay" class="hidden fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/30 transition-opacity duration-[2500ms] opacity-0" style="backdrop-filter: grayscale(1) blur(6px); -webkit-backdrop-filter: grayscale(1) blur(6px);">
+        <div class="bg-white rounded-3xl p-8 sm:p-10 max-w-md w-full shadow-2xl space-y-4 text-center">
+            <div class="text-6xl">🪫</div>
+            <h3 class="text-4xl sm:text-5xl font-black text-slate-700 tracking-wide">休眠充電中...</h3>
+            <p class="text-sm sm:text-base font-bold text-slate-500 whitespace-pre-line">今天的閱讀電量已經用完了，
+明天再來挑戰吧！</p>
         </div>
     </div>
 
@@ -3138,6 +3153,7 @@
         }
 
         function renderStudentArticleBoard() {
+            updateStudentBatteryState(); // v1.7.5：每日閱讀電量
             const board = document.getElementById('studentArticleBoard');
             if (!board) return;
             const homeView = document.getElementById('view-home');
@@ -3982,6 +3998,7 @@
             renderCloudSyncBadge();
             // v1.7.2：雲端連線完成後，學生端自動帶入並鎖定上次選的座號
             if (ok && state.role !== 'teacher') setTimeout(applyStudentSeatLockOnLoad, 0);
+            if (state.role !== 'teacher') setTimeout(restoreBatterySleepOnLoad, 0); // v1.7.5
         }
         const CLOUD_CONFIG_WARN_BYTES = 800 * 1024;
         let cloudConfigSizeWarned = false;
@@ -5369,6 +5386,7 @@
             if (role === 'teacher' && !state.teacherUnlocked) return;
             state.role = role;
             if (role !== 'teacher') setTimeout(applyStudentSeatLockOnLoad, 0); // v1.7.2
+            setTimeout(updateStudentBatteryState, 0); // v1.7.5：教師端隱藏電池與休眠畫面
             const headerInner = document.getElementById('headerInnerContainer');
             const btnStu = document.getElementById('btnRoleStudent');
             const btnTea = document.getElementById('btnRoleTeacher');
@@ -9751,6 +9769,136 @@
             });
         }
 
+        // ---- v1.7.5：每日閱讀電量（每天最多完成 N 篇，N 由教師設定 1～5，預設 5） ----
+        const LOCAL_BATTERY_SLEEP_KEY = 'reading_battery_sleep';
+        let batterySleepTimer = null;
+
+        // （每日篇數沿用派發設定「限制學生一天作答文章數量」的 getDailyArticleLimit）
+        function getLocalDateKey(ts = Date.now()) {
+            const d = new Date(ts);
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+
+        // 今天（本機日期）已完成作答的文章篇數
+        function countArticlesDoneToday(studentKey) {
+            const stu = classStudentsMap[studentKey];
+            if (!stu) return 0;
+            const today = getLocalDateKey();
+            const ids = new Set();
+            (Array.isArray(stu.sessionHistory) ? stu.sessionHistory : []).forEach(h => {
+                if (!h || h.status !== 'done' || !h.storyId) return;
+                const ts = Number(h.updatedAt || 0);
+                if (ts && getLocalDateKey(ts) === today) ids.add(h.storyId);
+            });
+            return ids.size;
+        }
+
+        function getBatteryRemaining(studentKey) {
+            return Math.max(0, getDailyArticleLimit() - countArticlesDoneToday(studentKey));
+        }
+
+        function getLocalBatterySleep() {
+            try {
+                const m = JSON.parse(localStorage.getItem(LOCAL_BATTERY_SLEEP_KEY) || 'null');
+                if (m && m.date === getLocalDateKey()) return m;
+                if (m) localStorage.removeItem(LOCAL_BATTERY_SLEEP_KEY); // 隔天自動充飽
+            } catch (e) {}
+            return null;
+        }
+
+        function renderStudentBattery(remaining, limit) {
+            const wrap = document.getElementById('studentBattery');
+            const cellsEl = document.getElementById('studentBatteryCells');
+            if (!wrap || !cellsEl) return;
+            const color = remaining >= 4 ? 'bg-emerald-500'
+                : (remaining === 3 ? 'bg-yellow-400'
+                    : (remaining === 2 ? 'bg-orange-500' : 'bg-red-500'));
+            // 正極在左：電量從右邊（負極端）算起，用掉的格子由左往右變空
+            let html = '';
+            for (let i = 0; i < limit; i++) {
+                const filled = i >= limit - remaining;
+                html += `<span class="w-2.5 h-3.5 rounded-sm ${filled ? color : 'bg-slate-200'}"></span>`;
+            }
+            cellsEl.innerHTML = html;
+            wrap.title = `今日閱讀電量：剩 ${remaining} 格（每天最多 ${limit} 篇）`;
+            wrap.classList.remove('hidden');
+            wrap.classList.add('flex');
+        }
+
+        function hideStudentBattery() {
+            const wrap = document.getElementById('studentBattery');
+            if (wrap) { wrap.classList.add('hidden'); wrap.classList.remove('flex'); }
+        }
+
+        function showBatterySleepOverlay() {
+            const ov = document.getElementById('batterySleepOverlay');
+            if (!ov || !ov.classList.contains('hidden')) return;
+            ov.classList.remove('hidden');
+            setTimeout(() => ov.classList.remove('opacity-0'), 60);
+        }
+
+        function hideBatterySleepOverlay() {
+            const ov = document.getElementById('batterySleepOverlay');
+            if (!ov) return;
+            ov.classList.add('hidden', 'opacity-0');
+        }
+
+        function enterBatterySleep(seat, name) {
+            try { localStorage.setItem(LOCAL_BATTERY_SLEEP_KEY, JSON.stringify({ seat, name: name || '', date: getLocalDateKey() })); } catch (e) {}
+            setRosterSelectLocked(true);
+            showBatterySleepOverlay();
+        }
+
+        function exitBatterySleep() {
+            try { localStorage.removeItem(LOCAL_BATTERY_SLEEP_KEY); } catch (e) {}
+            hideBatterySleepOverlay();
+            if (!getLocalSeatLock()) setRosterSelectLocked(false);
+        }
+
+        // 依目前座號更新電池；電量用完就進入休眠（教師解鎖模式不休眠）
+        function updateStudentBatteryState() {
+            if (batterySleepTimer) { clearTimeout(batterySleepTimer); batterySleepTimer = null; }
+            const stuInfo = state.role === 'student' ? getBoardStudentFromRoster() : null;
+            if (!stuInfo) {
+                hideStudentBattery();
+                if (state.role !== 'student' || isTeacherFreeMode()) hideBatterySleepOverlay();
+                return;
+            }
+            const limit = getDailyArticleLimit();
+            const remaining = getBatteryRemaining(stuInfo.key);
+            renderStudentBattery(remaining, limit);
+            if (isTeacherFreeMode()) { hideBatterySleepOverlay(); return; }
+            if (studentSeatSyncState === 'sync') return; // 同步中不判斷，避免用到舊資料
+            if (remaining > 0) {
+                if (getLocalBatterySleep()) exitBatterySleep(); // 例如老師調高每日篇數
+                return;
+            }
+            if (state.isQuizActive) return; // 正在作答的這篇可以做完
+            const resultView = document.getElementById('view-result');
+            if (resultView && !resultView.classList.contains('hidden')) {
+                // 結算畫面先讓學生看完成績，幾秒後再休眠
+                batterySleepTimer = setTimeout(() => enterBatterySleep(stuInfo.seat, stuInfo.name), 4000);
+                return;
+            }
+            enterBatterySleep(stuInfo.seat, stuInfo.name);
+        }
+
+        // 開啟或重新整理網頁時：若今天已休眠，自動跳回自己的座號並維持休眠畫面
+        function restoreBatterySleepOnLoad() {
+            if (state.role === 'teacher' || isTeacherFreeMode()) return;
+            const m = getLocalBatterySleep();
+            if (!m) return;
+            const sel = document.getElementById('quickRosterSelect');
+            const val = `${m.seat}|${m.name || ''}`;
+            if (!sel || ![...sel.options].some(o => o.value === val)) return;
+            showBatterySleepOverlay();
+            setRosterSelectLocked(true);
+            if (sel.value !== val) {
+                sel.value = val;
+                handleRosterChange();
+            }
+        }
+
         function showSeatAlreadyLoggedInAlert() {
             openAlertModal('⚠️', '已有同學登入，請選擇正確座號！', '這個座號已經有同學按下「開始閱讀挑戰」了，請確認後選擇你自己的座號。');
         }
@@ -10603,6 +10751,11 @@
 
             // v1.7.1：開始挑戰前再確認一次座號沒有被其他裝置使用
             if (state.role !== 'teacher' && !isTeacherFreeMode()) {
+                // v1.7.5：今日電量用完就不能再開始新的文章（已作答到一半的這篇也算新的一篇）
+                if (getBatteryRemaining(`${seat}_${name}`) <= 0) {
+                    enterBatterySleep(seat, name);
+                    return;
+                }
                 const claimStatus = await checkSeatClaim(seat);
                 if (claimStatus === 'selected' || claimStatus === 'started') {
                     showSeatAlreadyLoggedInAlert();
@@ -10651,18 +10804,7 @@
             const hasStartedThisArticle =
                 (existingArticleSession && (existingArticleSession.answeredCount || 0) > 0) ||
                 (prevRec && prevRec.storyId === targetStoryId && (prevRec.answeredCount || 0) > 0);
-            // 每日作答篇數上限：要開始「新的」文章時才檢查（作答到一半的文章可繼續）
-            const dailyLimit = getDailyArticleLimit();
-            if (!hasStartedThisArticle && dailyLimit > 0) {
-                const doneToday = countStudentArticlesToday(checkKey, targetStoryId);
-                if (doneToday >= dailyLimit) {
-                    openAlertModal('🌙', '今天的閱讀任務完成囉！', `${formatStudentDisplay(seat, name)}，老師設定每天最多作答 ${dailyLimit} 篇文章，你今天已經作答 ${doneToday} 篇了，明天再來挑戰吧！`, () => {
-                        returnHome();
-                        dismissUnansweredChallengePrompt();
-                    });
-                    return;
-                }
-            }
+            // 每日作答篇數上限：v1.7.5 起改由「🔋 每日閱讀電量」判斷（完成篇數計算，見開始挑戰前的檢查）
 
             const priorRound = hasStartedThisArticle ? null : findPriorCompletedTestRound(checkKey, targetStoryId);
             if (priorRound) {
@@ -10944,18 +11086,18 @@
             showGlobalToast(checked ? '🔴 否定題標註：開' : '⚪ 否定題標註：關');
         }
 
-        // 派發設定「限制學生一天作答文章數量」：0 = 不限制，1～5 篇
+        // 派發設定「限制學生一天作答文章數量」：1～5 篇（v1.7.5 起預設 5 篇，不再提供「不限制」；即學生端電池格數）
         function getDailyArticleLimit() {
-            const n = parseInt(activeConfig.dailyArticleLimit, 10);
-            return (n >= 1 && n <= 5) ? n : 0;
+            const n = parseInt(activeConfig?.dailyArticleLimit, 10);
+            return (n >= 1 && n <= 5) ? n : 5;
         }
 
         async function changeDailyArticleLimit(value) {
             const n = parseInt(value, 10);
-            const limit = (n >= 1 && n <= 5) ? n : 0;
+            const limit = (n >= 1 && n <= 5) ? n : 5;
             activeConfig.dailyArticleLimit = limit;
             await persistConfig({ dailyArticleLimit: limit });
-            showGlobalToast(limit > 0 ? `📅 每日上限：${limit} 篇` : '📅 每日上限：不限制');
+            showGlobalToast(`🔋 每日閱讀電量：${limit} 篇（${limit} 格）`);
         }
 
         // 計算該生今天已作答（開始作答過）的文章篇數，不含 excludeStoryId
@@ -11242,6 +11384,7 @@
         function showResults() {
             clearIntervals();
             state.isQuizActive = false;
+            setTimeout(updateStudentBatteryState, 800); // v1.7.5：完成一篇扣一格電量，用完幾秒後休眠
             playSound('finish');
 
             const portalStuEl = document.getElementById('portal-student');
@@ -11560,6 +11703,8 @@
                 state.teacherUnlocked = true;
                 switchRole('teacher');
             }
+            // v1.7.5：今天已電量用完的裝置，重新整理後仍回到自己的座號並維持休眠
+            restoreBatterySleepOnLoad();
 
             // 點擊外部自動關閉文章下拉選單
             document.addEventListener('click', (e) => {
