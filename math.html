@@ -512,7 +512,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -8443,10 +8443,16 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         if (diagLines.length === 0) diagLines.push('加油！檢查紅色框框的地方，再試一次一定會更好！');
         // v17.9：除法直式答錯時，準備箭頭提示動畫（按「確定」後播放）
         // v2.3.2：減法直式答錯時也有箭頭教學；說明視窗改列出這次錯的地方，不再顯示看不懂的通用句子
-        const isSubHintQ = isArithmeticQuestion(activeQuestion) && activeQuestion.operation === 'sub';
-        pendingDivisionHintSteps = isSubHintQ
+        // v2.3.3：加法、乘法也有箭頭教學
+        const isSubHintQ = isArithmeticQuestion(activeQuestion);
+        const arithOp = isSubHintQ ? activeQuestion.operation : '';
+        pendingDivisionHintSteps = arithOp === 'sub'
           ? buildSubtractionHintSteps(activeQuestion, studentAnswers)
-          : buildDivisionHintSteps(activeQuestion, studentAnswers);
+          : arithOp === 'add'
+            ? buildAdditionHintSteps(activeQuestion, studentAnswers)
+            : arithOp === 'mul'
+              ? buildMultiplicationHintSteps(activeQuestion, studentAnswers)
+              : buildDivisionHintSteps(activeQuestion, studentAnswers);
         if (isSubHintQ && pendingDivisionHintSteps.length) {
           diagLines.length = 0;
           pendingDivisionHintSteps.forEach((s) => diagLines.push(`${s.title}。`));
@@ -9593,6 +9599,108 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (!onesWrong && !tensWrong && eqWrong.length) {
         steps.push({ cells: eqWrong, title: '橫式答案要跟直式一樣', body: `直式算出來是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
       } else if (onesWrong && !tensWrong && eqWrong.length) {
+        steps.push({ cells: eqWrong, title: '橫式答案也要改', body: `直式的答案是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
+      }
+      return steps.slice(0, 3);
+    }
+
+    // v2.3.3：加法直式答錯的箭頭教學（個位滿十進位、十位忘了加進位的 1）
+    function buildAdditionHintSteps(q, ans) {
+      if (!q || isAiModeRecord(q) || q.operation !== 'add') return [];
+      const a = Number(q.dividend) || 0;
+      const b = Number(q.divisor) || 0;
+      if (a >= 100 || b >= 100) return [];
+      const r = a + b;
+      const correct = getCorrectAnswerMap(q);
+      const isWrong = (k) => !isCellAnswerCorrect(q, k, ans[k] || '', correct);
+      const has = (k) => !!document.getElementById(`cell-${k}`);
+      const a1 = a % 10, a10 = Math.floor(a / 10), b1 = b % 10, b10 = Math.floor(b / 10);
+      const s1 = a1 + b1;
+      const carry = s1 >= 10 ? 1 : 0;
+      const t = a10 + b10 + carry;
+      const steps = [];
+      const checkTip = `✔ 算完可以驗算：${hintNum(r)} − ${hintNum(b)} = ${hintNum(a)}，減回去等於第一個數就對了！`;
+
+      const copyKeys = ['ar_a10', 'ar_a1', 'ar_b10', 'ar_b1'].filter((k) => has(k) && isWrong(k));
+      if (copyKeys.length) {
+        steps.push({ cells: copyKeys, title: '先檢查題目有沒有抄對', body: `題目是 ${hintNum(a)} + ${hintNum(b)}：${hintNum(a)} 寫在上面，${hintNum(b)} 寫在下面，個位對齊個位、十位對齊十位。` });
+      }
+      const eqWrong = getArithActiveEqKeys(q).filter(isWrong);
+      const onesWrong = isWrong('ar_c1');
+      const highKeys = ['ar_c100', 'ar_c10'].filter((k) => has(k) && isWrong(k));
+      const stuTens = ans.ar_c10 || '';
+
+      if (onesWrong) {
+        steps.push(carry
+          ? { cells: ['ar_c1'], title: '個位滿十要進位', body: `個位是 ${hintNum(a1)} + ${hintNum(b1)} = ${hintNum(s1)}，滿 10 了！<br>個位只寫 ${hintNum(s1 - 10)}，另外的 1 個十要進到十位（記得在十位旁邊寫一個小小的 1）。` }
+          : { cells: ['ar_c1'], title: '個位算錯了', body: `個位是 ${hintNum(a1)} + ${hintNum(b1)} = ${hintNum(s1)}，個位寫 ${hintNum(s1)}。` });
+      }
+      if (highKeys.length) {
+        const forgot = carry && stuTens !== '' && Number(stuTens) === (a10 + b10) % 10;
+        const place = t >= 10 ? `十位寫 ${hintNum(t - 10)}，滿十的 1 要再進到百位，百位寫 ${hintNum(1)}。` : `十位寫 ${hintNum(t)}。`;
+        steps.push({
+          cells: highKeys.concat(eqWrong),
+          title: carry ? '十位要加上進位的 1' : '十位算錯了',
+          body: carry
+            ? `個位滿十進了 1 到十位。${forgot ? `你寫 ${hintNum(stuTens)}，是忘了加上進位的 1。` : ''}<br>十位是 ${hintNum(a10)} + ${hintNum(b10)} + ${hintNum(1)} = ${hintNum(t)}，${place}答案是 ${hintNum(r)}。`
+            : `十位是 ${hintNum(a10)} + ${hintNum(b10)} = ${hintNum(t)}，${place}答案是 ${hintNum(r)}。`,
+          tip: checkTip
+        });
+      }
+      if (!onesWrong && !highKeys.length && eqWrong.length) {
+        steps.push({ cells: eqWrong, title: '橫式答案要跟直式一樣', body: `直式算出來是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
+      } else if (onesWrong && !highKeys.length && eqWrong.length) {
+        steps.push({ cells: eqWrong, title: '橫式答案也要改', body: `直式的答案是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
+      }
+      return steps.slice(0, 3);
+    }
+
+    // v2.3.3：乘法直式（二位數 × 一位數）答錯的箭頭教學（個位乘完進位、十位乘完要加進位）
+    function buildMultiplicationHintSteps(q, ans) {
+      if (!q || isAiModeRecord(q) || q.operation !== 'mul') return [];
+      const a = Number(q.dividend) || 0;
+      const b = Number(q.divisor) || 0;
+      if (a >= 100 || b >= 10) return [];
+      const r = a * b;
+      const correct = getCorrectAnswerMap(q);
+      const isWrong = (k) => !isCellAnswerCorrect(q, k, ans[k] || '', correct);
+      const has = (k) => !!document.getElementById(`cell-${k}`);
+      const a1 = a % 10, a10 = Math.floor(a / 10);
+      const p1 = a1 * b;
+      const carry = Math.floor(p1 / 10);
+      const p10 = a10 * b + carry;
+      const steps = [];
+      const tableTip = `✔ 想一想 ${hintNum(b)} 的九九乘法，乘完記得把進位的數加上去！`;
+
+      const copyKeys = ['ar_a10', 'ar_a1', 'ar_b10', 'ar_b1'].filter((k) => has(k) && isWrong(k));
+      if (copyKeys.length) {
+        steps.push({ cells: copyKeys, title: '先檢查題目有沒有抄對', body: `題目是 ${hintNum(a)} × ${hintNum(b)}：${hintNum(a)} 寫在上面，${hintNum(b)} 寫在下面，和個位對齊。` });
+      }
+      const eqWrong = getArithActiveEqKeys(q).filter(isWrong);
+      const onesWrong = isWrong('ar_c1');
+      const highKeys = ['ar_c100', 'ar_c10'].filter((k) => has(k) && isWrong(k));
+      const stuTens = ans.ar_c10 || '';
+
+      if (onesWrong) {
+        steps.push(carry
+          ? { cells: ['ar_c1'], title: '個位乘完要進位', body: `先算個位：${hintNum(a1)} × ${hintNum(b)} = ${hintNum(p1)}。<br>個位只寫 ${hintNum(p1 % 10)}，${hintNum(carry)} 個十要進到十位（在十位旁邊寫小小的 ${hintNum(carry)}）。`, tip: tableTip }
+          : { cells: ['ar_c1'], title: '個位乘錯了', body: `先算個位：${hintNum(a1)} × ${hintNum(b)} = ${hintNum(p1)}，個位寫 ${hintNum(p1)}。`, tip: tableTip });
+      }
+      if (highKeys.length) {
+        const forgot = carry && stuTens !== '' && Number(stuTens) === (a10 * b) % 10;
+        const place = p10 >= 10 ? `十位寫 ${hintNum(p10 % 10)}，百位寫 ${hintNum(Math.floor(p10 / 10))}。` : `十位寫 ${hintNum(p10)}。`;
+        steps.push({
+          cells: highKeys.concat(eqWrong),
+          title: carry ? '十位乘完要加上進位' : '十位乘錯了',
+          body: carry
+            ? `再算十位：${hintNum(a10)} × ${hintNum(b)} = ${hintNum(a10 * b)}，還要加上個位進上來的 ${hintNum(carry)}：${hintNum(a10 * b)} + ${hintNum(carry)} = ${hintNum(p10)}。${forgot ? `你寫 ${hintNum(stuTens)}，是忘了加上進位的 ${hintNum(carry)}。` : ''}<br>${place}答案是 ${hintNum(r)}。`
+            : `再算十位：${hintNum(a10)} × ${hintNum(b)} = ${hintNum(p10)}。${place}答案是 ${hintNum(r)}。`,
+          tip: tableTip
+        });
+      }
+      if (!onesWrong && !highKeys.length && eqWrong.length) {
+        steps.push({ cells: eqWrong, title: '橫式答案要跟直式一樣', body: `直式算出來是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
+      } else if (onesWrong && !highKeys.length && eqWrong.length) {
         steps.push({ cells: eqWrong, title: '橫式答案也要改', body: `直式的答案是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
       }
       return steps.slice(0, 3);
