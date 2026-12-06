@@ -224,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -6761,11 +6761,28 @@
             return plan[Math.min(idx, plan.length - 1)];
         }
 
+        // v1.6.6：解析「層次」欄（一／二／三／四、1～4、層次一、直接提取…）；無法辨識回傳 null
+        function parsePirlsLevelCell(raw) {
+            const s = String(raw ?? '').replace(/\s/g, '');
+            if (!s) return null;
+            const map = { '一': 1, '二': 2, '三': 3, '四': 4, '1': 1, '2': 2, '3': 3, '4': 4, '１': 1, '２': 2, '３': 3, '４': 4 };
+            const m = s.match(/[一二三四1-4１-４]/);
+            if (m && map[m[0]]) return map[m[0]];
+            if (s.includes('直接提取')) return 1;
+            if (s.includes('直接推論')) return 2;
+            if (s.includes('詮釋整合')) return 3;
+            if (s.includes('比較評估')) return 4;
+            return null;
+        }
+
         // 題目工作表：第 1 列為標題列，第 2 列起每列一題
         function parseQuestionSheet(sheet, tierKey, sheetName) {
             const rows = readSheetRows(sheet);
             const questions = [];
             const errors = [];
+            // v1.6.6：依標題列找「層次」欄（新版匯入檔在 I 欄）；沒有此欄則不列入 PIRLS 統計
+            const headerRow = rows[0] || [];
+            const levelColIdx = headerRow.findIndex(h => String(h ?? '').replace(/\s/g, '').includes('層次'));
             for (let r = 1; r < rows.length; r++) {
                 const row = rows[r] || [];
                 const cells = [0, 1, 2, 3, 4, 5, 6].map(i => cleanCellText(row[i]));
@@ -6786,9 +6803,12 @@
                 if (isNaN(correctIdx)) { errors.push(`${rowLabel}：F 欄答案需為 1~4 或 A~D`); continue; }
                 if (correctIdx >= opts.length) { errors.push(`${rowLabel}：F 欄答案對應的選項是空白`); continue; }
 
-                const level = getImportLevelForTier(tierKey, questions.length);
+                // 層次欄有填 → 以匯入檔為準並列入 PIRLS 統計；空白／無此欄 → 金幣等沿用預設配置，但不列入統計
+                const sheetLevel = levelColIdx >= 0 ? parsePirlsLevelCell(cleanCellText(row[levelColIdx])) : null;
+                const level = sheetLevel || getImportLevelForTier(tierKey, questions.length);
                 questions.push({
                     level,
+                    pirlsLevel: sheetLevel,
                     levelName: IMPORT_LEVEL_NAMES[level],
                     isNegation: getQuestionTypeFlags(qType).negation || detectNegationQuestion(qText),
                     qType,
@@ -7716,21 +7736,12 @@
             const allArticlesAvgTime = totalTimeQuestions > 0 ? Math.round(totalTimeSec / totalTimeQuestions) : 0;
 
             // 彙總該生所有作答文章的 PIRLS 四層次表現
+            // v1.6.6：只採計匯入檔「層次」欄有填的題目（依目前題庫即時計算，重新匯入補上層次後自動列入）
             const aggLevelStats = {};
-            if (historyList.length > 0) {
-                historyList.forEach(h => {
-                    const qs = getQuestionsForTier(h.storyId, h.tierId);
-                    (h.answers || []).forEach((ans, idx) => {
-                        const lv = qs[idx]?.level || 1;
-                        if (!aggLevelStats[lv]) aggLevelStats[lv] = { correct: 0, total: 0 };
-                        aggLevelStats[lv].total++;
-                        if (ans.isCorrect) aggLevelStats[lv].correct++;
-                    });
-                });
-            }
-            const levelStatsJson = Object.keys(aggLevelStats).length > 0
-                ? JSON.stringify(aggLevelStats)
-                : (s.levelStatsJson || '{}');
+            historyList.forEach(h => {
+                addPirlsLevelStats(aggLevelStats, h.storyId, h.tierId, h.answers);
+            });
+            const levelStatsJson = JSON.stringify(aggLevelStats);
 
             return {
                 ...s,
@@ -7749,6 +7760,22 @@
                 answers: latestAnswers,
                 levelStatsJson
             };
+        }
+
+        // v1.6.6：把一篇文章的作答依題庫「層次」欄（pirlsLevel）累加到 statsMap；層次空白的題目不列入
+        function addPirlsLevelStats(statsMap, storyId, tierId, answers) {
+            if (!storyId || !Array.isArray(answers) || answers.length === 0) return statsMap;
+            const qs = getQuestionsForTier(storyId, tierId) || [];
+            answers.forEach((ans, idx) => {
+                if (!ans) return;
+                const q = (ans.qText && qs.find(x => x && x.q === ans.qText)) || qs[idx];
+                const lv = Number(q?.pirlsLevel);
+                if (!(lv >= 1 && lv <= 4)) return;
+                if (!statsMap[lv]) statsMap[lv] = { correct: 0, total: 0 };
+                statsMap[lv].total++;
+                if (ans.isCorrect) statsMap[lv].correct++;
+            });
+            return statsMap;
         }
 
         // 依據教師選取的文章，萃取該生在該篇文章的作答紀錄與統計
@@ -7785,20 +7812,10 @@
                 ? matchedSession.answers
                 : (isLatestStory && Array.isArray(s.currentAnswers) ? s.currentAnswers : []);
 
-            let levelStatsJson = '{}';
-            if (matchedSession && Array.isArray(matchedSession.answers) && matchedSession.answers.length > 0) {
-                const storyQuestions = getQuestionsForTier(targetStoryId, tierId);
-                const lvMap = {};
-                matchedSession.answers.forEach((ans, idx) => {
-                    const lv = storyQuestions[idx]?.level || 1;
-                    if (!lvMap[lv]) lvMap[lv] = { correct: 0, total: 0 };
-                    lvMap[lv].total++;
-                    if (ans.isCorrect) lvMap[lv].correct++;
-                });
-                levelStatsJson = JSON.stringify(lvMap);
-            } else if (isLatestStory && s.levelStatsJson) {
-                levelStatsJson = s.levelStatsJson;
-            }
+            // v1.6.6：PIRLS 層次只採計匯入檔「層次」欄有填的題目（依目前題庫即時計算）
+            const lvMap = {};
+            addPirlsLevelStats(lvMap, targetStoryId, tierId, answers);
+            const levelStatsJson = JSON.stringify(lvMap);
 
             return {
                 ...s,
@@ -8509,8 +8526,13 @@
             });
 
             const weakAlertEl = document.getElementById('pirlsWeakAlert');
+            const pirlsTotalAll = [1, 2, 3, 4].reduce((sum, lv) => sum + (pirlsAgg[lv].total || 0), 0);
             if (answeredStudents.length === 0) {
                 weakAlertEl.textContent = '等待學生作答數據...';
+                weakAlertEl.className = 'text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1.5 rounded-full';
+            } else if (pirlsTotalAll === 0) {
+                // v1.6.6：只統計匯入檔「層次」欄有填的題目
+                weakAlertEl.textContent = '尚無可統計的層次資料（匯入檔需有「層次」欄）';
                 weakAlertEl.className = 'text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1.5 rounded-full';
             } else if (weakLabels.length > 0) {
                 weakAlertEl.textContent = `⚠️ 全班共性弱項：${weakLabels.join('、')}`;
@@ -8536,7 +8558,7 @@
             const compareSeatAsc = (a, b) => String(a.seat).localeCompare(String(b.seat), undefined, { numeric: true });
 
             if (sortBy === 'single') refreshBoardSingleSeatSelect();
-            const filtered = sortBy === 'single' ? buildSingleStudentStoryRecords() : [...allStudents].sort((a, b) => {
+            const filtered = sortBy === 'single' ? buildSingleStudentStoryRecords() : [...allStudents].filter(st => sortBy !== 'marked' || isMarkedSeat(st.seat)).sort((a, b) => { // v1.6.6：「標記」排序時暫時隱藏未標記學生
                 if (sortBy === 'seat') {
                     return compareSeatAsc(a, b);
                 }
@@ -8598,6 +8620,14 @@
             if (filtered.length === 0) {
                 cardGrid.classList.add('hidden');
                 emptyState.classList.remove('hidden');
+                // v1.6.6：「標記」排序但沒有被標記（且有作答）的學生時，提示改用其他排序
+                const emptyTitle = emptyState.querySelector('p.font-bold');
+                const emptyDesc = emptyState.querySelector('p.text-xs');
+                if (!emptyState.dataset.defaultTitle && emptyTitle) emptyState.dataset.defaultTitle = emptyTitle.textContent;
+                if (!emptyState.dataset.defaultDesc && emptyDesc) emptyState.dataset.defaultDesc = emptyDesc.textContent;
+                const isMarkedEmpty = sortBy === 'marked' && allStudents.length > 0;
+                if (emptyTitle) emptyTitle.textContent = isMarkedEmpty ? '目前沒有被標記的學生' : emptyState.dataset.defaultTitle;
+                if (emptyDesc) emptyDesc.textContent = isMarkedEmpty ? '在學生詳細資料中點「🚩 標記」，或將排序改回其他方式即可顯示全部學生。' : emptyState.dataset.defaultDesc;
             } else {
                 cardGrid.classList.remove('hidden');
                 emptyState.classList.add('hidden');
