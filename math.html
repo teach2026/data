@@ -512,7 +512,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2583,10 +2583,29 @@
     }
 
     function getArithActiveEqKeys(q = activeQuestion) {
+      // v2.3.1：橫式（ ）的格數改看「答案」和「被減數（第一個數）」較多的位數，
+      // 例如 68－59＝9 也有 2 格，學生算成 19 時能照自己的想法填，批改後再看解析；前面多的格子空白或 0 都算對
       const ans = q ? Number(q.quotient) : 0;
-      if (ans >= 100) return ['ar_eq100', 'ar_eq10', 'ar_eq1'];
-      if (ans >= 10) return ['ar_eq10', 'ar_eq1'];
+      const first = q ? Number(q.dividend) || 0 : 0;
+      const n = Math.max(ans, first);
+      if (n >= 100) return ['ar_eq100', 'ar_eq10', 'ar_eq1'];
+      if (n >= 10) return ['ar_eq10', 'ar_eq1'];
       return ['ar_eq1'];
+    }
+    // v2.3.1：橫式答案格當成一個數字從右邊填入（打 1、9 → 19；只打 9 → 個位 9）
+    function isArithEqKey(key) {
+      return key === 'ar_eq100' || key === 'ar_eq10' || key === 'ar_eq1';
+    }
+    function pushArithEqDigit(digit) {
+      const keys = getArithActiveEqKeys(activeQuestion);
+      const cur = keys.map((k) => studentAnswers[k] || '').join('');
+      const next = cur + String(digit);
+      if (next.length > keys.length) return;
+      keys.forEach((k, i) => {
+        const pos = next.length - (keys.length - i);
+        studentAnswers[k] = pos >= 0 ? next[pos] : '';
+      });
+      activeCellKey = keys[keys.length - 1];
     }
 
     function getActiveCellKeysBase(q = activeQuestion) {
@@ -7136,6 +7155,11 @@
       if (!activeCellKey) {
         activeCellKey = flowOrder.find((k) => reqKeys.includes(k) && studentAnswers[k] === '') || getActiveFirstCellKey();
       }
+      if (isArithmeticQuestion(activeQuestion) && isArithEqKey(activeCellKey)) { // v2.3.1
+        pushArithEqDigit(digit);
+        renderStudentCells();
+        return;
+      }
       studentAnswers[activeCellKey] = String(digit);
       advanceToNextCell(activeCellKey);
       renderStudentCells();
@@ -7159,6 +7183,13 @@
       }
       if (activeCellKey && WORD_MULTI_KEYS.includes(activeCellKey)) {
         studentAnswers[activeCellKey] = ''; // v2.1.7：「空白」把這一格的數字全部清除（不論幾位數）
+        renderStudentCells();
+        return;
+      }
+      if (activeCellKey && isArithmeticQuestion(activeQuestion) && isArithEqKey(activeCellKey)) {
+        // v2.3.1：橫式答案當一個數字：「空白」整個清除
+        ['ar_eq100', 'ar_eq10', 'ar_eq1'].forEach((k) => { studentAnswers[k] = ''; });
+        activeCellKey = getArithActiveEqKeys(activeQuestion).slice(-1)[0];
         renderStudentCells();
         return;
       }
