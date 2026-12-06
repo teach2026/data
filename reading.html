@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -296,6 +296,8 @@
     <div id="streakCelebrationOverlay" onclick="closeStreakCelebration()" class="hidden fixed inset-0 z-[100] bg-slate-900/35 backdrop-blur-[2px] flex items-center justify-center p-4 cursor-pointer">
         <div id="streakCelebrationCard" class="animate-streak-pop relative max-w-md w-full rounded-3xl p-6 sm:p-8 text-center text-white shadow-2xl border-4 border-amber-200/90 bg-gradient-to-br from-orange-500 via-amber-500 to-rose-500 overflow-hidden">
             <div class="relative z-10 flex flex-col items-center">
+                <!-- v1.8.0：教師端同步顯示時標示是幾號 -->
+                <span id="streakCelSeat" class="hidden mb-2 px-6 py-1 rounded-full bg-white text-orange-600 text-xl sm:text-2xl font-black shadow-md tracking-wide">01號</span>
                 <span id="streakCelBadge" class="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-white/25 backdrop-blur text-xs sm:text-sm font-black tracking-wider mb-2">
                     🔥 連擊火力全開！
                 </span>
@@ -1871,6 +1873,7 @@
         let useFirestore = false;
         var cloudConfigDocRef = null; // v1.7.6：學生端強制向雲端重讀用
         var cloudStoriesColRef = null;
+        var streakListenerUnsub = null; // v1.8.0：教師端連擊廣播監聽
         let hasLoadedLatestStory = false;
         let lastSyncedStoryId = null;
         let lastKnownDispatchedAt = 0;
@@ -3493,6 +3496,8 @@
                         }
                     } else if (msg.type === 'MEDAL_CELEBRATION' && msg.payload) {
                         maybeTriggerTeacherMedalBroadcast(msg.payload);
+                    } else if (msg.type === 'STREAK_CELEBRATION' && msg.payload) {
+                        enqueueTeacherStreakBroadcast(msg.payload);
                     } else if (msg.type === 'SHARE_URL_UPDATED') {
                         const incomingUrl = String(msg.shareUrl || '');
                         const incomingTs = Number(msg.shareUrlUpdatedAt || 0);
@@ -3751,6 +3756,7 @@
                         applyActiveConfigToUI();
                     }
                 }, (err) => console.warn('Stories listener error:', err));
+                ensureTeacherStreakListener(); // v1.8.0
 
                 try {
                     const initialSnap = await getDoc(configDocRef);
@@ -4727,7 +4733,7 @@
 
         // --- 1. 連擊額外金幣動態鼓勵畫面控制 ---
         let streakCelTimer = null;
-        function triggerStreakCelebration(streak, bonusCoins) {
+        function triggerStreakCelebration(streak, bonusCoins, opts = {}) {
             const overlay = document.getElementById('streakCelebrationOverlay');
             const card = document.getElementById('streakCelebrationCard');
             const badgeEl = document.getElementById('streakCelBadge');
@@ -4764,18 +4770,111 @@
 
             overlay.classList.remove('hidden');
             playSound('streak_bonus', streak);
-            launchCelebrationFireworks(0, 1900);
+            // v1.8.0：教師端同步顯示時加上座號，並依連擊題數決定顯示秒數
+            const seatEl = document.getElementById('streakCelSeat');
+            if (seatEl) {
+                seatEl.textContent = opts.seatLabel || '';
+                seatEl.classList.toggle('hidden', !opts.seatLabel);
+            }
+            const showMs = Number(opts.durationMs) > 0 ? Number(opts.durationMs) : 2200;
+            launchCelebrationFireworks(0, Math.max(1200, showMs - 300));
 
             if (streakCelTimer) clearTimeout(streakCelTimer);
             streakCelTimer = setTimeout(() => {
                 closeStreakCelebration();
-            }, 2200);
+            }, showMs);
         }
 
         function closeStreakCelebration() {
             const overlay = document.getElementById('streakCelebrationOverlay');
             if (overlay) overlay.classList.add('hidden');
             if (streakCelTimer) clearTimeout(streakCelTimer);
+            // v1.8.0：教師端若還有其他同學的連擊在排隊，接著播放下一位
+            if (teacherStreakPlaying) {
+                teacherStreakPlaying = false;
+                setTimeout(playNextTeacherStreak, 250);
+            }
+        }
+
+        // --- 1b. v1.8.0：學生連擊獎勵畫面同步到教師端（標示幾號；2～3 題 2 秒、4～5 題 3 秒、6 題 4 秒） ---
+        var STREAK_EVENT_FRESH_MS = 20000; // 只播放 20 秒內的新事件，避免重新整理時重播舊的
+        var teacherStreakQueue = [];
+        var playedStreakEventIds = new Set();
+        var teacherStreakPlaying = false;
+
+        function getTeacherStreakDurationMs(streak) {
+            if (streak >= 6) return 4000;
+            if (streak >= 4) return 3000;
+            return 2000;
+        }
+
+        function getStreakEventsColRef() {
+            return collection(db, 'artifacts', appId, 'public', 'data', 'reading_streak_events');
+        }
+
+        async function broadcastStreakToTeacher(streak, bonusCoins) {
+            const seat = normalizeSeatNumber(state.studentSeat || '');
+            if (!seat || streak < 2) return;
+            const payload = {
+                eventId: `streak_${seat}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                seat,
+                streak,
+                bonusCoins,
+                timestamp: Date.now()
+            };
+            playedStreakEventIds.add(payload.eventId); // 同一裝置不重播自己的
+            if (syncChannel) {
+                try { syncChannel.postMessage({ type: 'STREAK_CELEBRATION', payload }); } catch (e) {}
+            }
+            if (useFirestore && db) {
+                try {
+                    // 每個座號一份文件，只保留最新一次連擊（不累積資料）
+                    await setDoc(doc(getStreakEventsColRef(), seat), payload);
+                } catch (e) { console.warn('Streak broadcast failed:', e); }
+            }
+        }
+
+        function enqueueTeacherStreakBroadcast(payload) {
+            if (!payload || !payload.eventId || playedStreakEventIds.has(payload.eventId)) return;
+            playedStreakEventIds.add(payload.eventId);
+            if (state.role !== 'teacher') return;
+            if (!payload.timestamp || Math.abs(Date.now() - Number(payload.timestamp)) > STREAK_EVENT_FRESH_MS) return;
+            teacherStreakQueue.push(payload);
+            if (!teacherStreakPlaying) playNextTeacherStreak();
+        }
+
+        function playNextTeacherStreak() {
+            if (teacherStreakPlaying) return;
+            while (teacherStreakQueue.length > 0) {
+                const p = teacherStreakQueue.shift();
+                if (state.role !== 'teacher') { teacherStreakQueue.length = 0; return; }
+                if (Math.abs(Date.now() - Number(p.timestamp || 0)) > STREAK_EVENT_FRESH_MS) continue; // 排太久就略過
+                const streak = Number(p.streak) || 2;
+                const bonus = Number(p.bonusCoins) || getStreakBonusCoins(streak);
+                triggerStreakCelebration(streak, bonus, {
+                    seatLabel: `${p.seat}號`,
+                    durationMs: getTeacherStreakDurationMs(streak)
+                });
+                teacherStreakPlaying = true;
+                return;
+            }
+        }
+
+        function ensureTeacherStreakListener() {
+            const want = state.role === 'teacher' && useFirestore && !!db;
+            if (want && !streakListenerUnsub) {
+                try {
+                    streakListenerUnsub = onSnapshot(getStreakEventsColRef(), (snapshot) => {
+                        snapshot.docChanges().forEach(ch => {
+                            if (ch.type === 'added' || ch.type === 'modified') enqueueTeacherStreakBroadcast(ch.doc.data());
+                        });
+                    }, (err) => console.warn('Streak listener error:', err));
+                } catch (e) { console.warn('Streak listener setup failed:', e); }
+            } else if (!want && streakListenerUnsub) {
+                try { streakListenerUnsub(); } catch (e) {}
+                streakListenerUnsub = null;
+                teacherStreakQueue.length = 0;
+            }
         }
 
         // --- 2. 勳章兌換大螢幕動態慶祝畫面（依等級強化特效，並同步全班教師端大螢幕） ---
@@ -5394,6 +5493,7 @@
             setTimeout(renderCloudSyncBadge, 0); // 儲存規則1.0：同步小元件只在教師端顯示
             if (role === 'teacher' && !state.teacherUnlocked) return;
             state.role = role;
+            setTimeout(ensureTeacherStreakListener, 0); // v1.8.0：只有教師端監聽學生連擊
             if (role !== 'teacher') setTimeout(applyStudentSeatLockOnLoad, 0); // v1.7.2
             setTimeout(updateStudentBatteryState, 0); // v1.7.5：教師端隱藏電池與休眠畫面
             const headerInner = document.getElementById('headerInnerContainer');
@@ -11400,6 +11500,7 @@
                 if (bonus > 0) {
                     // 有連擊額外加送金幣時，螢幕跳出動態鼓勵畫面（含音效與金幣煙火）
                     triggerStreakCelebration(state.streak, bonus);
+                    broadcastStreakToTeacher(state.streak, bonus); // v1.8.0：同步到教師端
                 } else {
                     playSound('correct', state.streak);
                 }
