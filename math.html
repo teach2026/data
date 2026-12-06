@@ -500,7 +500,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -6988,13 +6988,13 @@
       if (!activeQuestion || !isStudentAnsweringStarted || isGraded) return;
       if (isGeneralAiQuestion(activeQuestion)) {
         if (aiFallbackModeActive) {
-          aiFallbackAnswerDigits = aiFallbackAnswerDigits.slice(0, -1);
+          aiFallbackAnswerDigits = ''; // v2.1.7：「空白」整格清除
           syncAiFallbackAnswerBoxUI();
         }
         return;
       }
       if (activeCellKey && WORD_MULTI_KEYS.includes(activeCellKey)) {
-        studentAnswers[activeCellKey] = (studentAnswers[activeCellKey] || '').slice(0, -1); // v19.5
+        studentAnswers[activeCellKey] = ''; // v2.1.7：「空白」把這一格的數字全部清除（不論幾位數）
         renderStudentCells();
         return;
       }
@@ -10326,7 +10326,15 @@ ${ruleText}
       const bankExhausted = !!(bankPick && bankPick.exhausted);
       if (bankExhausted) bankPick = null;
       // v20.8：有匯入題庫、但沒有符合這個年段＋單元＋難度的題目時，先問老師要不要改用 AI 出題
-      if (!bankPick && loadWordBank().length > 0) {
+      // v2.1.7：這台電腦還沒匯入題庫時，也先問老師要不要改用 AI 出題
+      if (!bankPick && loadWordBank().length === 0) {
+        const useAiNoBank = await askBankAiConfirm('這台電腦還沒有匯入應用題題庫（可到「設定」→「📥 匯入題庫檔」匯入）。');
+        if (myToken !== wordDispatchToken) return;
+        if (!useAiNoBank) {
+          showToast('已取消派題，可以先匯入題庫後再派');
+          return;
+        }
+      } else if (!bankPick) {
         const sameScope = loadWordBank().filter((it) => it.op === op && it.grade === teacherGradeTrack);
         const have = ['easy', 'medium', 'hard'].filter((d) => sameScope.some((it) => it.difficulty === d)).map((d) => DIFFICULTY_LABELS[d]);
         const scopeLabel = `${WORD_BANK_GRADE_LABEL[teacherGradeTrack] || teacherGradeTrack}・${OPERATION_LABELS[op] || op}・${DIFFICULTY_LABELS[difficulty] || difficulty}`;
@@ -10459,6 +10467,11 @@ ${ruleText}
     }
 
     window.nextClassQuestion = function() {
+      // v2.1.7：派題時以畫面上選單看到的難度、題型為準（避免被同步回來的舊題目改掉）
+      const diffSel = document.getElementById('teacher-difficulty-select');
+      if (diffSel && DIFFICULTY_LABELS[diffSel.value]) currentDifficulty = diffSel.value;
+      const opSel = document.getElementById('teacher-operation-select');
+      if (opSel && ALL_OPS.includes(opSel.value)) currentOperation = opSel.value;
       if (currentQuestionStyle === 'word') {
         return dispatchWordProblemQuestion();
       }
@@ -10557,9 +10570,12 @@ ${ruleText}
       }
 
       classQuestion = q;
-      if (q.difficulty) currentDifficulty = q.difficulty;
-      // v20.8：應用題、AI 類題的 operation 是「ai」，不可拿來當目前單元（否則下拉選單跳到 AI類題、題庫也抽不到）；應用題改用它的單元 wordOp
-      { const qOp = (q.isWordProblem && ALL_OPS.includes(q.wordOp)) ? q.wordOp : q.operation; if (ALL_OPS.includes(qOp)) currentOperation = qOp; }
+      // v2.1.7：教師端的難度、題型以老師自己在選單選的為準，不被同步回來的題目改掉
+      if (currentMode !== 'teacher') {
+        if (q.difficulty) currentDifficulty = q.difficulty;
+        // v20.8：應用題、AI 類題的 operation 是「ai」，不可拿來當目前單元（否則下拉選單跳到 AI類題、題庫也抽不到）；應用題改用它的單元 wordOp
+        { const qOp = (q.isWordProblem && ALL_OPS.includes(q.wordOp)) ? q.wordOp : q.operation; if (ALL_OPS.includes(qOp)) currentOperation = qOp; }
+      }
 
       if (currentMode === 'teacher') {
         renderTeacherDashboard();
