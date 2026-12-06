@@ -491,6 +491,8 @@
     #student-workspace-grid { transition: filter .35s ease, opacity .35s ease; }
     #student-workspace-grid.graded-blur { filter: blur(4px); opacity: .55; pointer-events: none; user-select: none; }
     /* v2.2.5：除法錯誤提示動畫播放時要看清楚格子，暫時取消模糊 */
+    /* v2.2.6：【三上四則】「這題太難，請換題」變灰不能用 */
+    #btn-too-hard-switch.too-hard-locked { background: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; box-shadow: none !important; pointer-events: none; cursor: not-allowed; filter: grayscale(1); }
     body.div-hint-active #student-workspace-grid.graded-blur { filter: none; opacity: 1; pointer-events: auto; user-select: auto; }
     /* v2.2.1：四則時數字鍵盤變灰（確認完成作答、同步不受影響） */
     #student-keypad-card.opchoice-lock .keypad-btn:not(#btn-submit) { background: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; box-shadow: none !important; pointer-events: none; cursor: not-allowed; }
@@ -507,7 +509,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2417,6 +2419,10 @@
     const MEASURE_OPS = ['len', 'area', 'cap'];
     const ALL_OPS = ['add', 'sub', 'mul', 'div', ...MEASURE_OPS];
     // v2.1.8：「四則」（三上）：只出應用題，學生判斷這題要用加、減、乘、除哪一種（選擇題、不計算）
+    // v2.2.6：★ 注意：目前程式中所有「四則」的規則、介面與看板／診斷安排，都是【三上四則】專用：
+    //   只出應用題、計算題選項變灰、學生四選一（加減乘除）不計算、按「開始作答」後數字鍵盤變灰、
+    //   作答區無「作答區／選擇作答」標頭、「這題太難，請換題」變灰、四則診斷＝誤選加／減／乘／除。
+    //   以後若其他年段啟用「四則」（例如要真正計算的四則運算），請另訂規則，不要直接沿用。
     const MIX_OP = 'mix';
     const MIX_CHOICES = ['add', 'sub', 'mul', 'div'];
     const BANK_OPS = [...ALL_OPS, MIX_OP]; // 教師端單元選單與題庫可用的單元
@@ -3476,7 +3482,11 @@
     let isStudentAnsweringStarted = false;
     let isGraded = false;
     // v2.2.0：滿分後舊題目與作答區（含鍵盤）變模糊、不能點；換題或重新作答時恢復
-    // v2.2.1：「四則」選擇題用不到數字鍵盤：按「開始作答」後鍵盤變灰不能點，只留「同步」和「確認完成作答」
+    // v2.2.6：是不是【三上四則】選擇題（四則目前只有三上；題目沒記年段時當作三上）
+    function isGrade3aOpChoice(q = activeQuestion) {
+      return !!(q && q.isOpChoice && (q.wordGrade || '3a') === '3a');
+    }
+    // v2.2.1：【三上四則】選擇題用不到數字鍵盤：按「開始作答」後鍵盤變灰不能點，只留「同步」和「確認完成作答」
     function syncOpChoiceKeypadLock() {
       const card = document.getElementById('student-keypad-card');
       const lock = !!(activeQuestion && activeQuestion.isOpChoice && isStudentAnsweringStarted); // v2.2.4：按「開始作答」後才鎖（之前還要用鍵盤輸入座號）
@@ -7246,6 +7256,7 @@
     };
 
     window.manualSwitchToEasierQuestion = function() {
+      if (isGrade3aOpChoice(activeQuestion)) return; // v2.2.6：【三上四則】不能換題
       const seat = getStudentSeat();
       const prevQ = activeQuestion;
       if (seat && prevQ) {
@@ -8395,7 +8406,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         }
         updateInlineResultBar(score, '💪', useAiFeedback ? customResultMsg : '加油！檢查紅色框框的地方，再試一次一定會更好！', 'rose');
         if (btnExtra) btnExtra.classList.add('hidden');
-        if (btnTooHard) btnTooHard.classList.remove('hidden');
+        if (btnTooHard) {
+          btnTooHard.classList.remove('hidden');
+          // v2.2.6：【三上四則專用】免計算、很簡單，「這題太難，請換題」變灰不能用
+          const tooHardOff = isGrade3aOpChoice(activeQuestion);
+          btnTooHard.disabled = tooHardOff;
+          btnTooHard.classList.toggle('too-hard-locked', tooHardOff);
+        }
         if (btnReset) btnReset.classList.remove('hidden');
         setGradedBlur(true); // v2.2.5：答錯等待「重新作答」時，下方作答區與鍵盤也模糊（按重新作答或換題後恢復）
 
@@ -8435,7 +8452,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           return;
         }
 
-        if (currentQuestionWrongCount >= 3) {
+        if (currentQuestionWrongCount >= 3 && !isGrade3aOpChoice(activeQuestion)) { // v2.2.6：【三上四則】不自動換簡單題
           const elapsedSec = (Date.now() - currentQuestionLoadedAt) / 1000;
           const isSlow = elapsedSec >= 45;
           const prevQ = activeQuestion;
