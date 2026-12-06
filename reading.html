@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -382,6 +382,8 @@
     </div>
 
     <!-- 儲存規則1.0：雲端背景同步狀態（右下角浮動半透明小元件） -->
+    <!-- v1.7.6：學生端連不上雲端時的提醒（點一下重試） -->
+    <div id="cloudStaleWarning" onclick="retryCloudStaleRefresh()" class="hidden fixed bottom-20 right-5 z-[78] bg-amber-500/90 backdrop-blur-sm text-white px-5 py-3 rounded-2xl shadow-lg text-sm font-bold items-center gap-2 cursor-pointer select-none">⚠️ 未連上雲端，資料可能不是最新</div>
     <div id="cloudSyncBadge" onclick="retryFailedCloudWrites()" class="hidden fixed bottom-5 right-5 z-[79] bg-rose-600/85 backdrop-blur-sm text-white px-5 py-3 rounded-2xl shadow-lg text-sm font-bold flex items-center gap-2 transition-all duration-500 pointer-events-none select-none">
         <span id="cloudSyncBadgeText">☁️ 同步中…</span>
     </div>
@@ -1681,7 +1683,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
         // 1. 班級名單與題庫容器（預設 15 人分三列顯示；匯入更多名單時自動擴增 16~30 位置）
@@ -1866,6 +1868,8 @@
         let auth = null;
         let currentUser = null;
         let useFirestore = false;
+        var cloudConfigDocRef = null; // v1.7.6：學生端強制向雲端重讀用
+        var cloudStoriesColRef = null;
         let hasLoadedLatestStory = false;
         let lastSyncedStoryId = null;
         let lastKnownDispatchedAt = 0;
@@ -3623,6 +3627,9 @@
                 const tierLogsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'reading_tier_settings');
                 const tierLegacyColRef = collection(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_tier_settings');
                 const storiesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'reading_stories');
+                // v1.7.6：記下位置，供學生端強制向雲端重新讀取
+                cloudConfigDocRef = configDocRef;
+                cloudStoriesColRef = storiesColRef;
 
                 const applyLatestShareLogsSnapshot = (snapshot) => {
                     if (!snapshot || snapshot.empty) return;
@@ -4147,6 +4154,7 @@
             tasks.forEach(t => trackCloudWrite(t.taskFn, t.key));
         }
         window.retryFailedCloudWrites = retryFailedCloudWrites;
+        window.retryCloudStaleRefresh = retryCloudStaleRefresh;
 
         // 設定檔不夾帶文章全文（每篇文章各自存在 reading_stories），避免超過雲端 1 MB 上限
         function buildSlimConfig(cfg) {
@@ -9950,7 +9958,7 @@
                 if (lockStatus === 'none') bindSeatToThisDevice(seat, name);
             }
             try {
-                await refreshLatestConfigBeforeStart();
+                await refreshLatestConfigBeforeStart(true);
                 await refreshStudentRecordBeforeStart(checkKey);
             } finally {
                 // 至少顯示約 0.6 秒，讓學生看得到提醒
@@ -9963,7 +9971,9 @@
             renderStudentArticleBoard();
         }
 
-        async function refreshLatestConfigBeforeStart() {
+        async function refreshLatestConfigBeforeStart(forceServer = false) {
+            // v1.7.6：學生端先直接向雲端讀最新派發設定與文章清單（不用裝置暫存），連不上則右下角提醒
+            if (state.role !== 'teacher') await forceServerRefreshForStudent(forceServer);
             const preservedShareUrl = getSavedShareUrlFromStorage();
             const preservedShareTs = Number(activeConfig.shareUrlUpdatedAt || 0);
             const preservedPauseAutoLock = !!activeConfig.pauseAutoLock;
@@ -10096,6 +10106,66 @@
             applyActiveConfigToUI();
         }
 
+        // ---- v1.7.6：學生端強制向雲端重新讀取（不用裝置上暫存的舊資料） ----
+        // iPad 等裝置的即時連線可能在背景被系統停掉，畫面卻繼續顯示暫存的舊派發資料；
+        // 選座號、開始挑戰、回到網頁時，直接向雲端讀最新的派發設定與文章清單；讀不到就在右下角提醒
+        let lastServerRefreshAt = 0;
+        let serverRefreshInFlight = null;
+        const SERVER_REFRESH_MIN_GAP_MS = 15 * 1000;
+        const SERVER_REFRESH_TIMEOUT_MS = 8000;
+
+        function withTimeout(promise, ms) {
+            return Promise.race([
+                promise,
+                new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))
+            ]);
+        }
+
+        function setCloudStaleWarning(show) {
+            const el = document.getElementById('cloudStaleWarning');
+            if (!el) return;
+            el.classList.toggle('hidden', !show);
+            el.classList.toggle('flex', !!show);
+        }
+
+        async function forceServerRefreshForStudent(force = false) {
+            if (state.role === 'teacher' || !useFirestore || !db || !cloudConfigDocRef || !cloudStoriesColRef) { setCloudStaleWarning(false); return true; }
+            if (serverRefreshInFlight) return serverRefreshInFlight;
+            if (!force && Date.now() - lastServerRefreshAt < SERVER_REFRESH_MIN_GAP_MS) return true;
+            serverRefreshInFlight = (async () => {
+                try {
+                    const [cfgSnap, storiesSnap] = await withTimeout(Promise.all([
+                        getDocFromServer(cloudConfigDocRef),
+                        getDocsFromServer(cloudStoriesColRef)
+                    ]), SERVER_REFRESH_TIMEOUT_MS);
+                    const remoteStories = {};
+                    storiesSnap.forEach(d => { remoteStories[d.id] = d.data(); });
+                    if (Object.keys(remoteStories).length > 0) syncCustomStoriesFromConfig(remoteStories);
+                    if (cfgSnap.exists()) await handleIncomingRemoteConfig(cfgSnap.data());
+                    lastServerRefreshAt = Date.now();
+                    setCloudStaleWarning(false);
+                    return true;
+                } catch (e) {
+                    console.warn('Force server refresh failed:', e);
+                    setCloudStaleWarning(true);
+                    return false;
+                } finally {
+                    serverRefreshInFlight = null;
+                }
+            })();
+            return serverRefreshInFlight;
+        }
+
+        async function retryCloudStaleRefresh() {
+            const ok = await forceServerRefreshForStudent(true);
+            if (ok) {
+                applyActiveConfigToUI();
+                showGlobalToast('☁️ 已連上雲端，資料已更新');
+            } else {
+                showGlobalToast('⚠️ 仍無法連上雲端，請確認網路後重新整理網頁');
+            }
+        }
+
         async function refreshStudentRecordBeforeStart(studentKey) {
             try {
                 const savedStudents = localStorage.getItem(LOCAL_STUDENTS_STORAGE_KEY);
@@ -10126,7 +10196,7 @@
                 document.getElementById('quickRosterSelect').focus();
                 return;
             }
-            await refreshLatestConfigBeforeStart();
+            await refreshLatestConfigBeforeStart(true);
             const targetStoryId = getEffectiveStudentStoryId();
             if (!targetStoryId || !STORIES[targetStoryId]) {
                 openAlertModal('⏳', '請等待老師派發文章哦！', '老師目前正在準備閱讀任務，請稍候老師派發文章後再開始挑戰！');
@@ -10142,7 +10212,7 @@
         async function challengeNextStory() {
             state.activeQuizStoryId = null;
             state.overrideStoryId = null;
-            await refreshLatestConfigBeforeStart();
+            await refreshLatestConfigBeforeStart(true);
             const studentKey = state.studentKey || (state.studentSeat ? `${state.studentSeat}_${state.studentName}` : '');
             if (studentKey) {
                 await refreshStudentRecordBeforeStart(studentKey);
