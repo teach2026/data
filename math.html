@@ -490,6 +490,8 @@
     /* v2.2.0：滿分後舊題目與作答區模糊 */
     #student-workspace-grid { transition: filter .35s ease, opacity .35s ease; }
     #student-workspace-grid.graded-blur { filter: blur(4px); opacity: .55; pointer-events: none; user-select: none; }
+    /* v2.2.5：除法錯誤提示動畫播放時要看清楚格子，暫時取消模糊 */
+    body.div-hint-active #student-workspace-grid.graded-blur { filter: none; opacity: 1; pointer-events: auto; user-select: auto; }
     /* v2.2.1：四則時數字鍵盤變灰（確認完成作答、同步不受影響） */
     #student-keypad-card.opchoice-lock .keypad-btn:not(#btn-submit) { background: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; box-shadow: none !important; pointer-events: none; cursor: not-allowed; }
   </style>
@@ -505,7 +507,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -8395,6 +8397,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         if (btnExtra) btnExtra.classList.add('hidden');
         if (btnTooHard) btnTooHard.classList.remove('hidden');
         if (btnReset) btnReset.classList.remove('hidden');
+        setGradedBlur(true); // v2.2.5：答錯等待「重新作答」時，下方作答區與鍵盤也模糊（按重新作答或換題後恢復）
 
         if (isFirstAttemptForThisQ && prevStats.firstAttempts.length > 0) {
           const lastFirst = prevStats.firstAttempts[prevStats.firstAttempts.length - 1].score;
