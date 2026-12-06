@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.3</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1318,8 +1318,8 @@
                         <p class="text-xs text-emerald-700 mt-0.5">包含文章題庫、學生名單、卷別設定、分享網址等教師設定，以及全班所有作答明細。Excel 檔可直接開啟閱讀。</p>
                     </div>
                     <div class="grid grid-cols-2 gap-2">
-                        <button type="button" onclick="closeExportImportModal(); exportAllTeacherDataExcel();" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition active:scale-95">📊 Excel（.xlsx）</button>
-                        <button type="button" onclick="closeExportImportModal(); exportAllTeacherData();" class="px-3 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-black text-xs transition active:scale-95">🗂️ JSON</button>
+                        <button type="button" onclick="closeExportImportModal(); confirmExportWithStudentCount(exportAllTeacherDataExcel);" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition active:scale-95">📊 Excel（.xlsx）</button>
+                        <button type="button" onclick="closeExportImportModal(); confirmExportWithStudentCount(exportAllTeacherData);" class="px-3 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-black text-xs transition active:scale-95">🗂️ JSON</button>
                     </div>
                 </div>
 
@@ -7711,6 +7711,24 @@
         const EXCEL_BACKUP_CHUNK_SIZE = 30000; // Excel 單一儲存格上限 32767 字元
 
         // 匯出完整資料（Excel）：前面為可閱讀的工作表，最後的「系統備份資料」供匯入時完整還原
+        // v1.8.3：匯出前檢查目前有幾位學生的作答資料；一筆都沒有時先提醒，避免存到空的備份
+        function countExportableStudentRecords() {
+            return Object.keys(stripTestAccountRecords(classStudentsMap || {})).length;
+        }
+
+        function confirmExportWithStudentCount(doExport) {
+            if (typeof doExport !== 'function') return;
+            const count = countExportableStudentRecords();
+            if (count === 0) {
+                openModal('⚠️', '目前沒有學生作答資料', '這次匯出的備份檔不會包含任何學生的作答紀錄（只有文章、名單與設定）。\n可能原因：教師與學生用的不是同一個連結，或剛開網頁、學生資料還在同步中。\n確定仍要匯出嗎？', () => {
+                    doExport();
+                });
+                return;
+            }
+            doExport();
+            setTimeout(() => showGlobalToast(`📤 已匯出 ${count} 位學生的作答資料`), 400);
+        }
+
         function exportAllTeacherDataExcel() {
             if (typeof XLSX === 'undefined') {
                 showGlobalToast('⚠️ 元件載入中，請稍候再試');
@@ -8033,7 +8051,12 @@
                         cloudFailureAlertShown = true;
                         openAlertModal('⚠️', '匯入完成，但部分資料未存到雲端', '資料已完整還原到這台電腦，但有部分資料尚未存到雲端，學生端可能收不到。\n請確認網路後，按右下角「⚠️ 同步失敗，點此重試」。');
                     } else {
-                        showGlobalToast('📥 完整資料已匯入');
+                        // v1.8.3：顯示這次匯入了幾位學生的作答資料；檔案裡沒有作答資料時明確提醒
+                        if (importedEntries.length === 0) {
+                            openAlertModal('⚠️', '匯入完成，但檔案中沒有學生作答資料', '這個備份檔只還原了文章、名單與設定，裡面沒有任何學生的作答紀錄。\n可能是匯出當時教師端沒有讀到學生資料（例如教師與學生用的不是同一個連結）。');
+                        } else {
+                            showGlobalToast(`📥 完整資料已匯入（${importedEntries.length} 位學生的作答資料）`);
+                        }
                     }
                 } catch (err) {
                     console.error(err);
@@ -11881,6 +11904,7 @@
         window.copyShareUrl = copyShareUrl;
         window.openExportImportModal = openExportImportModal;
         window.closeExportImportModal = closeExportImportModal;
+        window.confirmExportWithStudentCount = confirmExportWithStudentCount;
         window.triggerImportRosterFile = triggerImportRosterFile;
         window.openRosterCountModal = openRosterCountModal;
         window.unlockSeatFromTeacher = unlockSeatFromTeacher;
