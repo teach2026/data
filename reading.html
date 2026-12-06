@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.8</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -6897,7 +6897,8 @@
             (Array.isArray(sentences) ? sentences : []).forEach(item => {
                 const parts = String(item || '')
                     .replace(/^[\s　]+/, '')
-                    .split(/(?<=[，。！？；：、…,.!?;])/)
+                    // v1.7.8：連續標點（如「！」」）視為同一處，不把右引號單獨斷成一行
+                    .split(/(?<=[，。！？；：、…,.!?;][」』）〉》”’"']*)(?![」』）〉》”’"'，。！？；：、…,.!?;])/)
                     .map(s => s.trim())
                     .filter(Boolean);
                 lines.push(...parts);
@@ -6915,7 +6916,13 @@
         function formatShortPoemLines(sentences) {
             const lines = (Array.isArray(sentences) ? sentences : [])
                 .map(s => String(s || '').replace(/^[\s　]+|[\s　]+$/g, ''))
-                .filter(Boolean);
+                .filter(Boolean)
+                // v1.7.8：只剩右引號／標點的一行（舊版斷行留下的「」」），併回上一行
+                .reduce((acc, line) => {
+                    if (acc.length > 0 && /^[」』）〉》”’"'，。！？；：、…,.!?;]+$/.test(line)) acc[acc.length - 1] += line;
+                    else acc.push(line);
+                    return acc;
+                }, []);
             return lines.length > 1 ? lines : formatPoemLines(lines);
         }
 
@@ -7426,7 +7433,8 @@
                     return failResult;
                 }
                 const isPoem = detectIsPoemStory(isLesson, genre);
-                const sentences = isPoem ? (isLesson ? formatPoemLines(paragraphs) : formatShortPoemLines(paragraphs)) : paragraphs;
+                // v1.7.8：課文詩歌也沿用 Excel A2 的換行（整首寫在同一行才依標點斷行）
+                const sentences = isPoem ? formatShortPoemLines(paragraphs) : paragraphs;
 
                 // 4. 各卷題目
                 const customTiers = {};
@@ -7557,7 +7565,7 @@
                     actionText,
                     label: formatStoryDisplayLabel(STORIES[storyId]),
                     tierNames: importedTierKeys.map(k => TIER_META[k]?.name || k).join('、'),
-                    modeHint: isPoem ? (isLesson ? '（課文詩歌：已逐句換行）' : '（詩歌：已一句一行）') : (isLesson ? '（課文模式）' : '')
+                    modeHint: isPoem ? (isLesson ? '（課文詩歌：依原檔換行）' : '（詩歌：已一句一行）') : (isLesson ? '（課文模式）' : '')
                 };
             } catch (err) {
                 console.error(err);
@@ -10728,7 +10736,7 @@
             // 短文詩歌（含舊版匯入時未判定為詩歌、但文體為「詩歌」的短文）：一句一行、開頭不空格
             const isShortPoem = !isLesson && (story.poemByLine === true || String(story.genre || '').includes('詩歌'));
             const isPoem = story.isPoem === true || isShortPoem;
-            const sentences = isPoem ? (isShortPoem ? formatShortPoemLines(rawSentences) : formatPoemLines(rawSentences)) : rawSentences;
+            const sentences = isPoem ? formatShortPoemLines(rawSentences) : rawSentences;
 
             if (isPoem) {
                 container.classList.remove('space-y-4');
