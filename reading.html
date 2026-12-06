@@ -224,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.4</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2915,7 +2915,8 @@
                 const hasAns = !!ansItem;
                 const ok = isAllCorrect ? true : (hasAns ? !!ansItem.isCorrect : (idx < (item.correct || 0)));
                 const decor = buildQuestionTypeCellDecor(item.storyId, item.tierId, ansItem, idx, totalQ, 8, true, isAllCorrect);
-                const typeMark = decor.typeMark;
+                // v1.6.4：未全對時，誘、否小字改為灰色
+                const typeMark = isAllCorrect ? decor.typeMark : decor.typeMark.replace(/text-violet-600|text-red-600/g, 'text-slate-400');
                 // v1.6.1：學生端紅綠分析條不畫紫/紅框（保留誘、否小字），減少雜亂；全對綠色長條保留綠框
                 const frameStyle = isAllCorrect ? decor.frameStyle : "";
                 if (isAllCorrect) {
@@ -2925,8 +2926,8 @@
                 const cellCls = ok ? 'bg-emerald-100/80 text-emerald-700/25' : 'bg-rose-100/80 text-rose-700/25';
                 return `<div class="relative h-6 flex items-center justify-center text-[11px] font-bold ${cellCls}"${frameStyle} title="第 ${idx + 1} 題：${ok ? '答對' : '錯誤'}">${idx + 1}${typeMark}${okMark}</div>`;
             }).join('');
-            // v1.6.3：未全對時外圍加淺灰框；全對時加同色框，讓兩種長條大小一致
-            return `<div class="grid ${isAllCorrect ? 'border border-emerald-400/85' : 'gap-px border border-slate-200'} rounded-lg bg-white overflow-hidden" style="grid-template-columns: repeat(${totalQ}, minmax(0, 1fr));" ${isAllCorrect ? 'title="全部答對！"' : ''}>${cells}</div>`;
+            // v1.6.3：未全對時外圍加淺灰框（v1.6.4 加深）；全對時加同色框，讓兩種長條大小一致
+            return `<div class="grid ${isAllCorrect ? 'border border-emerald-400/85' : 'gap-px border border-slate-300'} rounded-lg bg-white overflow-hidden" style="grid-template-columns: repeat(${totalQ}, minmax(0, 1fr));" ${isAllCorrect ? 'title="全部答對！"' : ''}>${cells}</div>`;
         }
 
         // v1.5.7：題號格的誘／否小字與紫／紅框（教師端看板卡片與學生端已完成方塊共用）
@@ -3057,7 +3058,7 @@
             const hintEl = document.getElementById('studentBoardHint');
             if (hintEl) {
                 hintEl.textContent = lockedId
-                    ? '📢 請先完成老師指定的文章（閃爍框）'
+                    ? '📢 請先完成教師指定的文章（閃爍框）'
                     : (pending.length > 1 ? '點選文章，再按「▶ 開始挑戰」・可左右滑動' : '點選文章，再按「▶ 開始挑戰」');
                 hintEl.className = lockedId ? 'text-xs font-black text-rose-600' : 'text-xs font-bold text-slate-500';
             }
@@ -3072,12 +3073,15 @@
                     const isSel = item.storyId === selId;
                     const pct = Math.min(100, Math.round((item.answered / Math.max(1, item.total)) * 100));
                     const statusText = item.answered > 0 ? `作答中 ${item.answered}/${item.total}` : `尚未開始 0/${item.total}`;
+                    // v1.6.4：老師目前派發的文章標示「教師指定」（亮紅色）；作答到一半的文章上方改用橘色系
                     const tag = isAssigned
-                        ? '<span class="inline-flex items-center gap-1 bg-rose-600 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">📢 老師指定</span>'
+                        ? '<span class="inline-flex items-center gap-1 bg-red-500 text-white text-[11px] font-black px-2 py-0.5 rounded-lg shadow-sm">📢 教師指定</span>'
                         : (isLockedOther
                             ? '<span class="inline-flex items-center gap-1 bg-slate-500/80 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">🔒 稍後再做</span>'
                             : '<span class="inline-flex items-center gap-1 bg-slate-800/70 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">📖 已派發</span>');
-                    const bandCls = isLockedOther ? 'bg-slate-300' : 'bg-gradient-to-r from-emerald-500 to-teal-600';
+                    const bandCls = isLockedOther
+                        ? 'bg-slate-300'
+                        : (item.answered > 0 ? 'bg-gradient-to-r from-amber-400 to-orange-500' : 'bg-gradient-to-r from-emerald-500 to-teal-600');
                     const cardCls = isLockedOther
                         ? 'bg-slate-100 border-slate-200 opacity-60 cursor-not-allowed'
                         : (isSel
@@ -3142,7 +3146,7 @@
             if (!stuInfo) return;
             const { pending, lockedId } = getStudentArticleBoardData(stuInfo);
             if (lockedId && storyId !== lockedId) {
-                showGlobalToast('📢 請先完成老師指定的文章');
+                showGlobalToast('📢 請先完成教師指定的文章');
                 return;
             }
             if (!pending.some(p => p.storyId === storyId)) return;
