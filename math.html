@@ -505,7 +505,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2470,6 +2470,16 @@
         card2: { title: '估商／運算錯誤', desc: '商估算或直式位值運算錯誤' },
         card3: { title: '九九乘法乘錯', desc: '「除數 × 商」或乘法乘積算錯' },
         card4: { title: '加減法算錯', desc: '減法餘數或進退位計算錯誤' },
+        card5: { title: '更換題目', desc: '因為題目太難而選擇換題' }
+      },
+      // v2.2.2：「四則」選擇題不用計算，改看學生「選錯成哪一種運算」
+      mix: {
+        badgeText: '四則診斷',
+        badgeCls: 'px-2.5 py-0.5 rounded-full bg-violet-100 text-violet-800 text-xs font-extrabold',
+        card1: { title: '誤選加法', desc: '不是加法題，卻選了「加法」' },
+        card2: { title: '誤選減法', desc: '不是減法題，卻選了「減法」' },
+        card3: { title: '誤選乘法', desc: '不是乘法題，卻選了「乘法」' },
+        card4: { title: '誤選除法', desc: '不是除法題，卻選了「除法」' },
         card5: { title: '更換題目', desc: '因為題目太難而選擇換題' }
       },
       len: {
@@ -8036,6 +8046,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           lastOpChoiceCorrect = isMatch;
           score = isMatch ? 100 : 0;
           errors.quotientError = !isMatch;
+          errors.pickedOp = opChoiceSelected; // v2.2.2：記下學生選了哪一種，給教師端「錯題類型即時診斷」用
           const pickedLabel = OPERATION_LABELS[opChoiceSelected] || '';
           customMsg = isMatch
             ? `太棒了！這一題就是要用「${pickedLabel}」！`
@@ -11496,7 +11507,7 @@ ${ruleText}
     }
 
     function renderErrorDiagnosis() {
-      const activeDiagOp = ALL_OPS.includes(teacherBoardOperation)
+      const activeDiagOp = BOARD_OPS.includes(teacherBoardOperation) // v2.2.2：四則也有自己的診斷
         ? teacherBoardOperation
         : 'div';
       updateDiagnosisCardHeaders(activeDiagOp);
@@ -11521,6 +11532,12 @@ ${ruleText}
         if (!firstAtt || firstAtt.score === 100) return;
         const firstErr = firstAtt.errors || {};
         const seat = String(rec.seat);
+        if (activeDiagOp === MIX_OP) {
+          // v2.2.2：四則：依學生第一次「誤選」的運算分到四格（加→第1格、減→第2格、乘→第3格、除→第4格）
+          const mixKey = { add: 'copy', sub: 'quotient', mul: 'mult', div: 'sub' }[firstErr.pickedOp];
+          if (mixKey) buckets[mixKey].set(seat, (buckets[mixKey].get(seat) || 0) + 1);
+          return;
+        }
         if (firstErr.copyError) buckets.copy.set(seat, (buckets.copy.get(seat) || 0) + 1);
         if (firstErr.quotientError) buckets.quotient.set(seat, (buckets.quotient.get(seat) || 0) + 1);
         if (firstErr.multError) buckets.mult.set(seat, (buckets.mult.get(seat) || 0) + 1);
