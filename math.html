@@ -572,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -8558,6 +8558,12 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         }
 
         showToast(mqttConnected || cloudSyncEnabled ? '📤 成績已傳送給老師，快來訂正看看！' : '📤 成績已暫存，快來訂正看看！');
+
+        // v2.3.7：【三上四則專用】題目很簡單，答錯不跳出批改解析視窗，直接進到下方「重新作答」那一步（等同自動按「確定」）
+        if (isGrade3aOpChoice(activeQuestion)) {
+          window.confirmResultModal();
+          return;
+        }
 
         const alreadyHasHelper = isSeatEnabledForMultHelper(seat) || tempMultHelperActive;
         if (getQuestionOperation(activeQuestion) === 'div' && consecutiveMultErrorCount >= 3 && !alreadyHasHelper) {
