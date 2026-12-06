@@ -224,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.5.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.5.8</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3015,6 +3015,17 @@
                 state.boardSelectedStoryId = null;
             }
 
+            // v1.5.8：同步作答文章期間先顯示等待訊息，避免看到尚未更新的資料
+            if (studentSeatSyncState === 'sync') {
+                document.getElementById('studentBoardPendingCount').textContent = '… 篇';
+                const hintSync = document.getElementById('studentBoardHint');
+                if (hintSync) { hintSync.textContent = ''; hintSync.className = 'text-xs font-bold text-slate-500'; }
+                document.getElementById('studentBoardPendingRow').innerHTML = `<div class="w-full text-center text-sm font-bold text-slate-400 py-6">☁️ 正在同步你的作答文章，請稍等…</div>`;
+                document.getElementById('studentBoardDoneWrap').classList.add('hidden');
+                board.classList.remove('hidden');
+                return;
+            }
+
             const { pending, done, lockedId } = getStudentArticleBoardData(stuInfo);
 
             // 決定目前選取的文章：鎖定時只能是老師指定那篇；否則沿用學生選的，預設最新派發的
@@ -3708,6 +3719,12 @@
         let cloudFailureAlertShown = false;
         // v15.1：剛開啟網頁、雲端資料尚未進來時，右下角顯示「☁️ 資料同步中…」，進來後顯示「同步完成！」
         let cloudInitialLoading = false;
+        // v1.5.8：學生端點選座號後，同步作答文章期間右下角顯示「☁️ 同步中…」→「同步完成！」
+        let studentSeatSyncState = 'idle';
+        function setStudentSeatSyncState(mode) {
+            studentSeatSyncState = mode;
+            renderCloudSyncBadge();
+        }
         function startCloudInitialLoading() {
             cloudInitialLoading = true;
             renderCloudSyncBadge();
@@ -3748,8 +3765,30 @@
                 else if (mode === 'done') badge.classList.add('bg-emerald-600/90', 'pointer-events-none');
                 else badge.classList.add('bg-rose-500/90', 'pointer-events-none');
             };
-            // 只在教師端顯示（學生端照常背景同步）
-            if (state.role !== 'teacher') { badge.classList.add('hidden'); return; }
+            // 學生端：只在「點選座號後同步作答文章」時顯示（v1.5.8），其餘照常背景同步不顯示
+            if (state.role !== 'teacher') {
+                if (studentSeatSyncState === 'sync') {
+                    setLook('sync');
+                    textEl.textContent = '☁️ 同步中…';
+                    badge.classList.remove('hidden');
+                } else if (studentSeatSyncState === 'done') {
+                    setLook('done');
+                    textEl.textContent = '同步完成！';
+                    badge.classList.remove('hidden');
+                    cloudSyncDoneTimer = setTimeout(() => {
+                        badge.classList.add('opacity-0');
+                        cloudSyncDoneTimer = setTimeout(() => {
+                            badge.classList.add('hidden');
+                            badge.classList.remove('opacity-0');
+                            studentSeatSyncState = 'idle';
+                        }, 500);
+                    }, 2000);
+                } else {
+                    badge.classList.add('hidden');
+                }
+                positionCloudSyncBadge();
+                return;
+            }
             if (cloudInitialLoading) {
                 setLook('sync');
                 textEl.textContent = '☁️ 資料同步中…';
@@ -9037,8 +9076,17 @@
 
             const [seat, name] = val.split('|');
             const checkKey = `${seat}_${name}`;
-            await refreshLatestConfigBeforeStart();
-            await refreshStudentRecordBeforeStart(checkKey);
+            setStudentSeatSyncState('sync');
+            const syncStartedAt = Date.now();
+            try {
+                await refreshLatestConfigBeforeStart();
+                await refreshStudentRecordBeforeStart(checkKey);
+            } finally {
+                // 至少顯示約 0.6 秒，讓學生看得到提醒
+                const waitMs = Math.max(0, 600 - (Date.now() - syncStartedAt));
+                if (waitMs) await new Promise(r => setTimeout(r, waitMs));
+                setStudentSeatSyncState('done');
+            }
             // v1.5.4：選好座號後，下方文章方塊區列出待完成／已完成文章供學生選擇
             state.boardSelectedStoryId = null;
             renderStudentArticleBoard();
