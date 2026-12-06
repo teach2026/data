@@ -224,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.5.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.5.9</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3332,6 +3332,8 @@
                     throw new Error('Local preview mode');
                 }
                 const firebaseConfig = JSON.parse(__firebase_config);
+                // v1.5.9：一開始連線雲端就顯示「資料同步中…」（學生端也顯示，提醒派發文章、座號名單正在同步）
+                startCloudInitialLoading();
                 const app = initializeApp(firebaseConfig);
                 auth = getAuth(app);
                 // 儲存規則1.0：雲端暫存存在硬碟（IndexedDB），中途關閉網頁、斷網時，未上傳資料下次開啟會自動補傳
@@ -3733,6 +3735,10 @@
             if (!cloudInitialLoading) return;
             cloudInitialLoading = false;
             if (ok) cloudSyncHadActivity = true;
+            // v1.5.9：學生端同步完成也顯示「同步完成！」（座號同步進行中則交給座號同步流程）
+            if (state.role !== 'teacher' && studentSeatSyncState !== 'sync') {
+                studentSeatSyncState = ok ? 'done' : 'idle';
+            }
             renderCloudSyncBadge();
         }
         const CLOUD_CONFIG_WARN_BYTES = 800 * 1024;
@@ -3767,7 +3773,11 @@
             };
             // 學生端：只在「點選座號後同步作答文章」時顯示（v1.5.8），其餘照常背景同步不顯示
             if (state.role !== 'teacher') {
-                if (studentSeatSyncState === 'sync') {
+                if (cloudInitialLoading && studentSeatSyncState !== 'sync') {
+                    setLook('sync');
+                    textEl.textContent = '☁️ 資料同步中…';
+                    badge.classList.remove('hidden');
+                } else if (studentSeatSyncState === 'sync') {
                     setLook('sync');
                     textEl.textContent = '☁️ 同步中…';
                     badge.classList.remove('hidden');
