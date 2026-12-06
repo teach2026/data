@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.7</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -9847,7 +9847,7 @@
 
         // 回傳：'free'（沒人用）／'mine'（本機）／'selected'（他人已選）／'started'（他人已開始挑戰）
         async function checkSeatClaim(seat) {
-            if (!canUseSeatClaims()) return 'free';
+            if (!canUseSeatClaims() || isTestAccountSeat(seat)) return 'free'; // v1.8.7：99 號不偵測佔用
             const seatKey = normalizeSeatKey(seat);
             try {
                 const snap = await getDoc(seatClaimDocRef(seatKey));
@@ -9963,7 +9963,7 @@
 
         // 回傳：'none'（尚未綁定）／'mine'（綁定這台裝置）／'other'（綁定其他裝置）
         async function checkSeatLock(seat) {
-            if (!canUseSeatClaims()) return 'none';
+            if (!canUseSeatClaims() || isTestAccountSeat(seat)) return 'none'; // v1.8.7：99 號不鎖定
             try {
                 const snap = await getDoc(seatLockDocRef(normalizeSeatKey(seat)));
                 if (!snap.exists()) return 'none';
@@ -10218,7 +10218,7 @@
             const limit = getDailyArticleLimit();
             const remaining = getBatteryRemaining(stuInfo.key);
             renderStudentBattery(remaining, limit);
-            if (isTeacherFreeMode()) { hideBatterySleepOverlay(); return; }
+            if (isTeacherFreeMode() || isTestAccountSeat(stuInfo.seat)) { hideBatterySleepOverlay(); return; } // v1.8.7：99 號不休眠
             if (studentSeatSyncState === 'sync') return; // 同步中不判斷，避免用到舊資料
             if (remaining > 0) {
                 if (getLocalBatterySleep()) exitBatterySleep(); // 例如老師調高每日篇數
@@ -10278,7 +10278,10 @@
             document.getElementById('studentArticleBoard')?.classList.add('hidden');
             setStudentSeatSyncState('sync');
             const syncStartedAt = Date.now();
-            const teacherFree = isTeacherFreeMode(); // v1.7.3：教師模式不偵測、不登記、不綁定座號
+            // v1.7.3：教師模式不偵測、不登記、不綁定座號；v1.8.7：99 號（教師測試用）也獨立運作
+            const isTestSeatPicked = isTestAccountSeat(seat);
+            if (isTestSeatPicked && mySeatClaim) releaseMySeatClaim(); // 改選 99 號時釋放原本登記的座號
+            const teacherFree = isTeacherFreeMode() || isTestSeatPicked;
             const claimStatus = teacherFree ? 'free' : await checkSeatClaim(seat);
             const rosterSelNow = document.getElementById('quickRosterSelect');
             if (rosterSelNow && rosterSelNow.value !== val) return; // 偵測期間學生又改選其他座號
@@ -11232,7 +11235,7 @@
             errEl.classList.add('hidden');
 
             // v1.7.1：開始挑戰前再確認一次座號沒有被其他裝置使用
-            if (state.role !== 'teacher' && !isTeacherFreeMode()) {
+            if (state.role !== 'teacher' && !isTeacherFreeMode() && !isTestAccountSeat(seat)) { // v1.8.7：99 號不檢查電量與座號佔用
                 // v1.7.5：今日電量用完就不能再開始新的文章（已作答到一半的這篇也算新的一篇）
                 if (getBatteryRemaining(`${seat}_${name}`) <= 0) {
                     enterBatterySleep(seat, name);
@@ -11391,7 +11394,7 @@
             state.records = resumedRecords;
             state.isQuizActive = true;
             // v1.7.1：登記此座號「已開始挑戰」（其他裝置再選此座號會跳出提醒）
-            if (state.role !== 'teacher' && !isTeacherFreeMode() && state.studentSeat) {
+            if (state.role !== 'teacher' && !isTeacherFreeMode() && state.studentSeat && !isTestAccountSeat(state.studentSeat)) { // v1.8.7
                 const startSeatKey = normalizeSeatKey(state.studentSeat);
                 if (!mySeatClaim || mySeatClaim.seatKey !== startSeatKey) {
                     claimSeat(state.studentSeat).then(() => setMySeatClaimStarted(true));
