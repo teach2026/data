@@ -500,7 +500,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1198,6 +1198,17 @@
               </button>
               <span id="ai-fallback-unit-text" class="text-xl sm:text-2xl font-black text-slate-800"></span>
             </div>
+
+            <!-- v2.1.8：「四則」選擇題：學生判斷這題要用加、減、乘、除哪一種（不用計算） -->
+            <div id="op-choice-bar" class="hidden relative z-[25] mt-auto pt-3 border-t border-emerald-200/80 flex flex-col gap-2.5">
+              <span class="text-xs sm:text-sm font-bold text-amber-700">🤔 這一題要用哪一種計算？請選一個（不用算出答案）：</span>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <button type="button" id="op-choice-add" onclick="selectOpChoice('add')" class="h-14 sm:h-16 rounded-2xl border-2 bg-white border-slate-200 text-slate-700 text-xl sm:text-2xl font-black shadow-sm active:scale-95 transition-all">＋ 加法</button>
+                <button type="button" id="op-choice-sub" onclick="selectOpChoice('sub')" class="h-14 sm:h-16 rounded-2xl border-2 bg-white border-slate-200 text-slate-700 text-xl sm:text-2xl font-black shadow-sm active:scale-95 transition-all">− 減法</button>
+                <button type="button" id="op-choice-mul" onclick="selectOpChoice('mul')" class="h-14 sm:h-16 rounded-2xl border-2 bg-white border-slate-200 text-slate-700 text-xl sm:text-2xl font-black shadow-sm active:scale-95 transition-all">× 乘法</button>
+                <button type="button" id="op-choice-div" onclick="selectOpChoice('div')" class="h-14 sm:h-16 rounded-2xl border-2 bg-white border-slate-200 text-slate-700 text-xl sm:text-2xl font-black shadow-sm active:scale-95 transition-all">÷ 除法</button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -1294,6 +1305,7 @@
             <option value="sub" class="bg-white text-slate-800 font-bold">減法</option>
             <option value="mul" class="bg-white text-slate-800 font-bold">乘法</option>
             <option value="div" selected class="bg-white text-slate-800 font-bold">除法</option>
+            <option value="mix" class="bg-white text-slate-800 font-bold">四則</option><!-- v2.1.8：四則（只出應用題，學生選加減乘除哪一種） -->
             <option value="len" class="bg-white text-slate-800 font-bold">長度</option>
             <option value="area" class="bg-white text-slate-800 font-bold">面積</option>
             <option value="cap" class="bg-white text-slate-800 font-bold">容量</option>
@@ -1306,7 +1318,7 @@
         <div class="relative inline-flex items-center">
           <select id="teacher-style-select" onchange="setQuestionStyle(this.value)" aria-label="選擇計算題或應用題"
             class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
-            <option value="calc" selected class="bg-white text-slate-800 font-bold">計算題</option>
+            <option value="calc" id="teacher-style-calc-option" selected class="bg-white text-slate-800 font-bold">計算題</option>
             <option value="word" class="bg-white text-slate-800 font-bold">應用題</option>
           </select>
           <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
@@ -2371,6 +2383,7 @@
       sub: '減法',
       mul: '乘法',
       div: '除法',
+      mix: '四則',
       len: '長度',
       area: '面積',
       cap: '容量'
@@ -2381,6 +2394,7 @@
       sub: '−',
       mul: '×',
       div: '÷',
+      mix: '',
       len: '',
       area: '',
       cap: ''
@@ -2389,6 +2403,19 @@
     // 長度、面積、容量（單位量）題型
     const MEASURE_OPS = ['len', 'area', 'cap'];
     const ALL_OPS = ['add', 'sub', 'mul', 'div', ...MEASURE_OPS];
+    // v2.1.8：「四則」（三上）：只出應用題，學生判斷這題要用加、減、乘、除哪一種（選擇題、不計算）
+    const MIX_OP = 'mix';
+    const MIX_CHOICES = ['add', 'sub', 'mul', 'div'];
+    const BANK_OPS = [...ALL_OPS, MIX_OP]; // 教師端單元選單與題庫可用的單元
+    // 把題庫答案（「除法」「÷」「除」…）轉成 add/sub/mul/div
+    function parseOpChoice(text) {
+      const s = String(text || '').replace(/\s+/g, '');
+      if (/^(加法|加|＋|\+|add)$/i.test(s) || /加法/.test(s)) return 'add';
+      if (/^(減法|減|－|−|-|sub)$/i.test(s) || /減法/.test(s)) return 'sub';
+      if (/^(乘法|乘|×|\*|x|mul)$/i.test(s) || /乘法/.test(s)) return 'mul';
+      if (/^(除法|除|÷|\/|div)$/i.test(s) || /除法/.test(s)) return 'div';
+      return '';
+    }
     const MEASURE_PART_MAX_DIGITS = 5;
     const CELL_KEYS_MEASURE = [];
     ['a', 'b'].forEach((p) => {
@@ -3279,6 +3306,35 @@
       finalizeGradeSubmission(seat, score, errors, lines.join('\n'));
     }
 
+    // v2.1.8：「四則」選擇題的按鈕狀態（選中＝藍色；批改後正確答案＝綠色、選錯＝紅色）
+    function syncOpChoiceUI() {
+      const q = activeQuestion;
+      MIX_CHOICES.forEach((c) => {
+        const btn = document.getElementById(`op-choice-${c}`);
+        if (!btn) return;
+        const base = 'h-14 sm:h-16 rounded-2xl border-2 text-xl sm:text-2xl font-black shadow-sm active:scale-95 transition-all';
+        let look = 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50';
+        if (isGraded && q && q.isOpChoice && lastOpChoiceCorrect && c === q.choiceAnswer) {
+          look = 'bg-emerald-500 border-emerald-600 text-white';
+        } else if (isGraded && c === opChoiceSelected) {
+          look = 'bg-rose-100 border-rose-400 text-rose-700';
+        } else if (c === opChoiceSelected) {
+          look = 'bg-blue-50 border-blue-500 text-blue-700 ring-4 ring-blue-200';
+        }
+        btn.className = `${base} ${look}`;
+      });
+    }
+    let lastOpChoiceCorrect = false;
+    window.selectOpChoice = function(c) {
+      if (!activeQuestion || !activeQuestion.isOpChoice || isGraded) return;
+      if (!isStudentAnsweringStarted) {
+        showToast('請先按上方的「▶️ 開始作答」按鈕再作答喔！');
+        return;
+      }
+      opChoiceSelected = MIX_CHOICES.includes(c) ? c : '';
+      syncOpChoiceUI();
+    };
+
     // 其他應用題（加減乘、長度面積容量、AI 類題）：沒有直式格子，改用「答：（　）」＋數字鍵盤作答
     function applyHandwritingPausedUI() {
       if (!HANDWRITING_PAUSED || !activeQuestion || !isGeneralAiQuestion(activeQuestion)) return;
@@ -3289,10 +3345,15 @@
       const tipEl = document.getElementById('ai-fallback-answer-tip');
       const boardEl = document.getElementById('ai-handwriting-board');
       if (unitEl) unitEl.textContent = activeQuestion.unit || '';
-      if (bar) bar.classList.remove('hidden');
+      // v2.1.8：「四則」選擇題：不顯示「答」格，改顯示加減乘除四個選項
+      const choiceBar = document.getElementById('op-choice-bar');
+      const isChoice = !!activeQuestion.isOpChoice;
+      if (choiceBar) choiceBar.classList.toggle('hidden', !isChoice);
+      if (bar) bar.classList.toggle('hidden', isChoice);
+      if (isChoice) syncOpChoiceUI();
       if (tipEl) tipEl.textContent = '算式和計算過程寫在紙上，答案用右側數字鍵盤輸入：';
       if (badgeEl) {
-        badgeEl.textContent = '數字鍵盤作答';
+        badgeEl.textContent = isChoice ? '選擇作答' : '數字鍵盤作答';
         badgeEl.className = 'px-2 py-0.5 rounded-full bg-amber-100 text-amber-800';
       }
       if (boardEl) {
@@ -3410,6 +3471,7 @@
     let currentAiScreenshotBlob = null;
     let aiFallbackAnswerDigits = '';
     let aiFallbackModeActive = false;
+    let opChoiceSelected = ''; // v2.1.8：「四則」學生選的運算（add/sub/mul/div）
 
     let teacherSettings = {
       disableEffects: false,
@@ -4192,6 +4254,7 @@
       if (!obj) return '';
       // v2.0.9：題庫應用題換題時顯示難度與題號
       if (obj.isWordProblem && obj.wordBankUid) return `${DIFFICULTY_LABELS[obj.difficulty] || ''}應用題第 ${obj.wordBankNo} 題`;
+      if (obj.isOpChoice) return '另一題四則應用題'; // v2.1.8
       if (MEASURE_OPS.includes(obj.operation)) return String(obj.questionText || obj.dividend || '');
       return `${obj.dividend} ${sym} ${obj.divisor}`;
     }
@@ -4731,7 +4794,7 @@
 
     function generateEasierQuestionFrom(prevQ, avgScore = 50, slowResponse = false) {
       // v2.0.9：題庫應用題換簡單題：從題庫低一級難度（已是簡單就同級）接著出下一題
-      if (isWordGridQuestion(prevQ) && Array.isArray(prevQ.bankPool) && prevQ.bankPool.length && prevQ.bankScope) {
+      if ((isWordGridQuestion(prevQ) || (prevQ && prevQ.isOpChoice)) && Array.isArray(prevQ.bankPool) && prevQ.bankPool.length && prevQ.bankScope) {
         const seat = getStudentSeat();
         const idx = Math.max(0, BANK_DIFF_ORDER.indexOf(prevQ.difficulty));
         const order = BANK_DIFF_ORDER.slice(0, idx === 0 ? 1 : idx).reverse();
@@ -4739,6 +4802,28 @@
           const picked = pickStudentBankEntry(seat, prevQ, d);
           if (picked) return buildStudentBankQuestion(prevQ, picked.entry, d);
         }
+      }
+      // v2.1.8：「四則」沒有題庫時，換一題備用的四則應用題（不換成計算題）
+      if (prevQ && prevQ.isOpChoice && Array.isArray(prevQ.extraPool) && prevQ.extraPool.length) {
+        const pool = prevQ.extraPool.filter((it) => it && it.question);
+        const nextIdx = ((Number.isInteger(prevQ.extraPoolIdx) ? prevQ.extraPoolIdx : -1) + 1) % pool.length;
+        const item = pool[nextIdx];
+        extraQuestionCounter += 1;
+        const nowTs = Date.now();
+        const nq = {
+          ...prevQ,
+          id: `ai_extra_${nowTs}_${Math.random().toString(36).slice(2, 7)}`,
+          index: extraQuestionCounter,
+          questionText: item.question,
+          expectedAnswer: String(item.answer || ''),
+          choiceAnswer: item.choice || parseOpChoice(item.answer),
+          extraPool: pool,
+          extraPoolIdx: nextIdx,
+          isExtra: true,
+          createdAt: nowTs
+        };
+        delete nq.confirmCode; delete nq.dispatchSeq; delete nq.dispatchedAt; delete nq.teacherOwnerId;
+        return nq;
       }
       if (isArithmeticQuestion(prevQ) || isMeasureQuestion(prevQ)) {
         extraQuestionCounter += 1;
@@ -6461,8 +6546,14 @@
       if (isGeneralAi) {
         if (HANDWRITING_PAUSED) {
           // v19.5：手寫模式暫停，改用數字鍵盤輸入答案
-          if (pillEl) pillEl.textContent = activeQuestion.isWordProblem ? '應用題・數字鍵盤作答' : 'AI 類題・數字鍵盤作答';
-          if (instEl) instEl.textContent = '把算式和計算過程寫在紙上，再用數字鍵盤輸入「答」。';
+          if (activeQuestion.isOpChoice) {
+            // v2.1.8：「四則」選擇題
+            if (pillEl) pillEl.textContent = '四則・選擇作答';
+            if (instEl) instEl.textContent = '讀完題目，想想要用加法、減法、乘法還是除法，選一個後按「確認完成作答」。';
+          } else {
+            if (pillEl) pillEl.textContent = activeQuestion.isWordProblem ? '應用題・數字鍵盤作答' : 'AI 類題・數字鍵盤作答';
+            if (instEl) instEl.textContent = '把算式和計算過程寫在紙上，再用數字鍵盤輸入「答」。';
+          }
         } else {
           if (pillEl) pillEl.textContent = 'AI 類題・手寫筆作答';
           if (instEl) instEl.textContent = '請使用手寫筆寫出算式、計算過程與「答：」。';
@@ -6613,6 +6704,8 @@
       studentAnswers = createEmptyAnswers();
       aiFallbackAnswerDigits = '';
       aiFallbackModeActive = false;
+      opChoiceSelected = ''; // v2.1.8
+      { const ocb = document.getElementById('op-choice-bar'); if (ocb) ocb.classList.add('hidden'); }
       isSeatInputActive = !hasValidSeat;
       activeCellKey = autoStart ? getActiveFirstCellKey(q) : null;
       isGraded = false;
@@ -7081,6 +7174,8 @@
       syncDoodleEraserUI();
       studentAnswers = createEmptyAnswers();
       aiFallbackAnswerDigits = '';
+      opChoiceSelected = ''; // v2.1.8
+      syncOpChoiceUI();
       if (isWordGridQuestion(activeQuestion)) { activeQuestion.wordPlusChoice = ''; activeQuestion.wordExprCorrect = null; activeQuestion.wordPlusDismissed = false; activeQuestion.wordTrueExpr = null; activeQuestion.wordTrueApplied = false; } // v19.5：重新作答時重新詢問＋1
       hideWordPlusPop(); // v19.9
       activeCellKey = getActiveFirstCellKey();
@@ -7901,6 +7996,30 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
             enableAiFallbackNumericMode('⚠️ 無法使用 AI 批改手寫內容，請改在下方「答」空格用數字鍵盤輸入答案！');
             return;
           }
+        } else if (activeQuestion.isOpChoice) {
+          // v2.1.8：「四則」選擇題：比對學生選的運算
+          if (!opChoiceSelected) {
+            showToast('請先選這一題要用加法、減法、乘法還是除法喔！');
+            return;
+          }
+          const isMatch = opChoiceSelected === activeQuestion.choiceAnswer;
+          lastOpChoiceCorrect = isMatch;
+          score = isMatch ? 100 : 0;
+          errors.quotientError = !isMatch;
+          const pickedLabel = OPERATION_LABELS[opChoiceSelected] || '';
+          customMsg = isMatch
+            ? `太棒了！這一題就是要用「${pickedLabel}」！`
+            : `再想想看喔！這一題不是用「${pickedLabel}」，再讀一次題目，想想題目問的是什麼。`;
+          const feedbackBox = document.getElementById('ai-grading-feedback-box');
+          if (feedbackBox) {
+            feedbackBox.innerHTML = isMatch
+              ? `<span class="text-emerald-700 font-black">✅ 答對了！</span> 這一題要用 <strong>${pickedLabel}</strong>`
+              : `<span class="text-rose-600 font-black">❌ 再想想看喔！</span> 這一題不是用 <strong>${pickedLabel}</strong>，按「重新作答」再選一次。`;
+            feedbackBox.classList.remove('hidden');
+          }
+          finalizeGradeSubmission(seat, score, errors, customMsg);
+          syncOpChoiceUI();
+          return;
         } else {
           if (!aiFallbackAnswerDigits) {
             showToast('請使用右側數字鍵盤輸入「答」的數字後再送出喔！');
@@ -8302,7 +8421,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
       // v17.2：老師派的是 AI 類題時，「下一題」接著出同批 Gemini 準備好的類題，不再退回一般除法題
       // v2.0.9：題庫應用題：依學生作答情況選難度，從題庫接著出這個學生還沒做過的下一題
-      if (isWordGridQuestion(prevQ) && Array.isArray(prevQ.bankPool) && prevQ.bankPool.length && prevQ.bankScope) {
+      if ((isWordGridQuestion(prevQ) || (prevQ && prevQ.isOpChoice)) && Array.isArray(prevQ.bankPool) && prevQ.bankPool.length && prevQ.bankScope) {
         const { target, raised } = chooseStudentBankDifficulty(seat, prevQ);
         const picked = pickStudentBankEntry(seat, prevQ, target);
         if (picked) {
@@ -8340,6 +8459,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           expectedAnswer: toHalfWidthDigits(String(item.answer || '')),
           expectedAnswerRaw: String(item.answer || ''), // v20.3：保留原始答案（「5人，剩4顆」），應用題「答」只取第一個數字
           bankPlusOne: typeof item.plusOne === 'boolean' ? item.plusOne : null, // v20.3
+          choiceAnswer: prevQ.isOpChoice ? (item.choice || parseOpChoice(item.answer)) : '', // v2.1.8：四則備用題的正確運算
           unit: item.unit || '',
           referenceSolution: item.solution || '',
           extraPool: pool,
@@ -8883,9 +9003,21 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       }
       const opSelect = document.getElementById('teacher-operation-select');
       // v20.8：選單只顯示實際單元，單元不明時預設「除法」
-      const opValue = ALL_OPS.includes(currentOperation) ? currentOperation : 'div';
+      const opValue = BANK_OPS.includes(currentOperation) ? currentOperation : 'div';
       if (opSelect && opSelect.value !== opValue) {
         opSelect.value = opValue;
+      }
+      // v2.1.8：「四則」只出應用題，「計算題」選項變灰色不能選
+      const calcOpt = document.getElementById('teacher-style-calc-option');
+      const isMix = opValue === MIX_OP;
+      if (calcOpt) {
+        calcOpt.disabled = isMix;
+        calcOpt.className = isMix ? 'bg-white text-slate-400' : 'bg-white text-slate-800 font-bold';
+      }
+      if (isMix && currentQuestionStyle !== 'word') {
+        currentQuestionStyle = 'word';
+        const styleSel = document.getElementById('teacher-style-select');
+        if (styleSel) styleSel.value = 'word';
       }
     }
 
@@ -8915,12 +9047,14 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         handleAiSimilarQuestionClick();
         return;
       }
-      if (!ALL_OPS.includes(op)) return;
+      if (!BANK_OPS.includes(op)) return;
       currentOperation = op;
-      teacherBoardOperation = op;
+      if (ALL_OPS.includes(op)) teacherBoardOperation = op; // v2.1.8：四則的成績算在應用題，看板維持原本單元
       updateDifficultyButtonsUI();
       renderTeacherDashboard();
-      showToast(`已切換題型為「${OPERATION_LABELS[op]}」，請按「指派題目」派出`);
+      showToast(op === MIX_OP
+        ? '已切換為「四則」：只出應用題，學生判斷要用加、減、乘、除哪一種，請按「指派題目」派出'
+        : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派題目」派出`);
     };
 
     window.setTeacherBoardOperation = function(op) {
@@ -9654,6 +9788,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     try { if (localStorage.getItem(QUESTION_STYLE_STORAGE) === 'word') currentQuestionStyle = 'word'; } catch (e) {}
 
     window.setQuestionStyle = function(style) {
+      // v2.1.8：「四則」只能出應用題
+      if (style !== 'word' && currentOperation === MIX_OP) {
+        const sel0 = document.getElementById('teacher-style-select');
+        if (sel0) sel0.value = 'word';
+        showToast('「四則」只能出應用題喔！');
+        return;
+      }
       currentQuestionStyle = style === 'word' ? 'word' : 'calc';
       try { localStorage.setItem(QUESTION_STYLE_STORAGE, currentQuestionStyle); } catch (e) {}
       const sel = document.getElementById('teacher-style-select');
@@ -9764,6 +9905,15 @@ ${ruleText}
       return pool;
     }
 
+    // v2.1.8：「四則」備用題（沒有題庫時）：加減乘除各出幾題、打亂順序，每題記下正確的運算
+    function buildMixWordProblemPool(difficulty) {
+      const pool = [];
+      MIX_CHOICES.forEach((o) => {
+        buildWordProblemPool(o, difficulty, 3).forEach((it) => pool.push({ ...it, answer: OPERATION_LABELS[o], unit: '', solution: '', choice: o }));
+      });
+      return pool.sort(() => Math.random() - 0.5);
+    }
+
     // ===== v19.1：應用題題庫（Excel 匯入，只存在老師電腦） =====
     const WORD_BANK_STORAGE = 'math_badge_word_bank_v1';
     const WORD_BANK_USED_STORAGE = 'math_badge_word_bank_used_v1';
@@ -9829,7 +9979,7 @@ ${ruleText}
 
     function detectBankOp(text) {
       const s = String(text || '');
-      const map = [['除法', 'div'], ['乘法', 'mul'], ['加法', 'add'], ['減法', 'sub'], ['長度', 'len'], ['面積', 'area'], ['容量', 'cap']];
+      const map = [['四則', 'mix'], ['除法', 'div'], ['乘法', 'mul'], ['加法', 'add'], ['減法', 'sub'], ['長度', 'len'], ['面積', 'area'], ['容量', 'cap']];
       const hit = map.find(([k]) => s.includes(k));
       return hit ? hit[1] : '';
     }
@@ -9869,7 +10019,8 @@ ${ruleText}
         plusOne: !!it.plusOne, // v20.3：題庫「題型」欄有沒有標示「加1」，學生端批改與公布答案時用
         uid: it.uid || '',
         no: it.no || 0,
-        difficulty: it.difficulty || ''
+        difficulty: it.difficulty || '',
+        choice: parseOpChoice(it.answer) // v2.1.8：四則題庫的正確運算
       };
     }
 
@@ -9973,7 +10124,8 @@ ${ruleText}
         expectedAnswerRaw: String(entry.answer || ''),
         bankPlusOne: !!entry.plusOne,
         unit: '',
-        referenceSolution: entry.solution || '',
+        referenceSolution: prevQ.isOpChoice ? '' : (entry.solution || ''),
+        choiceAnswer: prevQ.isOpChoice ? (entry.choice || parseOpChoice(entry.answer)) : '', // v2.1.8
         fromWordBank: true,
         wordBankUid: entry.uid,
         wordBankNo: entry.no,
@@ -9995,7 +10147,7 @@ ${ruleText}
       const groups = {};
       list.forEach((it) => {
         // v20.5：單元不明（例如舊版誤歸到「ai」）的題目派題時抽不到，標出來提醒老師重新匯入
-        const badScope = !WORD_BANK_GRADE_LABEL[it.grade] || !ALL_OPS.includes(it.op);
+        const badScope = !WORD_BANK_GRADE_LABEL[it.grade] || !BANK_OPS.includes(it.op);
         const g = `${WORD_BANK_GRADE_LABEL[it.grade] || it.grade}${OPERATION_LABELS[it.op] || it.op}${badScope ? '（⚠️ 單元不明，派題抽不到，請重新匯入）' : ''}`;
         if (!groups[g]) groups[g] = { easy: 0, medium: 0, hard: 0, sent: { easy: 0, medium: 0, hard: 0 }, op: it.op, grade: it.grade };
         groups[g][it.difficulty] = (groups[g][it.difficulty] || 0) + 1;
@@ -10042,7 +10194,7 @@ ${ruleText}
           `<button type="button" class="${chip(bankScopeChoice.grade === g)}" onclick="pickBankScope('grade','${g}')">${WORD_BANK_GRADE_LABEL[g]}</button>`).join('');
       }
       if (opBox) {
-        opBox.innerHTML = ALL_OPS.map((o) =>
+        opBox.innerHTML = BANK_OPS.map((o) =>
           `<button type="button" class="${chip(bankScopeChoice.op === o)}" onclick="pickBankScope('op','${o}')">${OPERATION_LABELS[o] || o}</button>`).join('');
       }
       const ok = document.getElementById('bank-scope-ok');
@@ -10053,7 +10205,7 @@ ${ruleText}
       if (!modal) return Promise.resolve(null);
       bankScopeChoice = {
         grade: needGrade && WORD_BANK_GRADE_LABEL[teacherGradeTrack] ? teacherGradeTrack : '',
-        op: needOp && ALL_OPS.includes(currentOperation) ? currentOperation : ''
+        op: needOp && BANK_OPS.includes(currentOperation) ? currentOperation : ''
       };
       bankScopeChoice.needGrade = needGrade;
       bankScopeChoice.needOp = needOp;
@@ -10156,6 +10308,14 @@ ${ruleText}
           guessNote = `（年段／單元依你選的：${[needGrade ? WORD_BANK_GRADE_LABEL[picked.grade] : '', needOp ? OPERATION_LABELS[picked.op] : ''].filter(Boolean).join('、')}）`;
         }
         const groupsInFile = new Set(items.map((it) => `${it.grade}|${it.op}`));
+        // v2.1.8：「四則」題庫的答案要是加法／減法／乘法／除法（或 ＋ − × ÷），看不懂的列略過
+        for (let i = items.length - 1; i >= 0; i--) {
+          if (items[i].op === MIX_OP && !parseOpChoice(items[i].answer)) { items.splice(i, 1); skipped += 1; }
+        }
+        if (!items.length) {
+          renderWordBankSettings('⚠️「四則」題庫的「答案」欄要填加法、減法、乘法或除法（也可以填 ＋ − × ÷）');
+          return;
+        }
         const existing = loadWordBank();
         // v2.0.9：已經有題庫時，先問老師要覆蓋還是新增
         let mode = 'replace';
@@ -10173,7 +10333,7 @@ ${ruleText}
           // v20.5：之前被歸到錯誤單元（例如「ai」）的同一批題目，重新匯入時一併取代
           const newQuestions = new Set(items.map((it) => it.question));
           kept = existing.filter((it) => !groupsInFile.has(`${it.grade}|${it.op}`)
-            && !(!ALL_OPS.includes(it.op) && newQuestions.has(it.question)));
+            && !(!BANK_OPS.includes(it.op) && newQuestions.has(it.question)));
         } else {
           kept = existing;
         }
@@ -10226,7 +10386,7 @@ ${ruleText}
         }
         try { localStorage.removeItem(WORD_BANK_USED_STORAGE); } catch (e) {}
         const modeLabel = mode === 'append' ? '新增' : (existing.length ? '覆蓋' : '匯入');
-        renderWordBankSettings(`✅ 已${modeLabel}「${file.name}」${finalItems.length} 題${skipped ? `，略過 ${skipped} 列（缺題目、答案或難度）` : ''}${dupSkipped ? `，${dupSkipped} 題已在題庫中略過` : ''}${guessNote}`);
+        renderWordBankSettings(`✅ 已${modeLabel}「${file.name}」${finalItems.length} 題${skipped ? `，略過 ${skipped} 列（缺題目、答案或難度；四則題的答案要是加減乘除）` : ''}${dupSkipped ? `，${dupSkipped} 題已在題庫中略過` : ''}${guessNote}`);
         showToast(`📚 已${modeLabel}應用題題庫 ${finalItems.length} 題`);
       } catch (err) {
         renderWordBankSettings(`⚠️ 讀取失敗：${err && err.message ? err.message : '檔案格式不正確'}`);
@@ -10308,7 +10468,7 @@ ${ruleText}
     };
 
     async function dispatchWordProblemQuestion() {
-      if (!ALL_OPS.includes(currentOperation)) currentOperation = 'div'; // v20.8：單元不明時一律當作除法
+      if (!BANK_OPS.includes(currentOperation)) currentOperation = 'div'; // v20.8：單元不明時一律當作除法
       const op = currentOperation;
       const difficulty = currentDifficulty;
       const requestKey = `${op}|${teacherGradeTrack}|${difficulty}`;
@@ -10363,6 +10523,18 @@ ${ruleText}
         if (bankPick) {
           const entry = bankItemToPoolEntry(bankPick.item);
           made = { text: entry.question, answer: entry.answer, unit: '', solution: entry.solution, plusOne: entry.plusOne };
+          if (op === MIX_OP) made.choice = parseOpChoice(entry.answer); // v2.1.8
+        } else if (op === MIX_OP) {
+          // v2.1.8：「四則」沒有題庫時：隨機選加減乘除其中一種，請 Gemini（或內建範本）寫成應用題
+          const rndOp = pickOne(MIX_CHOICES);
+          const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: teacherGradeTrack, isExtra: false });
+          if (hasGemini) {
+            showToast('🤖 Gemini 正在出四則應用題…');
+            made = await generateWordProblemWithGemini(rndOp, baseQ.dividend, baseQ.divisor);
+            if (myToken !== wordDispatchToken) return;
+          }
+          if (!made) made = buildTemplateWordProblem(rndOp, baseQ.dividend, baseQ.divisor);
+          made.choice = rndOp;
         } else if (isMeasureOp) {
           showToast(`🤖 Gemini 正在出${OPERATION_LABELS[op]}應用題…`);
           made = await generateMeasureWordProblemWithGemini(op, difficulty);
@@ -10415,14 +10587,16 @@ ${ruleText}
         difficulty,
         adaptiveProfile: difficulty,
         questionText: made.text,
-        expectedAnswer: String(made.answer),
-        unit: made.unit || '',
-        referenceSolution: made.solution || '',
+        expectedAnswer: op === MIX_OP ? (OPERATION_LABELS[made.choice] || '') : String(made.answer),
+        unit: op === MIX_OP ? '' : (made.unit || ''),
+        referenceSolution: op === MIX_OP ? '' : (made.solution || ''),
+        isOpChoice: op === MIX_OP, // v2.1.8：四則：學生選加減乘除哪一種
+        choiceAnswer: op === MIX_OP ? (made.choice || '') : '',
         // v19.1：題庫出題時，學生按「下一題」也從題庫同年段、同單元、同難度的其他題目練習
         // v2.0.9：題庫出題時，備用題改成接在這題後面的題號（不再隨機）
         extraPool: bankPick
           ? bankPick.matches.filter((it) => it.no > bankPick.item.no).concat(bankPick.matches.filter((it) => it.no < bankPick.item.no)).slice(0, 10).map(bankItemToPoolEntry)
-          : (isMeasureOp ? [] : buildWordProblemPool(op, difficulty)),
+          : (isMeasureOp ? [] : (op === MIX_OP ? buildMixWordProblemPool(difficulty) : buildWordProblemPool(op, difficulty))),
         fromWordBank: !!bankPick,
         bankPlusOne: bankPick ? !!made.plusOne : null, // v20.3：題庫標示這題要不要＋1（AI 出題時沒有標示）
         wordBankNo: bankPick ? bankPick.item.no : '',
@@ -10471,8 +10645,8 @@ ${ruleText}
       const diffSel = document.getElementById('teacher-difficulty-select');
       if (diffSel && DIFFICULTY_LABELS[diffSel.value]) currentDifficulty = diffSel.value;
       const opSel = document.getElementById('teacher-operation-select');
-      if (opSel && ALL_OPS.includes(opSel.value)) currentOperation = opSel.value;
-      if (currentQuestionStyle === 'word') {
+      if (opSel && BANK_OPS.includes(opSel.value)) currentOperation = opSel.value;
+      if (currentQuestionStyle === 'word' || currentOperation === MIX_OP) {
         return dispatchWordProblemQuestion();
       }
       // v19.4：改派計算題時，取消還在等待的 AI 應用題，避免 AI 稍後回來把計算題蓋掉
@@ -12774,9 +12948,9 @@ ${ruleText}
         const data = JSON.parse(raw);
         if (data.sessionEpoch) sessionEpoch = data.sessionEpoch;
         if (data.currentDifficulty) currentDifficulty = data.currentDifficulty;
-        if (data.currentOperation && ALL_OPS.includes(data.currentOperation)) {
+        if (data.currentOperation && BANK_OPS.includes(data.currentOperation)) {
           currentOperation = data.currentOperation;
-          teacherBoardOperation = data.currentOperation;
+          if (ALL_OPS.includes(data.currentOperation)) teacherBoardOperation = data.currentOperation; // v2.1.8
         }
         if (data.classQuestion && data.classQuestion.id) {
           classQuestion = data.classQuestion;
@@ -12904,7 +13078,7 @@ ${ruleText}
     // v19.3：舊版雲端以深層合併寫入題目，計算題可能殘留上一題應用題的欄位（isGeneralAi、questionText…），
     // 讓學生端誤把計算題顯示成應用題；非 AI 題一律清掉這些 AI 專用欄位
     const AI_ONLY_QUESTION_KEYS = ['isGeneralAi', 'isWordProblem', 'wordOp', 'questionText', 'expectedAnswer', 'unit',
-      'referenceSolution', 'extraPool', 'extraPoolIdx', 'isAiSimilar', 'fromWordBank', 'wordBankNo', 'originalSummary', 'bankPlusOne', 'expectedAnswerRaw', 'wordBankUid', 'bankScope', 'bankPool'];
+      'referenceSolution', 'extraPool', 'extraPoolIdx', 'isAiSimilar', 'fromWordBank', 'wordBankNo', 'originalSummary', 'bankPlusOne', 'expectedAnswerRaw', 'wordBankUid', 'bankScope', 'bankPool', 'isOpChoice', 'choiceAnswer'];
     function sanitizeMixedClassQuestion(q) {
       if (!q || typeof q !== 'object') return q;
       if (!q.operation || q.operation === 'ai') return q;
