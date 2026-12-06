@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.5</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1873,6 +1873,9 @@
         var cloudConfigDocRef = null; // v1.7.6：學生端強制向雲端重讀用
         var cloudStoriesColRef = null;
         var streakListenerUnsub = null; // v1.8.0：教師端連擊廣播監聽
+        var DEFAULT_SHARE_URL = 'https://gemini.google.com/share/e706ef7b869e2a4a6c8a25adc4c335a8';
+        var DEFAULT_SHARE_URL_SINCE = Date.UTC(2026, 11, 6, 15, 0); // 2026/12/06 23:00（台灣時間）
+        var OBSOLETE_SHARE_URLS = ['https://share.gemini.google/CfsCHYHQ5AcR'];
         let hasLoadedLatestStory = false;
         let lastSyncedStoryId = null;
         let lastKnownDispatchedAt = 0;
@@ -5893,17 +5896,32 @@
             try { localStorage.setItem(GLOBAL_SHARE_URL_TS_FALLBACK_KEY, String(ts)); } catch (e) {}
         }
 
+        // v1.8.5：學生用網址預設固定為這個 Gemini 分享連結；
+        // 在 v1.8.5 發布前存下的舊網址（雲端或裝置裡的舊紀錄）一律不再使用，避免更新後又跳回舊網址。
+        // 之後老師在「課堂網址分享」重新按「儲存網址」，就以老師新存的為準。
+        function resolveShareUrl(urlStr, ts) {
+            const u = String(urlStr || '').trim();
+            if (!u) return DEFAULT_SHARE_URL;
+            if (OBSOLETE_SHARE_URLS.some(old => u.replace(/\/+$/, '') === old)) return DEFAULT_SHARE_URL;
+            if (Number(ts || 0) < DEFAULT_SHARE_URL_SINCE) return DEFAULT_SHARE_URL;
+            return u;
+        }
+
         function getSavedShareUrlFromStorage() {
             let localUrl = '';
+            let localTs = 0;
             try {
                 localUrl = localStorage.getItem(GLOBAL_SHARE_URL_FALLBACK_KEY)
                     || localStorage.getItem(LOCAL_SHARE_URL_STORAGE_KEY)
                     || '';
+                localTs = Number(localStorage.getItem(GLOBAL_SHARE_URL_TS_FALLBACK_KEY) || localStorage.getItem(LOCAL_SHARE_URL_TS_STORAGE_KEY) || 0);
             } catch (e) {}
-            return activeConfig.shareUrl || localUrl || '';
+            if (activeConfig.shareUrl) return resolveShareUrl(activeConfig.shareUrl, activeConfig.shareUrlUpdatedAt);
+            return resolveShareUrl(localUrl, localTs);
         }
 
         function syncShareModalInputIfOpen(urlStr) {
+            urlStr = resolveShareUrl(urlStr, activeConfig.shareUrlUpdatedAt); // v1.8.5
             const modalEl = document.getElementById('shareQrModal');
             const inputEl = document.getElementById('shareUrlInput');
             if (!modalEl || modalEl.classList.contains('hidden') || !inputEl) return;
@@ -6000,7 +6018,7 @@
                         }
                     });
                     if (latestDoc && !shareUrlDirty && (latestTs >= Number(activeConfig.shareUrlUpdatedAt || 0) || !savedUrl)) {
-                        const cloudUrl = String(latestDoc.shareUrl || '').trim();
+                        const cloudUrl = resolveShareUrl(latestDoc.shareUrl, latestTs); // v1.8.5
                         activeConfig.shareUrl = cloudUrl;
                         activeConfig.shareUrlUpdatedAt = Math.max(latestTs, Number(activeConfig.shareUrlUpdatedAt || 0));
                         saveShareUrlToLocalStorage(cloudUrl, activeConfig.shareUrlUpdatedAt);
@@ -7756,7 +7774,7 @@
             const settingsRows = [
                 ['項目', '內容'],
                 ['匯出時間', fmtTime(Date.now())],
-                ['分享網址', cfg.shareUrl || ''],
+                ['分享網址', resolveShareUrl(cfg.shareUrl, cfg.shareUrlUpdatedAt)], // v1.8.5
                 ['目前派發文章', cfg.storyId ? storyLabelById(cfg.storyId) : '（未派發）'],
                 ['防搶快冷卻秒數', Number(cfg.cooldownSec || 0)],
                 ['公開最低顯示卷別', tierName(cfg.minDisplayTier || 'tier1')],
