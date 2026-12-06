@@ -224,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.7</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2187,7 +2187,12 @@
                     return a.label.localeCompare(b.label, 'zh-Hant', { numeric: true });
                 }
                 if (sortMode === 'answered_desc') {
-                    if (b.answeredStudentsCount !== a.answeredStudentsCount) return b.answeredStudentsCount - a.answeredStudentsCount;
+                    // 已有人作答者優先，且作答人數少的排上方；其後為已派發（無人作答）、最後未派發
+                    const rankA = a.answeredStudentsCount > 0 ? 0 : (a.isDispatched ? 1 : 2);
+                    const rankB = b.answeredStudentsCount > 0 ? 0 : (b.isDispatched ? 1 : 2);
+                    if (rankA !== rankB) return rankA - rankB;
+                    if (rankA === 0 && a.answeredStudentsCount !== b.answeredStudentsCount) return a.answeredStudentsCount - b.answeredStudentsCount;
+                    if (rankA === 1 && b.dispatchedAt !== a.dispatchedAt) return b.dispatchedAt - a.dispatchedAt;
                     return a.label.localeCompare(b.label, 'zh-Hant', { numeric: true });
                 }
                 if (sortMode === 'accuracy_asc') {
