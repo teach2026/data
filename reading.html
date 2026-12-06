@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2829,6 +2829,8 @@
             if (state.overrideStoryId && STORIES[state.overrideStoryId]) {
                 return state.overrideStoryId;
             }
+            // v1.8.6：老師這篇只派發給部分同學時，沒被派發到的學生不會預設進入這篇
+            if (state.role !== 'teacher' && activeConfig.storyId && !isStoryDispatchedToStudent(activeConfig.storyId, getCurrentStudentKeyForDispatch())) return null;
             return activeConfig.storyId;
         }
 
@@ -2938,14 +2940,104 @@
             });
         }
 
+        // v1.8.6：派發第 2 次以上測驗前詢問對象（給低分同學／全班派發／取消），沿用 confirmModal 三按鈕樣式
+        function askRetestDispatchTarget(storyObj, lowSeats) {
+            return new Promise(resolve => {
+                const modalEl = document.getElementById('confirmModal');
+                const cancelBtn = document.getElementById('modalCancelBtn');
+                const confirmBtn = document.getElementById('modalConfirmBtn');
+                const extraBtn = document.getElementById('modalExtraBtn');
+                const round = getStoryTestRoundInfo(storyObj).round;
+                const seatsText = lowSeats.length > 0 ? lowSeats.map(s => `${s}號`).join('、') : '（沒有）';
+                document.getElementById('modalIcon').textContent = '🎯';
+                document.getElementById('modalTitle').textContent = `是否只派發給前一次得分未達 ${LOW_SCORE_RETEST_THRESHOLD} 分的同學？`;
+                document.getElementById('modalDesc').textContent =
+                    `《${formatStoryDisplayLabel(storyObj)}》是第 ${round} 次測驗。\n` +
+                    `前一次未達 ${LOW_SCORE_RETEST_THRESHOLD} 分（或沒有前一次成績）的同學共 ${lowSeats.length} 位：\n${seatsText}\n` +
+                    `※ 每次派發都會覆蓋上一次的派發對象；已開始或已完成作答的同學不受影響。`;
+
+                const finish = (choice) => {
+                    closeConfirmModal();
+                    cancelBtn.onclick = () => closeConfirmModal();
+                    cancelBtn.style.order = '';
+                    confirmBtn.style.order = '';
+                    confirmBtn.disabled = false;
+                    extraBtn.className = 'hidden flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm';
+                    resolve(choice);
+                };
+
+                confirmBtn.className = lowSeats.length > 0
+                    ? 'flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm'
+                    : 'flex-1 py-2.5 rounded-xl bg-slate-300 text-white font-bold text-sm cursor-not-allowed';
+                confirmBtn.textContent = `給低分同學（${lowSeats.length} 位）`;
+                confirmBtn.disabled = lowSeats.length === 0;
+                confirmBtn.style.order = '1';
+                confirmBtn.onclick = () => { if (lowSeats.length > 0) finish('low'); };
+
+                extraBtn.className = 'flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm';
+                extraBtn.textContent = '全班派發';
+                extraBtn.style.order = '2';
+                extraBtn.onclick = () => finish('all');
+
+                cancelBtn.classList.remove('hidden');
+                cancelBtn.textContent = '取消';
+                cancelBtn.style.order = '3';
+                cancelBtn.onclick = () => finish('cancel');
+
+                modalEl.classList.remove('hidden');
+            });
+        }
+
         // 同一篇文章已派發第 2 次以上測驗時，回傳「較早次數」的文章 id（學生端預設隱藏）
-        function getSupersededEarlierRoundStoryIds() {
+        // ---- v1.8.6：第 2 次以上測驗可「只派發給前一次得分未達 1800 分的同學」 ----
+        // activeConfig.dispatchTargetsMap = { [storyId]: ['01','05',...] }；沒有這篇的紀錄＝全班
+        var LOW_SCORE_RETEST_THRESHOLD = 1800;
+
+        function getStoryDispatchTargets(storyId) {
+            const t = (activeConfig.dispatchTargetsMap || {})[storyId];
+            return Array.isArray(t) ? t.map(normalizeSeatKey) : null;
+        }
+
+        // 這篇文章是否派發給這位學生（已開始作答或已完成的同學，即使之後被取消派發也保留）
+        function isStoryDispatchedToStudent(storyId, studentKey) {
+            const targets = getStoryDispatchTargets(storyId);
+            if (!targets || !studentKey) return true;
+            const stu = classStudentsMap[studentKey];
+            const seat = normalizeSeatKey(stu?.seat || String(studentKey).split('_')[0]);
+            if (isTestAccountSeat(seat)) return true; // 教師測試帳號一律看得到
+            if (targets.includes(seat)) return true;
+            const rec = stu ? getStudentRecordForStory(stu, storyId) : null;
+            return !!(rec && (rec.answeredCount || 0) > 0);
+        }
+
+        function getCurrentStudentKeyForDispatch() {
+            if (state.studentKey) return state.studentKey;
+            const info = typeof getBoardStudentFromRoster === 'function' ? getBoardStudentFromRoster() : null;
+            return info ? info.key : '';
+        }
+
+        // 找出「前一次得分未達 1800 分」的同學（沒有前一次成績的同學也算在內）
+        function getLowScoreRetestSeats(storyId) {
+            const seats = [];
+            getActiveRoster().forEach(st => {
+                const seat = normalizeSeatKey(st.seat);
+                const key = Object.keys(classStudentsMap).find(k => {
+                    const v = classStudentsMap[k];
+                    return v && normalizeSeatKey(v.seat || k.split('_')[0]) === seat && !isTransferredRecord(k, v);
+                });
+                const prior = key ? findPriorCompletedTestRound(key, storyId) : null;
+                if (!prior || Number(prior.score || 0) < LOW_SCORE_RETEST_THRESHOLD) seats.push(seat);
+            });
+            return seats;
+        }
+
+        function getSupersededEarlierRoundStoryIds(studentKey = '') {
             const hidden = new Set();
             if (activeConfig.showEarlierRounds === true) return hidden;
             const dispatched = new Set([
                 activeConfig.storyId,
                 ...(Array.isArray(activeConfig.dispatchedStoryIds) ? activeConfig.dispatchedStoryIds : [])
-            ].filter(Boolean));
+            ].filter(Boolean).filter(id => isStoryDispatchedToStudent(id, studentKey))); // v1.8.6：沒派發給這位學生的較新次數，不會隱藏他的較早次數
             const roundMap = getStoryRoundMap();
             const maxRoundByCore = {};
             Object.keys(STORIES).forEach(id => {
@@ -2972,7 +3064,7 @@
         function getUnansweredPreviouslyDispatchedStories(studentKey) {
             const storyKeys = Object.keys(STORIES);
             const list = [];
-            const supersededIds = getSupersededEarlierRoundStoryIds();
+            const supersededIds = getSupersededEarlierRoundStoryIds(studentKey);
 
             storyKeys.forEach((storyId, idx) => {
                 const storyObj = STORIES[storyId];
@@ -2992,6 +3084,9 @@
 
                 // 條件2：該生尚未完成作答
                 if (hasStudentCompletedArticle(studentKey, storyId)) return;
+
+                // v1.8.6：只派發給部分同學（例如前一次低分同學）時，其他尚未作答的同學看不到
+                if (!isStoryDispatchedToStudent(storyId, studentKey)) return;
 
                 // 條件3：該生沒有拒絕過這篇「第N次測驗」（老師重新派發後拒絕紀錄失效）
                 if (isRetestDeclinedByStudent(studentKey, storyId)) return;
@@ -3982,7 +4077,9 @@
                     state.boardSelectedStoryId = null;
                     renderStudentArticleBoard();
                     const storyObj = STORIES[activeConfig.storyId];
-                    showGlobalToast(`📢 新文章：${formatStoryDisplayLabel(storyObj)}`);
+                    if (isStoryDispatchedToStudent(activeConfig.storyId, getCurrentStudentKeyForDispatch())) { // v1.8.6：沒派發給我的不提示
+                        showGlobalToast(`📢 新文章：${formatStoryDisplayLabel(storyObj)}`);
+                    }
                 }
             }
         }
@@ -6320,7 +6417,12 @@
             }
         }
 
-        async function executeActualDispatch(storyId, targetStory, cooldownSec, onlyUnanswered = false) {
+        // v1.8.6：targetSeats＝只派發給這些座號（null＝全班）；每次派發都會覆蓋這篇上一次的派發對象
+        async function executeActualDispatch(storyId, targetStory, cooldownSec, onlyUnanswered = false, targetSeats = null) {
+            const nextTargetsMap = { ...(activeConfig.dispatchTargetsMap || {}) };
+            if (Array.isArray(targetSeats)) nextTargetsMap[storyId] = targetSeats.map(normalizeSeatKey);
+            else delete nextTargetsMap[storyId];
+            activeConfig.dispatchTargetsMap = nextTargetsMap;
             const currentStudentTiers = (activeConfig.studentTiers && Object.keys(activeConfig.studentTiers).length > 0)
                 ? { ...activeConfig.studentTiers }
                 : { ...DEFAULT_STUDENT_TIERS };
@@ -6344,6 +6446,7 @@
                 dispatchedAtMap: updatedDispatchedAtMap,
                 cooldownSec,
                 onlyUnanswered: !!onlyUnanswered,
+                dispatchTargetsMap: nextTargetsMap,
                 studentTiers: currentStudentTiers,
                 tierConfigured: true,
                 customStories: getCustomStoriesMap(),
@@ -6354,7 +6457,9 @@
 
             rebuildStorySelectOptions(storyId);
 
-            if (onlyUnanswered) {
+            if (Array.isArray(targetSeats)) {
+                showGlobalToast(`🚀 已派發給低分同學（${targetSeats.length} 位）：${formatStoryDisplayLabel(targetStory)}`);
+            } else if (onlyUnanswered) {
                 showGlobalToast(`🚀 已派發給未作答學生：${formatStoryDisplayLabel(targetStory)}`);
             } else {
                 showGlobalToast(`🚀 已派發：${formatStoryDisplayLabel(targetStory)}`);
@@ -6378,6 +6483,15 @@
                 .filter(([k, val]) => val && !isTransferredRecord(k, val))
                 .map(([, val]) => getStudentRecordForStory(val, storyId))
                 .filter(rec => rec && (rec.answeredCount || 0) > 0);
+
+            // v1.8.6：第 2 次以上的測驗，派發前先問是否只派發給前一次得分未達 1800 分的同學
+            if (getStoryTestRoundInfo(targetStory).round >= 2) {
+                const lowSeats = getLowScoreRetestSeats(storyId);
+                const choice = await askRetestDispatchTarget(targetStory, lowSeats);
+                if (choice === 'cancel') return;
+                await executeActualDispatch(storyId, targetStory, cooldownSec, existingAttempts.length > 0, choice === 'low' ? lowSeats : null);
+                return;
+            }
 
             if (existingAttempts.length > 0) {
                 const storyLabel = formatStoryDisplayLabel(targetStory);
