@@ -490,6 +490,8 @@
     /* v2.2.0：滿分後舊題目與作答區模糊 */
     #student-workspace-grid { transition: filter .35s ease, opacity .35s ease; }
     #student-workspace-grid.graded-blur { filter: blur(4px); opacity: .55; pointer-events: none; user-select: none; }
+    /* v2.2.1：四則時數字鍵盤變灰（確認完成作答、同步不受影響） */
+    #student-keypad-card.opchoice-lock .keypad-btn:not(#btn-submit) { background: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; box-shadow: none !important; pointer-events: none; cursor: not-allowed; }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
@@ -503,7 +505,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1186,7 +1188,7 @@
           </div>
 
           <div id="ai-handwriting-board" class="relative flex-1 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/35 min-h-[380px] sm:min-h-[460px] p-4 flex flex-col justify-between">
-            <div class="flex items-center justify-between text-xs font-bold text-emerald-700/80 select-none">
+            <div id="ai-board-header" class="flex items-center justify-between text-xs font-bold text-emerald-700/80 select-none">
               <span>✍️ 手寫計算區（請寫出算式、計算過程與「答：」）</span>
               <span id="ai-grading-mode-badge" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">AI 手寫辨識批改已就緒</span>
             </div>
@@ -1204,8 +1206,9 @@
             </div>
 
             <!-- v2.1.8：「四則」選擇題：學生判斷這題要用加、減、乘、除哪一種（不用計算） -->
-            <div id="op-choice-bar" class="hidden relative z-[25] mt-auto pt-3 border-t border-emerald-200/80 flex flex-col gap-2.5">
-              <span class="text-xs sm:text-sm font-bold text-amber-700">🤔 這一題要用哪一種計算？請選一個（不用算出答案）：</span>
+            <div id="op-choice-bar" class="hidden relative z-[25] mt-auto flex flex-col gap-3">
+              <!-- v2.2.1：四則作答區拿掉「📝 作答區／選擇作答」標頭與分隔線，提示字放大 -->
+              <span class="text-lg sm:text-xl font-black text-amber-700">🤔 這一題要用哪一種計算？請選一個（不用算出答案）：</span>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <button type="button" id="op-choice-add" onclick="selectOpChoice('add')" class="h-14 sm:h-16 rounded-2xl border-2 bg-white border-slate-200 text-slate-700 text-xl sm:text-2xl font-black shadow-sm active:scale-95 transition-all">＋ 加法</button>
                 <button type="button" id="op-choice-sub" onclick="selectOpChoice('sub')" class="h-14 sm:h-16 rounded-2xl border-2 bg-white border-slate-200 text-slate-700 text-xl sm:text-2xl font-black shadow-sm active:scale-95 transition-all">− 減法</button>
@@ -3362,6 +3365,9 @@
       if (choiceBar) choiceBar.classList.toggle('hidden', !isChoice);
       if (bar) bar.classList.toggle('hidden', isChoice);
       if (isChoice) syncOpChoiceUI();
+      // v2.2.1：四則時隱藏「📝 作答區／選擇作答」那一行，並讓數字鍵盤變灰
+      { const hd = document.getElementById('ai-board-header'); if (hd) hd.classList.toggle('hidden', isChoice); }
+      syncOpChoiceKeypadLock();
       if (tipEl) tipEl.textContent = '算式和計算過程寫在紙上，答案用右側數字鍵盤輸入：';
       if (badgeEl) {
         badgeEl.textContent = isChoice ? '選擇作答' : '數字鍵盤作答';
@@ -3458,6 +3464,13 @@
     let isStudentAnsweringStarted = false;
     let isGraded = false;
     // v2.2.0：滿分後舊題目與作答區（含鍵盤）變模糊、不能點；換題或重新作答時恢復
+    // v2.2.1：「四則」選擇題用不到數字鍵盤：鍵盤變灰不能點，只留「同步」和「確認完成作答」
+    function syncOpChoiceKeypadLock() {
+      const card = document.getElementById('student-keypad-card');
+      const lock = !!(activeQuestion && activeQuestion.isOpChoice);
+      if (card) card.classList.toggle('opchoice-lock', lock);
+      if (!lock) { const hd = document.getElementById('ai-board-header'); if (hd) hd.classList.remove('hidden'); }
+    }
     function setGradedBlur(on) {
       const grid = document.getElementById('student-workspace-grid');
       if (grid) grid.classList.toggle('graded-blur', !!on);
@@ -6539,6 +6552,7 @@
       const pillEl = document.getElementById('grade-mode-pill');
       const instEl = document.getElementById('student-question-instruction');
       const gradeSelect = document.getElementById('grade-track-select');
+      syncOpChoiceKeypadLock(); // v2.2.1
 
       if (gradeSelect && gradeSelect.value !== activeGradeTrack) {
         gradeSelect.value = activeGradeTrack;
