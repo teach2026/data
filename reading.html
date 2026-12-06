@@ -224,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.8</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2063,8 +2063,26 @@
             return new Set((Array.isArray(activeConfig?.transferredSeats) ? activeConfig.transferredSeats : []).map(normalizeSeatKey));
         }
 
+        // v1.6.8：「僅顯示」學生（功能同已轉學，只在看板特定情況顯示灰色空框）
+        function getDisplayOnlySeatSet() {
+            return new Set((Array.isArray(activeConfig?.displayOnlySeats) ? activeConfig.displayOnlySeats : []).map(normalizeSeatKey));
+        }
+
+        function isDisplayOnlySeat(seat) {
+            return getDisplayOnlySeatSet().has(normalizeSeatKey(seat));
+        }
+
+        // 已轉學或僅顯示：皆不列入登入名單、看板資料與任何統計
         function isTransferredSeat(seat) {
-            return getTransferredSeatSet().has(normalizeSeatKey(seat));
+            const key = normalizeSeatKey(seat);
+            return getTransferredSeatSet().has(key) || getDisplayOnlySeatSet().has(key);
+        }
+
+        // 卷別設定下拉的值：transferred／displayonly／卷別
+        function getSeatTierSelectValue(seat) {
+            if (isDisplayOnlySeat(seat)) return 'displayonly';
+            if (getTransferredSeatSet().has(normalizeSeatKey(seat))) return 'transferred';
+            return null;
         }
 
         // v1.5.6：測試專用帳號＝名單最後一號 +1（例如最後是 15 號 → 16 號）
@@ -2206,6 +2224,20 @@
             });
 
             return list;
+        }
+
+        // v1.6.8：全班（排除已轉學／僅顯示，且忽略測試專用帳號）是否都已完成作答此篇
+        function isStoryDoneByWholeClassIgnoringTest(storyId) {
+            if (!storyId || !STORIES[storyId]) return false;
+            const roster = CLASS_ROSTER.filter(st => !isTransferredSeat(st.seat) && !isTestAccountSeat(st.seat));
+            if (roster.length === 0) return false;
+            const doneSeats = new Set();
+            Object.entries(classStudentsMap).forEach(([key, stu]) => {
+                if (!stu) return;
+                const rec = getStudentRecordForStory(stu, storyId);
+                if (rec && rec.status === 'done') doneSeats.add(normalizeSeatKey(getRecordSeat(key, stu)));
+            });
+            return roster.every(st => doneSeats.has(normalizeSeatKey(st.seat)));
         }
 
         // 全班（排除已轉學）是否都已作答此篇
@@ -6401,8 +6433,8 @@
             }
             document.querySelectorAll('.student-tier-select').forEach(sel => {
                 const seat = sel.dataset.seat;
-                if (seat && isTransferredSeat(seat)) {
-                    sel.value = 'transferred';
+                if (seat && getSeatTierSelectValue(seat)) {
+                    sel.value = getSeatTierSelectValue(seat);
                 } else if (seat && activeConfig.studentTiers?.[seat]) {
                     sel.value = activeConfig.studentTiers[seat];
                 }
@@ -6461,10 +6493,10 @@
                 ? rosterForTier.slice(0, 30)
                 : rosterForTier.slice(0, 15);
             grid.innerHTML = displayRoster.map(st => {
-                const assigned = isTransferredSeat(st.seat) ? 'transferred' : (activeConfig.studentTiers?.[st.seat] || 'tier1');
+                const assigned = getSeatTierSelectValue(st.seat) || (activeConfig.studentTiers?.[st.seat] || 'tier1');
                 const label = st.name ? `${st.seat} ${st.name}` : `${st.seat}號`;
                 return `
-                    <div class="tier-assign-cell ${assigned === 'transferred' ? 'is-transferred' : ''} flex items-center justify-center gap-1.5 bg-slate-50 px-2 py-1.5 rounded-lg border border-slate-200">
+                    <div class="tier-assign-cell ${(assigned === 'transferred' || assigned === 'displayonly') ? 'is-transferred' : ''} flex items-center justify-center gap-1.5 bg-slate-50 px-2 py-1.5 rounded-lg border border-slate-200">
                         <span class="text-xs font-black text-slate-700 truncate">${label}</span>
                         <select data-seat="${st.seat}" onchange="applyTransferredTierStyle(this)" class="student-tier-select text-xs font-bold px-1.5 py-1 rounded-md border border-slate-300 bg-white outline-none focus:border-teal-500 shrink-0">
                             <option value="tierN" ${assigned === 'tierN' ? 'selected' : ''}>新手卷</option>
@@ -6474,6 +6506,7 @@
                             <option value="tier3" ${assigned === 'tier3' ? 'selected' : ''}>高手卷</option>
                             <option value="tier5" ${assigned === 'tier5' ? 'selected' : ''}>進階卷</option>
                             <option value="tier6" ${assigned === 'tier6' ? 'selected' : ''}>超越卷</option>
+                            <option value="displayonly" ${assigned === 'displayonly' ? 'selected' : ''}>僅顯示</option>
                             <option value="transferred" ${assigned === 'transferred' ? 'selected' : ''}>已轉學</option>
                         </select>
                     </div>
@@ -6528,7 +6561,7 @@
 
         function batchSetStudentTiers(tierId) {
             document.querySelectorAll('.student-tier-select').forEach(sel => {
-                if (sel.value === 'transferred') return; // 全班批次不改動已轉學學生
+                if (sel.value === 'transferred' || sel.value === 'displayonly') return; // 全班批次不改動已轉學／僅顯示學生
                 sel.value = tierId;
                 applyTransferredTierStyle(sel);
             });
@@ -6537,7 +6570,7 @@
         // 已轉學：座號與下拉文字改為灰色（仍可操作）
         function applyTransferredTierStyle(sel) {
             const cell = sel && sel.closest('.tier-assign-cell');
-            if (cell) cell.classList.toggle('is-transferred', sel.value === 'transferred');
+            if (cell) cell.classList.toggle('is-transferred', sel.value === 'transferred' || sel.value === 'displayonly');
         }
         window.applyTransferredTierStyle = applyTransferredTierStyle;
 
@@ -6545,12 +6578,18 @@
             const updatedTiers = { ...(activeConfig.studentTiers || {}) };
             // 已轉學：另存座號清單，原卷別保留不動（日後改回時沿用）
             const transferredSet = getTransferredSeatSet();
+            const displayOnlySet = getDisplayOnlySeatSet();
             document.querySelectorAll('.student-tier-select').forEach(sel => {
                 const seatKey = normalizeSeatKey(sel.dataset.seat);
                 if (sel.value === 'transferred') {
                     transferredSet.add(seatKey);
+                    displayOnlySet.delete(seatKey);
+                } else if (sel.value === 'displayonly') {
+                    displayOnlySet.add(seatKey);
+                    transferredSet.delete(seatKey);
                 } else {
                     transferredSet.delete(seatKey);
+                    displayOnlySet.delete(seatKey);
                     updatedTiers[sel.dataset.seat] = sel.value;
                 }
             });
@@ -6561,6 +6600,7 @@
             persistTierSettingsDedicated(updatedTiers, minDisplayTier);
             persistConfig({
                 transferredSeats: Array.from(transferredSet),
+                displayOnlySeats: Array.from(displayOnlySet),
                 studentTiers: updatedTiers,
                 minDisplayTier,
                 tierUpdatedAt: activeConfig.tierUpdatedAt,
@@ -7368,6 +7408,8 @@
             };
             const seatSort = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
             const transferredSet = new Set((cfg.transferredSeats || []).map(normalizeSeatKey));
+            const displayOnlySet = new Set((cfg.displayOnlySeats || []).map(normalizeSeatKey));
+            const transferLabel = (seatKey) => displayOnlySet.has(seatKey) ? '僅顯示' : (transferredSet.has(seatKey) ? '是' : '');
             const markedSet = new Set((cfg.markedSeats || []).map(normalizeSeatKey));
             const optLabel = (i) => (i === undefined || i === null || i < 0) ? '' : `(${i + 1})`;
 
@@ -7382,6 +7424,7 @@
                 ['自動上鎖', cfg.autoLockEnabled === true ? '開啟' : '關閉'],
                 ['標記學生（座號）', Array.from(markedSet).sort(seatSort).join('、')],
                 ['已轉學學生（座號）', Array.from(transferredSet).sort(seatSort).join('、')],
+                ['僅顯示學生（座號）', Array.from(displayOnlySet).sort(seatSort).join('、')],
                 ['班級人數', CLASS_ROSTER.length],
                 ['文章數', Object.keys(payload.customStories).length]
             ];
@@ -7394,7 +7437,7 @@
                     st.seat,
                     st.name || '',
                     tierName(payload.studentTiers[st.seat] || payload.studentTiers[seatKey] || 'tier1'),
-                    transferredSet.has(seatKey) ? '是' : '',
+                    transferLabel(seatKey),
                     markedSet.has(seatKey) ? '是' : ''
                 ]);
             });
@@ -7416,7 +7459,7 @@
                     summaryRows.push([
                         seat,
                         name,
-                        transferredSet.has(normalizeSeatKey(seat)) ? '是' : '',
+                        transferLabel(normalizeSeatKey(seat)),
                         history.filter(h => h.status === 'done').length,
                         Number(stu.coins || 0),
                         totalScore,
@@ -8618,11 +8661,24 @@
                 return compareSeatAsc(a, b);
             });
 
+            // v1.6.8：「僅顯示」學生——選「全部已作答文章」或「全班皆完成（不含測試專用帳號）」的文章時，
+            // 在看板保留該生的灰色空框（不顯示任何資料），維持一排 5 人方便找座號
+            let boardList = filtered;
+            if (sortBy !== 'single' && sortBy !== 'marked') {
+                const displayOnlyRoster = getRosterWithTestAccount().filter(st => isDisplayOnlySeat(st.seat));
+                if (displayOnlyRoster.length > 0 && (isAllAnsweredMode || isStoryDoneByWholeClassIgnoringTest(selectedStoryId))) {
+                    const placeholders = displayOnlyRoster.map(st => ({ _displayOnly: true, seat: st.seat, name: st.name || '' }));
+                    boardList = sortBy === 'seat'
+                        ? [...filtered, ...placeholders].sort(compareSeatAsc)
+                        : [...filtered, ...placeholders];
+                }
+            }
+
             const cardGrid = document.getElementById('teacherStudentCardGrid');
             const emptyState = document.getElementById('emptyDashboardState');
             cardGrid.innerHTML = '';
 
-            if (filtered.length === 0) {
+            if (boardList.length === 0) {
                 cardGrid.classList.add('hidden');
                 emptyState.classList.remove('hidden');
                 // v1.6.6：「標記」排序但沒有被標記（且有作答）的學生時，提示改用其他排序
@@ -8647,7 +8703,18 @@
                 const top3AvgMin = top3Threshold(top3Metrics.filter(m => m.totalSessions > 0).map(m => Number(m.cumulativeAvgScore)));
                 const top3TotalMin = top3Threshold(top3Metrics.filter(m => m.cumulativeTotalScore > 0).map(m => Number(m.cumulativeTotalScore)));
 
-                filtered.forEach(s => {
+                boardList.forEach(s => {
+                    if (s._displayOnly) {
+                        cardGrid.innerHTML += `
+                        <div class="student-grid-card select-none rounded-2xl border border-slate-200/90 bg-slate-100/70 p-3 flex flex-col space-y-2 shadow-2xs min-h-[120px]" title="僅顯示（不列入統計）">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <span class="text-sm font-black text-slate-400 shrink-0">${s.seat}${s.name ? '' : '號'}</span>
+                                <h4 class="text-sm font-black text-slate-400 tracking-tight truncate">${s.name || ''}</h4>
+                            </div>
+                            <div class="flex-1 bg-slate-50 rounded-xl border border-slate-200/80"></div>
+                        </div>`;
+                        return;
+                    }
                     const isDone = s.status === 'done';
                     const metrics = getStudentPerformanceMetrics(s);
                     const accTop3Cls = (metrics.avgAccuracy !== null && Number(metrics.avgAccuracy) >= top3AccMin) ? 'blink-alert' : '';
