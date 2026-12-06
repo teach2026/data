@@ -405,6 +405,44 @@
       line-height: 1;
       color: #e11d48;
     }
+    /* v2.3.5：減法借位教學：被借的數字劃一撇（數字保留）、上方寫小數字，再用箭頭帶出「7 − 2 → 5」 */
+    body.div-hint-active .answer-cell.div-hint-focus {
+      color: #1e293b !important;
+    }
+    .div-hint-borrow-note {
+      position: fixed;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #4f46e5;
+      background: #ffffff;
+      border: 2px solid #c7d2fe;
+      border-radius: 10px;
+      font-weight: 900;
+      line-height: 1;
+      pointer-events: none;
+      opacity: 0;
+      animation: divHintFadeIn 0.3s ease-out 0.7s forwards;
+    }
+    .div-hint-strike-path {
+      fill: none;
+      stroke: #e11d48;
+      stroke-width: 5;
+      stroke-linecap: round;
+      animation: divHintDraw 0.4s ease-out 0.2s forwards;
+    }
+    .div-hint-flow-path {
+      fill: none;
+      stroke: #4f46e5;
+      stroke-width: 4;
+      stroke-linecap: round;
+      animation: divHintDraw 0.6s ease-out forwards;
+    }
+    .div-hint-flow-head {
+      fill: #4f46e5;
+      opacity: 0;
+      animation: divHintFadeIn 0.15s ease-out forwards;
+    }
     /* 數字搬家：原本的格子先空出來，由飛行的數字搬到正確位置 */
     body.div-hint-active .answer-cell.div-hint-move-src .cell-val {
       visibility: hidden;
@@ -512,7 +550,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9578,6 +9616,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           const forgot = stuTens !== '' && Number(stuTens) === a10 - b10;
           steps.push({
             cells: tensCells.concat(eqWrong),
+            borrowFlow: { from: 'ar_a10', note: String(a10 - 1), sub: 'ar_b10', result: 'ar_c10' }, // v2.3.5
             title: '十位被借走 1 了',
             body: `剛才個位向十位借了 1，十位的 ${hintNum(a10)} 只剩下 ${hintNum(a10 - 1)}。${forgot ? `你寫 ${hintNum(stuTens)}，是忘了先減掉借走的 1。` : ''}<br>十位是 ${hintNum(a10 - 1)} − ${hintNum(b10)} = ${hintNum(t)}。${zeroNote}`,
             tip: `✔ 算完可以驗算：${hintNum(r)} + ${hintNum(b)} = ${hintNum(a)}，加回去等於被減數就對了！`
@@ -9801,6 +9840,79 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         .sort((x, y) => x.k - y.k);
     }
 
+    // v2.3.5：減法借位教學：被借的數字（例如 8）劃一撇、數字保留，上方寫借完剩下的數（7），
+    // 再用藍紫色箭頭依序帶出 7 → 2（7 − 2）→ 答案格（= 5）；箭頭從直式左側繞，不蓋住數字
+    function renderHintBorrowFlow(ov, card, f) {
+      const srcEl = document.getElementById(`cell-${f.from}`);
+      const subEl = document.getElementById(`cell-${f.sub}`);
+      const resEl = document.getElementById(`cell-${f.result}`);
+      if (!srcEl || !subEl || !resEl) return;
+      const sr = srcEl.getBoundingClientRect();
+      const br = subEl.getBoundingClientRect();
+      const rr = resEl.getBoundingClientRect();
+      if (sr.width < 2 || br.width < 2 || rr.width < 2) return;
+      srcEl.classList.add('div-hint-focus');
+      subEl.classList.add('div-hint-focus');
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('class', 'fixed inset-0 pointer-events-none');
+      svg.setAttribute('width', window.innerWidth);
+      svg.setAttribute('height', window.innerHeight);
+      const addPath = (d, cls, delay) => {
+        const p = document.createElementNS(svgNS, 'path');
+        p.setAttribute('d', d);
+        p.setAttribute('class', cls);
+        svg.appendChild(p);
+        const len = p.getTotalLength ? p.getTotalLength() : 200;
+        p.style.strokeDasharray = `${len}`;
+        p.style.strokeDashoffset = `${len}`;
+        if (delay !== undefined) p.style.animationDelay = `${delay}s`;
+        return p;
+      };
+      const addHead = (x, y, ang, delay) => {
+        const hs = 13;
+        const h = document.createElementNS(svgNS, 'polygon');
+        h.setAttribute('points', `${x},${y} ${x - hs * Math.cos(ang - 0.5)},${y - hs * Math.sin(ang - 0.5)} ${x - hs * Math.cos(ang + 0.5)},${y - hs * Math.sin(ang + 0.5)}`);
+        h.setAttribute('class', 'div-hint-flow-head');
+        h.style.animationDelay = `${delay}s`;
+        svg.appendChild(h);
+      };
+      // 1. 在被借的數字上劃一撇（數字還在）
+      const cx = sr.left + sr.width / 2;
+      const cy = sr.top + sr.height / 2;
+      const sw = Math.min(sr.width, sr.height) * 0.3;
+      addPath(`M ${cx - sw} ${cy + sw} L ${cx + sw} ${cy - sw}`, 'div-hint-strike-path');
+      // 2. 上方寫借完剩下的數
+      const noteSize = Math.max(22, Math.round(sr.height * 0.42));
+      const note = document.createElement('div');
+      note.className = 'div-hint-borrow-note font-math';
+      note.textContent = f.note;
+      note.style.width = `${noteSize + 8}px`;
+      note.style.height = `${noteSize + 8}px`;
+      note.style.fontSize = `${noteSize}px`;
+      const noteLeft = cx - (noteSize + 8) / 2;
+      const noteTop = sr.top - (noteSize + 8) * 0.75;
+      note.style.left = `${noteLeft}px`;
+      note.style.top = `${noteTop}px`;
+      // 3. 箭頭：上方的小數字 → 減數 → 答案格（從左側彎過去）
+      const bulge = Math.max(18, sr.width * 0.32);
+      const ny = noteTop + (noteSize + 8) / 2;
+      const nx = noteLeft;
+      const by = br.top + br.height / 2;
+      const bx = br.left + br.width * 0.22;
+      const leftX = Math.min(sr.left, br.left) - bulge;
+      addPath(`M ${nx} ${ny} C ${leftX} ${ny}, ${leftX} ${by}, ${bx} ${by}`, 'div-hint-flow-path', 1.0);
+      addHead(bx, by, 0, 1.55);
+      const ry = rr.top + rr.height / 2;
+      const rx = rr.left + rr.width * 0.22;
+      const leftX2 = Math.min(br.left, rr.left) - bulge;
+      const b2x = br.left + br.width * 0.12;
+      addPath(`M ${b2x} ${by + br.height * 0.18} C ${leftX2} ${by + br.height * 0.18}, ${leftX2} ${ry}, ${rx} ${ry}`, 'div-hint-flow-path', 1.75);
+      addHead(rx, ry, 0, 2.3);
+      ov.insertBefore(svg, card);
+      ov.insertBefore(note, card);
+    }
+
     function renderDivisionHintStep() {
       const ov = ensureDivisionHintOverlay();
       const step = pendingDivisionHintSteps[divisionHintIndex];
@@ -9812,7 +9924,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
       // 進入提示模式：關掉紅框與正確數字小標，只把要看的格子標出來
       document.body.classList.add('div-hint-active');
-      document.querySelectorAll('.answer-cell.div-hint-target, .answer-cell.div-hint-move-src, .answer-cell.div-hint-dest').forEach((c) => c.classList.remove('div-hint-target', 'div-hint-move-src', 'div-hint-dest'));
+      document.querySelectorAll('.answer-cell.div-hint-target, .answer-cell.div-hint-move-src, .answer-cell.div-hint-dest, .answer-cell.div-hint-focus').forEach((c) => c.classList.remove('div-hint-target', 'div-hint-move-src', 'div-hint-dest', 'div-hint-focus'));
       const targets = step.cells
         .map((k) => document.getElementById(`cell-${k}`))
         .filter((el) => el && el.getBoundingClientRect().width > 1);
@@ -9953,6 +10065,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         ov.appendChild(fly);
       });
 
+      if (step.borrowFlow) renderHintBorrowFlow(ov, card, step.borrowFlow); // v2.3.5
+
       // 紅色箭頭：從說明卡出發，沿著直式區外圍（上下繞開）走，最後從外側指向目標格
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
@@ -10068,7 +10182,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       divisionHintOpen = false;
       // v18.0：離開提示模式，恢復紅框與正確數字小標
       document.body.classList.remove('div-hint-active');
-      document.querySelectorAll('.answer-cell.div-hint-target, .answer-cell.div-hint-move-src, .answer-cell.div-hint-dest').forEach((c) => c.classList.remove('div-hint-target', 'div-hint-move-src', 'div-hint-dest'));
+      document.querySelectorAll('.answer-cell.div-hint-target, .answer-cell.div-hint-move-src, .answer-cell.div-hint-dest, .answer-cell.div-hint-focus').forEach((c) => c.classList.remove('div-hint-target', 'div-hint-move-src', 'div-hint-dest', 'div-hint-focus'));
       const ov = document.getElementById('div-hint-overlay');
       if (ov) {
         ov.classList.add('hidden');
