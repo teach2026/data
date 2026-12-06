@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.0</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.1</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3264,10 +3264,10 @@
                     const action = isLockedOther
                         ? '<div class="w-full py-1.5 rounded-full border-2 border-dashed border-slate-300 text-slate-400 text-xs font-black text-center">🔒 先完成指定文章</div>'
                         : (isSel
-                            ? `<button type="button" onclick="event.stopPropagation(); startAssignedQuiz()" class="w-full py-1.5 rounded-full ${theme.btn} text-white text-xs font-black shadow-sm transition active:scale-95">▶ 開始挑戰</button>`
+                            ? `<button type="button" onclick="event.stopPropagation(); startAssignedQuiz('${item.storyId}')" class="w-full py-1.5 rounded-full ${theme.btn} text-white text-xs font-black shadow-sm transition active:scale-95">▶ 開始挑戰</button>`
                             : `<div class="w-full py-1.5 rounded-full border-2 border-dashed ${theme.pick} text-xs font-black text-center">點選這篇</div>`);
                     return `
-                    <div ${isLockedOther ? '' : `onclick="selectBoardArticle('${item.storyId}')"`} class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 overflow-hidden flex flex-col transition ${cardCls} ${isAssigned ? 'assigned-frame-blink' : ''}">
+                    <div data-board-story-id="${item.storyId}" ${isLockedOther ? '' : `onclick="selectBoardArticle('${item.storyId}')"`} class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 overflow-hidden flex flex-col transition ${cardCls} ${isAssigned ? 'assigned-frame-blink' : ''}">
                         <div class="h-12 ${bandCls} px-2.5 flex items-center justify-between">
                             ${tag}
                             <span class="text-xl">${isSel && !isLockedOther ? '✔️' : '📖'}</span>
@@ -3279,6 +3279,7 @@
                             <div class="h-1.5 rounded-full bg-slate-200 overflow-hidden"><div class="h-full ${isLockedOther ? 'bg-slate-400' : 'bg-amber-400'}" style="width:${pct}%"></div></div>
                             <div class="mt-auto pt-1.5">${action}</div>
                         </div>
+                        ${item.storyId === boardStartingStoryId ? BOARD_CARD_LOADING_HTML : ''}
                     </div>`;
                 };
                 pendingRow.innerHTML = shortPending.length > 0
@@ -10299,7 +10300,28 @@
             }
         }
 
-        async function startAssignedQuiz() {
+        // v1.8.1：按「開始挑戰」後，被點選的卡片變模糊並顯示轉動的箭頭圈圈與「讀取中...」，避免學生以為沒反應而連按
+        var boardStartingStoryId = null;
+        var BOARD_CARD_LOADING_HTML = `
+                        <div class="board-card-loading absolute inset-0 z-10 bg-white/60 backdrop-blur-[3px] flex flex-col items-center justify-center gap-2 cursor-wait" onclick="event.stopPropagation()">
+                            <svg class="w-11 h-11 animate-spin text-teal-600 drop-shadow-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                                <polyline points="21 3 21 9 15 9"/>
+                            </svg>
+                            <span class="text-sm font-black text-slate-700 tracking-wide">讀取中...</span>
+                        </div>`;
+
+        function setBoardCardLoading(storyId) {
+            document.querySelectorAll('.board-card-loading').forEach(el => el.remove());
+            boardStartingStoryId = storyId || null;
+            if (!storyId) return;
+            const card = Array.from(document.querySelectorAll('[data-board-story-id]'))
+                .find(el => el.getAttribute('data-board-story-id') === String(storyId));
+            if (card) card.insertAdjacentHTML('beforeend', BOARD_CARD_LOADING_HTML);
+        }
+
+        async function startAssignedQuiz(cardStoryId = '') {
+            if (boardStartingStoryId) return; // 讀取中，不重複開始
             const rosterVal = document.getElementById('quickRosterSelect').value;
             const errEl = document.getElementById('homeErrorMsg');
             if (!rosterVal) {
@@ -10307,16 +10329,21 @@
                 document.getElementById('quickRosterSelect').focus();
                 return;
             }
-            await refreshLatestConfigBeforeStart(true);
-            const targetStoryId = getEffectiveStudentStoryId();
-            if (!targetStoryId || !STORIES[targetStoryId]) {
-                openAlertModal('⏳', '請等待老師派發文章哦！', '老師目前正在準備閱讀任務，請稍候老師派發文章後再開始挑戰！');
-                return;
+            setBoardCardLoading((typeof cardStoryId === 'string' && cardStoryId) || getEffectiveStudentStoryId() || '__none__');
+            try {
+                await refreshLatestConfigBeforeStart(true);
+                const targetStoryId = getEffectiveStudentStoryId();
+                if (!targetStoryId || !STORIES[targetStoryId]) {
+                    openAlertModal('⏳', '請等待老師派發文章哦！', '老師目前正在準備閱讀任務，請稍候老師派發文章後再開始挑戰！');
+                    return;
+                }
+                const [seat] = rosterVal.split('|');
+                const normSeat = normalizeSeatNumber(seat);
+                const assignedTier = activeConfig.studentTiers?.[seat] || activeConfig.studentTiers?.[normSeat] || 'tier1';
+                await startQuiz(assignedTier, true);
+            } finally {
+                setBoardCardLoading(null);
             }
-            const [seat] = rosterVal.split('|');
-            const normSeat = normalizeSeatNumber(seat);
-            const assignedTier = activeConfig.studentTiers?.[seat] || activeConfig.studentTiers?.[normSeat] || 'tier1';
-            startQuiz(assignedTier, true);
         }
 
         // 學生作答結算畫面點擊「挑戰下一篇」
