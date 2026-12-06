@@ -224,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.9</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2086,10 +2086,10 @@
         }
 
         // v1.5.6：測試專用帳號＝名單最後一號 +1（例如最後是 15 號 → 16 號）
-        function getTestAccountSeat() {
+        function getTestAccountSeat(roster = CLASS_ROSTER) {
             let maxNum = 0;
             let width = 2;
-            CLASS_ROSTER.forEach(st => {
+            (Array.isArray(roster) ? roster : []).forEach(st => {
                 const s = String(st.seat || '').trim();
                 const n = parseInt(s.replace(/[^\d]/g, ''), 10);
                 if (!isNaN(n) && n > maxNum) { maxNum = n; width = Math.max(2, s.replace(/[^\d]/g, '').length); }
@@ -2113,16 +2113,39 @@
             return [...CLASS_ROSTER, { seat: testSeat, name: '', isTest: true }];
         }
 
+        // v1.6.9：測試專用帳號的作答紀錄一律不列入任何統計（只在下方即時作答看板顯示供教師參考）
         function isTransferredRecord(key, stu) {
             const seat = getRecordSeat(key, stu);
-            // 測試專用帳號關閉時，其作答紀錄不列入看板與任何統計
-            if (!isTestAccountEnabled() && isTestAccountSeat(seat)) return true;
+            if (isTestAccountSeat(seat)) return true;
             return isTransferredSeat(seat);
         }
 
-        // 列入統計的班級名單（排除已轉學；測試專用帳號開啟時一併列入）
+        // 即時作答看板卡片：測試專用帳號開啟時顯示其卡片（不列入統計）
+        function isHiddenFromBoardCards(key, stu) {
+            const seat = getRecordSeat(key, stu);
+            if (isTestAccountSeat(seat)) return !isTestAccountEnabled();
+            return isTransferredSeat(seat);
+        }
+
+        // 列入統計的班級名單（排除已轉學／僅顯示，也排除測試專用帳號）
         function getActiveRoster() {
+            return CLASS_ROSTER.filter(st => !isTransferredSeat(st.seat) && !isTestAccountSeat(st.seat));
+        }
+
+        // 學生端登入名單（排除已轉學／僅顯示；測試專用帳號開啟時列在最後）
+        function getLoginRoster() {
             return getRosterWithTestAccount().filter(st => !isTransferredSeat(st.seat));
+        }
+
+        // 匯出／匯入：去除測試專用帳號的作答紀錄
+        function stripTestAccountRecords(studentsMap, roster = CLASS_ROSTER) {
+            const testKey = normalizeSeatKey(getTestAccountSeat(roster));
+            const out = {};
+            Object.entries(studentsMap || {}).forEach(([k, v]) => {
+                if (normalizeSeatKey(getRecordSeat(k, v)) === testKey) return;
+                out[k] = v;
+            });
+            return out;
         }
 
         function isMarkedSeat(seat) {
@@ -5580,7 +5603,7 @@
             seatSel.classList.toggle('hidden', !isSingle);
             if (!isSingle) return;
             const entries = Object.entries(classStudentsMap)
-                .filter(([k, v]) => v && !isTransferredRecord(k, v))
+                .filter(([k, v]) => v && !isHiddenFromBoardCards(k, v))
                 .sort((a, b) => String(a[1].seat).localeCompare(String(b[1].seat), undefined, { numeric: true }));
             if (!state.boardSingleKey || !classStudentsMap[state.boardSingleKey]) {
                 state.boardSingleKey = entries[0]?.[0] || '';
@@ -6043,8 +6066,9 @@
             }
             const cooldownSec = parseInt(document.getElementById('teacherCooldownSelect').value, 10);
 
-            const existingAttempts = Object.values(classStudentsMap)
-                .map(val => getStudentRecordForStory(val, storyId))
+            const existingAttempts = Object.entries(classStudentsMap)
+                .filter(([k, val]) => val && !isTransferredRecord(k, val))
+                .map(([, val]) => getStudentRecordForStory(val, storyId))
                 .filter(rec => rec && (rec.answeredCount || 0) > 0);
 
             if (existingAttempts.length > 0) {
@@ -7382,7 +7406,7 @@
                 classRoster: CLASS_ROSTER,
                 studentTiers: exportedStudentTiers,
                 minDisplayTier: exportedMinDisplayTier,
-                classStudentsMap
+                classStudentsMap: stripTestAccountRecords(classStudentsMap) // v1.6.9：匯出忽略測試專用帳號
             };
         }
 
@@ -7568,7 +7592,7 @@
                 classRoster: CLASS_ROSTER,
                 studentTiers: exportedStudentTiers,
                 minDisplayTier: exportedMinDisplayTier,
-                classStudentsMap
+                classStudentsMap: stripTestAccountRecords(classStudentsMap) // v1.6.9：匯出忽略測試專用帳號
             };
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
@@ -7633,8 +7657,17 @@
                     syncCustomStoriesFromConfig(restoredStories);
 
                     // 2. 一次整理並寫入全班所有學生作答紀錄（不逐筆刷新畫面）
-                    const importedEntries = Object.entries(parsed.classStudentsMap || {});
-                    classStudentsMap = { ...(parsed.classStudentsMap || {}) };
+                    // v1.6.9：匯入時忽略檔案中測試專用帳號的資料，並保留目前測試帳號自己的資料不被覆蓋
+                    const importRoster = (Array.isArray(parsed.classRoster) && parsed.classRoster.length > 0)
+                        ? parsed.classRoster
+                        : ((Array.isArray(parsed.activeConfig?.classRoster) && parsed.activeConfig.classRoster.length > 0) ? parsed.activeConfig.classRoster : CLASS_ROSTER);
+                    const importedStudents = stripTestAccountRecords(parsed.classStudentsMap || {}, importRoster);
+                    const keptTestRecords = {};
+                    Object.entries(classStudentsMap).forEach(([k, v]) => {
+                        if (v && isTestAccountSeat(getRecordSeat(k, v))) keptTestRecords[k] = v;
+                    });
+                    const importedEntries = Object.entries(importedStudents);
+                    classStudentsMap = { ...importedStudents, ...keptTestRecords };
                     try {
                         localStorage.setItem(LOCAL_STUDENTS_STORAGE_KEY, JSON.stringify(classStudentsMap));
                     } catch (err) {}
@@ -8373,6 +8406,14 @@
                 })
                 .filter(Boolean);
 
+            // v1.6.9：看板卡片另含測試專用帳號（開啟時），但上方所有數據與統計只用 allStudents
+            const boardCardStudents = [...allStudents];
+            Object.entries(classStudentsMap).forEach(([key, val]) => {
+                if (!val || !isTestAccountSeat(getRecordSeat(key, val)) || isHiddenFromBoardCards(key, val)) return;
+                const storyRec = getStudentRecordForStory(val, selectedStoryId);
+                if (storyRec) boardCardStudents.push({ key, ...storyRec });
+            });
+
             const RING_CIRCUMFERENCE = 238.76;
 
             const rosterTotal = getActiveRoster().length;
@@ -8606,7 +8647,7 @@
             const compareSeatAsc = (a, b) => String(a.seat).localeCompare(String(b.seat), undefined, { numeric: true });
 
             if (sortBy === 'single') refreshBoardSingleSeatSelect();
-            const filtered = sortBy === 'single' ? buildSingleStudentStoryRecords() : [...allStudents].filter(st => sortBy !== 'marked' || isMarkedSeat(st.seat)).sort((a, b) => { // v1.6.6：「標記」排序時暫時隱藏未標記學生
+            const filtered = sortBy === 'single' ? buildSingleStudentStoryRecords() : [...boardCardStudents].filter(st => sortBy !== 'marked' || isMarkedSeat(st.seat)).sort((a, b) => { // v1.6.6：「標記」排序時暫時隱藏未標記學生
                 if (sortBy === 'seat') {
                     return compareSeatAsc(a, b);
                 }
@@ -8686,7 +8727,7 @@
                 const emptyDesc = emptyState.querySelector('p.text-xs');
                 if (!emptyState.dataset.defaultTitle && emptyTitle) emptyState.dataset.defaultTitle = emptyTitle.textContent;
                 if (!emptyState.dataset.defaultDesc && emptyDesc) emptyState.dataset.defaultDesc = emptyDesc.textContent;
-                const isMarkedEmpty = sortBy === 'marked' && allStudents.length > 0;
+                const isMarkedEmpty = sortBy === 'marked' && boardCardStudents.length > 0;
                 if (emptyTitle) emptyTitle.textContent = isMarkedEmpty ? '目前沒有被標記的學生' : emptyState.dataset.defaultTitle;
                 if (emptyDesc) emptyDesc.textContent = isMarkedEmpty ? '在學生詳細資料中點「🚩 標記」，或將排序改回其他方式即可顯示全部學生。' : emptyState.dataset.defaultDesc;
             } else {
@@ -8698,7 +8739,7 @@
                     const sorted = vals.filter(v => Number.isFinite(v)).sort((a, b) => b - a);
                     return sorted.length ? sorted[Math.min(2, sorted.length - 1)] : Infinity;
                 };
-                const top3Metrics = filtered.map(st => getStudentPerformanceMetrics(st));
+                const top3Metrics = filtered.filter(st => !isTestAccountSeat(st.seat)).map(st => getStudentPerformanceMetrics(st));
                 const top3AccMin = top3Threshold(top3Metrics.filter(m => m.avgAccuracy !== null).map(m => Number(m.avgAccuracy)));
                 const top3AvgMin = top3Threshold(top3Metrics.filter(m => m.totalSessions > 0).map(m => Number(m.cumulativeAvgScore)));
                 const top3TotalMin = top3Threshold(top3Metrics.filter(m => m.cumulativeTotalScore > 0).map(m => Number(m.cumulativeTotalScore)));
@@ -9227,7 +9268,7 @@
             const prevVal = sel.value;
             sel.innerHTML = '<option value="">-- 請點選自己的名字 --</option>';
             // 已轉學學生不顯示在登入名單
-            getActiveRoster().forEach(st => {
+            getLoginRoster().forEach(st => {
                 const opt = document.createElement('option');
                 opt.value = `${st.seat}|${st.name || ''}`;
                 // 測試專用帳號只在學生端登入選單加註「（測試專用）」
