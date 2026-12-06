@@ -512,7 +512,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -8442,7 +8442,15 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         }
         if (diagLines.length === 0) diagLines.push('加油！檢查紅色框框的地方，再試一次一定會更好！');
         // v17.9：除法直式答錯時，準備箭頭提示動畫（按「確定」後播放）
-        pendingDivisionHintSteps = buildDivisionHintSteps(activeQuestion, studentAnswers);
+        // v2.3.2：減法直式答錯時也有箭頭教學；說明視窗改列出這次錯的地方，不再顯示看不懂的通用句子
+        const isSubHintQ = isArithmeticQuestion(activeQuestion) && activeQuestion.operation === 'sub';
+        pendingDivisionHintSteps = isSubHintQ
+          ? buildSubtractionHintSteps(activeQuestion, studentAnswers)
+          : buildDivisionHintSteps(activeQuestion, studentAnswers);
+        if (isSubHintQ && pendingDivisionHintSteps.length) {
+          diagLines.length = 0;
+          pendingDivisionHintSteps.forEach((s) => diagLines.push(`${s.title}。`));
+        }
         divisionHintIndex = 0;
         if (pendingDivisionHintSteps.length) diagLines.push('按「確定」後，會用箭頭告訴你錯在哪裡、該怎麼算喔！');
         const btnHintReplay = document.getElementById('btn-div-hint-replay');
@@ -9273,6 +9281,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
     // 看完最後一個提示：關掉提示畫面，再公布正確答案
     window.finishDivisionHint = function() {
+      setGradedBlur(false); // v2.3.2：看完提示按「看正確答案」時，作答區清楚顯示正確答案（不模糊）
       closeDivisionHint();
       revealCorrectAnswers();
       runPendingTooHardSwitch(1600); // v18.3：看完解析與正確答案後，才跳出換簡單題視窗
@@ -9513,6 +9522,78 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         steps.push(eqSwap);
       } else if (eqCells.length) {
         steps.push({ cells: eqCells, title: '橫式答案要跟直式一樣', body: `直式算出來商是 ${hintNum(q.quotient)}、餘數是 ${hintNum(q.remainder)}，橫式的答案要照抄過來。` });
+      }
+      return steps.slice(0, 3);
+    }
+
+    // v2.3.2：減法直式答錯時，比照除法用箭頭＋說明卡一步一步指出錯在哪裡（依學生自己寫的數字說明）
+    function buildSubtractionHintSteps(q, ans) {
+      if (!q || isAiModeRecord(q) || q.operation !== 'sub') return [];
+      const a = Number(q.dividend) || 0;
+      const b = Number(q.divisor) || 0;
+      if (a >= 100) return [];
+      const r = a - b;
+      const correct = getCorrectAnswerMap(q);
+      const isWrong = (k) => !isCellAnswerCorrect(q, k, ans[k] || '', correct);
+      const has = (k) => !!document.getElementById(`cell-${k}`);
+      const a1 = a % 10;
+      const a10 = Math.floor(a / 10);
+      const b1 = b % 10;
+      const b10 = Math.floor(b / 10);
+      const borrow = a1 < b1;
+      const steps = [];
+
+      const copyKeys = ['ar_a10', 'ar_a1', 'ar_b10', 'ar_b1'].filter((k) => has(k) && isWrong(k));
+      if (copyKeys.length) {
+        steps.push({ cells: copyKeys, title: '先檢查題目有沒有抄對', body: `題目是 ${hintNum(a)} − ${hintNum(b)}：被減數 ${hintNum(a)} 寫在上面，減數 ${hintNum(b)} 寫在下面，個位對齊個位、十位對齊十位。` });
+      }
+
+      const eqKeys = getArithActiveEqKeys(q);
+      const eqWrong = eqKeys.filter(isWrong);
+      const onesWrong = isWrong('ar_c1');
+      const tensWrong = isWrong('ar_c10') || isWrong('ar_c100');
+      const stuOnes = ans.ar_c1 || '';
+      const stuTens = ans.ar_c10 || '';
+
+      if (onesWrong) {
+        if (borrow) {
+          const forgot = stuOnes !== '' && Number(stuOnes) === b1 - a1;
+          steps.push({
+            cells: ['ar_c1'],
+            title: '個位不夠減，要向十位借 1',
+            body: `個位是 ${hintNum(a1)} − ${hintNum(b1)}，${hintNum(a1)} 比 ${hintNum(b1)} 小，不夠減！${forgot ? `不能倒過來用 ${hintNum(b1)} − ${hintNum(a1)}。` : ''}<br>要向十位借 1（借來的 1 就是 10），個位變成 ${hintNum(a1 + 10)}，${hintNum(a1 + 10)} − ${hintNum(b1)} = ${hintNum(a1 + 10 - b1)}，個位寫 ${hintNum(a1 + 10 - b1)}。`
+          });
+        } else {
+          steps.push({ cells: ['ar_c1'], title: '個位算錯了', body: `個位是 ${hintNum(a1)} − ${hintNum(b1)} = ${hintNum(a1 - b1)}，個位寫 ${hintNum(a1 - b1)}。` });
+        }
+      }
+
+      if (tensWrong) {
+        const t = borrow ? a10 - 1 - b10 : a10 - b10;
+        const tensCells = ['ar_c10', 'ar_c100'].filter((k) => has(k) && isWrong(k)); // 只指出學生寫錯的格子
+        const zeroNote = t === 0 ? `十位是 ${hintNum(0)}，前面的 0 不用寫，所以答案只有個位：${hintNum(r)}。` : `十位寫 ${hintNum(t)}，答案是 ${hintNum(r)}。`;
+        if (borrow) {
+          const forgot = stuTens !== '' && Number(stuTens) === a10 - b10;
+          steps.push({
+            cells: tensCells.concat(eqWrong),
+            title: '十位被借走 1 了',
+            body: `剛才個位向十位借了 1，十位的 ${hintNum(a10)} 只剩下 ${hintNum(a10 - 1)}。${forgot ? `你寫 ${hintNum(stuTens)}，是忘了先減掉借走的 1。` : ''}<br>十位是 ${hintNum(a10 - 1)} − ${hintNum(b10)} = ${hintNum(t)}。${zeroNote}`,
+            tip: `✔ 算完可以驗算：${hintNum(r)} + ${hintNum(b)} = ${hintNum(a)}，加回去等於被減數就對了！`
+          });
+        } else {
+          steps.push({
+            cells: tensCells.concat(eqWrong),
+            title: '十位算錯了',
+            body: `十位是 ${hintNum(a10)} − ${hintNum(b10)} = ${hintNum(t)}。${zeroNote}`,
+            tip: `✔ 算完可以驗算：${hintNum(r)} + ${hintNum(b)} = ${hintNum(a)}，加回去等於被減數就對了！`
+          });
+        }
+      }
+
+      if (!onesWrong && !tensWrong && eqWrong.length) {
+        steps.push({ cells: eqWrong, title: '橫式答案要跟直式一樣', body: `直式算出來是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
+      } else if (onesWrong && !tensWrong && eqWrong.length) {
+        steps.push({ cells: eqWrong, title: '橫式答案也要改', body: `直式的答案是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
       }
       return steps.slice(0, 3);
     }
