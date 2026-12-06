@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.3</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -9607,9 +9607,26 @@
             if (hint) hint.classList.toggle('hidden', !locked);
         }
 
+        // v1.7.3：教師以連點五下解鎖教師端後（本次開啟網頁期間），學生端不受座號鎖定與佔用限制，
+        // 也不會把座號綁定到教師使用的裝置；重新整理網頁後恢復一般學生模式
+        function isTeacherFreeMode() {
+            return state.teacherUnlocked === true;
+        }
+
         // 學生端開啟（雲端連線完成）時：自動帶入上次的座號並鎖定；若教師已解鎖則恢復可選
         async function applyStudentSeatLockOnLoad() {
             if (state.role === 'teacher' || !canUseSeatClaims()) return;
+            if (isTeacherFreeMode()) {
+                // 教師模式：解除選單鎖定；若這台裝置先前綁定過座號，一併釋放，避免座號被鎖在教師的裝置上
+                setRosterSelectLocked(false);
+                const prevLock = getLocalSeatLock();
+                if (prevLock && prevLock.seatKey && await checkSeatLock(prevLock.seat) === 'mine') {
+                    try { await setDoc(seatLockDocRef(prevLock.seatKey), { deviceId: '', lockedAt: 0, unlocked: true, unlockedAt: Date.now() }); } catch (e) {}
+                }
+                setLocalSeatLock(null);
+                if (mySeatClaim) releaseMySeatClaim();
+                return;
+            }
             const local = getLocalSeatLock();
             if (!local || !local.seat) { setRosterSelectLocked(false); return; }
             const status = await checkSeatLock(local.seat);
@@ -9727,7 +9744,8 @@
             document.getElementById('studentArticleBoard')?.classList.add('hidden');
             setStudentSeatSyncState('sync');
             const syncStartedAt = Date.now();
-            const claimStatus = await checkSeatClaim(seat);
+            const teacherFree = isTeacherFreeMode(); // v1.7.3：教師模式不偵測、不登記、不綁定座號
+            const claimStatus = teacherFree ? 'free' : await checkSeatClaim(seat);
             const rosterSelNow = document.getElementById('quickRosterSelect');
             if (rosterSelNow && rosterSelNow.value !== val) return; // 偵測期間學生又改選其他座號
             if (claimStatus === 'selected' || claimStatus === 'started') {
@@ -9740,12 +9758,14 @@
                 else showSeatTakenTip();
                 return;
             }
-            claimSeat(seat);
-            // v1.7.2：座號綁定——尚未綁定則綁到這台裝置；已綁定其他裝置則不顯示已完成文章的作答紀錄
-            const lockStatus = await checkSeatLock(seat);
-            if (rosterSelNow && rosterSelNow.value !== val) return;
-            state.seatBoundToOtherDevice = (lockStatus === 'other');
-            if (lockStatus === 'none') bindSeatToThisDevice(seat, name);
+            if (!teacherFree) {
+                claimSeat(seat);
+                // v1.7.2：座號綁定——尚未綁定則綁到這台裝置；已綁定其他裝置則不顯示已完成文章的作答紀錄
+                const lockStatus = await checkSeatLock(seat);
+                if (rosterSelNow && rosterSelNow.value !== val) return;
+                state.seatBoundToOtherDevice = (lockStatus === 'other');
+                if (lockStatus === 'none') bindSeatToThisDevice(seat, name);
+            }
             try {
                 await refreshLatestConfigBeforeStart();
                 await refreshStudentRecordBeforeStart(checkKey);
@@ -10547,7 +10567,7 @@
             errEl.classList.add('hidden');
 
             // v1.7.1：開始挑戰前再確認一次座號沒有被其他裝置使用
-            if (state.role !== 'teacher') {
+            if (state.role !== 'teacher' && !isTeacherFreeMode()) {
                 const claimStatus = await checkSeatClaim(seat);
                 if (claimStatus === 'selected' || claimStatus === 'started') {
                     showSeatAlreadyLoggedInAlert();
@@ -10711,7 +10731,7 @@
             state.records = resumedRecords;
             state.isQuizActive = true;
             // v1.7.1：登記此座號「已開始挑戰」（其他裝置再選此座號會跳出提醒）
-            if (state.role !== 'teacher' && state.studentSeat) {
+            if (state.role !== 'teacher' && !isTeacherFreeMode() && state.studentSeat) {
                 const startSeatKey = normalizeSeatKey(state.studentSeat);
                 if (!mySeatClaim || mySeatClaim.seatKey !== startSeatKey) {
                     claimSeat(state.studentSeat).then(() => setMySeatClaimStarted(true));
