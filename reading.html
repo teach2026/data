@@ -224,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.5.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.5.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1494,9 +1494,10 @@
             <div class="p-4 space-y-3">
               <!-- 加寬版面：兩欄排列，降低整體高度 -->
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <!-- 選項 1：自動上鎖（預設關閉） -->
-                <div class="bg-indigo-50/80 rounded-2xl px-4 py-3 border border-indigo-200 flex items-center justify-between gap-3">
-                    <div>
+                <!-- 選項 1：自動上鎖（預設關閉）＋ v1.5.6 測試專用帳號（預設關閉） -->
+                <div class="grid grid-cols-2 gap-3">
+                <div class="bg-indigo-50/80 rounded-2xl px-3 py-3 border border-indigo-200 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
                         <h4 class="text-sm font-black text-indigo-950">自動上鎖</h4>
                         <p class="text-xs text-indigo-700/90 mt-0.5">16:00 後與跨日自動上鎖</p>
                     </div>
@@ -1504,6 +1505,17 @@
                         <input type="checkbox" id="settingAutoLockEnabled" class="sr-only peer">
                         <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                     </label>
+                </div>
+                <div class="bg-indigo-50/80 rounded-2xl px-3 py-3 border border-indigo-200 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <h4 class="text-sm font-black text-indigo-950">測試專用帳號</h4>
+                        <p class="text-xs text-indigo-700/90 mt-0.5">名單最後加 1 號</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input type="checkbox" id="settingTestAccountEnabled" class="sr-only peer">
+                        <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                    </label>
+                </div>
                 </div>
 
                 <!-- 選項：開啟網頁時的預設介面（僅儲存在本機這台裝置） -->
@@ -2048,13 +2060,44 @@
             return getTransferredSeatSet().has(normalizeSeatKey(seat));
         }
 
-        function isTransferredRecord(key, stu) {
-            return isTransferredSeat(getRecordSeat(key, stu));
+        // v1.5.6：測試專用帳號＝名單最後一號 +1（例如最後是 15 號 → 16 號）
+        function getTestAccountSeat() {
+            let maxNum = 0;
+            let width = 2;
+            CLASS_ROSTER.forEach(st => {
+                const s = String(st.seat || '').trim();
+                const n = parseInt(s.replace(/[^\d]/g, ''), 10);
+                if (!isNaN(n) && n > maxNum) { maxNum = n; width = Math.max(2, s.replace(/[^\d]/g, '').length); }
+            });
+            return String(maxNum + 1).padStart(width, '0');
         }
 
-        // 列入統計的班級名單（排除已轉學）
+        function isTestAccountEnabled() {
+            return activeConfig?.testAccountEnabled === true;
+        }
+
+        function isTestAccountSeat(seat) {
+            return normalizeSeatKey(seat) === normalizeSeatKey(getTestAccountSeat());
+        }
+
+        // 名單（含測試專用帳號；開啟時才加入，所有顯示都跟一般學生一樣只顯示座號）
+        function getRosterWithTestAccount() {
+            if (!isTestAccountEnabled()) return [...CLASS_ROSTER];
+            const testSeat = getTestAccountSeat();
+            if (CLASS_ROSTER.some(st => normalizeSeatKey(st.seat) === normalizeSeatKey(testSeat))) return [...CLASS_ROSTER];
+            return [...CLASS_ROSTER, { seat: testSeat, name: '', isTest: true }];
+        }
+
+        function isTransferredRecord(key, stu) {
+            const seat = getRecordSeat(key, stu);
+            // 測試專用帳號關閉時，其作答紀錄不列入看板與任何統計
+            if (!isTestAccountEnabled() && isTestAccountSeat(seat)) return true;
+            return isTransferredSeat(seat);
+        }
+
+        // 列入統計的班級名單（排除已轉學；測試專用帳號開啟時一併列入）
         function getActiveRoster() {
-            return CLASS_ROSTER.filter(st => !isTransferredSeat(st.seat));
+            return getRosterWithTestAccount().filter(st => !isTransferredSeat(st.seat));
         }
 
         function isMarkedSeat(seat) {
@@ -5319,6 +5362,13 @@
                 }
             });
 
+            // v1.5.6：測試專用帳號開關變動時，學生端登入名單即時更新
+            const testFlagNow = isTestAccountEnabled();
+            if (state._lastTestAccountFlag !== testFlagNow) {
+                state._lastTestAccountFlag = testFlagNow;
+                initRosterDropdown();
+            }
+
             if (state.role === 'teacher') {
                 renderTeacherDashboard();
             } else {
@@ -5888,6 +5938,10 @@
             if (autoLockEl) {
                 autoLockEl.checked = activeConfig.autoLockEnabled === true;
             }
+            const testAccEl = document.getElementById('settingTestAccountEnabled');
+            if (testAccEl) {
+                testAccEl.checked = activeConfig.testAccountEnabled === true;
+            }
             const savedDefaultRole = getSavedDefaultRole();
             document.querySelectorAll('input[name="settingDefaultRole"]').forEach(el => {
                 el.checked = (el.value === savedDefaultRole);
@@ -6166,7 +6220,17 @@
                     { merge: true }
                 ), 'shareMetaAutoLock');
             }
-            persistConfig({ autoLockEnabled }).catch(err => console.warn('Save teacher settings failed:', err));
+            // v1.5.6：測試專用帳號（同步到雲端，學生端名單一起更新）
+            const testAccountEnabled = !!document.getElementById('settingTestAccountEnabled')?.checked;
+            const testAccChanged = testAccountEnabled !== (activeConfig.testAccountEnabled === true);
+            if (testAccChanged) {
+                setTimeout(() => {
+                    showGlobalToast(testAccountEnabled
+                        ? `🧪 測試專用帳號：開（${getTestAccountSeat()}號）`
+                        : '🧪 測試專用帳號：關');
+                }, 900);
+            }
+            persistConfig({ autoLockEnabled, testAccountEnabled }).catch(err => console.warn('Save teacher settings failed:', err));
         }
 
         // --- 教師端「🎯 卷別設定」彈窗（完全比照學生作答資料獨立寫入、只增不刪） ---
@@ -6245,9 +6309,10 @@
             }
             const grid = document.getElementById('tierAssignGrid');
             if (!grid) return;
-            const displayRoster = CLASS_ROSTER.length > 15
-                ? CLASS_ROSTER.slice(0, 30)
-                : CLASS_ROSTER.slice(0, 15);
+            const rosterForTier = getRosterWithTestAccount();
+            const displayRoster = rosterForTier.length > 15
+                ? rosterForTier.slice(0, 30)
+                : rosterForTier.slice(0, 15);
             grid.innerHTML = displayRoster.map(st => {
                 const assigned = isTransferredSeat(st.seat) ? 'transferred' : (activeConfig.studentTiers?.[st.seat] || 'tier1');
                 const label = st.name ? `${st.seat} ${st.name}` : `${st.seat}號`;
@@ -8916,7 +8981,8 @@
             getActiveRoster().forEach(st => {
                 const opt = document.createElement('option');
                 opt.value = `${st.seat}|${st.name || ''}`;
-                opt.textContent = formatStudentDisplay(st.seat, st.name);
+                // 測試專用帳號只在學生端登入選單加註「（測試專用）」
+                opt.textContent = st.isTest ? `${st.seat}（測試專用）` : formatStudentDisplay(st.seat, st.name);
                 sel.appendChild(opt);
             });
             if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) {
