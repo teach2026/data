@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.4</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -8299,6 +8299,62 @@
             document.getElementById('studentDetailModal').classList.add('hidden');
         }
 
+        // v1.8.4：依剩下的已完成紀錄重新計算學生的目前狀態與累計成績（單篇清除共用）
+        function buildStudentRecordFromHistory(s, remainingHistory) {
+            const latest = remainingHistory[remainingHistory.length - 1];
+            const prior = remainingHistory.slice(0, -1);
+
+            const pastSessions = prior.length;
+            const pastTotalScore = prior.reduce((sum, h) => sum + (h.score || 0), 0);
+            const pastCorrect = prior.reduce((sum, h) => sum + (h.correctCount || 0), 0);
+            const pastAnswered = prior.reduce((sum, h) => sum + (h.answeredCount || 0), 0);
+            const pastCoins = prior.reduce((sum, h) => sum + (h.coinsEarned || 0), 0);
+
+            const currentScore = latest.score || 0;
+            const totalSessions = remainingHistory.length;
+            const cumulativeTotalScore = pastTotalScore + currentScore;
+            const cumulativeAvgScore = totalSessions > 0 ? Math.round(cumulativeTotalScore / totalSessions) : 0;
+            const totalAnsweredAll = pastAnswered + (latest.answeredCount || 0);
+            const totalCorrectAll = pastCorrect + (latest.correctCount || 0);
+            const cumulativeAccuracy = totalAnsweredAll > 0 ? Math.round((totalCorrectAll / totalAnsweredAll) * 100) : 0;
+
+            const levelStats = {};
+            const latestStoryQuestions = getQuestionsForTier(latest.storyId, latest.tierId);
+            (latest.answers || []).forEach((ans, idx) => {
+                const lv = latestStoryQuestions[idx]?.level || 1;
+                if (!levelStats[lv]) levelStats[lv] = { correct: 0, total: 0 };
+                levelStats[lv].total++;
+                if (ans.isCorrect) levelStats[lv].correct++;
+            });
+
+            return {
+                ...s,
+                storyId: latest.storyId,
+                tierId: latest.tierId,
+                answeredCount: latest.answeredCount || 0,
+                totalCount: latest.totalCount || 6,
+                correctCount: latest.correctCount || 0,
+                accuracy: latest.accuracy || 0,
+                currentScore,
+                pastSessions,
+                pastTotalScore,
+                pastCorrect,
+                pastAnswered,
+                pastCoins,
+                cumulativeTotalScore,
+                cumulativeAvgScore,
+                cumulativeAccuracy,
+                coins: pastCoins + (latest.coinsEarned || 0) + ((s.praiseCount || 0) * 10),
+                currentSessionCoins: latest.coinsEarned || 0,
+                maxStreak: latest.maxStreak || 0,
+                avgTime: latest.avgTime || 0,
+                status: latest.status || 'done',
+                levelStatsJson: JSON.stringify(levelStats),
+                sessionHistory: remainingHistory,
+                updatedAt: Date.now()
+            };
+        }
+
         function deleteStudentStoryRecord(studentKey, sessionId, event) {
             if (event) {
                 event.preventDefault();
@@ -8329,59 +8385,49 @@
                     return;
                 }
 
-                const latest = remainingHistory[remainingHistory.length - 1];
-                const prior = remainingHistory.slice(0, -1);
+                const updatedRec = buildStudentRecordFromHistory(s, remainingHistory);
 
-                const pastSessions = prior.length;
-                const pastTotalScore = prior.reduce((sum, h) => sum + (h.score || 0), 0);
-                const pastCorrect = prior.reduce((sum, h) => sum + (h.correctCount || 0), 0);
-                const pastAnswered = prior.reduce((sum, h) => sum + (h.answeredCount || 0), 0);
-                const pastCoins = prior.reduce((sum, h) => sum + (h.coinsEarned || 0), 0);
+                await persistStudentProgress(studentKey, updatedRec);
+                openStudentDetail(studentKey);
+                showGlobalToast(`🗑️ 已清除 ${formatStudentDisplay(s.seat, s.name)}《${storyLabel}》紀錄`);
+            });
+        }
 
-                const currentScore = latest.score || 0;
-                const totalSessions = remainingHistory.length;
-                const cumulativeTotalScore = pastTotalScore + currentScore;
-                const cumulativeAvgScore = totalSessions > 0 ? Math.round(cumulativeTotalScore / totalSessions) : 0;
-                const totalAnsweredAll = pastAnswered + (latest.answeredCount || 0);
-                const totalCorrectAll = pastCorrect + (latest.correctCount || 0);
-                const cumulativeAccuracy = totalAnsweredAll > 0 ? Math.round((totalCorrectAll / totalAnsweredAll) * 100) : 0;
+        // v1.8.4：清除學生「已登入但尚未完成」那篇文章的紀錄（只影響這位學生，其他已完成的文章保留）
+        function deleteStudentCurrentStoryRecord(studentKey, event) {
+            if (event) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            const s = classStudentsMap[studentKey];
+            if (!s || !s.storyId) return;
+            const historyList = Array.isArray(s.sessionHistory) ? s.sessionHistory : [];
+            if (historyList.some(h => h.storyId === s.storyId)) return;
+            const storyLabel = STORIES[s.storyId] ? formatStoryDisplayLabel(STORIES[s.storyId]) : cleanStoryTitle(s.storyTitle || '此篇文章');
 
-                const levelStats = {};
-                const latestStoryQuestions = getQuestionsForTier(latest.storyId, latest.tierId);
-                (latest.answers || []).forEach((ans, idx) => {
-                    const lv = latestStoryQuestions[idx]?.level || 1;
-                    if (!levelStats[lv]) levelStats[lv] = { correct: 0, total: 0 };
-                    levelStats[lv].total++;
-                    if (ans.isCorrect) levelStats[lv].correct++;
-                });
-
-                const updatedRec = {
-                    ...s,
-                    storyId: latest.storyId,
-                    tierId: latest.tierId,
-                    answeredCount: latest.answeredCount || 0,
-                    totalCount: latest.totalCount || 6,
-                    correctCount: latest.correctCount || 0,
-                    accuracy: latest.accuracy || 0,
-                    currentScore,
-                    pastSessions,
-                    pastTotalScore,
-                    pastCorrect,
-                    pastAnswered,
-                    pastCoins,
-                    cumulativeTotalScore,
-                    cumulativeAvgScore,
-                    cumulativeAccuracy,
-                    coins: pastCoins + (latest.coinsEarned || 0) + ((s.praiseCount || 0) * 10),
-                    currentSessionCoins: latest.coinsEarned || 0,
-                    maxStreak: latest.maxStreak || 0,
-                    avgTime: latest.avgTime || 0,
-                    status: latest.status || 'done',
-                    levelStatsJson: JSON.stringify(levelStats),
-                    sessionHistory: remainingHistory,
-                    updatedAt: Date.now()
-                };
-
+            openModal('🗑️', '清除尚未完成的作答紀錄', `確定要清除「${formatStudentDisplay(s.seat, s.name)}」在《${storyLabel}》尚未完成的作答紀錄嗎？\n其他已完成的文章紀錄都會保留。`, async () => {
+                if (historyList.length === 0) {
+                    // 沒有任何已完成的文章：整筆學生資料移除（等同從未作答）
+                    delete classStudentsMap[studentKey];
+                    try {
+                        localStorage.setItem(LOCAL_STUDENTS_STORAGE_KEY, JSON.stringify(classStudentsMap));
+                    } catch (e) {}
+                    if (syncChannel) {
+                        try { syncChannel.postMessage({ type: 'STUDENTS_UPDATED', students: classStudentsMap }); } catch (e) {}
+                    }
+                    if (useFirestore && currentUser) {
+                        try {
+                            trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey);
+                        } catch (e) { console.warn('Delete single student doc failed:', e); }
+                    }
+                    closeStudentDetail();
+                    rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
+                    renderTeacherDashboard();
+                    showGlobalToast(`🗑️ 已清除 ${formatStudentDisplay(s.seat, s.name)}《${storyLabel}》紀錄`);
+                    return;
+                }
+                const updatedRec = buildStudentRecordFromHistory(s, historyList);
+                updatedRec.currentAnswers = historyList[historyList.length - 1].answers || [];
                 await persistStudentProgress(studentKey, updatedRec);
                 openStudentDetail(studentKey);
                 showGlobalToast(`🗑️ 已清除 ${formatStudentDisplay(s.seat, s.name)}《${storyLabel}》紀錄`);
@@ -9336,8 +9382,28 @@
 
             const labels = ['1', '2', '3', '4'];
             const historyList = Array.isArray(rawStudent.sessionHistory) ? rawStudent.sessionHistory : [];
-            const historyHtml = historyList.length === 0
-                ? `<p class="text-xs text-slate-400 py-1">尚無詳細逐題作答快照</p>`
+            // v1.8.4：已登入（開始）但尚未完成的文章也列出來，教師可單獨清除這筆紀錄
+            const unfinishedStoryId = rawStudent.storyId && !historyList.some(h => h.storyId === rawStudent.storyId) ? rawStudent.storyId : '';
+            const unfinishedHtml = unfinishedStoryId ? (() => {
+                const uStory = STORIES[unfinishedStoryId];
+                const uLabel = uStory ? formatStoryDisplayLabel(uStory) : cleanStoryTitle(rawStudent.storyTitle || '閱讀測驗');
+                const uTier = getDisplayTierMeta(rawStudent.tierId);
+                const uAnswered = Number(rawStudent.answeredCount || 0);
+                const uTotal = Number(rawStudent.totalCount || 6);
+                const uStatus = uAnswered > 0 ? `作答中 ${uAnswered}/${uTotal} 題` : `尚未作答 0/${uTotal} 題`;
+                return `
+                        <div class="bg-amber-50/60 rounded-2xl border border-amber-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-black text-slate-700">
+                            <span class="leading-snug break-words">📖 ${uLabel}（${uTier.name}）</span>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <span class="text-amber-600">${uStatus}</span>
+                                <button type="button" onclick="deleteStudentCurrentStoryRecord('${safeStudentKey}', event)" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[11px] font-black transition" title="清除此篇尚未完成的作答紀錄">
+                                    🗑️ 清除
+                                </button>
+                            </div>
+                        </div>`;
+            })() : '';
+            const historyHtml = unfinishedHtml + (historyList.length === 0
+                ? (unfinishedHtml ? '' : `<p class="text-xs text-slate-400 py-1">尚無詳細逐題作答快照</p>`)
                 : historyList.slice().reverse().map((sess, sIdx) => {
                     const sessTier = getDisplayTierMeta(sess.tierId);
                     const safeSessionId = String(sess.sessionId || '').replace(/'/g, "\\'");
@@ -9374,7 +9440,7 @@
                             </div>
                         </details>
                     `;
-                }).join('');
+                }).join(''));
 
             const medalsShowcaseHtml = enlargedMedals.length > 0
                 ? `<div class="flex flex-wrap items-center gap-3">
@@ -11952,6 +12018,7 @@
         window.toggleStudentMark = toggleStudentMark;
         window.closeStudentDetail = closeStudentDetail;
         window.deleteStudentStoryRecord = deleteStudentStoryRecord;
+        window.deleteStudentCurrentStoryRecord = deleteStudentCurrentStoryRecord;
         window.handleRosterChange = handleRosterChange;
         window.dismissUnansweredChallengePrompt = dismissUnansweredChallengePrompt;
         window.startEarliestUnansweredChallenge = startEarliestUnansweredChallenge;
