@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.4</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -890,6 +890,11 @@
                         <span id="studentBoardHint" class="text-xs font-bold text-slate-500">點選文章，再按「▶ 開始挑戰」</span>
                     </div>
                     <div id="studentBoardPendingRow" class="flex gap-3 overflow-x-auto pb-3 pt-1 px-1"></div>
+                    <!-- v1.7.4：課文另起一列（藍色基底），短文在上、課文在下 -->
+                    <div id="studentBoardLessonWrap" class="hidden mt-2">
+                        <div class="text-xs font-black text-blue-700 mb-1.5 flex items-center gap-1.5"><span>📘</span> 課文</div>
+                        <div id="studentBoardLessonRow" class="flex gap-3 overflow-x-auto pb-3 pt-1 px-1"></div>
+                    </div>
                 </div>
                 <div id="studentBoardDoneWrap">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -3156,6 +3161,8 @@
                 if (hintSync) { hintSync.textContent = ''; hintSync.className = 'text-xs font-bold text-slate-500'; }
                 document.getElementById('studentBoardPendingRow').innerHTML = `<div class="w-full text-center text-sm font-bold text-slate-400 py-6">☁️ 正在同步你的作答文章，請稍等…</div>`;
                 document.getElementById('studentBoardDoneWrap').classList.add('hidden');
+                document.getElementById('studentBoardLessonWrap')?.classList.add('hidden');
+                document.getElementById('studentBoardPendingRow').classList.remove('hidden');
                 board.classList.remove('hidden');
                 return;
             }
@@ -3187,10 +3194,31 @@
             }
 
             const pendingRow = document.getElementById('studentBoardPendingRow');
+            const lessonWrap = document.getElementById('studentBoardLessonWrap');
+            const lessonRow = document.getElementById('studentBoardLessonRow');
+            // v1.7.4：短文（綠色）在上一列、課文（藍色）在下一列；各列都是最新派發排最左
+            const shortPending = pending.filter(p => !isLessonStoryObj(p.storyObj));
+            const lessonPending = pending.filter(p => isLessonStoryObj(p.storyObj));
+            const SHORT_THEME = {
+                band: 'bg-gradient-to-r from-emerald-500 to-teal-600',
+                sel: 'bg-white border-teal-500 ring-2 ring-teal-200 cursor-pointer',
+                idle: 'bg-white border-slate-200 hover:border-teal-300 cursor-pointer',
+                btn: 'bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700',
+                pick: 'border-teal-300 text-teal-700'
+            };
+            const LESSON_THEME = {
+                band: 'bg-gradient-to-r from-sky-500 to-blue-600',
+                sel: 'bg-white border-blue-500 ring-2 ring-blue-200 cursor-pointer',
+                idle: 'bg-white border-slate-200 hover:border-blue-300 cursor-pointer',
+                btn: 'bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700',
+                pick: 'border-blue-300 text-blue-700'
+            };
             if (pending.length === 0) {
                 pendingRow.innerHTML = `<div class="w-full text-center text-sm font-bold text-slate-400 py-6">🎉 目前沒有待完成的文章，請等待老師派發新文章！</div>`;
+                if (lessonWrap) lessonWrap.classList.add('hidden');
+                if (lessonRow) lessonRow.innerHTML = '';
             } else {
-                pendingRow.innerHTML = pending.map(item => {
+                const buildPendingCard = (item, theme) => {
                     const isLockedOther = !!lockedId && item.storyId !== lockedId;
                     const isAssigned = item.storyId === lockedId;
                     const isSel = item.storyId === selId;
@@ -3204,18 +3232,16 @@
                             : '<span class="inline-flex items-center gap-1 bg-slate-800/70 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">📖 已派發</span>');
                     const bandCls = isLockedOther
                         ? 'bg-slate-300'
-                        : (item.answered > 0 ? 'bg-gradient-to-r from-amber-400 to-orange-500' : 'bg-gradient-to-r from-emerald-500 to-teal-600');
+                        : (item.answered > 0 ? 'bg-gradient-to-r from-amber-400 to-orange-500' : theme.band);
                     const cardCls = isLockedOther
                         ? 'bg-slate-100 border-slate-200 opacity-60 cursor-not-allowed'
-                        : (isSel
-                            ? 'bg-white border-teal-500 ring-2 ring-teal-200 cursor-pointer'
-                            : 'bg-white border-slate-200 hover:border-teal-300 cursor-pointer');
+                        : (isSel ? theme.sel : theme.idle);
                     const dateTxt = item.dispatchTs ? `派發日：${formatBoardDate(item.dispatchTs)}` : '派發日：—';
                     const action = isLockedOther
                         ? '<div class="w-full py-1.5 rounded-full border-2 border-dashed border-slate-300 text-slate-400 text-xs font-black text-center">🔒 先完成指定文章</div>'
                         : (isSel
-                            ? `<button type="button" onclick="event.stopPropagation(); startAssignedQuiz()" class="w-full py-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white text-xs font-black shadow-sm transition active:scale-95">▶ 開始挑戰</button>`
-                            : '<div class="w-full py-1.5 rounded-full border-2 border-dashed border-teal-300 text-teal-700 text-xs font-black text-center">點選這篇</div>');
+                            ? `<button type="button" onclick="event.stopPropagation(); startAssignedQuiz()" class="w-full py-1.5 rounded-full ${theme.btn} text-white text-xs font-black shadow-sm transition active:scale-95">▶ 開始挑戰</button>`
+                            : `<div class="w-full py-1.5 rounded-full border-2 border-dashed ${theme.pick} text-xs font-black text-center">點選這篇</div>`);
                     return `
                     <div ${isLockedOther ? '' : `onclick="selectBoardArticle('${item.storyId}')"`} class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 overflow-hidden flex flex-col transition ${cardCls} ${isAssigned ? 'assigned-frame-blink' : ''}">
                         <div class="h-12 ${bandCls} px-2.5 flex items-center justify-between">
@@ -3230,8 +3256,17 @@
                             <div class="mt-auto pt-1.5">${action}</div>
                         </div>
                     </div>`;
-                }).join('');
+                };
+                pendingRow.innerHTML = shortPending.length > 0
+                    ? shortPending.map(item => buildPendingCard(item, SHORT_THEME)).join('')
+                    : `<div class="w-full text-center text-sm font-bold text-slate-400 py-4">目前沒有待完成的短文</div>`;
+                pendingRow.classList.toggle('hidden', shortPending.length === 0 && lessonPending.length > 0);
+                if (lessonWrap && lessonRow) {
+                    lessonWrap.classList.toggle('hidden', lessonPending.length === 0);
+                    lessonRow.innerHTML = lessonPending.map(item => buildPendingCard(item, LESSON_THEME)).join('');
+                }
             }
+            if (pending.length === 0) pendingRow.classList.remove('hidden');
 
             const doneWrap = document.getElementById('studentBoardDoneWrap');
             const doneRow = document.getElementById('studentBoardDoneRow');
