@@ -512,7 +512,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2471,7 +2471,8 @@
         card2: { title: '位值對齊錯誤', desc: '個位、十位或百位沒有對齊相減' },
         card3: { title: '退位借位錯誤', desc: '不夠減向高位借 1 後忘記減 1 或補 10 錯誤' },
         card4: { title: '基本減法算錯', desc: '個位或十位基本數字相減計算錯誤' },
-        card5: { title: '更換題目', desc: '因為題目太難而選擇換題' }
+        card5: { title: '更換題目', desc: '減法計算題不能更換題目' }, // v2.3.0：這格變灰
+        card5Disabled: true
       },
       mul: {
         badgeText: '乘法診斷',
@@ -3497,6 +3498,12 @@
     // v2.2.6：是不是【三上四則】選擇題（四則目前只有三上；題目沒記年段時當作三上）
     function isGrade3aOpChoice(q = activeQuestion) {
       return !!(q && q.isOpChoice && (q.wordGrade || '3a') === '3a');
+    }
+    // v2.3.0：不能換題、不會自動降成簡單題的題目：【三上四則】選擇題、減法計算題（讓學生不斷重新作答）
+    function isNoSwitchQuestion(q = activeQuestion) {
+      if (!q) return false;
+      if (isGrade3aOpChoice(q)) return true;
+      return !isAiModeRecord(q) && q.operation === 'sub';
     }
     // v2.2.1：【三上四則】選擇題用不到數字鍵盤：按「開始作答」後鍵盤變灰不能點，只留「同步」和「確認完成作答」
     function syncOpChoiceKeypadLock() {
@@ -7268,7 +7275,7 @@
     };
 
     window.manualSwitchToEasierQuestion = function() {
-      if (isGrade3aOpChoice(activeQuestion)) return; // v2.2.6：【三上四則】不能換題
+      if (isNoSwitchQuestion(activeQuestion)) return; // v2.2.6：【三上四則】不能換題；v2.3.0：減法計算題也不能換題
       const seat = getStudentSeat();
       const prevQ = activeQuestion;
       if (seat && prevQ) {
@@ -8421,7 +8428,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         if (btnTooHard) {
           btnTooHard.classList.remove('hidden');
           // v2.2.6：【三上四則專用】免計算、很簡單，「這題太難，請換題」變灰不能用
-          const tooHardOff = isGrade3aOpChoice(activeQuestion);
+          const tooHardOff = isNoSwitchQuestion(activeQuestion); // v2.3.0：減法計算題也變灰
           btnTooHard.disabled = tooHardOff;
           btnTooHard.classList.toggle('too-hard-locked', tooHardOff);
         }
@@ -8464,7 +8471,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           return;
         }
 
-        if (currentQuestionWrongCount >= 3 && !isGrade3aOpChoice(activeQuestion)) { // v2.2.6：【三上四則】不自動換簡單題
+        if (currentQuestionWrongCount >= 3 && !isNoSwitchQuestion(activeQuestion)) { // v2.2.6：【三上四則】不自動換簡單題；v2.3.0：減法計算題也不自動降為簡單
           const elapsedSec = (Date.now() - currentQuestionLoadedAt) / 1000;
           const isSlow = elapsedSec >= 45;
           const prevQ = activeQuestion;
@@ -8563,7 +8570,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (isArithmeticQuestion(prevQ) || isMeasureQuestion(prevQ)) {
         extraQuestionCounter += 1;
         const stats = computeStudentStats(seat, op);
-        const nextDiff = stats.currentPerfectStreak >= 3 ? 'hard' : (stats.currentPerfectStreak >= 1 ? 'medium' : 'easy');
+        let nextDiff = stats.currentPerfectStreak >= 3 ? 'hard' : (stats.currentPerfectStreak >= 1 ? 'medium' : 'easy');
+        // v2.3.0：減法計算題：下一題至少維持老師派的難度（派「稍難」＝個位不夠減要借位，下一題也是稍難），只升不降
+        if (op === 'sub') {
+          const DIFF_ORDER = ['easy', 'medium', 'hard'];
+          const baseDiff = DIFF_ORDER.includes(prevQ.difficulty) ? prevQ.difficulty : 'easy';
+          if (DIFF_ORDER.indexOf(baseDiff) > DIFF_ORDER.indexOf(nextDiff)) nextDiff = baseDiff;
+        }
         const nextArithQ = generateQuestion(nextDiff, extraQuestionCounter, {
           operation: op,
           isExtra: true,
