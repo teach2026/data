@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.2</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -903,7 +903,6 @@
                     <div id="studentBoardPendingRow" class="flex gap-3 overflow-x-auto pb-3 pt-1 px-1"></div>
                     <!-- v1.7.4：課文另起一列（藍色基底），短文在上、課文在下 -->
                     <div id="studentBoardLessonWrap" class="hidden mt-2">
-                        <div class="text-xs font-black text-blue-700 mb-1.5 flex items-center gap-1.5"><span>📘</span> 課文</div>
                         <div id="studentBoardLessonRow" class="flex gap-3 overflow-x-auto pb-3 pt-1 px-1"></div>
                     </div>
                 </div>
@@ -3224,6 +3223,7 @@
             const shortPending = pending.filter(p => !isLessonStoryObj(p.storyObj));
             const lessonPending = pending.filter(p => isLessonStoryObj(p.storyObj));
             const SHORT_THEME = {
+                kind: '短文', // v1.8.2：卡片上方大字標示
                 band: 'bg-gradient-to-r from-emerald-500 to-teal-600',
                 sel: 'bg-white border-teal-500 ring-2 ring-teal-200 cursor-pointer',
                 idle: 'bg-white border-slate-200 hover:border-teal-300 cursor-pointer',
@@ -3231,6 +3231,7 @@
                 pick: 'border-teal-300 text-teal-700'
             };
             const LESSON_THEME = {
+                kind: '課文', // v1.8.2：卡片上方大字標示（取代原本的「📘 課文」小標題）
                 band: 'bg-gradient-to-r from-sky-500 to-blue-600',
                 sel: 'bg-white border-blue-500 ring-2 ring-blue-200 cursor-pointer',
                 idle: 'bg-white border-slate-200 hover:border-blue-300 cursor-pointer',
@@ -3268,9 +3269,12 @@
                             : `<div class="w-full py-1.5 rounded-full border-2 border-dashed ${theme.pick} text-xs font-black text-center">點選這篇</div>`);
                     return `
                     <div data-board-story-id="${item.storyId}" ${isLockedOther ? '' : `onclick="selectBoardArticle('${item.storyId}')"`} class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 overflow-hidden flex flex-col transition ${cardCls} ${isAssigned ? 'assigned-frame-blink' : ''}">
-                        <div class="h-12 ${bandCls} px-2.5 flex items-center justify-between">
-                            ${tag}
-                            <span class="text-xl">${isSel && !isLockedOther ? '✔️' : '📖'}</span>
+                        <div class="h-12 ${bandCls} px-2.5 flex items-center justify-between gap-1">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <span class="shrink-0 text-xl font-black leading-none tracking-wide ${isLockedOther ? 'text-slate-500' : 'text-white drop-shadow-sm'}">${theme.kind}</span>
+                                ${tag}
+                            </div>
+                            <span class="shrink-0 text-xl">${isSel && !isLockedOther ? '✔️' : '📖'}</span>
                         </div>
                         <div class="p-3 flex-1 flex flex-col gap-1.5">
                             <div class="text-sm font-black ${isLockedOther ? 'text-slate-500' : 'text-slate-800'} leading-snug min-h-[2.5rem]">${formatBoardStoryTitleHtml(item.storyObj)}</div>
@@ -9860,9 +9864,12 @@
         async function unlockSeatFromTeacher(seatKey) {
             if (!canUseSeatClaims()) return;
             try {
+                showGlobalLoading('解鎖中，請稍候...'); // v1.8.2
                 await setDoc(seatLockDocRef(seatKey), { deviceId: '', lockedAt: 0, unlocked: true, unlockedAt: Date.now() });
+                hideGlobalLoading();
                 showGlobalToast(`🔓 已解鎖 ${seatKey} 號（學生重新整理網頁後即可重新選擇）`);
             } catch (e) {
+                hideGlobalLoading();
                 showGlobalToast('⚠️ 解鎖失敗，請稍後再試');
             }
             loadSeatLockList();
@@ -9872,6 +9879,7 @@
             openModal('🔓', '確定解除全部座號鎖定？', '所有學生裝置的座號鎖定都會解除，學生重新整理網頁後可重新選擇座號（下次選定後會再次鎖定）。', async () => {
                 if (!canUseSeatClaims()) return;
                 try {
+                    showGlobalLoading('解鎖中，請稍候...'); // v1.8.2
                     const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', SEAT_LOCK_COLLECTION));
                     const writes = [];
                     snap.forEach(d => {
@@ -9879,8 +9887,10 @@
                         if (l.deviceId && !l.unlocked) writes.push(setDoc(seatLockDocRef(d.id), { deviceId: '', lockedAt: 0, unlocked: true, unlockedAt: Date.now() }));
                     });
                     await Promise.all(writes);
+                    hideGlobalLoading();
                     showGlobalToast(`🔓 已解除 ${writes.length} 個座號鎖定`);
                 } catch (e) {
+                    hideGlobalLoading();
                     showGlobalToast('⚠️ 解鎖失敗，請稍後再試');
                 }
                 loadSeatLockList();
@@ -10269,7 +10279,9 @@
         }
 
         async function retryCloudStaleRefresh() {
+            showGlobalLoading('重新連線中，請稍候...'); // v1.8.2
             const ok = await forceServerRefreshForStudent(true);
+            hideGlobalLoading();
             if (ok) {
                 applyActiveConfigToUI();
                 showGlobalToast('☁️ 已連上雲端，資料已更新');
@@ -10302,13 +10314,15 @@
 
         // v1.8.1：按「開始挑戰」後，被點選的卡片變模糊並顯示轉動的箭頭圈圈與「讀取中...」，避免學生以為沒反應而連按
         var boardStartingStoryId = null;
+        // v1.8.2：粗線條、大箭頭的單箭頭轉動圈圈（讀取中共用）
+        var LOADING_ARROW_SVG = `<svg class="w-16 h-16 animate-spin text-teal-600 drop-shadow-sm" viewBox="0 0 48 48" fill="none">
+                                <path d="M18.87 38.1 A15 15 0 1 1 38.1 29.13" stroke="currentColor" stroke-width="6.5" stroke-linecap="butt"/>
+                                <polygon points="46.1,32.0 29.8,26.1 35.7,37.2" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+                            </svg>`;
         var BOARD_CARD_LOADING_HTML = `
                         <div class="board-card-loading absolute inset-0 z-10 bg-white/60 backdrop-blur-[3px] flex flex-col items-center justify-center gap-2 cursor-wait" onclick="event.stopPropagation()">
-                            <svg class="w-11 h-11 animate-spin text-teal-600 drop-shadow-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-                                <polyline points="21 3 21 9 15 9"/>
-                            </svg>
-                            <span class="text-sm font-black text-slate-700 tracking-wide">讀取中...</span>
+                            ${LOADING_ARROW_SVG}
+                            <span class="text-lg font-black text-slate-700 tracking-wide">讀取中...</span>
                         </div>`;
 
         function setBoardCardLoading(storyId) {
@@ -10318,6 +10332,7 @@
             const card = Array.from(document.querySelectorAll('[data-board-story-id]'))
                 .find(el => el.getAttribute('data-board-story-id') === String(storyId));
             if (card) card.insertAdjacentHTML('beforeend', BOARD_CARD_LOADING_HTML);
+            return !!card;
         }
 
         async function startAssignedQuiz(cardStoryId = '') {
@@ -10329,7 +10344,9 @@
                 document.getElementById('quickRosterSelect').focus();
                 return;
             }
-            setBoardCardLoading((typeof cardStoryId === 'string' && cardStoryId) || getEffectiveStudentStoryId() || '__none__');
+            // v1.8.2：畫面上找不到對應卡片（例如按上方「🚀 開始閱讀挑戰」）時，改用全畫面「讀取中」
+            const cardFound = setBoardCardLoading((typeof cardStoryId === 'string' && cardStoryId) || getEffectiveStudentStoryId() || '__none__');
+            if (!cardFound) showGlobalLoading('讀取中，請稍候...');
             try {
                 await refreshLatestConfigBeforeStart(true);
                 const targetStoryId = getEffectiveStudentStoryId();
@@ -10343,11 +10360,26 @@
                 await startQuiz(assignedTier, true);
             } finally {
                 setBoardCardLoading(null);
+                if (!cardFound) hideGlobalLoading();
             }
         }
 
         // 學生作答結算畫面點擊「挑戰下一篇」
+        // v1.8.2：讀取最新派發與紀錄期間顯示「讀取中」，並防止連按
+        var challengeNextInProgress = false;
         async function challengeNextStory() {
+            if (challengeNextInProgress) return;
+            challengeNextInProgress = true;
+            showGlobalLoading('讀取中，請稍候...');
+            try {
+                return await challengeNextStoryInner();
+            } finally {
+                challengeNextInProgress = false;
+                hideGlobalLoading();
+            }
+        }
+
+        async function challengeNextStoryInner() {
             state.activeQuizStoryId = null;
             state.overrideStoryId = null;
             await refreshLatestConfigBeforeStart(true);
@@ -10935,7 +10967,28 @@
             storyEl.classList.add(...currentLvl.textCls.split(' '), currentLvl.leadingCls);
         }
 
+        // v1.8.2：開始作答前會向雲端確認座號與紀錄，期間顯示「讀取中」並防止連按
+        var quizStartInProgress = false;
+        var quizStartUsesGlobalLoading = false;
+        function hideQuizStartLoading() {
+            hideGlobalLoading(); // 不論是卡片或全畫面的「讀取中」都先收起
+            quizStartUsesGlobalLoading = false;
+            setBoardCardLoading(null);
+        }
         async function startQuiz(tierKey, isTeacherAssigned = false) {
+            if (quizStartInProgress) return;
+            quizStartInProgress = true;
+            quizStartUsesGlobalLoading = !boardStartingStoryId;
+            if (quizStartUsesGlobalLoading) showGlobalLoading('讀取中，請稍候...');
+            try {
+                return await startQuizInner(tierKey, isTeacherAssigned);
+            } finally {
+                quizStartInProgress = false;
+                if (quizStartUsesGlobalLoading) { hideGlobalLoading(); quizStartUsesGlobalLoading = false; }
+            }
+        }
+
+        async function startQuizInner(tierKey, isTeacherAssigned = false) {
             syncCustomStoriesFromConfig(activeConfig.customStories, activeConfig.activeStoryData);
             const targetStoryId = getEffectiveStudentStoryId();
             if (!targetStoryId || !STORIES[targetStoryId]) {
@@ -11016,6 +11069,7 @@
 
             const priorRound = hasStartedThisArticle ? null : findPriorCompletedTestRound(checkKey, targetStoryId);
             if (priorRound) {
+                hideQuizStartLoading(); // v1.8.2：等學生選擇時先收起讀取中
                 const choice = await askRetestConfirm(priorRound);
                 if (choice === 'cancel') {
                     returnHome();
