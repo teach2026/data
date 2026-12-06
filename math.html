@@ -512,7 +512,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1517,6 +1517,14 @@
             <button type="button" id="btn-board-op-cap" onclick="setTeacherBoardOperation('cap')"
               class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">容量</button>
           </div>
+          <!-- v2.2.9：「鎖定即時」開關：打開後上方即時統計跟著這裡點選的單元；關閉則跟著全班目前作答的單元 -->
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs" title="打開：上方即時統計跟著這裡點選的單元；關閉：跟著全班目前作答的單元">
+            <span class="text-xs font-extrabold text-emerald-900 whitespace-nowrap">鎖定即時</span>
+            <span class="relative inline-flex items-center">
+              <input type="checkbox" id="board-stats-lock-toggle" onchange="toggleBoardStatsLock(this.checked)" class="sr-only peer" />
+              <span class="block w-10 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-emerald-500"></span>
+            </span>
+          </label>
         </div>
         <!-- 排序功能（座號由小到大，其餘由大到小） -->
         <div class="flex items-center gap-1.5">
@@ -11418,7 +11426,26 @@ ${ruleText}
       return st.avg;
     }
 
+    // v2.2.9：「鎖定即時」：打開＝上方即時統計（含精彩瞬間、累計平均）跟著看板點選的單元；
+    //         關閉＝跟著全班目前作答（老師派題）的單元
+    var BOARD_STATS_LOCK_STORAGE = 'math_badge_board_stats_lock_v1'; // var：初始化時可能先被呼叫
+    var boardStatsLocked = (() => { try { return localStorage.getItem('math_badge_board_stats_lock_v1') === '1'; } catch (e) { return false; } })();
+    function getTeacherStatsCategory() {
+      if (boardStatsLocked) return teacherBoardOperation;
+      return classQuestion ? getRecordCategory(classQuestion) : teacherBoardOperation;
+    }
+    window.toggleBoardStatsLock = function(on) {
+      boardStatsLocked = !!on;
+      try { localStorage.setItem(BOARD_STATS_LOCK_STORAGE, boardStatsLocked ? '1' : '0'); } catch (e) {}
+      renderTeacherDashboard();
+      showToast(boardStatsLocked
+        ? '🔒 已鎖定：上方即時統計跟著看板點選的單元'
+        : '🔓 已解除鎖定：上方即時統計跟著全班目前作答的單元');
+    };
+
     function updateBoardOpTabsUI() {
+      const lockEl = document.getElementById('board-stats-lock-toggle'); // v2.2.9
+      if (lockEl && lockEl.checked !== boardStatsLocked) lockEl.checked = boardStatsLocked;
       BOARD_OPS.forEach((op) => {
         const btn = document.getElementById(`btn-board-op-${op}`);
         if (!btn) return;
@@ -11472,7 +11499,7 @@ ${ruleText}
         }
       }
 
-      const activeStatsCat = (classQuestion && getRecordCategory(classQuestion) === MIX_OP) ? MIX_OP : ((classQuestion && isAiModeRecord(classQuestion)) ? 'ai' : teacherBoardOperation); // v2.1.9：四則題用四則統計
+      const activeStatsCat = getTeacherStatsCategory(); // v2.2.9：依「鎖定即時」開關決定
       const statsHintEl = document.getElementById('teacher-stats-op-hint');
       if (statsHintEl) {
         const opName = activeStatsCat === 'ai' ? 'AI類題' : (OPERATION_LABELS[activeStatsCat] || '除法');
@@ -12052,7 +12079,7 @@ ${ruleText}
 
     function updateAvgBoosterData() {
       const allFirst = Object.values(allSubmissionsMap)
-        .filter((r) => r.attempts && r.attempts.length > 0 && getRecordCategory(r) === teacherBoardOperation)
+        .filter((r) => r.attempts && r.attempts.length > 0 && getRecordCategory(r) === getTeacherStatsCategory()) // v2.2.9：精彩瞬間和即時統計用同一個單元
         .map((r) => ({
           key: `${r.seat}_${r.questionId}`,
           seat: r.seat,
