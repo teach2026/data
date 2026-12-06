@@ -487,6 +487,9 @@
     }
     /* v2.1.2：教師端標題皇冠底色改藍色；v2.1.6：學生端也改藍色（直接寫在皇冠的 class） */
     body.teacher-mode #app-crown-badge { background-image: linear-gradient(to bottom right, #7dd3fc, #3b82f6, #4f46e5); }
+    /* v2.2.0：滿分後舊題目與作答區模糊 */
+    #student-workspace-grid { transition: filter .35s ease, opacity .35s ease; }
+    #student-workspace-grid.graded-blur { filter: blur(4px); opacity: .55; pointer-events: none; user-select: none; }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
@@ -500,7 +503,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -533,8 +536,9 @@
       <!-- 右側：年段下拉式按鈕 + 教師端工具按鈕 + 「學生端」與「教師端」切換鈕 -->
       <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
         <div id="grade-track-dropdown-wrap" class="relative inline-flex items-center">
-          <select id="grade-track-select" onchange="switchGradeTrack(this.value)" aria-label="選擇年段"
-            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white border border-blue-600 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+          <!-- v2.2.0：學生端年段選單暫時停用（灰色、不能點），按鈕先保留 -->
+          <select id="grade-track-select" onchange="switchGradeTrack(this.value)" aria-label="選擇年段" disabled title="年段由老師派題決定"
+            class="appearance-none cursor-not-allowed pl-3 pr-7 py-1.5 rounded-xl bg-slate-300 text-slate-500 border border-slate-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
             <option value="3a" class="bg-white text-slate-800 font-bold">三上</option>
             <option value="3b" class="bg-white text-slate-800 font-bold">三下</option>
             <option value="4a" disabled class="bg-slate-100 text-slate-400">四上</option>
@@ -544,7 +548,7 @@
             <option value="6a" disabled class="bg-slate-100 text-slate-400">六上</option>
             <option value="6b" disabled class="bg-slate-100 text-slate-400">六下</option>
           </select>
-          <span class="pointer-events-none absolute right-2 text-white text-[10px] font-black">▼</span>
+          <span class="pointer-events-none absolute right-2 text-slate-500 text-[10px] font-black">▼</span>
         </div>
 
         <button type="button" id="btn-teacher-share" onclick="handleTeacherShareClick()"
@@ -3453,6 +3457,11 @@
     let isSeatInputActive = true;
     let isStudentAnsweringStarted = false;
     let isGraded = false;
+    // v2.2.0：滿分後舊題目與作答區（含鍵盤）變模糊、不能點；換題或重新作答時恢復
+    function setGradedBlur(on) {
+      const grid = document.getElementById('student-workspace-grid');
+      if (grid) grid.classList.toggle('graded-blur', !!on);
+    }
 
     let isDoodleModeActive = false;
     let isDoodleDrawing = false;
@@ -5926,7 +5935,7 @@
       }
       isStudentAnsweringStarted = true;
       isSeatInputActive = false;
-      isGraded = false;
+      isGraded = false; setGradedBlur(false);
 
       const topStatsBar = document.getElementById('student-top-stats-bar');
       if (topStatsBar) topStatsBar.classList.add('hidden');
@@ -6159,7 +6168,7 @@
           modeTagEl.className = 'mt-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] sm:text-[11px] font-black whitespace-nowrap';
         } else {
           const opName = OPERATION_LABELS[category] || '除法';
-          modeTagEl.textContent = MEASURE_OPS.includes(category) ? `📏 ${opName}專屬` : `📐 ${opName}直式專屬`;
+          modeTagEl.textContent = category === MIX_OP ? '🧩 四則專屬' : (MEASURE_OPS.includes(category) ? `📏 ${opName}專屬` : `📐 ${opName}直式專屬`); // v2.2.0：四則不是直式
           modeTagEl.className = 'mt-1 px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] sm:text-[11px] font-black whitespace-nowrap';
         }
       }
@@ -6663,7 +6672,7 @@
         isStudentAnsweringStarted = false;
         isSeatInputActive = !getStudentSeat();
         activeCellKey = null;
-        isGraded = false;
+        isGraded = false; setGradedBlur(false);
         isDoodleModeActive = false;
         isDoodleDrawing = false;
         doodleStrokes = [];
@@ -6715,7 +6724,7 @@
       { const ocb = document.getElementById('op-choice-bar'); if (ocb) ocb.classList.add('hidden'); }
       isSeatInputActive = !hasValidSeat;
       activeCellKey = autoStart ? getActiveFirstCellKey(q) : null;
-      isGraded = false;
+      isGraded = false; setGradedBlur(false);
       updateStudentHeaderVisibility();
       multHelperMarked.clear();
       multHelperHintRows.clear();
@@ -7186,7 +7195,7 @@
       if (isWordGridQuestion(activeQuestion)) { activeQuestion.wordPlusChoice = ''; activeQuestion.wordExprCorrect = null; activeQuestion.wordPlusDismissed = false; activeQuestion.wordTrueExpr = null; activeQuestion.wordTrueApplied = false; } // v19.5：重新作答時重新詢問＋1
       hideWordPlusPop(); // v19.9
       activeCellKey = getActiveFirstCellKey();
-      isGraded = false;
+      isGraded = false; setGradedBlur(false);
       isStudentAnsweringStarted = true;
       updateStudentHeaderVisibility();
       const topStatsBar = document.getElementById('student-top-stats-bar');
@@ -8267,6 +8276,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         }
         updateInlineResultBar(100, '🎉', '太棒了！全部答對拿滿分！可以點「✨ 挑戰下一題」繼續練習喔！', 'emerald');
         if (btnExtra) btnExtra.classList.remove('hidden');
+        setGradedBlur(true); // v2.2.0：滿分後把舊題目和作答區模糊，畫面較清爽
         if (btnTooHard) btnTooHard.classList.add('hidden');
         if (btnReset) btnReset.classList.add('hidden');
 
