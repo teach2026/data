@@ -224,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.0</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.1</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2914,7 +2914,10 @@
                 const ansItem = ansList[idx];
                 const hasAns = !!ansItem;
                 const ok = isAllCorrect ? true : (hasAns ? !!ansItem.isCorrect : (idx < (item.correct || 0)));
-                const { typeMark, frameStyle } = buildQuestionTypeCellDecor(item.storyId, item.tierId, ansItem, idx, totalQ, 8, true, isAllCorrect);
+                const decor = buildQuestionTypeCellDecor(item.storyId, item.tierId, ansItem, idx, totalQ, 8, true, isAllCorrect);
+                const typeMark = decor.typeMark;
+                // v1.6.1：學生端紅綠分析條不畫紫/紅框（保留誘、否小字），減少雜亂；全對綠色長條保留綠框
+                const frameStyle = isAllCorrect ? decor.frameStyle : "";
                 if (isAllCorrect) {
                     return `<div class="relative h-6 bg-emerald-400/85"${frameStyle} title="第 ${idx + 1} 題：答對">${typeMark}</div>`;
                 }
