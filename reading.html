@@ -224,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.5.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2914,7 +2914,7 @@
                 const ansItem = ansList[idx];
                 const hasAns = !!ansItem;
                 const ok = isAllCorrect ? true : (hasAns ? !!ansItem.isCorrect : (idx < (item.correct || 0)));
-                const { typeMark, frameStyle } = buildQuestionTypeCellDecor(item.storyId, item.tierId, ansItem, idx, totalQ, 8, true);
+                const { typeMark, frameStyle } = buildQuestionTypeCellDecor(item.storyId, item.tierId, ansItem, idx, totalQ, 8, true, isAllCorrect);
                 if (isAllCorrect) {
                     return `<div class="relative h-6 bg-emerald-400/85"${frameStyle} title="第 ${idx + 1} 題：答對">${typeMark}</div>`;
                 }
@@ -2927,18 +2927,24 @@
 
         // v1.5.7：題號格的誘／否小字與紫／紅框（教師端看板卡片與學生端已完成方塊共用）
         //  radiusPx：最左／最右格外框配合的圓角；allCorners：上下角都圓（否則只有下方角）
-        function buildQuestionTypeCellDecor(storyId, tierId, ansItem, idx, totalQ, radiusPx, allCorners) {
+        //  greenMode（v1.6.0）：全對綠色長條時，小字與框一律改用較底色深一點的綠色，畫面較和諧
+        function buildQuestionTypeCellDecor(storyId, tierId, ansItem, idx, totalQ, radiusPx, allCorners, greenMode = false) {
             let qTypeFlags = { lure: false, negation: false };
             try { qTypeFlags = getQuestionTypeFlags(getAnswerQuestionType(storyId, tierId, ansItem, idx)); } catch (e) {}
             const marks = [];
-            if (qTypeFlags.lure) marks.push('<span class="text-violet-600">誘</span>');
-            if (qTypeFlags.negation) marks.push('<span class="text-red-600">否</span>');
+            if (qTypeFlags.lure) marks.push(`<span class="${greenMode ? 'text-emerald-700' : 'text-violet-600'}">誘</span>`);
+            if (qTypeFlags.negation) marks.push(`<span class="${greenMode ? 'text-emerald-700' : 'text-red-600'}">否</span>`);
             const typeMark = marks.length
                 ? `<span class="absolute top-0 right-0.5 text-[8px] font-black leading-none flex gap-px pointer-events-none">${marks.join('')}</span>`
                 : '';
             const shadows = [];
-            if (qTypeFlags.negation) shadows.push('inset 0 0 0 1.5px #f87171');
-            if (qTypeFlags.lure) shadows.push(`inset 0 0 0 ${qTypeFlags.negation ? 3 : 1.5}px #a78bfa`);
+            if (greenMode) {
+                // 綠色系：誘、否同一種框（較底色深一點的綠）
+                if (qTypeFlags.negation || qTypeFlags.lure) shadows.push('inset 0 0 0 1.5px #059669');
+            } else {
+                if (qTypeFlags.negation) shadows.push('inset 0 0 0 1.5px #f87171');
+                if (qTypeFlags.lure) shadows.push(`inset 0 0 0 ${qTypeFlags.negation ? 3 : 1.5}px #a78bfa`);
+            }
             let frameStyle = '';
             if (shadows.length) {
                 const radius = [];
@@ -8556,7 +8562,7 @@
                     if (isAllCorrect) {
                         // v1.5.7：全對綠色長條也標示誘、否小字與紫、紅框，方便了解題目難易度
                         const greenCells = Array.from({ length: totalQCount }, (_, idx) => {
-                            const { typeMark, frameStyle } = buildQuestionTypeCellDecor(s.storyId, s.tierId, ansList[idx], idx, totalQCount, 11, false);
+                            const { typeMark, frameStyle } = buildQuestionTypeCellDecor(s.storyId, s.tierId, ansList[idx], idx, totalQCount, 11, false, true);
                             return `<div class="relative h-6"${frameStyle}>${typeMark}</div>`;
                         }).join('');
                         questionBarHtml = `
