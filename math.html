@@ -500,7 +500,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1494,6 +1494,8 @@
               class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">乘法</button>
             <button type="button" id="btn-board-op-div" onclick="setTeacherBoardOperation('div')"
               class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all bg-emerald-600 text-white shadow-xs">除法</button>
+            <button type="button" id="btn-board-op-mix" onclick="setTeacherBoardOperation('mix')"
+              class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">四則</button><!-- v2.1.9 -->
             <button type="button" id="btn-board-op-len" onclick="setTeacherBoardOperation('len')"
               class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">長度</button>
             <button type="button" id="btn-board-op-area" onclick="setTeacherBoardOperation('area')"
@@ -1800,7 +1802,7 @@
         <button type="button" onclick="closeDetailModal()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold">✕</button>
       </div>
       <!-- 加減乘除明細獨立切換頁籤 -->
-      <div class="grid grid-cols-4 sm:grid-cols-7 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200 mb-3 shrink-0">
+      <div class="grid grid-cols-4 sm:grid-cols-8 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200 mb-3 shrink-0">
         <button type="button" id="btn-detail-op-add" onclick="switchStudentDetailOp('add')"
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">加法</button>
         <button type="button" id="btn-detail-op-sub" onclick="switchStudentDetailOp('sub')"
@@ -1809,6 +1811,8 @@
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">乘法</button>
         <button type="button" id="btn-detail-op-div" onclick="switchStudentDetailOp('div')"
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all bg-blue-600 text-white shadow-sm">除法</button>
+        <button type="button" id="btn-detail-op-mix" onclick="switchStudentDetailOp('mix')"
+          class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">四則</button><!-- v2.1.9 -->
         <button type="button" id="btn-detail-op-len" onclick="switchStudentDetailOp('len')"
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">長度</button>
         <button type="button" id="btn-detail-op-area" onclick="switchStudentDetailOp('area')"
@@ -2407,6 +2411,7 @@
     const MIX_OP = 'mix';
     const MIX_CHOICES = ['add', 'sub', 'mul', 'div'];
     const BANK_OPS = [...ALL_OPS, MIX_OP]; // 教師端單元選單與題庫可用的單元
+    const BOARD_OPS = ['add', 'sub', 'mul', 'div', MIX_OP, ...MEASURE_OPS]; // v2.1.9：看板／明細／徽章的分類（含四則）
     // 把題庫答案（「除法」「÷」「除」…）轉成 add/sub/mul/div
     function parseOpChoice(text) {
       const s = String(text || '').replace(/\s+/g, '');
@@ -2661,6 +2666,8 @@
 
     function getRecordCategory(recOrQuestion) {
       if (!recOrQuestion) return 'div';
+      // v2.1.9：「四則」選擇題的作答紀錄單獨歸成「四則」（不算在 AI 類題）
+      if (recOrQuestion.isOpChoice || recOrQuestion.wordOp === MIX_OP || recOrQuestion.operation === MIX_OP) return MIX_OP;
       if (isAiModeRecord(recOrQuestion)) return 'ai';
       const op = recOrQuestion.operation;
       if (ALL_OPS.includes(op)) return op;
@@ -4828,7 +4835,7 @@
       if (isArithmeticQuestion(prevQ) || isMeasureQuestion(prevQ)) {
         extraQuestionCounter += 1;
         return generateQuestion('easy', extraQuestionCounter, {
-          operation: getQuestionOperation(prevQ),
+          operation: (prevQ && prevQ.isOpChoice) ? MIX_OP : getQuestionOperation(prevQ), // v2.1.9
           isExtra: true,
           avoidDividend: prevQ ? prevQ.dividend : 0,
           avoidDivisor: prevQ ? prevQ.divisor : 0
@@ -6229,7 +6236,7 @@
 
       if (titleEl) {
         const opName = OPERATION_LABELS[category] || '除法';
-        titleEl.textContent = category === 'ai' ? 'AI類題徽章區' : (MEASURE_OPS.includes(category) ? `${opName}徽章區` : `${opName}直式徽章區`);
+        titleEl.textContent = category === 'ai' ? 'AI類題徽章區' : ((MEASURE_OPS.includes(category) || category === MIX_OP) ? `${opName}徽章區` : `${opName}直式徽章區`);
       }
       if (earnedEl) earnedEl.textContent = `${stats.unlockedMedals.length} / 6 枚`;
       if (progressEl) {
@@ -7210,7 +7217,7 @@
         const swEvt = {
           id: `sw_${seat}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           seat: String(seat),
-          operation: getQuestionOperation(prevQ),
+          operation: (prevQ && prevQ.isOpChoice) ? MIX_OP : getQuestionOperation(prevQ), // v2.1.9
           questionId: prevQ.id,
           dividend: prevQ.dividend || 0,
           divisor: prevQ.divisor || 0,
@@ -8189,7 +8196,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
       const submissionPayload = {
         seat,
-        operation: getQuestionOperation(activeQuestion),
+        operation: activeQuestion.isOpChoice ? MIX_OP : getQuestionOperation(activeQuestion), // v2.1.9：四則紀錄歸到「四則」看板
+        isOpChoice: !!activeQuestion.isOpChoice,
         questionId: activeQuestion.id,
         questionIndex: activeQuestion.index,
         difficulty: activeQuestion.difficulty,
@@ -9049,7 +9057,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       }
       if (!BANK_OPS.includes(op)) return;
       currentOperation = op;
-      if (ALL_OPS.includes(op)) teacherBoardOperation = op; // v2.1.8：四則的成績算在應用題，看板維持原本單元
+      if (BOARD_OPS.includes(op)) teacherBoardOperation = op; // v2.1.9：四則也有自己的看板
       updateDifficultyButtonsUI();
       renderTeacherDashboard();
       showToast(op === MIX_OP
@@ -9058,7 +9066,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     };
 
     window.setTeacherBoardOperation = function(op) {
-      if (!ALL_OPS.includes(op)) return;
+      if (!BOARD_OPS.includes(op)) return;
       teacherBoardOperation = op;
       renderTeacherDashboard();
     };
@@ -10616,6 +10624,7 @@ ${ruleText}
         createdAt: nowTs
       };
       classQuestion = wordQ;
+      if (op === MIX_OP) teacherBoardOperation = MIX_OP; // v2.1.9：派四則題時看板切到「四則」
       teacherSettings.teacherOwnerId = currentTeacherOwnerToken;
       teacherSettings.teacherSessionId = tabClientId;
       saveLocalState();
@@ -11351,7 +11360,7 @@ ${ruleText}
     }
 
     function updateBoardOpTabsUI() {
-      ALL_OPS.forEach((op) => {
+      BOARD_OPS.forEach((op) => {
         const btn = document.getElementById(`btn-board-op-${op}`);
         if (!btn) return;
         if (op === teacherBoardOperation) {
@@ -11404,7 +11413,7 @@ ${ruleText}
         }
       }
 
-      const activeStatsCat = (classQuestion && isAiModeRecord(classQuestion)) ? 'ai' : teacherBoardOperation;
+      const activeStatsCat = (classQuestion && getRecordCategory(classQuestion) === MIX_OP) ? MIX_OP : ((classQuestion && isAiModeRecord(classQuestion)) ? 'ai' : teacherBoardOperation); // v2.1.9：四則題用四則統計
       const statsHintEl = document.getElementById('teacher-stats-op-hint');
       if (statsHintEl) {
         const opName = activeStatsCat === 'ai' ? 'AI類題' : (OPERATION_LABELS[activeStatsCat] || '除法');
@@ -11496,7 +11505,7 @@ ${ruleText}
 
       const switchEvents = Object.values(easySwitchEventsMap).filter((ev) => {
         if (!ev || !ev.seat) return false;
-        const evOp = ALL_OPS.includes(ev.operation) ? ev.operation : 'div';
+        const evOp = BOARD_OPS.includes(ev.operation) ? ev.operation : 'div';
         if (evOp !== activeDiagOp) return false;
         if (ev.isExtra) return true;
         return !classQuestion || ev.questionId === classQuestion.id;
@@ -11777,7 +11786,7 @@ ${ruleText}
       const switchCountBySeat = new Map();
       Object.values(easySwitchEventsMap).forEach((ev) => {
         if (!ev || !ev.seat) return;
-        const evOp = ALL_OPS.includes(ev.operation) ? ev.operation : 'div';
+        const evOp = BOARD_OPS.includes(ev.operation) ? ev.operation : 'div';
         if (evOp !== boardCat) return;
         const s = String(parseInt(ev.seat, 10) || ev.seat);
         switchCountBySeat.set(s, (switchCountBySeat.get(s) || 0) + 1);
@@ -12073,7 +12082,7 @@ ${ruleText}
     }
 
     function updateDetailModalOpTabsUI() {
-      ALL_OPS.forEach((op) => {
+      BOARD_OPS.forEach((op) => {
         const btn = document.getElementById(`btn-detail-op-${op}`);
         if (!btn) return;
         if (op === detailModalOperation) {
@@ -12087,7 +12096,7 @@ ${ruleText}
     function renderStudentDetailModalContent() {
       const seat = detailModalSeat;
       if (!seat) return;
-      const op = ALL_OPS.includes(detailModalOperation) ? detailModalOperation : 'div';
+      const op = BOARD_OPS.includes(detailModalOperation) ? detailModalOperation : 'div';
       const opName = OPERATION_LABELS[op] || '除法';
       const opSym = OPERATION_SYMBOLS[op] || '÷';
 
@@ -12141,14 +12150,14 @@ ${ruleText}
     }
 
     window.switchStudentDetailOp = function(op) {
-      if (!ALL_OPS.includes(op)) return;
+      if (!BOARD_OPS.includes(op)) return;
       detailModalOperation = op;
       renderStudentDetailModalContent();
     };
 
     window.openStudentDetailModal = function(seat) {
       detailModalSeat = String(seat);
-      detailModalOperation = ALL_OPS.includes(teacherBoardOperation)
+      detailModalOperation = BOARD_OPS.includes(teacherBoardOperation)
         ? teacherBoardOperation
         : 'div';
       renderStudentDetailModalContent();
@@ -12828,7 +12837,7 @@ ${ruleText}
 
         const allSeats = new Set(Object.values(allSubmissionsMap).map((r) => String(r.seat)));
         allSeats.forEach((seat) => {
-          [...ALL_OPS, 'ai'].forEach((cat) => {
+          [...BOARD_OPS, 'ai'].forEach((cat) => {
             const st = computeStudentStats(seat, cat);
             st.unlockedMedals.forEach((tier) => {
               announcedMedalKeys.add(`${seat}_${cat}_${tier}_${sessionEpoch}`);
@@ -12950,7 +12959,7 @@ ${ruleText}
         if (data.currentDifficulty) currentDifficulty = data.currentDifficulty;
         if (data.currentOperation && BANK_OPS.includes(data.currentOperation)) {
           currentOperation = data.currentOperation;
-          if (ALL_OPS.includes(data.currentOperation)) teacherBoardOperation = data.currentOperation; // v2.1.8
+          if (BOARD_OPS.includes(data.currentOperation)) teacherBoardOperation = data.currentOperation; // v2.1.9
         }
         if (data.classQuestion && data.classQuestion.id) {
           classQuestion = data.classQuestion;
@@ -13719,7 +13728,7 @@ ${ruleText}
           easySwitchEventsMap[data.id] = {
             id: data.id,
             seat: s,
-            operation: ALL_OPS.includes(data.operation) ? data.operation : 'div',
+            operation: BOARD_OPS.includes(data.operation) ? data.operation : 'div',
             questionId: data.questionId || '',
             dividend: data.dividend || 0,
             divisor: data.divisor || 0,
@@ -14353,7 +14362,7 @@ ${ruleText}
                 easySwitchEventsMap[ev.id] = {
                   ...ev,
                   seat: s,
-                  operation: ALL_OPS.includes(ev.operation) ? ev.operation : 'div'
+                  operation: BOARD_OPS.includes(ev.operation) ? ev.operation : 'div'
                 };
               }
             } else if (change.type === 'removed') {
@@ -14412,7 +14421,7 @@ ${ruleText}
         });
         const allSeats = new Set(Object.values(allSubmissionsMap).map((r) => String(r.seat)));
         allSeats.forEach((s) => {
-          [...ALL_OPS, 'ai'].forEach((cat) => {
+          [...BOARD_OPS, 'ai'].forEach((cat) => {
             const st = computeStudentStats(s, cat);
             st.unlockedMedals.forEach((tier) => {
               announcedMedalKeys.add(`${s}_${cat}_${tier}_${sessionEpoch}`);
