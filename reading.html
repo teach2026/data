@@ -224,7 +224,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.6.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.7.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1264,10 +1264,11 @@
                         </div>
                     </div>
                     <div class="flex items-center justify-between gap-2 pt-1">
-                        <span id="currentRosterCountBadge" class="text-[11px] font-black text-amber-800 bg-white/80 px-2.5 py-1 rounded-lg border border-amber-200">
+                        <button type="button" id="currentRosterCountBadge" onclick="openRosterCountModal()" title="點選設定全班最後一號" class="text-[11px] font-black text-amber-800 bg-white/80 hover:bg-white px-2.5 py-1 rounded-lg border border-amber-200 hover:border-amber-400 transition active:scale-95">
                             目前名單：15 人
-                        </span>
-                        <button type="button" onclick="triggerImportRosterFile()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs shadow-xs transition active:scale-95">
+                        </button>
+                        <!-- v1.7.0：名單匯入暫停使用（灰色）。日後啟用時改回：class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs shadow-xs transition active:scale-95"，並移除 disabled -->
+                        <button type="button" disabled onclick="triggerImportRosterFile()" title="名單匯入暫停使用" class="px-4 py-2 rounded-xl bg-slate-300 text-white font-black text-xs shadow-xs cursor-not-allowed">
                             📂 選擇名單檔案匯入
                         </button>
                     </div>
@@ -1605,6 +1606,24 @@
         </div>
     </div>
 
+    <!-- v1.7.0：設定全班最後一號（沿用確認彈窗樣式） -->
+    <div id="rosterCountModal" onclick="if(event.target===this) closeRosterCountModal()" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[95] flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center">
+            <div class="text-4xl">🧑‍🎓</div>
+            <h3 class="text-lg font-black text-slate-800">目前貴班學生最後一號是幾號？</h3>
+            <p class="text-sm text-slate-600 whitespace-pre-line">學生端座號選單與教師端卷別設定，會依此列出 01 號到最後一號的所有學生。</p>
+            <div class="flex items-center justify-center gap-2">
+                <input id="rosterCountInput" type="number" min="1" max="50" step="1" inputmode="numeric" onkeydown="if(event.key==='Enter') saveRosterCountFromModal()" class="w-24 text-center text-2xl font-black text-slate-800 px-3 py-2 rounded-xl border-2 border-slate-200 focus:border-amber-400 outline-none">
+                <span class="text-lg font-black text-slate-700">號</span>
+            </div>
+            <p id="rosterCountError" class="hidden text-xs font-bold text-rose-600">請輸入 1～50 之間的整數</p>
+            <div class="flex gap-3 pt-2">
+                <button onclick="closeRosterCountModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+                <button onclick="saveRosterCountFromModal()" class="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm">確定</button>
+            </div>
+        </div>
+    </div>
+
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
@@ -1626,23 +1645,23 @@
 
         let CLASS_ROSTER = [...DEFAULT_CLASS_ROSTER];
 
-        // 預設全班學生卷別設定
+        // 預設全班學生卷別設定（v1.7.0：尚未設定卷別前，全部預設為認真卷）
         const DEFAULT_STUDENT_TIERS = {
             '01': 'tier1',
             '02': 'tier1',
-            '03': 'tier3',
+            '03': 'tier1',
             '04': 'tier1',
             '05': 'tier1',
             '06': 'tier1',
-            '07': 'tier3',
-            '08': 'tier2',
+            '07': 'tier1',
+            '08': 'tier1',
             '09': 'tier1',
-            '10': 'tier0',
-            '11': 'tier3',
+            '10': 'tier1',
+            '11': 'tier1',
             '12': 'tier1',
-            '13': 'tier3',
-            '14': 'tier2',
-            '15': 'tier3'
+            '13': 'tier1',
+            '14': 'tier1',
+            '15': 'tier1'
         };
 
         const BUILTIN_STORY_IDS = [];
@@ -5909,6 +5928,65 @@
             document.getElementById('exportImportModal').classList.add('hidden');
         }
 
+        // v1.7.0：手動設定全班最後一號 → 名單為 01～N 號（保留原有姓名）
+        function getRosterLastSeatNumber() {
+            let maxNum = 0;
+            CLASS_ROSTER.forEach(st => {
+                const n = parseInt(String(st.seat || '').replace(/[^\d]/g, ''), 10);
+                if (!isNaN(n) && n > maxNum) maxNum = n;
+            });
+            return maxNum || CLASS_ROSTER.length;
+        }
+
+        function openRosterCountModal() {
+            const input = document.getElementById('rosterCountInput');
+            const err = document.getElementById('rosterCountError');
+            if (err) err.classList.add('hidden');
+            if (input) input.value = getRosterLastSeatNumber();
+            document.getElementById('rosterCountModal').classList.remove('hidden');
+            if (input) setTimeout(() => { input.focus(); input.select(); }, 50);
+        }
+
+        function closeRosterCountModal() {
+            document.getElementById('rosterCountModal').classList.add('hidden');
+        }
+
+        function saveRosterCountFromModal() {
+            const input = document.getElementById('rosterCountInput');
+            const err = document.getElementById('rosterCountError');
+            const raw = String(input?.value || '').trim();
+            const n = Number(raw);
+            if (!/^\d+$/.test(raw) || n < 1 || n > 50) {
+                if (err) err.classList.remove('hidden');
+                return;
+            }
+            closeRosterCountModal();
+            if (n === CLASS_ROSTER.length && n === getRosterLastSeatNumber()) {
+                showGlobalToast(`🧑‍🎓 名單維持 ${n} 人`);
+                return;
+            }
+            const nameBySeat = {};
+            CLASS_ROSTER.forEach(st => { nameBySeat[normalizeSeatKey(st.seat)] = st.name || ''; });
+            const newRoster = [];
+            for (let i = 1; i <= n; i++) {
+                const seat = String(i).padStart(2, '0');
+                newRoster.push({ seat, name: nameBySeat[seat] || '' });
+            }
+            // 新增的座號預設為認真卷；原有學生的卷別保留不動
+            const updatedTiers = { ...(activeConfig.studentTiers || {}) };
+            newRoster.forEach(st => {
+                if (!updatedTiers[st.seat]) updatedTiers[st.seat] = 'tier1';
+            });
+            persistTierSettingsDedicated(updatedTiers, activeConfig.minDisplayTier || 'tier1');
+            persistConfig({
+                classRoster: newRoster,
+                studentTiers: updatedTiers
+            });
+            const badge = document.getElementById('currentRosterCountBadge');
+            if (badge) badge.textContent = `目前名單：${newRoster.length} 人`;
+            showGlobalToast(`🧑‍🎓 全班名單已設定為 01～${String(n).padStart(2, '0')} 號（共 ${n} 人）`);
+        }
+
         function triggerImportRosterFile() {
             const inputEl = document.getElementById('importRosterFileInput');
             if (!inputEl) return;
@@ -6512,10 +6590,8 @@
             }
             const grid = document.getElementById('tierAssignGrid');
             if (!grid) return;
-            const rosterForTier = getRosterWithTestAccount();
-            const displayRoster = rosterForTier.length > 15
-                ? rosterForTier.slice(0, 30)
-                : rosterForTier.slice(0, 15);
+            // v1.7.0：依目前名單列出所有學生（不再限制 15／30 人）
+            const displayRoster = getRosterWithTestAccount();
             grid.innerHTML = displayRoster.map(st => {
                 const assigned = getSeatTierSelectValue(st.seat) || (activeConfig.studentTiers?.[st.seat] || 'tier1');
                 const label = st.name ? `${st.seat} ${st.name}` : `${st.seat}號`;
@@ -10971,6 +11047,9 @@
         window.openExportImportModal = openExportImportModal;
         window.closeExportImportModal = closeExportImportModal;
         window.triggerImportRosterFile = triggerImportRosterFile;
+        window.openRosterCountModal = openRosterCountModal;
+        window.closeRosterCountModal = closeRosterCountModal;
+        window.saveRosterCountFromModal = saveRosterCountFromModal;
         window.importStudentRosterFile = importStudentRosterFile;
         window.openQuestionImportModal = openQuestionImportModal;
         window.closeQuestionImportModal = closeQuestionImportModal;
