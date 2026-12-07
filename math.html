@@ -572,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -11423,10 +11423,19 @@ ${ruleText}
       // v16.7：以本機推估的派題時間比較新舊（不受裝置時鐘誤差影響）
       const dispatchEst = Number(meta.dispatchEst) || 0;
       const isOnScreenSameQuestion = !!(activeQuestion && activeQuestion.id === q.id);
-      const isClearlyNewerQuestion = currentMode === 'student' && dispatchEst > 0 && !isOnScreenSameQuestion &&
-        dispatchEst > currentAppliedDispatchEst + DISPATCH_EST_TOLERANCE_MS;
-      const isClearlyOlderQuestion = currentMode === 'student' && dispatchEst > 0 && currentAppliedDispatchEst > 0 && !isOnScreenSameQuestion &&
-        dispatchEst < currentAppliedDispatchEst - DISPATCH_EST_TOLERANCE_MS;
+      // v2.4.2：手上題目是從雲端資料庫收到的（沒有派題時間推估值，currentAppliedDispatchEst = 0）時，
+      //   改用老師端記錄的派題時間比較；明顯較舊（超過 1 分鐘）的題目不可再被當成「較新」而蓋掉目前題目
+      //   （舊版：較晚登入的學生會被舊教師視窗或舊訊息的舊題目換掉，作答到一半跳回舊題）
+      const isOlderByRawTime = currentMode === 'student' && currentAppliedDispatchEst === 0 && !isOnScreenSameQuestion &&
+        lastAppliedDispatchTime > 0 && qDispatchTime > 0 && qDispatchTime < lastAppliedDispatchTime - 60000;
+      //   兩邊都沒有推估值（都從雲端資料庫收到）時，老師端派題時間明顯較新（超過 1 分鐘）也算較新，
+      //   避免平板留存的舊教師識別碼擋掉現在老師的題目
+      const isNewerByRawTime = currentMode === 'student' && currentAppliedDispatchEst === 0 && dispatchEst === 0 && !isOnScreenSameQuestion &&
+        qDispatchTime > 0 && qDispatchTime > lastAppliedDispatchTime + 60000;
+      const isClearlyNewerQuestion = isNewerByRawTime || (currentMode === 'student' && dispatchEst > 0 && !isOnScreenSameQuestion && !isOlderByRawTime &&
+        dispatchEst > currentAppliedDispatchEst + DISPATCH_EST_TOLERANCE_MS);
+      const isClearlyOlderQuestion = isOlderByRawTime || (currentMode === 'student' && dispatchEst > 0 && currentAppliedDispatchEst > 0 && !isOnScreenSameQuestion &&
+        dispatchEst < currentAppliedDispatchEst - DISPATCH_EST_TOLERANCE_MS);
       // 老師剛按下「指派題目」的即時派題（非心跳、非保留訊息）：即使教師端重新開啟（識別碼、派題序號或裝置時間不同）也要接收
       const isNewTeacherLiveDispatch = isExplicitLiveDispatch && !!incomingOwnerId && incomingOwnerId !== lockedTeacherOwnerToken;
       // v16.7：老師端重新開啟後（識別碼改變），學生若漏接當下的派題封包，之後的心跳只要題目確實較新也要接收，否則會永遠卡在舊題
@@ -11492,10 +11501,9 @@ ${ruleText}
 
       const excludeSeats = Array.isArray(meta.excludeSeats) ? meta.excludeSeats.map(String) : [];
       const excludeClientIds = Array.isArray(meta.excludeClientIds) ? meta.excludeClientIds.map(String) : [];
-      const isExcludedByTeacher = !!(
-        (seat && excludeSeats.includes(String(seat))) ||
-        excludeClientIds.includes(String(tabClientId))
-      );
+      // v2.4.2：只有「這台平板（這個分頁）」確認收過才略過；老師端記錄「這個座號收過」不再算數
+      //   （舊版：座號收過一次後，換平板、重新登入都會略過老師的題目，畫面卡在平板上留存的舊題）
+      const isExcludedByTeacher = excludeClientIds.includes(String(tabClientId));
 
       const isAlreadyConfirmedForThisCode =
         alreadyConfirmedByCode ||
