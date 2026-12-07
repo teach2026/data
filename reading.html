@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.3</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -454,7 +454,7 @@
                     <h2 class="text-lg font-black text-slate-800 flex items-center gap-2">
                         <span>📡</span> 課堂任務控制台
                     </h2>
-                    <p class="text-xs text-slate-500 mt-0.5">切換短文可即時檢視該篇全班作答統計；點擊「立即派發」全班學生端將同步更新題目。</p>
+                    <p class="text-xs text-slate-500 mt-0.5">切換短文可即時檢視該篇全班作答統計；「一般派發」讓學生自由選擇作答，「鎖定派發」則須先完成該篇。</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     <!-- v1.9.2：學生端「尚未作答」短文、課文的排列方式（同步到全班學生端） -->
@@ -536,20 +536,22 @@
                         <label for="teacherCooldownSelect" class="text-xs font-black text-teal-900 flex items-center gap-1 whitespace-nowrap">
                             <span>⏳</span> <span>防搶快與任務派發</span>
                         </label>
-                        <div class="w-[112px] shrink-0 flex justify-center">
-                            <span class="text-[11px] font-bold text-teal-600 whitespace-nowrap">全班同步</span>
-                        </div>
+                        <!-- v1.9.3：「全班同步」改為「鎖定派發」：學生須先完成這篇（晚登入、隔天登入也一樣），完成後才解鎖其他文章 -->
+                        <button id="teacherLockDispatchBtn" onclick="dispatchQuizConfig(true)" title="鎖定這篇給全班：學生必須先完成這篇，其他文章才會解鎖（晚登入或隔天登入的學生也一樣）" class="w-[112px] shrink-0 h-[36px] px-3 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 hover:from-rose-600 hover:to-orange-600 text-white font-black text-xs sm:text-sm shadow-md transition active:scale-95 whitespace-nowrap flex items-center justify-center gap-1">
+                            <span id="teacherLockDispatchIcon">🔒</span>
+                            <span id="teacherLockDispatchText">鎖定派發</span>
+                        </button>
                     </div>
                     <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                        <select id="teacherCooldownSelect" class="flex-1 min-w-0 h-[42px] px-2.5 rounded-xl border border-teal-200 bg-white focus:border-teal-500 outline-none text-xs sm:text-sm font-bold text-slate-800 shadow-2xs transition">
+                        <select id="teacherCooldownSelect" class="flex-1 min-w-0 h-[36px] px-2.5 rounded-xl border border-teal-200 bg-white focus:border-teal-500 outline-none text-xs sm:text-sm font-bold text-slate-800 shadow-2xs transition">
                             <option value="0" selected>0 秒（關閉冷卻）</option>
                             <option value="10">10 秒（輕度提醒）</option>
                             <option value="15">15 秒（標準推薦）</option>
                             <option value="20">20 秒（深度閱讀）</option>
                         </select>
-                        <button onclick="dispatchQuizConfig()" class="w-full sm:w-[112px] shrink-0 h-[42px] px-3 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-black text-xs sm:text-sm shadow-md transition active:scale-95 whitespace-nowrap flex items-center justify-center gap-1">
+                        <button onclick="dispatchQuizConfig(false)" title="一般派發：學生看得到這篇，可自由選擇作答" class="w-full sm:w-[112px] shrink-0 h-[36px] px-3 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-black text-xs sm:text-sm shadow-md transition active:scale-95 whitespace-nowrap flex items-center justify-center gap-1">
                             <span>🚀</span>
-                            <span>立即派發</span>
+                            <span>一般派發</span>
                         </button>
                     </div>
                 </div>
@@ -2846,6 +2848,13 @@
             isQuizActive: false
         };
 
+        // v1.9.3：鎖定派發中的文章；舊版設定（尚無 lockedStoryId 欄位）沿用「目前派發那篇即鎖定」
+        function getLockedDispatchStoryId() {
+            if (activeConfig.lockedStoryId === undefined || activeConfig.lockedStoryId === null) return activeConfig.storyId || '';
+            const id = activeConfig.lockedStoryId;
+            return (id && STORIES[id]) ? id : '';
+        }
+
         function getEffectiveStudentStoryId() {
             const onResultView = !document.getElementById('view-result')?.classList.contains('hidden');
             if ((state.isQuizActive || onResultView) && state.activeQuizStoryId && STORIES[state.activeQuizStoryId]) {
@@ -3296,7 +3305,8 @@
                 done.sort((a, b) => (b.doneTs - a.doneTs) || (b.pos - a.pos));
             }
 
-            const dispatchedId = activeConfig.storyId;
+            // v1.9.3：只有「鎖定派發」的文章會鎖住其他文章，直到該生完成作答
+            const dispatchedId = getLockedDispatchStoryId();
             const lockedId = (dispatchedId && pending.some(p => p.storyId === dispatchedId)) ? dispatchedId : null;
             return { pending, done, lockedId };
         }
@@ -5934,6 +5944,7 @@
             document.getElementById('teacherCooldownSelect').value = String(activeConfig.cooldownSec);
             const boardSortEl = document.getElementById('studentBoardSortSelect');
             if (boardSortEl) boardSortEl.value = getStudentBoardSortMode();
+            updateLockDispatchButton();
 
             const tierSection = document.getElementById('studentTierSelectionSection');
             if (activeConfig.showTierCards) {
@@ -6482,7 +6493,11 @@
         }
 
         // v1.8.6：targetSeats＝只派發給這些座號（null＝全班）；每次派發都會覆蓋這篇上一次的派發對象
-        async function executeActualDispatch(storyId, targetStory, cooldownSec, onlyUnanswered = false, targetSeats = null) {
+        async function executeActualDispatch(storyId, targetStory, cooldownSec, onlyUnanswered = false, targetSeats = null, lockMode = false) {
+            // v1.9.3：鎖定派發 → 這篇成為鎖定文章；一般派發 → 保留原本的鎖定文章（學生完成前仍鎖定）
+            //  舊版設定（尚無 lockedStoryId）做一般派發時，不沿用舊的「派發即鎖定」
+            const prevLockedId = (activeConfig.lockedStoryId === undefined || activeConfig.lockedStoryId === null) ? '' : getLockedDispatchStoryId();
+            const nextLockedStoryId = lockMode ? storyId : (prevLockedId === storyId ? '' : prevLockedId);
             const nextTargetsMap = { ...(activeConfig.dispatchTargetsMap || {}) };
             if (Array.isArray(targetSeats)) nextTargetsMap[storyId] = targetSeats.map(normalizeSeatKey);
             else delete nextTargetsMap[storyId];
@@ -6506,6 +6521,7 @@
 
             await persistConfig({
                 storyId,
+                lockedStoryId: nextLockedStoryId,
                 dispatchedStoryIds: dispatchedHistoryIds,
                 dispatchedAtMap: updatedDispatchedAtMap,
                 cooldownSec,
@@ -6520,17 +6536,46 @@
             });
 
             rebuildStorySelectOptions(storyId);
+            updateLockDispatchButton();
 
+            const kindText = lockMode ? '🔒 已鎖定派發' : '🚀 已派發';
             if (Array.isArray(targetSeats)) {
-                showGlobalToast(`🚀 已派發給低分同學（${targetSeats.length} 位）：${formatStoryDisplayLabel(targetStory)}`);
+                showGlobalToast(`${kindText}給低分同學（${targetSeats.length} 位）：${formatStoryDisplayLabel(targetStory)}`);
             } else if (onlyUnanswered) {
-                showGlobalToast(`🚀 已派發給未作答學生：${formatStoryDisplayLabel(targetStory)}`);
+                showGlobalToast(`${kindText}給未作答學生：${formatStoryDisplayLabel(targetStory)}`);
             } else {
-                showGlobalToast(`🚀 已派發：${formatStoryDisplayLabel(targetStory)}`);
+                showGlobalToast(`${kindText}：${formatStoryDisplayLabel(targetStory)}`);
             }
         }
 
-        async function dispatchQuizConfig() {
+        // v1.9.3：目前選取的文章就是鎖定中的文章時，「鎖定派發」按鈕改成「解除鎖定」
+        function updateLockDispatchButton() {
+            const btn = document.getElementById('teacherLockDispatchBtn');
+            if (!btn) return;
+            const selId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || '';
+            const isLockedSel = !!selId && selId !== ALL_ANSWERED_STORY_ID && selId === getLockedDispatchStoryId();
+            document.getElementById('teacherLockDispatchIcon').textContent = isLockedSel ? '🔓' : '🔒';
+            document.getElementById('teacherLockDispatchText').textContent = isLockedSel ? '解除鎖定' : '鎖定派發';
+            btn.title = isLockedSel
+                ? '解除這篇的鎖定：學生不用先完成這篇，也能自由選擇其他文章'
+                : '鎖定這篇給全班：學生必須先完成這篇，其他文章才會解鎖（晚登入或隔天登入的學生也一樣）';
+        }
+
+        function releaseLockedDispatch(storyId) {
+            const label = STORIES[storyId] ? formatStoryDisplayLabel(STORIES[storyId]) : '這篇文章';
+            openModal('🔓', '解除鎖定？', `《${label}》將不再鎖定，學生可以自由選擇其他文章作答（這篇仍保留在學生的待完成文章中）。`, async () => {
+                await persistConfig({ lockedStoryId: '', updatedAt: Date.now() });
+                updateLockDispatchButton();
+                showGlobalToast(`🔓 已解除鎖定：${label}`);
+            });
+            const confirmBtn = document.getElementById('modalConfirmBtn');
+            if (confirmBtn) {
+                confirmBtn.className = 'flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm';
+                confirmBtn.textContent = '解除鎖定';
+            }
+        }
+
+        async function dispatchQuizConfig(lockMode = false) {
             const storyId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || '';
             if (storyId === ALL_ANSWERED_STORY_ID) {
                 showGlobalToast('⚠️ 請先選一篇文章再派發');
@@ -6539,6 +6584,11 @@
             const targetStory = storyId ? STORIES[storyId] : null;
             if (!storyId || !targetStory) {
                 showGlobalToast('⚠️ 請先匯入並選取文章');
+                return;
+            }
+            // v1.9.3：選取的文章已是鎖定中的文章 → 「鎖定派發」按鈕即為「解除鎖定」
+            if (lockMode && storyId === getLockedDispatchStoryId()) {
+                releaseLockedDispatch(storyId);
                 return;
             }
             const cooldownSec = parseInt(document.getElementById('teacherCooldownSelect').value, 10);
@@ -6553,7 +6603,7 @@
                 const lowSeats = getLowScoreRetestSeats(storyId);
                 const choice = await askRetestDispatchTarget(targetStory, lowSeats);
                 if (choice === 'cancel') return;
-                await executeActualDispatch(storyId, targetStory, cooldownSec, existingAttempts.length > 0, choice === 'low' ? lowSeats : null);
+                await executeActualDispatch(storyId, targetStory, cooldownSec, existingAttempts.length > 0, choice === 'low' ? lowSeats : null, lockMode);
                 return;
             }
 
@@ -6564,7 +6614,7 @@
                     '此篇文章已有學生作答紀錄',
                     `《${storyLabel}》目前已有 ${existingAttempts.length} 位學生的作答紀錄（已完成作答的學生將無法重複作答）。是否只派發給尚未作答的學生，或是取消派發？`,
                     async () => {
-                        await executeActualDispatch(storyId, targetStory, cooldownSec, true);
+                        await executeActualDispatch(storyId, targetStory, cooldownSec, true, null, lockMode);
                     }
                 );
                 const confirmBtn = document.getElementById('modalConfirmBtn');
@@ -6579,7 +6629,7 @@
                 return;
             }
 
-            await executeActualDispatch(storyId, targetStory, cooldownSec, false);
+            await executeActualDispatch(storyId, targetStory, cooldownSec, false, null, lockMode);
         }
 
         // --- 教師端「📡 派發設定」彈窗 ---
@@ -9122,6 +9172,7 @@
         }
 
         function renderTeacherDashboard() {
+            updateLockDispatchButton(); // v1.9.3
             const selectedStoryId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || ALL_ANSWERED_STORY_ID;
             const isAllAnsweredMode = (selectedStoryId === ALL_ANSWERED_STORY_ID);
             updateStoryUnansweredSeatsBadge(selectedStoryId);
