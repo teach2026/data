@@ -572,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2173,6 +2173,25 @@
           <button type="button" onclick="resetWordBankProgress()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">重設派題紀錄</button>
         </div>
         <p id="setting-word-bank-status" class="text-xs font-bold text-slate-500 whitespace-pre-line"></p>
+      </div>
+
+      <!-- v2.5.1：出題素材（人名、物品、句型）：沒有題庫、也沒有 AI 時，內建出題會一起使用這些素材 -->
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 mb-4 space-y-3">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-sm sm:text-base font-extrabold text-slate-800">🧩 出題素材（Excel 匯入）</p>
+            <p class="text-xs text-slate-500 mt-0.5">工作表：人名、物品（物品、單位）、句型（算法、句型、除法問法、答案單位）。句型可用 {人名1} {人名2} {物品} {單位} {a} {b}。沒有題庫、也沒有用 AI 時，內建出題會把這些素材和內建素材一起隨機使用。素材只存在這台老師電腦。</p>
+          </div>
+          <span id="setting-word-material-badge" class="shrink-0 px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-black">未匯入</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs sm:text-sm font-black shadow-sm transition-all cursor-pointer">
+            📥 匯入出題素材
+            <input type="file" id="setting-word-material-file" accept=".xlsx,.xls" class="hidden" onchange="importWordMaterialFile(this)" />
+          </label>
+          <button type="button" onclick="clearWordMaterials()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">清除素材</button>
+        </div>
+        <p id="setting-word-material-status" class="text-xs font-bold text-slate-500 whitespace-pre-line"></p>
       </div>
 
       <div class="flex justify-end">
@@ -10557,12 +10576,79 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       return { main: q, quotient: q, remainder: r, plusOne: r > 0 ? q + 1 : null };
     }
 
+    // ===== v2.5.1：老師匯入的出題素材（人名、物品、句型），和內建素材一起隨機使用 =====
+    const WORD_MATERIAL_STORAGE = 'math_badge_word_materials_v1';
+    // 內建句型（和 Excel 句型同樣格式）；mode：exact＝整除、most＝最多（答案＝商）、least＝最少（答案＝商＋1）
+    const BUILTIN_WORD_TEMPLATES = [
+      { op: 'add', text: '{人名1}有 {a} {單位}{物品}，{人名2}又送給{人名1} {b} {單位}，{人名1}現在一共有幾{單位}{物品}？', mode: '', ansUnit: '' },
+      { op: 'sub', text: '{人名1}有 {a} {單位}{物品}，送給{人名2} {b} {單位}後，{人名1}還剩下幾{單位}{物品}？', mode: '', ansUnit: '' },
+      { op: 'mul', text: '每一盒有 {a} {單位}{物品}，{人名1}買了 {b} 盒，一共有幾{單位}{物品}？', mode: '', ansUnit: '' },
+      { op: 'div', text: '{人名1}有 {a} {單位}{物品}，平分給 {b} 位同學，每位同學可以分到幾{單位}？', mode: 'exact', ansUnit: '' },
+      { op: 'div', text: '{人名1}有 {a} {單位}{物品}，每 {b} {單位}裝成一袋，最多可以裝滿幾袋？', mode: 'most', ansUnit: '袋' },
+      { op: 'div', text: '三年級有 {a} 位同學要搭車去校外教學，每輛車最多坐 {b} 人，最少要幾輛車才坐得下？', mode: 'least', ansUnit: '輛' }
+    ];
+    const WORD_TEMPLATE_KEYS = ['人名1', '人名2', '物品', '單位', 'a', 'b'];
+    function loadWordMaterials() {
+      try {
+        const m = JSON.parse(localStorage.getItem(WORD_MATERIAL_STORAGE) || 'null');
+        if (m && typeof m === 'object') {
+          return { names: Array.isArray(m.names) ? m.names : [], items: Array.isArray(m.items) ? m.items : [], templates: Array.isArray(m.templates) ? m.templates : [], fileName: m.fileName || '', importedAt: m.importedAt || 0 };
+        }
+      } catch (e) {}
+      return { names: [], items: [], templates: [], fileName: '', importedAt: 0 };
+    }
+    function getWordNamePool() {
+      return [...new Set([...WORD_NAMES, ...loadWordMaterials().names])];
+    }
+    function getWordItemPool() {
+      const seen = new Set();
+      return [...WORD_ITEMS, ...loadWordMaterials().items].filter((it) => {
+        if (!it || !it.item || !it.unit) return false;
+        const k = `${it.item}|${it.unit}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    }
+    function fillWordTemplate(text, vals) {
+      return String(text).replace(/\{([^{}]+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(vals, k.trim()) ? String(vals[k.trim()]) : m));
+    }
+    // 把 Excel「除法問法」欄轉成 exact／most／least（沒填時看句子裡有沒有「最少」「最多」）
+    function parseDivMode(v, text) {
+      const s = String(v || '').replace(/\s+/g, '');
+      if (/整除|平分|沒有餘數|無餘數/.test(s)) return 'exact';
+      if (/最少|加1|\+1|＋1/.test(s)) return 'least';
+      if (/最多/.test(s)) return 'most';
+      const t = String(text || '');
+      if (/最少/.test(t)) return 'least';
+      if (/最多/.test(t)) return 'most';
+      return 'exact';
+    }
+
     // 內建應用題模板（沒有 Gemini 金鑰或 AI 出題失敗時使用；答案由程式計算，一定正確）
+    // v2.5.1：句型、人名、物品改成「內建＋老師匯入的素材」一起隨機挑
     function buildTemplateWordProblem(op, a, b) {
-      const n1 = pickOne(WORD_NAMES);
-      const n2 = pickOne(WORD_NAMES.filter((n) => n !== n1));
-      const it = pickOne(WORD_ITEMS);
+      const names = getWordNamePool();
+      const n1 = pickOne(names);
+      const n2 = pickOne(names.filter((n) => n !== n1));
+      const it = pickOne(getWordItemPool());
       const ans = getWordAnswerOptions(op, a, b);
+      try {
+        const mode = op === 'div' ? (ans.remainder ? '' : 'exact') : '';
+        const cands = [...BUILTIN_WORD_TEMPLATES, ...loadWordMaterials().templates].filter((t) => t && t.op === op && t.text
+          && (op !== 'div' || (mode === 'exact' ? t.mode === 'exact' : (t.mode === 'most' || t.mode === 'least'))));
+        const tpl = pickOne(cands);
+        if (tpl) {
+          const text = fillWordTemplate(tpl.text, { 人名1: n1, 人名2: n2, 物品: it.item, 單位: it.unit, a, b });
+          const unit = tpl.ansUnit || it.unit;
+          const sym = { add: '＋', sub: '－', mul: '×' }[op];
+          if (op !== 'div') return { text, answer: ans.main, unit, solution: `${a}${sym}${b}＝${ans.main}` };
+          if (tpl.mode === 'exact') return { text, answer: ans.quotient, unit, solution: `${a}÷${b}＝${ans.quotient}` };
+          if (tpl.mode === 'most') return { text, answer: ans.quotient, unit, solution: `${a}÷${b}＝${ans.quotient}…${ans.remainder}` };
+          return { text, answer: ans.plusOne, unit, solution: `${a}÷${b}＝${ans.quotient}…${ans.remainder}，${ans.quotient}＋1＝${ans.plusOne}` };
+        }
+      } catch (e) {}
+      // 以下是原本的內建句型（素材有問題時的備援）
       if (op === 'add') {
         return { text: `${n1}有 ${a} ${it.unit}${it.item}，${n2}又送給${n1} ${b} ${it.unit}，${n1}現在一共有幾${it.unit}${it.item}？`, answer: ans.main, unit: it.unit, solution: `${a}＋${b}＝${ans.main}` };
       }
@@ -11072,6 +11158,11 @@ ${ruleText}
         status.textContent = extraMsg ? `${extraMsg}\n${summary}` : summary;
         status.className = `text-xs font-bold whitespace-pre-line ${extraMsg && extraMsg.startsWith('⚠️') ? 'text-rose-600' : (list.length ? 'text-emerald-700' : 'text-slate-500')}`;
       }
+      // v2.5.1：一併更新「出題素材」區（有剛匯入的訊息時不覆蓋）
+      try {
+        const ms = document.getElementById('setting-word-material-status');
+        if (ms && !/^(✅|⚠️|已清除)/.test(ms.textContent || '')) renderWordMaterialSettings();
+      } catch (e) {}
     }
 
     // v20.5：匯入題庫時選年段、單元的小視窗（回傳 {grade, op}，取消則回傳 null）
@@ -11139,6 +11230,12 @@ ${ruleText}
       }
       try {
         const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        // v2.5.1：用「匯入題庫檔」選到出題素材檔（有人名／物品／句型工作表）時，改當成出題素材匯入
+        if (isWordMaterialWorkbook(wb)) {
+          importWordMaterialWorkbook(wb, file.name);
+          renderWordBankSettings(`「${file.name}」是出題素材檔，已匯入到下方「出題素材」`);
+          return;
+        }
         // v2.4.9：年段、單元先看檔名底線前的標準名稱，看不出來才看整個檔名
         const fileBase = getBankFileBaseName(file.name);
         const fileGrade = detectBankGrade(fileBase) || detectBankGrade(file.name);
@@ -11339,6 +11436,117 @@ ${ruleText}
       const resolve = bankImportModeResolve;
       bankImportModeResolve = null;
       if (resolve) resolve(mode || '');
+    };
+
+    // ===== v2.5.1：匯入出題素材（人名、物品、句型） =====
+    function isWordMaterialWorkbook(wb) {
+      const names = (wb && wb.SheetNames) || [];
+      return names.some((n) => String(n).includes('句型')) && names.some((n) => /人名|物品/.test(String(n)));
+    }
+    function renderWordMaterialSettings(extraMsg = '') {
+      const m = loadWordMaterials();
+      const has = !!m.importedAt || m.names.length + m.items.length + m.templates.length > 0;
+      const badge = document.getElementById('setting-word-material-badge');
+      if (badge) {
+        badge.textContent = has ? '已匯入' : '未匯入';
+        badge.className = `shrink-0 px-2 py-0.5 rounded-full text-[11px] font-black ${has ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`;
+      }
+      const status = document.getElementById('setting-word-material-status');
+      if (!status) return;
+      const opCount = (list, op) => list.filter((t) => t.op === op).length;
+      const allT = [...BUILTIN_WORD_TEMPLATES, ...m.templates];
+      const summary = (has ? `匯入的素材（${m.fileName || 'Excel'}）：人名 ${m.names.length} 個、物品 ${m.items.length} 組、句型 ${m.templates.length} 句\n` : '尚未匯入：內建出題只用程式內建的素材。\n')
+        + `目前出題可用：人名 ${getWordNamePool().length} 個、物品 ${getWordItemPool().length} 組、句型 加 ${opCount(allT, 'add')}・減 ${opCount(allT, 'sub')}・乘 ${opCount(allT, 'mul')}・除 ${opCount(allT, 'div')}（整除 ${allT.filter((t) => t.op === 'div' && t.mode === 'exact').length}／最多 ${allT.filter((t) => t.op === 'div' && t.mode === 'most').length}／最少 ${allT.filter((t) => t.op === 'div' && t.mode === 'least').length}）`;
+      status.textContent = extraMsg ? `${extraMsg}\n${summary}` : summary;
+      status.className = `text-xs font-bold whitespace-pre-line ${extraMsg && extraMsg.startsWith('⚠️') ? 'text-rose-600' : (has ? 'text-emerald-700' : 'text-slate-500')}`;
+    }
+    function importWordMaterialWorkbook(wb, fileName) {
+      const sheetRows = (pattern) => {
+        const n = wb.SheetNames.find((s) => pattern.test(String(s)));
+        return n ? XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' }) : [];
+      };
+      const readTable = (rows, mustHave) => {
+        const hi = rows.findIndex((r) => Array.isArray(r) && mustHave.every((k) => r.some((c) => String(c).trim() === k)));
+        if (hi < 0) return null;
+        const header = rows[hi].map((c) => String(c).trim());
+        return { col: (...ks) => { for (const k of ks) { const i = header.indexOf(k); if (i >= 0) return i; } return -1; }, rows: rows.slice(hi + 1).filter((r) => Array.isArray(r)) };
+      };
+      const cell = (r, i) => (i >= 0 ? String(r[i] ?? '').trim() : '');
+      const skippedMsgs = [];
+      // 人名
+      const names = [];
+      const tn = readTable(sheetRows(/人名/), ['人名']) || readTable(sheetRows(/人名/), ['名字']);
+      if (tn) {
+        const c = tn.col('人名', '名字');
+        tn.rows.forEach((r) => { const v = cell(r, c); if (v && !names.includes(v)) names.push(v); });
+      }
+      // 物品
+      const items = [];
+      const ti = readTable(sheetRows(/物品/), ['物品', '單位']);
+      let itemSkipped = 0;
+      if (ti) {
+        const ci = ti.col('物品'); const cu = ti.col('單位');
+        ti.rows.forEach((r) => {
+          const item = cell(r, ci); const unit = cell(r, cu);
+          if (!item && !unit) return;
+          if (!item || !unit) { itemSkipped += 1; return; }
+          if (!items.some((x) => x.item === item && x.unit === unit)) items.push({ item, unit });
+        });
+      }
+      if (itemSkipped) skippedMsgs.push(`物品 ${itemSkipped} 列缺物品或單位`);
+      // 句型
+      const templates = [];
+      const tt = readTable(sheetRows(/句型/), ['算法', '句型']);
+      let tplSkipped = 0;
+      const builtinTexts = new Set(BUILTIN_WORD_TEMPLATES.map((t) => t.text.replace(/\s+/g, '')));
+      if (tt) {
+        const co = tt.col('算法'); const ct = tt.col('句型'); const cm = tt.col('除法問法', '問法'); const cu = tt.col('答案單位');
+        tt.rows.forEach((r) => {
+          const opText = cell(r, co); const text = cell(r, ct);
+          if (!opText && !text) return;
+          const op = parseOpChoice(opText);
+          const keys = (text.match(/\{([^{}]+)\}/g) || []).map((k) => k.slice(1, -1).trim());
+          if (!op || !text || !keys.includes('a') || !keys.includes('b') || keys.some((k) => !WORD_TEMPLATE_KEYS.includes(k))) { tplSkipped += 1; return; }
+          const key = text.replace(/\s+/g, '');
+          if (builtinTexts.has(key) || templates.some((t) => t.text.replace(/\s+/g, '') === key)) return; // 和內建或前面重複的句型不重複存
+          templates.push({ op, text, mode: op === 'div' ? parseDivMode(cell(r, cm), text) : '', ansUnit: cell(r, cu) });
+        });
+      }
+      if (tplSkipped) skippedMsgs.push(`句型 ${tplSkipped} 列略過（算法要填加／減／乘／除，句型一定要有 {a} 和 {b}，空格只能用 {人名1} {人名2} {物品} {單位} {a} {b}）`);
+      if (!tn && !ti && !tt) {
+        renderWordMaterialSettings('⚠️ 沒有讀到素材：請確認有「人名」「物品」「句型」工作表，第一列是欄位名稱');
+        return false;
+      }
+      // 匯入的檔案就是完整素材清單：取代上一次匯入的素材（內建素材不受影響）
+      const extraNames = names.filter((n) => !WORD_NAMES.includes(n));
+      const extraItems = items.filter((x) => !WORD_ITEMS.some((w) => w.item === x.item && w.unit === x.unit));
+      try {
+        localStorage.setItem(WORD_MATERIAL_STORAGE, JSON.stringify({ names: extraNames, items: extraItems, templates, fileName, importedAt: Date.now() }));
+      } catch (e) {
+        renderWordMaterialSettings('⚠️ 儲存素材失敗（瀏覽器儲存空間不足）');
+        return false;
+      }
+      renderWordMaterialSettings(`✅ 已匯入「${fileName}」：新增人名 ${extraNames.length} 個、物品 ${extraItems.length} 組、句型 ${templates.length} 句（和內建重複的不另外計算）` + (skippedMsgs.length ? `\n⚠️ ${skippedMsgs.join('；')}` : ''));
+      return true;
+    }
+    window.importWordMaterialFile = async function(inputEl) {
+      const file = inputEl && inputEl.files && inputEl.files[0];
+      if (inputEl) inputEl.value = '';
+      if (!file) return;
+      if (typeof XLSX === 'undefined') {
+        renderWordMaterialSettings('⚠️ Excel 元件尚未載入完成，請稍後再試');
+        return;
+      }
+      try {
+        const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        importWordMaterialWorkbook(wb, file.name);
+      } catch (e) {
+        renderWordMaterialSettings('⚠️ 讀取素材檔失敗，請確認是 Excel 檔（.xlsx）');
+      }
+    };
+    window.clearWordMaterials = function() {
+      try { localStorage.removeItem(WORD_MATERIAL_STORAGE); } catch (e) {}
+      renderWordMaterialSettings('已清除匯入的素材，內建出題改回只用內建素材。');
     };
 
     window.clearWordBank = function() {
