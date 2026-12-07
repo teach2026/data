@@ -572,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1995,6 +1995,48 @@
             <p class="text-xs font-semibold text-emerald-700/85 mt-0.5 leading-relaxed">匯入學生名單、匯出學生所有紀錄、匯入舊資料還原紀錄</p>
           </div>
         </button>
+        <!-- v2.4.6：Gemini 金鑰改為按鈕，內容移到另一個彈出視窗 -->
+        <button type="button" onclick="openGeminiSettingsModal()"
+          class="w-full text-left p-4 rounded-2xl bg-violet-50 hover:bg-violet-100/80 active:scale-[0.99] border-2 border-violet-300 transition-all flex items-center gap-3.5 shadow-xs">
+          <div class="w-11 h-11 rounded-2xl bg-violet-500 text-slate-950 flex items-center justify-center text-2xl shrink-0 shadow-sm">🤖</div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-base font-black text-violet-900">Gemini AI 金鑰</div>
+              <span id="setting-gemini-summary" class="px-2 py-0.5 rounded-full bg-violet-200/80 text-violet-900 text-[11px] font-black">未設定</span>
+            </div>
+            <p class="text-xs font-semibold text-violet-700/85 mt-0.5 leading-relaxed">AI類題命題與手寫批改：設定金鑰、選擇模型</p>
+          </div>
+        </button>
+      </div>
+
+      <div class="flex justify-end pb-5 mb-5 border-b border-slate-200">
+        <button type="button" onclick="closeSettingsModal()" class="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm">完成設定</button>
+      </div>
+
+      <!-- v2.4.6：清空所有記錄改為與上方相同的按鈕樣式 -->
+      <button type="button" onclick="openResetAllModal()"
+        class="w-full text-left p-4 rounded-2xl bg-rose-50 hover:bg-rose-100/80 active:scale-[0.99] border-2 border-rose-300 transition-all flex items-center gap-3.5 shadow-xs">
+        <div class="w-11 h-11 rounded-2xl bg-rose-500 text-slate-950 flex items-center justify-center text-2xl shrink-0 shadow-sm">🗑️</div>
+        <div class="min-w-0 flex-1">
+          <div class="text-base font-black text-rose-900">清空所有記錄</div>
+          <p class="text-xs font-semibold text-rose-700/85 mt-0.5 leading-relaxed">將所有出題題號重置並清空所有學生作答與額外練習記錄</p>
+        </div>
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== v2.4.6：Gemini AI 金鑰彈窗（原設定頁內的金鑰區塊移到這裡） ==================== -->
+  <div id="gemini-settings-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeGeminiSettingsModal()">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-violet-100 flex items-center justify-center text-xl">🤖</span>
+          <div>
+            <h3 class="text-xl font-black text-slate-800">Gemini AI 金鑰</h3>
+            <p class="text-xs font-semibold text-slate-500">金鑰只儲存在這台老師電腦</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeGeminiSettingsModal()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold">✕</button>
       </div>
       <!-- v17.1：Gemini API 金鑰（只存在這台老師電腦，不會傳給學生平板） -->
       <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 mb-4 space-y-3">
@@ -2024,21 +2066,8 @@
         <p id="setting-gemini-status" class="text-xs font-bold text-slate-500"></p>
       </div>
 
-      <div class="flex justify-end pb-5 mb-5 border-b border-slate-200">
-        <button type="button" onclick="closeSettingsModal()" class="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm">完成設定</button>
-      </div>
-
-      <div class="space-y-3">
-        <div class="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <p class="text-sm sm:text-base font-extrabold text-rose-800">🗑️ 清空所有記錄</p>
-            <p class="text-xs text-rose-700/80 mt-0.5">將所有出題題號重置並清空所有學生作答與額外練習記錄</p>
-          </div>
-          <button type="button" onclick="openResetAllModal()"
-            class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-sm font-extrabold shadow-sm transition-all shrink-0">
-            清空所有記錄
-          </button>
-        </div>
+      <div class="flex justify-end">
+        <button type="button" onclick="closeGeminiSettingsModal()" class="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm">完成設定</button>
       </div>
     </div>
   </div>
@@ -8167,6 +8196,9 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           ? 'shrink-0 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-black'
           : 'shrink-0 px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-black';
       }
+      // v2.4.6：設定頁金鑰按鈕上的摘要
+      const geminiSummary = document.getElementById('setting-gemini-summary');
+      if (geminiSummary) geminiSummary.textContent = key ? '已設定' : '未設定';
       const sel = document.getElementById('setting-gemini-model');
       if (sel) {
         let chosen = '';
@@ -13080,6 +13112,17 @@ ${ruleText}
     window.closeMultSettingsModal = function() {
       document.getElementById('mult-settings-modal').classList.add('hidden');
       renderSettingsModal();
+    };
+
+    // v2.4.6：設定頁「Gemini AI 金鑰」按鈕 → 金鑰彈窗
+    window.openGeminiSettingsModal = function() {
+      try { renderGeminiKeySettings(); } catch (e) {}
+      document.getElementById('gemini-settings-modal').classList.remove('hidden');
+    };
+
+    window.closeGeminiSettingsModal = function() {
+      document.getElementById('gemini-settings-modal').classList.add('hidden');
+      try { renderGeminiKeySettings(); } catch (e) {}
     };
 
     // v2.4.3：設定頁「應用題題庫」按鈕 → 題庫彈窗
