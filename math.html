@@ -572,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10863,6 +10863,49 @@ ${ruleText}
       return nq;
     }
 
+    // v2.4.5：學生斷線、重新整理或換平板後，用同一個座號登入時接續題庫進度
+    //   條件：畫面上是老師派的題目（題庫題），而且這個座號「在這次開啟畫面之前」就已經作答過這題
+    //   → 不再停在老師派的第 1 題，直接接著出「最後作答的難度」的下一題（沒做完的那題會優先再出）
+    //   作答紀錄存在雲端，換平板也讀得到；每次畫面載入的題目只嘗試接續一次
+    let bankResumeTriedKey = '';
+    function tryResumeStudentBankProgress() {
+      try {
+        if (currentMode !== 'student') return;
+        const seat = getStudentSeat();
+        const cq = classQuestion;
+        const q = activeQuestion;
+        if (!seat || !cq || !q || q.id !== cq.id || isGraded) return;
+        if (!(isWordGridQuestion(cq) || cq.isOpChoice) || !Array.isArray(cq.bankPool) || !cq.bankPool.length || !cq.bankScope) return;
+        const tryKey = `${seat}|${cq.id}|${currentQuestionLoadedAt}`;
+        if (bankResumeTriedKey === tryKey) return;
+        // 學生已經在這個畫面上開始填答案，就不打斷
+        const typed = Object.values(studentAnswers || {}).some((v) => v !== '' && v !== undefined && v !== null) || !!opChoiceSelected;
+        if (typed) return;
+        const rec = allSubmissionsMap[`${seat}_${cq.id}`];
+        if (!rec || !Array.isArray(rec.attempts) || !rec.attempts.length) return; // 這題還沒做過（或紀錄還沒同步到），先等
+        // 這題是在這次畫面上剛作答的 → 不是斷線重登，照原本流程
+        if (rec.attempts.some((a) => (Number(a.timestamp) || 0) >= currentQuestionLoadedAt)) { bankResumeTriedKey = tryKey; return; }
+        bankResumeTriedKey = tryKey;
+        const bankRecs = Object.values(allSubmissionsMap || {})
+          .filter((r) => r && String(r.seat) === String(seat) && r.bankScope === cq.bankScope && r.bankUid && Array.isArray(r.attempts) && r.attempts.length)
+          .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0));
+        const last = bankRecs[bankRecs.length - 1];
+        const prevQ = {
+          ...cq,
+          difficulty: last && BANK_DIFF_ORDER.includes(last.difficulty) ? last.difficulty : cq.difficulty,
+          wordBankUid: last ? last.bankUid : cq.wordBankUid,
+          wordBankNo: last ? (Number(last.bankNo) || 0) : cq.wordBankNo
+        };
+        const { target } = chooseStudentBankDifficulty(seat, prevQ);
+        const picked = pickStudentBankEntry(seat, prevQ, target);
+        if (!picked) return;
+        const nq = buildStudentBankQuestion(prevQ, picked.entry, target);
+        loadQuestionForStudent(nq, { autoStart: true });
+        const lbl = DIFFICULTY_LABELS[target] || target;
+        showToast(`📌 接續上次進度：「${lbl}」題庫第 ${picked.entry.no} 題`);
+      } catch (e) {}
+    }
+
     function summarizeWordBank(list) {
       const groups = {};
       list.forEach((it) => {
@@ -15279,6 +15322,8 @@ ${ruleText}
 
       renderSettingsModal();
       loadQuestionForStudent(classQuestion || null);
+      // v2.4.5：每 1.5 秒檢查一次是否要接續題庫進度（座號輸入完成、雲端作答紀錄同步到、收到老師題目時都會接上）
+      setInterval(tryResumeStudentBankProgress, 1500);
       updateMultHelperVisibility();
       updateStudentPersonalStats();
       renderStudentMedalRack(0);
