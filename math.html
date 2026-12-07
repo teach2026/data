@@ -572,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -5103,12 +5103,15 @@
       // v2.1.8：「四則」沒有題庫時，換一題備用的四則應用題（不換成計算題）
       if (prevQ && prevQ.isOpChoice && Array.isArray(prevQ.extraPool) && prevQ.extraPool.length) {
         const pool = prevQ.extraPool.filter((it) => it && it.question);
-        const nextIdx = ((Number.isInteger(prevQ.extraPoolIdx) ? prevQ.extraPoolIdx : -1) + 1) % pool.length;
+        const startIdx = ((Number.isInteger(prevQ.extraPoolIdx) ? prevQ.extraPoolIdx : -1) + 1) % pool.length;
+        const mixHist = getMixOpHistory(prevQ); // v2.4.8：四則算法輪替規則
+        const nextIdx = mixHist.length ? pickMixPoolIndex(pool, startIdx, mixHist) : startIdx;
         const item = pool[nextIdx];
         extraQuestionCounter += 1;
         const nowTs = Date.now();
         const nq = {
           ...prevQ,
+          opHistory: mixHist,
           id: `ai_extra_${nowTs}_${Math.random().toString(36).slice(2, 7)}`,
           index: extraQuestionCounter,
           questionText: item.question,
@@ -8861,12 +8864,17 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           return;
         }
         const lastIdx = Number.isInteger(prevQ.extraPoolIdx) ? prevQ.extraPoolIdx : -1;
-        const nextIdx = (lastIdx + 1) % pool.length;
+        // v2.4.8：四則：依前兩題的算法，跳過會違規（同算法連續、加減或乘除連三題）的備用題
+        const mixHist = getMixOpHistory(prevQ);
+        const nextIdx = mixHist.length && !isTextChoiceQuestion(prevQ)
+          ? pickMixPoolIndex(pool, (lastIdx + 1) % pool.length, mixHist)
+          : (lastIdx + 1) % pool.length;
         const item = pool[nextIdx];
         extraQuestionCounter += 1;
         const nowTs = Date.now();
         const nextAiQ = {
           ...prevQ,
+          opHistory: mixHist,
           id: `ai_extra_${nowTs}_${Math.random().toString(36).slice(2, 7)}`,
           index: extraQuestionCounter,
           questionText: item.question,
@@ -8891,7 +8899,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         delete nextAiQ.dispatchedAt;
         delete nextAiQ.teacherOwnerId;
         loadQuestionForStudent(nextAiQ, { autoStart: true });
-        if (lastIdx + 1 >= pool.length) {
+        if (nextIdx <= lastIdx) {
           showToast('🔁 備用類題都練過一輪了，從第 1 題再練一次！');
         } else {
           showToast(`🤖 AI 類題第 ${nextIdx + 1}／${pool.length} 題，繼續加油！`);
@@ -10634,11 +10642,66 @@ ${ruleText}
     }
 
     // v2.1.8：「四則」備用題（沒有題庫時）：加減乘除各出幾題、打亂順序，每題記下正確的運算
-    function buildMixWordProblemPool(difficulty) {
-      const pool = [];
+    // v2.4.8：四則出題順序規則：1. 不可連續兩題同一種算法；2. 不可連續三題都是加減；3. 不可連續三題都是乘除
+    const MIX_OP_GROUP = { add: 'as', sub: 'as', mul: 'md', div: 'md' };
+    function isMixOpAllowed(op, history) {
+      if (!MIX_OP_GROUP[op]) return true;
+      const h = (history || []).filter((o) => MIX_OP_GROUP[o]);
+      const a = h[h.length - 1];
+      const b = h[h.length - 2];
+      if (a && op === a) return false;
+      if (a && b && MIX_OP_GROUP[a] === MIX_OP_GROUP[op] && MIX_OP_GROUP[b] === MIX_OP_GROUP[op]) return false;
+      return true;
+    }
+    function pickMixOp(history) {
+      const ok = MIX_CHOICES.filter((o) => isMixOpAllowed(o, history));
+      return pickOne(ok.length ? ok : MIX_CHOICES);
+    }
+    // 從 startIdx 開始依序找第一題符合規則的備用題（每個學生從同一份題單依序往下，順序一致）
+    function pickMixPoolIndex(pool, startIdx, history) {
+      const n = pool.length;
+      for (let k = 0; k < n; k++) {
+        const i = (startIdx + k) % n;
+        const it = pool[i];
+        const o = it ? (it.choice || parseOpChoice(it.answer)) : '';
+        if (isMixOpAllowed(o, history)) return i;
+      }
+      return startIdx % n;
+    }
+    function getMixOpHistory(q) {
+      if (!q || !q.isOpChoice || isTextChoiceQuestion(q) || !MIX_OP_GROUP[q.choiceAnswer]) return [];
+      return [...(Array.isArray(q.opHistory) ? q.opHistory : []), q.choiceAnswer].slice(-2);
+    }
+
+    // v2.1.8：「四則」備用題（沒有題庫時）：加減乘除各出幾題，每題記下正確的運算
+    // v2.4.8：不再完全隨機打亂，改成依上面的規則排序（含接在老師派的那題之後、做完一輪再從頭接回第 1 題）
+    function buildMixWordProblemPool(difficulty, history = []) {
+      const byOp = {};
       MIX_CHOICES.forEach((o) => {
-        buildWordProblemPool(o, difficulty, 3).forEach((it) => pool.push({ ...it, answer: OPERATION_LABELS[o], unit: '', solution: '', choice: o }));
+        byOp[o] = buildWordProblemPool(o, difficulty, 3).map((it) => ({ ...it, answer: OPERATION_LABELS[o], unit: '', solution: '', choice: o }));
       });
+      const total = MIX_CHOICES.reduce((s, o) => s + byOp[o].length, 0);
+      for (let tries = 0; tries < 300; tries++) {
+        const left = {};
+        MIX_CHOICES.forEach((o) => { left[o] = byOp[o].slice(); });
+        const hist = (history || []).slice(-2);
+        const seq = [];
+        while (seq.length < total) {
+          const cands = MIX_CHOICES.filter((o) => left[o].length && isMixOpAllowed(o, hist));
+          if (!cands.length) break;
+          const most = Math.max(...cands.map((o) => left[o].length));
+          const o = pickOne(cands.filter((c) => left[c].length === most));
+          seq.push(left[o].shift());
+          hist.push(o);
+        }
+        if (seq.length < total) continue;
+        const ops = seq.map((it) => it.choice);
+        const n = ops.length;
+        if (n >= 3 && (!isMixOpAllowed(ops[0], [ops[n - 2], ops[n - 1]]) || !isMixOpAllowed(ops[1], [ops[n - 1], ops[0]]))) continue;
+        return seq;
+      }
+      const pool = [];
+      MIX_CHOICES.forEach((o) => pool.push(...byOp[o]));
       return pool.sort(() => Math.random() - 0.5);
     }
 
@@ -11298,6 +11361,7 @@ ${ruleText}
       const cancelledOld = cancelPendingWordDispatch();
       const myToken = ++wordDispatchToken;
       const isMeasureOp = MEASURE_OPS.includes(op);
+      const mixPrevHistory = op === MIX_OP ? getMixOpHistory(classQuestion) : []; // v2.4.8
       const hasGemini = !!getGeminiApiKey() || isRunningInGeminiCanvas();
       // v19.1：題庫有符合「年段＋單元＋難度」的題目時，優先從題庫隨機抽題
       let bankPick = pickWordBankItem(op, teacherGradeTrack, difficulty);
@@ -11356,7 +11420,8 @@ ${ruleText}
           if (isCapChoiceUnit) { made.choice = entry.choice; made.options = entry.options; } // v2.3.9：容量選擇題
         } else if (op === MIX_OP) {
           // v2.1.8：「四則」沒有題庫時：隨機選加減乘除其中一種，請 Gemini（或內建範本）寫成應用題
-          const rndOp = pickOne(MIX_CHOICES);
+          // v2.4.8：依前兩題（老師上一次派的四則題）避開違規的算法
+          const rndOp = pickMixOp(mixPrevHistory);
           const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: teacherGradeTrack, isExtra: false });
           if (hasGemini) {
             showToast('🤖 Gemini 正在出四則應用題…');
@@ -11429,7 +11494,8 @@ ${ruleText}
         // v2.0.9：題庫出題時，備用題改成接在這題後面的題號（不再隨機）
         extraPool: bankPick
           ? bankPick.matches.filter((it) => it.no > bankPick.item.no).concat(bankPick.matches.filter((it) => it.no < bankPick.item.no)).slice(0, 10).map(bankItemToPoolEntry)
-          : (isMeasureOp ? [] : (op === MIX_OP ? buildMixWordProblemPool(difficulty) : buildWordProblemPool(op, difficulty))),
+          : (isMeasureOp ? [] : (op === MIX_OP ? buildMixWordProblemPool(difficulty, [...mixPrevHistory, made.choice]) : buildWordProblemPool(op, difficulty))),
+        opHistory: op === MIX_OP && !bankPick ? mixPrevHistory : [], // v2.4.8：這題之前的兩題四則算法
         fromWordBank: !!bankPick,
         bankPlusOne: bankPick ? !!made.plusOne : null, // v20.3：題庫標示這題要不要＋1（AI 出題時沒有標示）
         wordBankNo: bankPick ? bankPick.item.no : '',
