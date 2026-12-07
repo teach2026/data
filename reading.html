@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.2</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -456,7 +456,16 @@
                     </h2>
                     <p class="text-xs text-slate-500 mt-0.5">切換短文可即時檢視該篇全班作答統計；點擊「立即派發」全班學生端將同步更新題目。</p>
                 </div>
-                <div class="flex flex-wrap gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <!-- v1.9.2：學生端「尚未作答」短文、課文的排列方式（同步到全班學生端） -->
+                    <div class="inline-flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-lg border border-slate-300 shadow-2xs" title="學生端已派發、尚未作答的短文和課文排列方式">
+                        <label for="studentBoardSortSelect" class="text-[11px] font-black text-slate-500">學生端排序：</label>
+                        <select id="studentBoardSortSelect" onchange="changeStudentBoardSort(this.value)" class="text-[11px] font-black text-slate-700 bg-transparent outline-none cursor-pointer">
+                            <option value="number">編號課次</option>
+                            <option value="dispatch">派發順序</option>
+                            <option value="progress">完成度</option>
+                        </select>
+                    </div>
                     <button onclick="openQuestionImportModal()" class="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-black transition flex items-center gap-1.5">
                         <span>📥</span> 題庫匯入
                     </button>
@@ -1650,6 +1659,22 @@
                 <button id="modalCancelBtn" onclick="closeConfirmModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
                 <button id="modalExtraBtn" class="hidden flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm">新增測驗</button>
                 <button id="modalConfirmBtn" class="flex-1 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-sm">確定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- v1.9.2：優先關懷名單 → 學生問題分析 -->
+    <div id="careAnalysisModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[95] flex items-center justify-center p-4" onclick="if (event.target === this) closeCareAnalysisModal()">
+        <div class="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
+            <div class="text-center space-y-1 shrink-0">
+                <div class="text-4xl">🚨</div>
+                <h3 id="careAnalysisTitle" class="text-lg font-black text-slate-800">問題分析</h3>
+                <p id="careAnalysisScope" class="text-xs font-bold text-slate-400"></p>
+            </div>
+            <div id="careAnalysisList" class="space-y-2.5 overflow-y-auto min-h-0"></div>
+            <div class="flex gap-3 pt-1 shrink-0">
+                <button onclick="closeCareAnalysisModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">關閉</button>
+                <button id="careAnalysisDetailBtn" class="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm">查看詳細資料</button>
             </div>
         </div>
     </div>
@@ -3221,11 +3246,30 @@
                     : (getQuestionsForTier(item.storyId, resolveTierForStory(item.storyId, assignedTier)).length || 6);
                 return { ...item, answered, total, dispatchTs: getStoryDispatchTs(item.storyId) };
             });
-            pending.sort((a, b) => {
-                if (b.dispatchTs !== a.dispatchTs) return b.dispatchTs - a.dispatchTs;
-                if (a.numOrder !== b.numOrder) return a.numOrder - b.numOrder;
-                return a.fallbackIdx - b.fallbackIdx;
-            });
+            // v1.9.2：依教師端「學生端排序」排列（短文、課文各自一列，都從左邊排起）
+            //  編號課次：數字越大、課次越高越靠左　派發順序：最新派發越靠左
+            //  完成度：作答到一半的優先（越接近完成越靠左），其餘依編號課次
+            const numKey = (p) => (p.numOrder === Number.MAX_SAFE_INTEGER ? -1 : p.numOrder);
+            const byNumberDesc = (a, b) => (numKey(b) - numKey(a)) || (b.dispatchTs - a.dispatchTs) || (a.fallbackIdx - b.fallbackIdx);
+            const byDispatch = (a, b) => (b.dispatchTs - a.dispatchTs) || (a.numOrder - b.numOrder) || (a.fallbackIdx - b.fallbackIdx);
+            const sortMode = getStudentBoardSortMode();
+            if (sortMode === 'number') {
+                pending.sort(byNumberDesc);
+            } else if (sortMode === 'progress') {
+                const isHalf = (p) => p.answered > 0 && p.answered < p.total;
+                pending.sort((a, b) => {
+                    const ha = isHalf(a), hb = isHalf(b);
+                    if (ha !== hb) return ha ? -1 : 1;
+                    if (ha && hb) {
+                        const ra = a.answered / a.total, rb = b.answered / b.total;
+                        if (ra !== rb) return rb - ra;
+                        if ((b.total - b.answered) !== (a.total - a.answered)) return (a.total - a.answered) - (b.total - b.answered);
+                    }
+                    return byNumberDesc(a, b);
+                });
+            } else {
+                pending.sort(byDispatch);
+            }
 
             const done = [];
             if (stu) {
@@ -5888,6 +5932,8 @@
                 updateStoryUnansweredSeatsBadge(state.teacherViewStoryId);
             }
             document.getElementById('teacherCooldownSelect').value = String(activeConfig.cooldownSec);
+            const boardSortEl = document.getElementById('studentBoardSortSelect');
+            if (boardSortEl) boardSortEl.value = getStudentBoardSortMode();
 
             const tierSection = document.getElementById('studentTierSelectionSection');
             if (activeConfig.showTierCards) {
@@ -8440,8 +8486,158 @@
             };
         }
 
-        function isStudentAlert(s) {
-            return (s.answeredCount || 0) > 0 && ((s.avgTime < 10 && s.accuracy < 80) || (s.accuracy < 60 && s.answeredCount >= 3));
+        // v1.9.2：優先關懷名單改為七種情況（見 getStudentCareReasons）
+        function isStudentAlert(s, rawStudent, scopeStoryId) {
+            return getStudentCareReasons(s, rawStudent, scopeStoryId).length > 0;
+        }
+
+        // v1.9.2：取得某生在「目前看板範圍」（單篇或全部已作答文章）的逐題作答場次
+        function getStudentScopeSessions(raw, scopeStoryId) {
+            if (!raw) return [];
+            const isAll = !scopeStoryId || scopeStoryId === ALL_ANSWERED_STORY_ID;
+            const sessions = [];
+            const seen = new Set();
+            (Array.isArray(raw.sessionHistory) ? raw.sessionHistory : []).forEach(h => {
+                if (!h || !h.storyId || seen.has(h.storyId)) return;
+                if (!isAll && h.storyId !== scopeStoryId) return;
+                seen.add(h.storyId);
+                sessions.push({ storyId: h.storyId, tierId: h.tierId, answers: h.answers });
+            });
+            if (raw.storyId && !seen.has(raw.storyId) && (isAll || raw.storyId === scopeStoryId)) {
+                sessions.push({ storyId: raw.storyId, tierId: raw.tierId, answers: raw.currentAnswers });
+            }
+            return sessions.filter(sess => STORIES[sess.storyId]);
+        }
+
+        // v1.9.2：誘答題、否定題、各篇層次相對較高題目的答對情形
+        function getStudentQuestionPatternStats(raw, scopeStoryId) {
+            const res = { lure: { correct: 0, total: 0 }, negation: { correct: 0, total: 0 }, lureOrNeg: { correct: 0, total: 0 }, high: { correct: 0, total: 0, levels: [] } };
+            getStudentScopeSessions(raw, scopeStoryId).forEach(sess => {
+                const answers = Array.isArray(sess.answers) ? sess.answers : [];
+                const qs = getQuestionsForTier(sess.storyId, sess.tierId) || [];
+                const levelOf = (ans, idx) => {
+                    const q = (ans.qText && qs.find(x => x && x.q === ans.qText)) || qs[idx];
+                    const lv = Number(q?.pirlsLevel);
+                    return (lv >= 1 && lv <= 4) ? lv : null;
+                };
+                const items = [];
+                answers.forEach((ans, idx) => {
+                    if (!ans) return;
+                    let flags = { lure: false, negation: false };
+                    try { flags = getQuestionTypeFlags(getAnswerQuestionType(sess.storyId, sess.tierId, ans, idx)); } catch (e) {}
+                    if (flags.lure) { res.lure.total++; if (ans.isCorrect) res.lure.correct++; }
+                    if (flags.negation) { res.negation.total++; if (ans.isCorrect) res.negation.correct++; }
+                    if (flags.lure || flags.negation) { res.lureOrNeg.total++; if (ans.isCorrect) res.lureOrNeg.correct++; }
+                    items.push({ ans, lv: levelOf(ans, idx) });
+                });
+                // 「層次相對較高」：該篇題目（依卷別題庫）中最高的層次，且該篇有不同層次的題目
+                const tierLevels = qs.map(q => Number(q?.pirlsLevel)).filter(lv => lv >= 1 && lv <= 4);
+                if (tierLevels.length === 0) return;
+                const maxLv = Math.max(...tierLevels);
+                const minLv = Math.min(...tierLevels);
+                if (maxLv <= minLv) return;
+                items.forEach(it => {
+                    if (it.lv !== maxLv) return;
+                    res.high.total++;
+                    if (it.ans.isCorrect) res.high.correct++;
+                    if (!res.high.levels.includes(maxLv)) res.high.levels.push(maxLv);
+                });
+            });
+            return res;
+        }
+
+        // v1.9.2：優先關懷七種情況，回傳符合的項目（含短標籤、說明與教學建議）
+        //  1. 成績 1800～2400 分，但平均每題不到 20 秒（已交卷）
+        //  2. 成績 0～1200 分（已交卷，不論秒數）
+        //  3. 平均每題超過 90 秒
+        //  4. 誘答題全部答錯　5. 否定題全部答錯
+        //  6. 誘答＋否定題整體答對率不到 50%
+        //  7. 各篇中層次相對較高的題目全部答錯
+        function getStudentCareReasons(s, rawStudent, scopeStoryId) {
+            const reasons = [];
+            if (!s || (s.answeredCount || 0) <= 0) return reasons;
+            const raw = rawStudent || classStudentsMap[s.key] || s;
+            const scopeId = scopeStoryId || state.teacherViewStoryId || ALL_ANSWERED_STORY_ID;
+            const isDone = s.status === 'done';
+            const score = s.currentScore !== undefined ? Number(s.currentScore) : (s.correctCount || 0) * SCORE_PER_QUESTION;
+            const avgTime = Number(s.avgTime) || 0;
+            const levelNames = { 1: '層次一', 2: '層次二', 3: '層次三', 4: '層次四' };
+
+            if (isDone && score >= 1800 && score <= 2400 && avgTime > 0 && avgTime < 20) {
+                reasons.push({ code: 'rush', short: '答太快', title: '成績中等但作答太快',
+                    detail: `得分 ${score.toLocaleString()} 分，平均每題只用 ${avgTime} 秒（不到 20 秒）。`,
+                    advice: '可能沒有回到文章找證據就作答。請他放慢速度，每題先在文章中畫出線索再選答案。' });
+            }
+            if (isDone && score <= 1200) {
+                reasons.push({ code: 'low', short: '低分', title: '成績偏低',
+                    detail: `得分 ${score.toLocaleString()} 分（1200 分以下）。`,
+                    advice: '文章理解可能有困難。建議個別陪讀，先確認詞語與段落大意，再一起練習找答案的方法。' });
+            }
+            if (avgTime > 90) {
+                reasons.push({ code: 'slow', short: '超時', title: '作答時間過長',
+                    detail: `平均每題 ${avgTime} 秒（超過 90 秒）。`,
+                    advice: '可能讀不懂題目或文章、或是分心。請觀察他卡在哪裡，協助拆解題目關鍵字。' });
+            }
+
+            const st = getStudentQuestionPatternStats(raw, scopeId);
+            if (st.lure.total > 0 && st.lure.correct === 0) {
+                reasons.push({ code: 'lure', short: '誘答', title: '誘答題全部答錯',
+                    detail: `誘答題 ${st.lure.total} 題，答對 0 題。`,
+                    advice: '容易被「文章裡出現過的字詞」吸引而選錯。請他把每個選項和文章逐句比對，確認意思是否真的相同。' });
+            }
+            if (st.negation.total > 0 && st.negation.correct === 0) {
+                reasons.push({ code: 'neg', short: '否定', title: '否定題全部答錯',
+                    detail: `否定題 ${st.negation.total} 題，答對 0 題。`,
+                    advice: '可能沒看清楚「錯誤、不符合、不是」等字。請他先圈出題目中的否定字，再逐一排除正確的選項。' });
+            }
+            if (st.lureOrNeg.total > 0 && (st.lureOrNeg.correct / st.lureOrNeg.total) < 0.5) {
+                const pct = Math.round((st.lureOrNeg.correct / st.lureOrNeg.total) * 100);
+                reasons.push({ code: 'lureNeg', short: '誘否', title: '誘答＋否定題答對率不到 50%',
+                    detail: `誘答、否定題共 ${st.lureOrNeg.total} 題，答對 ${st.lureOrNeg.correct} 題（${pct}%）。`,
+                    advice: '對「陷阱題型」較不熟悉。建議集中練習誘答、否定題，並說出選或不選的理由。' });
+            }
+            if (st.high.total > 0 && st.high.correct === 0) {
+                const lvText = st.high.levels.sort().map(lv => levelNames[lv] || `層次${lv}`).join('、');
+                reasons.push({ code: 'high', short: '高層次', title: '層次較高的題目全部答錯',
+                    detail: `各篇中層次最高的題目（${lvText}）共 ${st.high.total} 題，答對 0 題。`,
+                    advice: '能找到文中直接寫出的訊息，但推論、整合或評估較弱。可多問「為什麼」「你從哪裡看出來」，引導他連結前後文。' });
+            }
+            return reasons;
+        }
+
+        // v1.9.2：點選優先關懷名單的學生 → 依七種情況分析該生的問題
+        function openCareAnalysisModal(studentKey) {
+            const raw = classStudentsMap[studentKey];
+            if (!raw) return;
+            const scopeId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || ALL_ANSWERED_STORY_ID;
+            const rec = getStudentRecordForStory(raw, scopeId);
+            const reasons = rec ? getStudentCareReasons({ key: studentKey, ...rec }, raw, scopeId) : [];
+            const scopeText = scopeId === ALL_ANSWERED_STORY_ID
+                ? '全部已作答文章'
+                : (STORIES[scopeId] ? formatStoryDisplayLabel(STORIES[scopeId]) : '本篇');
+            const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            document.getElementById('careAnalysisTitle').textContent = `${raw.seat || ''} ${raw.name || ''}`.trim() + ' 的問題分析';
+            document.getElementById('careAnalysisScope').textContent = `分析範圍：${scopeText}`;
+            document.getElementById('careAnalysisList').innerHTML = reasons.length > 0
+                ? reasons.map((r, i) => `
+                    <div class="rounded-2xl border border-rose-200 bg-rose-50/60 p-3 space-y-1.5">
+                        <div class="flex items-center gap-2">
+                            <span class="w-5 h-5 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center justify-center shrink-0">${i + 1}</span>
+                            <h4 class="text-sm font-black text-rose-700">${esc(r.title)}</h4>
+                        </div>
+                        <p class="text-xs font-bold text-slate-700">${esc(r.detail)}</p>
+                        <p class="text-xs text-slate-600"><span class="font-black text-teal-700">💡 建議：</span>${esc(r.advice)}</p>
+                    </div>`).join('')
+                : `<p class="text-sm font-bold text-emerald-600 text-center py-4">✅ 目前沒有需要特別留意的情況</p>`;
+            document.getElementById('careAnalysisDetailBtn').onclick = () => {
+                closeCareAnalysisModal();
+                openStudentDetail(studentKey);
+            };
+            document.getElementById('careAnalysisModal').classList.remove('hidden');
+        }
+
+        function closeCareAnalysisModal() {
+            document.getElementById('careAnalysisModal')?.classList.add('hidden');
         }
 
         function getStudentObsTags(s) {
@@ -8974,8 +9170,10 @@
                 ? Math.round(answeredStudents.reduce((acc, s) => acc + (s.avgTime || 0), 0) / answeredStudents.length)
                 : null;
 
+            // v1.9.2：依七種情況判斷優先關懷名單，並記下符合的項目供按鈕標示
             const alertStudents = answeredStudents
-                .filter(s => isStudentAlert(s))
+                .map(s => ({ ...s, _careReasons: getStudentCareReasons(s, classStudentsMap[s.key], selectedStoryId) }))
+                .filter(s => s._careReasons.length > 0)
                 .sort((a, b) => String(a.seat).localeCompare(String(b.seat), undefined, { numeric: true }));
             const alertCount = alertStudents.length;
 
@@ -8989,12 +9187,16 @@
                 alertIconBox.className = 'w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center text-lg shrink-0 animate-pulse';
                 alertIconBox.textContent = '🚨';
                 alertListEl.className = 'pt-3 border-t border-rose-200/70 grid grid-cols-2 gap-1.5 content-start';
-                alertListEl.innerHTML = alertStudents.map(s => `
-                    <button onclick="openStudentDetail('${s.key}')" class="w-full inline-flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black shadow-2xs transition active:scale-95">
+                alertListEl.innerHTML = alertStudents.map(s => {
+                    const safeKey = String(s.key || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    const rs = s._careReasons;
+                    const chipText = rs[0].short + (rs.length > 1 ? `+${rs.length - 1}` : '');
+                    return `
+                    <button onclick="openCareAnalysisModal('${safeKey}')" title="${rs.map(r => r.title).join('、')}" class="w-full inline-flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black shadow-2xs transition active:scale-95">
                         <span class="truncate">${s.seat} ${s.name}</span>
-                        <span class="text-[11px] font-bold opacity-80 shrink-0">(${s.avgTime < 10 ? s.avgTime + '秒' : s.accuracy + '%'})</span>
-                    </button>
-                `).join('');
+                        <span class="text-[11px] font-bold opacity-80 shrink-0">(${chipText})</span>
+                    </button>`;
+                }).join('');
             } else {
                 alertCard.className = 'bg-white rounded-3xl p-5 border-2 border-slate-200 shadow-xs flex flex-col justify-between gap-3 transition-colors';
                 alertIconBox.className = 'w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg shrink-0';
@@ -9523,7 +9725,7 @@
 
             const tierInfo = getDisplayTierMeta(s.tierId);
             const isDone = s.status === 'done';
-            const alertFlag = isStudentAlert(s);
+            const alertFlag = isStudentAlert(s, rawStudent, selectedStoryId);
             const tags = getStudentObsTags(s);
             const metrics = getStudentPerformanceMetrics(s);
             const pctDone = Math.round(((s.answeredCount || 0) / (s.totalCount || 6)) * 100);
@@ -11644,6 +11846,20 @@
             showGlobalToast(`🔋 每日閱讀電量：${limit} 篇（${limit} 格）`);
         }
 
+        // v1.9.2：教師端「學生端排序」：number＝編號課次、dispatch＝派發順序（預設，與舊版相同）、progress＝完成度
+        function getStudentBoardSortMode() {
+            const m = activeConfig?.studentBoardSort;
+            return (m === 'number' || m === 'progress' || m === 'dispatch') ? m : 'dispatch';
+        }
+
+        async function changeStudentBoardSort(value) {
+            const mode = (value === 'number' || value === 'progress') ? value : 'dispatch';
+            activeConfig.studentBoardSort = mode;
+            await persistConfig({ studentBoardSort: mode });
+            const names = { number: '編號課次', dispatch: '派發順序', progress: '完成度' };
+            showGlobalToast(`🔀 學生端文章排序：${names[mode]}`);
+        }
+
         // 計算該生今天已作答（開始作答過）的文章篇數，不含 excludeStoryId
         function countStudentArticlesToday(studentKey, excludeStoryId) {
             const stu = classStudentsMap[studentKey];
@@ -12186,6 +12402,9 @@
         window.toggleShowEarlierRounds = toggleShowEarlierRounds;
         window.toggleHighlightNegation = toggleHighlightNegation;
         window.changeDailyArticleLimit = changeDailyArticleLimit;
+        window.openCareAnalysisModal = openCareAnalysisModal;
+        window.closeCareAnalysisModal = closeCareAnalysisModal;
+        window.changeStudentBoardSort = changeStudentBoardSort;
         window.closeDispatchSettingsModal = closeDispatchSettingsModal;
         window.openDeleteStoryConfirm = openDeleteStoryConfirm;
         window.openTeacherSettingsModal = openTeacherSettingsModal;
