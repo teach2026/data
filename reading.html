@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -9418,6 +9418,19 @@
                             ${exchangeGroupHtml}
                            </div>`;
 
+                    // v1.9.0：勳章區下方顯示「作答中：文章名稱」（短文淺綠、課文淺藍；未作答時保留空白列維持卡片高度一致）
+                    const playingStoryObj = (rawStudentObj.status !== 'done' && rawStudentObj.storyId) ? STORIES[rawStudentObj.storyId] : null;
+                    const playingRowHtml = playingStoryObj
+                        ? (() => {
+                            const isLessonPlaying = isLessonStoryObj(playingStoryObj);
+                            const playingLabel = String(formatStoryDisplayLabel(playingStoryObj)).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+                            const rowCls = isLessonPlaying ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700';
+                            return `<div class="border-t border-slate-200/70 py-1 px-2 min-h-[22px] flex items-center ${rowCls}" title="作答中：${playingLabel}">
+                                <span class="text-[10px] font-black truncate">作答中：${playingLabel}</span>
+                            </div>`;
+                        })()
+                        : `<div class="border-t border-slate-200/70 py-1 px-2 min-h-[22px]"></div>`;
+
                     cardGrid.innerHTML += `
                         <div data-student-key="${safeAttrKey}" role="button" tabindex="0" class="student-grid-card cursor-pointer select-none rounded-2xl ${isLowFinalScore ? 'border-2 border-rose-500' : 'border border-slate-200/90'} bg-slate-100/70 hover:bg-slate-100 p-3 flex flex-col justify-between space-y-2 shadow-2xs">
                             <!-- 頂部：座號姓名、作答進度（靠左）與目前獲得金幣數量（靠右） -->
@@ -9478,6 +9491,7 @@
                                     </div>
                                 </div>
                                 ${badgeRowHtml}
+                                ${playingRowHtml}
                             </div>
                         </div>
                     `;
