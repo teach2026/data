@@ -572,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1962,15 +1962,8 @@
       </div>
 
       <!-- v2.41：匯出/匯入移到設定最上方；九九乘法相關設定改為另一個彈出視窗 -->
+      <!-- v2.4.3：順序改為 九九乘法提示設定 → 應用題題庫 → 匯出/匯入；題庫改為按鈕，內容移到另一個彈出視窗 -->
       <div class="space-y-3 mb-4">
-        <button type="button" onclick="openExportImportFromSettings()"
-          class="w-full text-left p-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100/80 active:scale-[0.99] border-2 border-emerald-300 transition-all flex items-center gap-3.5 shadow-xs">
-          <div class="w-11 h-11 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center text-2xl shrink-0 shadow-sm">💾</div>
-          <div class="min-w-0 flex-1">
-            <div class="text-base font-black text-emerald-900">匯出/匯入</div>
-            <p class="text-xs font-semibold text-emerald-700/85 mt-0.5 leading-relaxed">匯入學生名單、匯出學生所有紀錄、匯入舊資料還原紀錄</p>
-          </div>
-        </button>
         <button type="button" onclick="openMultSettingsModal()"
           class="w-full text-left p-4 rounded-2xl bg-amber-50 hover:bg-amber-100/80 active:scale-[0.99] border-2 border-amber-300 transition-all flex items-center gap-3.5 shadow-xs">
           <div class="w-11 h-11 rounded-2xl bg-amber-400 text-slate-900 flex items-center justify-center text-2xl shrink-0 shadow-sm">💡</div>
@@ -1980,6 +1973,25 @@
               <span id="setting-mult-summary" class="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 text-[11px] font-black">輔助表 0 人</span>
             </div>
             <p class="text-xs font-semibold text-amber-700/85 mt-0.5 leading-relaxed">九九乘法輔助表（勾選適用座號）與提示數量設定</p>
+          </div>
+        </button>
+        <button type="button" onclick="openWordBankModal()"
+          class="w-full text-left p-4 rounded-2xl bg-sky-50 hover:bg-sky-100/80 active:scale-[0.99] border-2 border-sky-300 transition-all flex items-center gap-3.5 shadow-xs">
+          <div class="w-11 h-11 rounded-2xl bg-sky-500 text-slate-950 flex items-center justify-center text-2xl shrink-0 shadow-sm">📚</div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-base font-black text-sky-900">應用題題庫（Excel 匯入）</div>
+              <span id="setting-word-bank-summary" class="px-2 py-0.5 rounded-full bg-sky-200/80 text-sky-900 text-[11px] font-black">未匯入</span>
+            </div>
+            <p class="text-xs font-semibold text-sky-700/85 mt-0.5 leading-relaxed">匯入題庫檔、清除題庫、重設派題紀錄</p>
+          </div>
+        </button>
+        <button type="button" onclick="openExportImportFromSettings()"
+          class="w-full text-left p-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100/80 active:scale-[0.99] border-2 border-emerald-300 transition-all flex items-center gap-3.5 shadow-xs">
+          <div class="w-11 h-11 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center text-2xl shrink-0 shadow-sm">💾</div>
+          <div class="min-w-0 flex-1">
+            <div class="text-base font-black text-emerald-900">匯出/匯入</div>
+            <p class="text-xs font-semibold text-emerald-700/85 mt-0.5 leading-relaxed">匯入學生名單、匯出學生所有紀錄、匯入舊資料還原紀錄</p>
           </div>
         </button>
       </div>
@@ -2009,26 +2021,6 @@
           <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-xs font-bold text-blue-600 hover:underline">如何取得金鑰？（Google AI Studio）</a>
         </div>
         <p id="setting-gemini-status" class="text-xs font-bold text-slate-500"></p>
-      </div>
-
-      <!-- v19.1：應用題題庫（老師校正過的題目，指派應用題時依難度隨機抽題，優先於 AI 出題） -->
-      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 mb-4 space-y-3">
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <p class="text-sm sm:text-base font-extrabold text-slate-800">📚 應用題題庫（Excel 匯入）</p>
-            <p class="text-xs text-slate-500 mt-0.5">欄位：題號、題目、答案、難度（易／中／難）、題型（加1）。檔名含「三上／三下」與「除法／乘法…」會自動判斷年段與單元。指派「應用題」時，會依上方選單的年段、單元、難度從題庫隨機抽題；題庫沒有符合的題目才改用 AI 出題。題庫只存在這台老師電腦。</p>
-          </div>
-          <span id="setting-word-bank-badge" class="shrink-0 px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-black">未匯入</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <label class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs sm:text-sm font-black shadow-sm transition-all cursor-pointer">
-            📥 匯入題庫檔
-            <input type="file" id="setting-word-bank-file" accept=".xlsx,.xls" class="hidden" onchange="importWordBankFile(this)" />
-          </label>
-          <button type="button" onclick="clearWordBank()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">清除題庫</button>
-          <button type="button" onclick="resetWordBankProgress()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">重設派題紀錄</button>
-        </div>
-        <p id="setting-word-bank-status" class="text-xs font-bold text-slate-500 whitespace-pre-line"></p>
       </div>
 
       <div class="flex justify-end pb-5 mb-5 border-b border-slate-200">
@@ -2116,6 +2108,46 @@
 
       <div class="flex justify-end">
         <button type="button" onclick="closeMultSettingsModal()" class="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm">完成設定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== v2.4.3：應用題題庫彈窗（原設定頁內的題庫區塊移到這裡） ==================== -->
+  <div id="word-bank-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeWordBankModal()">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-sky-100 flex items-center justify-center text-xl">📚</span>
+          <div>
+            <h3 class="text-xl font-black text-slate-800">應用題題庫（Excel 匯入）</h3>
+            <p class="text-xs font-semibold text-slate-500">題庫只存在這台老師電腦</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeWordBankModal()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold">✕</button>
+      </div>
+
+      <!-- v19.1：應用題題庫（老師校正過的題目，指派應用題時依難度隨機抽題，優先於 AI 出題） -->
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 mb-4 space-y-3">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-sm sm:text-base font-extrabold text-slate-800">📚 應用題題庫（Excel 匯入）</p>
+            <p class="text-xs text-slate-500 mt-0.5">欄位：題號、題目、答案、難度（易／中／難）、題型（加1）。檔名含「三上／三下」與「除法／乘法…」會自動判斷年段與單元。指派「應用題」時，會依上方選單的年段、單元、難度從題庫隨機抽題；題庫沒有符合的題目才改用 AI 出題。題庫只存在這台老師電腦。</p>
+          </div>
+          <span id="setting-word-bank-badge" class="shrink-0 px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-black">未匯入</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs sm:text-sm font-black shadow-sm transition-all cursor-pointer">
+            📥 匯入題庫檔
+            <input type="file" id="setting-word-bank-file" accept=".xlsx,.xls" class="hidden" onchange="importWordBankFile(this)" />
+          </label>
+          <button type="button" onclick="clearWordBank()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">清除題庫</button>
+          <button type="button" onclick="resetWordBankProgress()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">重設派題紀錄</button>
+        </div>
+        <p id="setting-word-bank-status" class="text-xs font-bold text-slate-500 whitespace-pre-line"></p>
+      </div>
+
+      <div class="flex justify-end">
+        <button type="button" onclick="closeWordBankModal()" class="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm">完成設定</button>
       </div>
     </div>
   </div>
@@ -10862,6 +10894,9 @@ ${ruleText}
         badge.textContent = list.length ? `已匯入 ${list.length} 題` : '未匯入';
         badge.className = `shrink-0 px-2 py-0.5 rounded-full text-[11px] font-black ${list.length ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`;
       }
+      // v2.4.3：設定頁題庫按鈕上的摘要
+      const cardSummary = document.getElementById('setting-word-bank-summary');
+      if (cardSummary) cardSummary.textContent = list.length ? `已匯入 ${list.length} 題` : '未匯入';
       if (status) {
         const summary = list.length ? summarizeWordBank(list) : '尚未匯入題庫：指派應用題時會使用 AI 出題。';
         status.textContent = extraMsg ? `${extraMsg}\n${summary}` : summary;
@@ -13001,6 +13036,17 @@ ${ruleText}
     window.closeMultSettingsModal = function() {
       document.getElementById('mult-settings-modal').classList.add('hidden');
       renderSettingsModal();
+    };
+
+    // v2.4.3：設定頁「應用題題庫」按鈕 → 題庫彈窗
+    window.openWordBankModal = function() {
+      try { renderWordBankSettings(); } catch (e) {}
+      document.getElementById('word-bank-modal').classList.remove('hidden');
+    };
+
+    window.closeWordBankModal = function() {
+      document.getElementById('word-bank-modal').classList.add('hidden');
+      try { renderWordBankSettings(); } catch (e) {}
     };
 
     function renderSettingsModal() {
