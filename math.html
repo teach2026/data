@@ -572,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10651,6 +10651,11 @@ ${ruleText}
       const b = h[h.length - 2];
       if (a && op === a) return false;
       if (a && b && MIX_OP_GROUP[a] === MIX_OP_GROUP[op] && MIX_OP_GROUP[b] === MIX_OP_GROUP[op]) return false;
+      // v2.4.9 規則4：不可三題連成「加減乘除」的順序（加減乘、減乘除）；乘除加、除加減（繞回開頭）不算
+      if (a && b) {
+        const ib = MIX_CHOICES.indexOf(b);
+        if (MIX_CHOICES.indexOf(a) === ib + 1 && MIX_CHOICES.indexOf(op) === ib + 2) return false;
+      }
       return true;
     }
     function pickMixOp(history) {
@@ -10755,10 +10760,37 @@ ${ruleText}
 
     function normalizeBankDifficulty(v) {
       const s = String(v || '').trim().toLowerCase();
-      if (/^(易|簡單|容易|easy)$/.test(s)) return 'easy';
+      if (/^(易|簡單|簡易|容易|easy)$/.test(s)) return 'easy';
       if (/^(中|中等|普通|medium)$/.test(s)) return 'medium';
-      if (/^(難|稍難|困難|hard)$/.test(s)) return 'hard';
+      if (/^(難|稍難|困難|較難|hard)$/.test(s)) return 'hard';
       return '';
+    }
+
+    // v2.4.9：檔名「標準名稱_老師備註.xlsx」：分類只看底線前的標準名稱（例如「三上除法應用題_加1題型」→ 三上除法應用題），
+    //   避免備註裡的字（例如「_加法題型」）被誤判成別的單元；標準名稱看不出來時才看整個檔名
+    function getBankFileBaseName(fileName) {
+      const noExt = String(fileName || '').replace(/\.[^.]+$/, '');
+      return noExt.split(/[_＿]/)[0].trim() || noExt;
+    }
+    // v2.4.9：工作表名稱是難度（簡單／簡易／易、中等／中、稍難／困難／難，也可加「題」字）時回傳 easy／medium／hard
+    function getSheetDifficulty(sheetName) {
+      const s = String(sheetName || '').trim();
+      return normalizeBankDifficulty(s) || normalizeBankDifficulty(s.replace(/(題目|題|篇)$/, '')) || normalizeBankDifficulty(s.replace(/[（(].*?[)）]/g, '').trim());
+    }
+    // v2.4.9：欄位名稱的常見寫法
+    const BANK_COL_ALIASES = {
+      題目: ['題目', '題幹', '問題', '題目內容'],
+      答案: ['答案', '正確答案', '解答', '標準答案'],
+      題號: ['題號', '編號', '序號'],
+      難度: ['難度', '難易度', '難易', '程度'],
+      題型: ['題型', '類型'],
+      年段: ['年段', '年級'],
+      單元: ['單元', '單元名稱']
+    };
+    function findBankCol(header, key) {
+      const names = BANK_COL_ALIASES[key] || [key];
+      for (const n of names) { const i = header.indexOf(n); if (i >= 0) return i; }
+      return -1;
     }
 
     function detectBankGrade(text) {
@@ -11107,26 +11139,31 @@ ${ruleText}
       }
       try {
         const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-        const fileGrade = detectBankGrade(file.name);
-        const fileOp = detectBankOp(file.name);
+        // v2.4.9：年段、單元先看檔名底線前的標準名稱，看不出來才看整個檔名
+        const fileBase = getBankFileBaseName(file.name);
+        const fileGrade = detectBankGrade(fileBase) || detectBankGrade(file.name);
+        const fileOp = detectBankOp(fileBase) || detectBankOp(file.name);
         const items = [];
         let skipped = 0;
-        wb.SheetNames.forEach((sheetName) => {
+        // v2.4.9：工作表名稱是難度（簡單／中等／稍難…）時，讀這些難度工作表；否則只讀第一個工作表（不論名稱），難度看「難度」欄
+        const diffSheets = wb.SheetNames.filter((n) => getSheetDifficulty(n));
+        const sheetsToRead = diffSheets.length ? diffSheets : wb.SheetNames.slice(0, 1);
+        sheetsToRead.forEach((sheetName) => {
           const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' });
-          const headerIdx = rows.findIndex((r) => Array.isArray(r) && r.some((c) => String(c).trim() === '題目') && r.some((c) => String(c).trim() === '答案'));
+          const isHeaderRow = (r) => Array.isArray(r) && (() => { const h = r.map((c) => String(c).trim()); return findBankCol(h, '題目') >= 0 && findBankCol(h, '答案') >= 0; })();
+          const headerIdx = rows.findIndex(isHeaderRow);
           if (headerIdx < 0) return;
           const header = rows[headerIdx].map((c) => String(c).trim());
-          const col = (name) => header.indexOf(name);
-          const cNo = col('題號'); const cQ = col('題目'); const cA = col('答案');
-          const cD = col('難度') >= 0 ? col('難度') : col('難易度'); // v2.3.9：「難易度」欄也可以
-          const cT = col('題型'); const cG = col('年段'); const cU = col('單元');
+          const cNo = findBankCol(header, '題號'); const cQ = findBankCol(header, '題目'); const cA = findBankCol(header, '答案');
+          const cD = findBankCol(header, '難度'); // v2.3.9：「難易度」欄也可以
+          const cT = findBankCol(header, '題型'); const cG = findBankCol(header, '年段'); const cU = findBankCol(header, '單元');
           // v2.3.9：選擇題的「選項1」「選項2」…欄（三上容量選擇題用）
           const optCols = header.map((h, idx) => ({ idx, m: h.match(/^選項\s*([0-9０-９]+|[A-Da-dＡ-Ｄ])$/) }))
             .filter((o) => o.m).map((o) => o.idx);
           const sheetGrade = detectBankGrade(sheetName);
           const sheetOp = detectBankOp(sheetName);
           // v2.0.9：工作表名稱就是難度（簡單／中等／稍難）時，沒有「難度」欄也能匯入
-          const sheetDiff = normalizeBankDifficulty(sheetName) || normalizeBankDifficulty(String(sheetName).replace(/題$|題目$|篇$/, ''));
+          const sheetDiff = getSheetDifficulty(sheetName);
           rows.slice(headerIdx + 1).forEach((r, i) => {
             if (!Array.isArray(r)) return;
             const question = String(r[cQ] ?? '').trim();
