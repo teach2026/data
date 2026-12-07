@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.0</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.1</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2369,7 +2369,9 @@
                     if (accB !== accA) return accB - accA;
                     return a.label.localeCompare(b.label, 'zh-Hant', { numeric: true });
                 }
-                // 預設：文章名稱（從小到大）
+                // 預設：文章名稱（從小到大）；v2.1.1：鎖定的文章依鎖定編號排在最上面
+                if (a.isLocked !== b.isLocked) return a.isLocked ? -1 : 1;
+                if (a.isLocked && b.isLocked && a.lockOrder !== b.lockOrder) return a.lockOrder - b.lockOrder;
                 return a.label.localeCompare(b.label, 'zh-Hant', { numeric: true });
             });
 
