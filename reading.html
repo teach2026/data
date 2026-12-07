@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -10382,10 +10382,17 @@
                     const l = d.data() || {};
                     if (l.deviceId && !l.unlocked) seats.push(d.id);
                 });
-                seats.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-                listEl.innerHTML = seats.length === 0
+                // v1.9.6：名單上未鎖定的座號也列出（很淡的灰色、鎖頭打開，不能點）
+                const lockedSet = new Set(seats);
+                const allSeats = new Set(seats);
+                getActiveRoster().forEach(st => { const k = normalizeSeatKey(st.seat); if (k) allSeats.add(k); });
+                const ordered = [...allSeats].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+                listEl.innerHTML = ordered.length === 0
                     ? '<span class="text-xs font-bold text-slate-400">目前沒有鎖定的座號</span>'
-                    : seats.map(s => `<button type="button" onclick="unlockSeatFromTeacher('${s}')" title="點一下解鎖" class="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-100 border border-teal-200 text-teal-800 font-black text-xs transition active:scale-95">🔒 ${s}號</button>`).join('');
+                    : ordered.map(s => lockedSet.has(s)
+                        ? `<button type="button" onclick="unlockSeatFromTeacher('${s}')" title="點一下解鎖" class="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-100 border border-teal-200 text-teal-800 font-black text-xs transition active:scale-95">🔒 ${s}號</button>`
+                        : `<span title="未鎖定" class="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-300 font-black text-xs select-none opacity-70">🔓 ${s}號</span>`
+                    ).join('');
             } catch (e) {
                 console.warn('Load seat locks failed:', e);
                 listEl.innerHTML = '<span class="text-xs font-bold text-rose-500">讀取失敗，請稍後再試</span>';
