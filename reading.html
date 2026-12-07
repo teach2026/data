@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.0.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.0.2</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2319,7 +2319,8 @@
                 storyObj,
                 label: formatStoryDisplayLabel(storyObj),
                 isDispatched,
-                isLocked: storyId === getLockedDispatchStoryId(), // v2.0.0：鎖定派發中的文章（下拉選單紅色顯示）
+                lockOrder: getLockedOrder(storyId), // v2.0.2：第幾篇鎖定（0＝未鎖定）
+                isLocked: getLockedOrder(storyId) > 0, // v2.0.0：鎖定派發中的文章（下拉選單紅色顯示）
                 dispatchedAt,
                 answeredStudentsCount,
                 accuracyPct,
@@ -2343,6 +2344,7 @@
                 if (sortMode === 'dispatched_first') {
                     // v2.0.0：鎖定派發的文章固定排第一筆，其餘已派發依最近派發優先
                     if (a.isLocked !== b.isLocked) return a.isLocked ? -1 : 1;
+                    if (a.isLocked && b.isLocked && a.lockOrder !== b.lockOrder) return a.lockOrder - b.lockOrder; // v2.0.2：依鎖定編號
                     if (a.isDispatched !== b.isDispatched) return a.isDispatched ? -1 : 1;
                     if (b.dispatchedAt !== a.dispatchedAt) return b.dispatchedAt - a.dispatchedAt;
                     if (b.answeredStudentsCount !== a.answeredStudentsCount) return b.answeredStudentsCount - a.answeredStudentsCount;
@@ -2394,7 +2396,8 @@
         function formatStoryStatusText(metrics, showAccuracy) {
             if (!metrics) return '';
             // v2.0.0：鎖定派發的文章：尚無人作答顯示「鎖定派發」；已有人作答則前面加「鎖定・」
-            const lockPrefix = metrics.isLocked ? '鎖定・' : '';
+            // v2.0.2：多篇鎖定時加上編號（鎖定派發1、鎖定派發2…；已有人作答：鎖定1・4人作答）
+            const lockPrefix = metrics.isLocked ? `鎖定${metrics.lockOrder || ''}・` : '';
             if (metrics.answeredStudentsCount > 0) {
                 const allDone = isStoryCompletedByWholeClass(metrics);
                 if (showAccuracy && metrics.accuracyPct !== null) {
@@ -2404,7 +2407,7 @@
                 }
                 return lockPrefix + (allDone ? '全班皆完成' : `${metrics.answeredStudentsCount}人作答`);
             }
-            if (metrics.isLocked) return '鎖定派發';
+            if (metrics.isLocked) return `鎖定派發${metrics.lockOrder || ''}`;
             return metrics.isDispatched ? '已派發' : '未派發';
         }
 
@@ -2867,9 +2870,67 @@
 
         // v1.9.3：鎖定派發中的文章；舊版設定（尚無 lockedStoryId 欄位）沿用「目前派發那篇即鎖定」
         function getLockedDispatchStoryId() {
-            if (activeConfig.lockedStoryId === undefined || activeConfig.lockedStoryId === null) return activeConfig.storyId || '';
-            const id = activeConfig.lockedStoryId;
-            return (id && STORIES[id]) ? id : '';
+            return getLockedQueue()[0] || ''; // v2.0.2：鎖定清單的第 1 篇
+        }
+
+        // v2.0.2：鎖定派發可多篇、依序作答（activeConfig.lockedStoryIds＝依鎖定順序排列的文章 id）
+        //  lockedStoryId 同步存第 1 篇，讓尚未更新的舊版至少能鎖住第 1 篇
+        //  舊版教師端改過 lockedStoryId（與清單第 1 篇不同）時，以舊版的單篇鎖定為準
+        function getLockedQueue() {
+            const legacyId = activeConfig.lockedStoryId;
+            if (legacyId === undefined || legacyId === null) {
+                // 更舊的設定（尚無鎖定欄位）：目前派發那篇即鎖定
+                const id = activeConfig.storyId || '';
+                return (id && STORIES[id]) ? [id] : [];
+            }
+            let ids = Array.isArray(activeConfig.lockedStoryIds) ? activeConfig.lockedStoryIds.filter(Boolean) : null;
+            if (!ids || (ids[0] || '') !== (legacyId || '')) ids = legacyId ? [legacyId] : [];
+            return Array.from(new Set(ids)).filter(id => STORIES[id]);
+        }
+
+        // 第幾篇鎖定（1 起算）；不在鎖定清單＝0
+        function getLockedOrder(storyId) {
+            return getLockedQueue().indexOf(storyId) + 1;
+        }
+
+        function buildLockedQueuePatch(queue) {
+            const ids = Array.from(new Set((queue || []).filter(Boolean)));
+            return { lockedStoryIds: ids, lockedStoryId: ids[0] || '' };
+        }
+
+        // v2.0.2：這篇的派發對象（只派發給部分學生時＝那些座號）是否都已完成作答
+        function isStoryDoneByAllTargets(storyId) {
+            if (!storyId || !STORIES[storyId]) return false;
+            const targets = getStoryDispatchTargets(storyId);
+            let roster = CLASS_ROSTER.filter(st => !isTransferredSeat(st.seat) && !isTestAccountSeat(st.seat));
+            if (targets) roster = roster.filter(st => targets.includes(normalizeSeatKey(st.seat)));
+            if (roster.length === 0) return false;
+            const doneSeats = new Set();
+            Object.entries(classStudentsMap).forEach(([key, stu]) => {
+                if (!stu) return;
+                const rec = getStudentRecordForStory(stu, storyId);
+                if (rec && rec.status === 'done') doneSeats.add(normalizeSeatKey(getRecordSeat(key, stu)));
+            });
+            return roster.every(st => doneSeats.has(normalizeSeatKey(st.seat)));
+        }
+
+        // v2.0.2：教師端：派發對象都完成的鎖定文章，自動移出鎖定清單（後面的編號往前補）
+        let lockedQueueCleanupBusy = false;
+        async function autoRemoveCompletedLockedStories() {
+            if (state.role !== 'teacher' || lockedQueueCleanupBusy) return;
+            const queue = getLockedQueue();
+            if (queue.length === 0) return;
+            const finished = queue.filter(id => isStoryDoneByAllTargets(id));
+            if (finished.length === 0) return;
+            lockedQueueCleanupBusy = true;
+            try {
+                await persistConfig({ ...buildLockedQueuePatch(queue.filter(id => !finished.includes(id))), updatedAt: Date.now() });
+                updateLockDispatchButton();
+                rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
+                showGlobalToast(`✅ 全部完成，已自動解除鎖定：${finished.map(id => formatStoryDisplayLabel(STORIES[id])).join('、')}`);
+            } finally {
+                lockedQueueCleanupBusy = false;
+            }
         }
 
         function getEffectiveStudentStoryId() {
@@ -2952,7 +3013,7 @@
         }
 
         // 確認視窗：沿用系統的 confirmModal（三個按鈕）；回傳 'start' | 'other' | 'cancel'
-        function askRetestConfirm(prior) {
+        function askRetestConfirm(prior, allowOther = true) { // v2.0.2：鎖定中的文章不提供「選擇其他文章」
             return new Promise(resolve => {
                 const modalEl = document.getElementById('confirmModal');
                 const cancelBtn = document.getElementById('modalCancelBtn');
@@ -2977,7 +3038,7 @@
                 confirmBtn.style.order = '1';
                 confirmBtn.onclick = () => finish('start');
 
-                extraBtn.className = 'flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm';
+                extraBtn.className = `${allowOther ? '' : 'hidden '}flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm`;
                 extraBtn.textContent = '選擇其他文章';
                 extraBtn.style.order = '2';
                 extraBtn.onclick = () => finish('other');
@@ -3323,9 +3384,12 @@
             }
 
             // v1.9.3：只有「鎖定派發」的文章會鎖住其他文章，直到該生完成作答
-            const dispatchedId = getLockedDispatchStoryId();
-            const lockedId = (dispatchedId && pending.some(p => p.storyId === dispatchedId)) ? dispatchedId : null;
-            return { pending, done, lockedId };
+            // v2.0.2：多篇鎖定依序作答：鎖在「鎖定清單中第一篇這位學生還沒完成」的文章；完成後自動換下一篇
+            //  只派發給部分學生的鎖定文章：沒派給這位學生的，不在他的待完成清單中，自動跳過
+            const myQueue = getLockedQueue().filter(id => isStoryDispatchedToStudent(id, stuInfo.key));
+            const lockedId = myQueue.find(id => pending.some(p => p.storyId === id)) || null;
+            const lockProgress = lockedId ? { current: myQueue.indexOf(lockedId) + 1, total: myQueue.length } : null;
+            return { pending, done, lockedId, lockProgress };
         }
 
         function renderStudentArticleBoard() {
@@ -3359,7 +3423,7 @@
                 return;
             }
 
-            const { pending, done, lockedId } = getStudentArticleBoardData(stuInfo);
+            const { pending, done, lockedId, lockProgress } = getStudentArticleBoardData(stuInfo);
 
             // 決定目前選取的文章：鎖定時只能是老師指定那篇；否則沿用學生選的，預設最新派發的
             let selId = state.boardSelectedStoryId;
@@ -3380,7 +3444,9 @@
             const hintEl = document.getElementById('studentBoardHint');
             if (hintEl) {
                 hintEl.textContent = lockedId
-                    ? '📢 請先完成教師指定的文章（閃爍框）'
+                    ? (lockProgress && lockProgress.total > 1
+                        ? `📢 請先完成教師指定的文章（第 ${lockProgress.current}／${lockProgress.total} 篇）` // v2.0.2：多篇鎖定顯示進度
+                        : '📢 請先完成教師指定的文章（閃爍框）')
                     : (pending.length > 1 ? '點選文章，再按「▶ 開始挑戰」・可左右滑動' : '點選文章，再按「▶ 開始挑戰」');
                 hintEl.className = lockedId ? 'text-xs font-black text-rose-600' : 'text-xs font-bold text-slate-500';
             }
@@ -3389,8 +3455,10 @@
             const lessonWrap = document.getElementById('studentBoardLessonWrap');
             const lessonRow = document.getElementById('studentBoardLessonRow');
             // v1.7.4：短文（綠色）在上一列、課文（藍色）在下一列；各列都是最新派發排最左
-            const shortPending = pending.filter(p => !isLessonStoryObj(p.storyObj));
-            const lessonPending = pending.filter(p => isLessonStoryObj(p.storyObj));
+            // v2.0.2：鎖定中的文章（短文或課文）一律放在最上面一列的第一個
+            const lockedItem = lockedId ? pending.find(p => p.storyId === lockedId) : null;
+            const shortPending = pending.filter(p => !isLessonStoryObj(p.storyObj) && p !== lockedItem);
+            const lessonPending = pending.filter(p => isLessonStoryObj(p.storyObj) && p !== lockedItem);
             const SHORT_THEME = {
                 kind: '短文', // v1.8.2：卡片上方大字標示
                 band: 'bg-gradient-to-r from-emerald-500 to-teal-600',
@@ -3466,10 +3534,13 @@
                         ${item.storyId === boardStartingStoryId ? BOARD_CARD_LOADING_HTML : ''}
                     </div>`;
                 };
-                pendingRow.innerHTML = shortPending.length > 0
-                    ? shortPending.map(item => buildPendingCard(item, SHORT_THEME)).join('')
+                const lockedCardHtml = lockedItem
+                    ? buildPendingCard(lockedItem, isLessonStoryObj(lockedItem.storyObj) ? LESSON_THEME : SHORT_THEME)
+                    : '';
+                pendingRow.innerHTML = (shortPending.length > 0 || lockedItem)
+                    ? lockedCardHtml + shortPending.map(item => buildPendingCard(item, SHORT_THEME)).join('')
                     : `<div class="w-full text-center text-sm font-bold text-slate-400 py-4">目前沒有待完成的短文</div>`;
-                pendingRow.classList.toggle('hidden', shortPending.length === 0 && lessonPending.length > 0);
+                pendingRow.classList.toggle('hidden', shortPending.length === 0 && !lockedItem && lessonPending.length > 0);
                 if (lessonWrap && lessonRow) {
                     lessonWrap.classList.toggle('hidden', lessonPending.length === 0);
                     lessonRow.innerHTML = lessonPending.map(item => buildPendingCard(item, LESSON_THEME)).join('');
@@ -6513,8 +6584,12 @@
         async function executeActualDispatch(storyId, targetStory, cooldownSec, onlyUnanswered = false, targetSeats = null, lockMode = false) {
             // v1.9.3：鎖定派發 → 這篇成為鎖定文章；一般派發 → 保留原本的鎖定文章（學生完成前仍鎖定）
             //  舊版設定（尚無 lockedStoryId）做一般派發時，不沿用舊的「派發即鎖定」
-            const prevLockedId = (activeConfig.lockedStoryId === undefined || activeConfig.lockedStoryId === null) ? '' : getLockedDispatchStoryId();
-            const nextLockedStoryId = lockMode ? storyId : (prevLockedId === storyId ? '' : prevLockedId);
+            //  v2.0.2：鎖定派發 → 加到鎖定清單最後（依序作答）；一般派發鎖定中的文章 → 從清單移除
+            const prevQueue = (activeConfig.lockedStoryId === undefined || activeConfig.lockedStoryId === null) ? [] : getLockedQueue();
+            const nextQueue = lockMode
+                ? (prevQueue.includes(storyId) ? prevQueue : [...prevQueue, storyId])
+                : prevQueue.filter(id => id !== storyId);
+            const lockPatch = buildLockedQueuePatch(nextQueue);
             const nextTargetsMap = { ...(activeConfig.dispatchTargetsMap || {}) };
             if (Array.isArray(targetSeats)) nextTargetsMap[storyId] = targetSeats.map(normalizeSeatKey);
             else delete nextTargetsMap[storyId];
@@ -6538,7 +6613,7 @@
 
             await persistConfig({
                 storyId,
-                lockedStoryId: nextLockedStoryId,
+                ...lockPatch,
                 dispatchedStoryIds: dispatchedHistoryIds,
                 dispatchedAtMap: updatedDispatchedAtMap,
                 cooldownSec,
@@ -6555,7 +6630,7 @@
             rebuildStorySelectOptions(storyId);
             updateLockDispatchButton();
 
-            const kindText = lockMode ? '🔒 已鎖定派發' : '🚀 已派發';
+            const kindText = lockMode ? `🔒 已鎖定派發${nextQueue.indexOf(storyId) + 1}` : '🚀 已派發'; // v2.0.2：顯示鎖定編號
             if (Array.isArray(targetSeats)) {
                 showGlobalToast(`${kindText}給低分同學（${targetSeats.length} 位）：${formatStoryDisplayLabel(targetStory)}`);
             } else if (onlyUnanswered) {
@@ -6570,18 +6645,23 @@
             const btn = document.getElementById('teacherLockDispatchBtn');
             if (!btn) return;
             const selId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || '';
-            const isLockedSel = !!selId && selId !== ALL_ANSWERED_STORY_ID && selId === getLockedDispatchStoryId();
+            const isLockedSel = !!selId && selId !== ALL_ANSWERED_STORY_ID && getLockedOrder(selId) > 0; // v2.0.2：鎖定清單中的任一篇
             document.getElementById('teacherLockDispatchIcon').textContent = isLockedSel ? '🔓' : '🔒';
             document.getElementById('teacherLockDispatchText').textContent = isLockedSel ? '解除鎖定' : '鎖定派發';
             btn.title = isLockedSel
-                ? '解除這篇的鎖定：學生不用先完成這篇，也能自由選擇其他文章'
-                : '鎖定這篇給全班：學生必須先完成這篇，其他文章才會解鎖（晚登入或隔天登入的學生也一樣）';
+                ? '解除這篇的鎖定：其他鎖定文章的編號會自動往前補'
+                : '鎖定這篇（加到鎖定順序最後）：學生要依鎖定順序一篇一篇完成，全部完成後其他文章才會解鎖（晚登入或隔天登入的學生也一樣）';
         }
 
         function releaseLockedDispatch(storyId) {
             const label = STORIES[storyId] ? formatStoryDisplayLabel(STORIES[storyId]) : '這篇文章';
-            openModal('🔓', '解除鎖定？', `《${label}》將不再鎖定，學生可以自由選擇其他文章作答（這篇仍保留在學生的待完成文章中）。`, async () => {
-                await persistConfig({ lockedStoryId: '', updatedAt: Date.now() });
+            // v2.0.2：只把這篇移出鎖定清單，其他鎖定文章的編號往前補
+            const restQueue = getLockedQueue().filter(id => id !== storyId);
+            const restText = restQueue.length > 0
+                ? `其他 ${restQueue.length} 篇鎖定文章仍依序鎖定（編號自動往前補）。`
+                : '學生可以自由選擇其他文章作答。';
+            openModal('🔓', '解除鎖定？', `《${label}》將不再鎖定，${restText}（這篇仍保留在學生的待完成文章中）`, async () => {
+                await persistConfig({ ...buildLockedQueuePatch(getLockedQueue().filter(id => id !== storyId)), updatedAt: Date.now() });
                 updateLockDispatchButton();
                 rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID); // v2.0.0：清單取消紅色
                 showGlobalToast(`🔓 已解除鎖定：${label}`);
@@ -6605,7 +6685,7 @@
                 return;
             }
             // v1.9.3：選取的文章已是鎖定中的文章 → 「鎖定派發」按鈕即為「解除鎖定」
-            if (lockMode && storyId === getLockedDispatchStoryId()) {
+            if (lockMode && getLockedOrder(storyId) > 0) { // v2.0.2：鎖定清單中的任一篇
                 releaseLockedDispatch(storyId);
                 return;
             }
@@ -9191,6 +9271,7 @@
 
         function renderTeacherDashboard() {
             updateLockDispatchButton(); // v1.9.3
+            autoRemoveCompletedLockedStories(); // v2.0.2：派發對象都完成的鎖定文章自動解除
             const selectedStoryId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || ALL_ANSWERED_STORY_ID;
             const isAllAnsweredMode = (selectedStoryId === ALL_ANSWERED_STORY_ID);
             updateStoryUnansweredSeatsBadge(selectedStoryId);
@@ -11654,7 +11735,8 @@
             const priorRound = hasStartedThisArticle ? null : findPriorCompletedTestRound(checkKey, targetStoryId);
             if (priorRound) {
                 hideQuizStartLoading(); // v1.8.2：等學生選擇時先收起讀取中
-                const choice = await askRetestConfirm(priorRound);
+                const lockedForMe = getStudentArticleBoardData({ key: checkKey, seat, name }).lockedId === targetStoryId; // v2.0.2
+                const choice = await askRetestConfirm(priorRound, !lockedForMe);
                 if (choice === 'cancel') {
                     returnHome();
                     dismissUnansweredChallengePrompt();
