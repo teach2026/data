@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.2</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -489,6 +489,8 @@
                                     <option value="dispatched_first">已派發</option>
                                     <option value="answered_desc">作答人數</option>
                                     <option value="accuracy_asc">正確率</option>
+                                    <option value="hidden_only">隱藏</option>
+                                    <option value="archived_only">封存</option>
                                 </select>
                             </div>
                         </div>
@@ -503,6 +505,12 @@
                         </div>
                     </div>
                     <div class="flex flex-col sm:flex-row items-stretch gap-2.5">
+                        <!-- v2.1.2：文章狀態（隱藏／封存／開啟），只作用於目前選取的這一篇 -->
+                        <select id="teacherStoryVisibilitySelect" onchange="handleStoryVisibilitySelectChange()" title="隱藏：清單不顯示但仍列入統計；封存：清單不顯示且不列入統計（資料保留）；開啟：恢復正常" class="shrink-0 h-[42px] px-2.5 rounded-xl border border-slate-300 bg-white hover:border-teal-500 focus:border-teal-500 outline-none text-sm font-black text-slate-800 shadow-2xs transition cursor-pointer">
+                            <option value="open">開啟</option>
+                            <option value="hidden">隱藏</option>
+                            <option value="archived">封存</option>
+                        </select>
                         <!-- 自訂文章下拉選單（加寬以完整顯示長篇名與課文名稱，狀態靠右對齊） -->
                         <div id="customStoryDropdownWrapper" class="relative w-full sm:w-[390px] md:w-[410px] shrink-0">
                             <button id="customStoryDropdownBtn" type="button" onclick="toggleCustomStoryDropdown(event)" class="w-full h-[42px] px-3.5 rounded-xl border border-slate-300 bg-white hover:border-teal-500 focus:border-teal-500 outline-none text-sm font-black text-slate-800 shadow-2xs transition flex items-center justify-between gap-2">
@@ -1291,14 +1299,14 @@
         <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop">
             <div class="bg-gradient-to-r from-emerald-600 to-teal-600 text-white p-5 flex items-center justify-between">
                 <div>
-                    <h3 class="text-lg font-black flex items-center gap-2"><span>📦</span> 資料匯出與匯入中心</h3>
+                    <h3 class="text-lg font-black flex items-center gap-2"><span id="exportImportModalIcon">📦</span> <span id="exportImportModalTitle">資料匯出與匯入中心</span></h3>
                     <p class="text-xs text-emerald-100 mt-0.5">管理班級學生名單、題庫與作答資料備份</p>
                 </div>
                 <button type="button" onclick="closeExportImportModal()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
             </div>
             <div class="p-6 space-y-4">
                 <!-- 最上方選項：匯入學生名單 -->
-                <div class="bg-amber-50/70 rounded-2xl p-4 border-2 border-amber-200 space-y-2.5">
+                <div data-ei-section="import" class="bg-amber-50/70 rounded-2xl p-4 border-2 border-amber-200 space-y-2.5">
                     <div class="flex items-start justify-between gap-3">
                         <div>
                             <h4 class="text-sm font-black text-amber-900 flex items-center gap-1.5">
@@ -1321,7 +1329,7 @@
                 </div>
 
                 <!-- 選項二：匯出完整備份資料（Excel / JSON） -->
-                <div class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 space-y-2.5">
+                <div data-ei-section="export" class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 space-y-2.5">
                     <div>
                         <h4 class="text-sm font-black text-emerald-900 flex items-center gap-1.5">
                             <span>📤</span> 匯出完整資料備份
@@ -1335,7 +1343,7 @@
                 </div>
 
                 <!-- 選項三：匯入完整備份資料（Excel / JSON 皆可） -->
-                <button type="button" onclick="closeExportImportModal(); triggerImportBackupFile();" class="w-full text-left bg-sky-50/70 hover:bg-sky-100/80 border border-sky-200 rounded-2xl p-4 flex items-center justify-between gap-3 transition group">
+                <button type="button" data-ei-section="import" onclick="closeExportImportModal(); triggerImportBackupFile();" class="w-full text-left bg-sky-50/70 hover:bg-sky-100/80 border border-sky-200 rounded-2xl p-4 flex items-center justify-between gap-3 transition group">
                     <div>
                         <h4 class="text-sm font-black text-sky-900 flex items-center gap-1.5">
                             <span>📥</span> 匯入完整資料備份（Excel / JSON）
@@ -1532,14 +1540,14 @@
 
     <!-- 教師端：系統設定彈窗（含暫停自動上鎖開關 + 清除資料管理） -->
     <div id="teacherSettingsModal" onclick="if(event.target===this) closeTeacherSettingsModal()" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-3xl max-w-3xl w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop">
+        <div class="bg-white rounded-3xl max-w-4xl w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop">
             <div class="bg-slate-800 text-white px-5 py-3 flex items-center justify-between">
                 <h3 class="text-base font-black flex items-center gap-2"><span>⚙️</span> 教師端系統設定</h3>
                 <button onclick="closeTeacherSettingsModal()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
             </div>
             <div class="p-4 space-y-3">
               <!-- 加寬版面：兩欄排列；v1.9.8 起左欄＝裝置設定（自動上鎖／測試專用帳號／開啟時預設介面），右欄＝資料管理（匯出/匯入／模擬資料／作答資料），三列對齊 -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 sm:grid-rows-3 sm:grid-flow-col gap-3">
+              <div class="grid grid-cols-1 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] sm:grid-rows-3 sm:grid-flow-col gap-3">
                 <!-- 選項 1：自動上鎖（預設關閉）＋ v1.5.6 測試專用帳號（預設關閉） -->
                 <div class="bg-indigo-50/80 rounded-2xl px-4 py-3 border border-indigo-200 flex items-center justify-between gap-2">
                     <div class="min-w-0">
@@ -1586,9 +1594,15 @@
                         <h4 class="text-sm font-black text-emerald-900">資料匯出與匯入</h4>
                         <p class="text-xs text-emerald-700 mt-0.5">學生名單、題庫與作答資料備份</p>
                     </div>
-                    <button type="button" onclick="openExportImportModal()" class="w-full px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition active:scale-95">
-                        📦 匯出/匯入
-                    </button>
+                    <!-- v2.1.2：拆成左右兩個按鈕：左＝匯入、右＝匯出 -->
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="openExportImportModal('import')" class="w-full px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition active:scale-95">
+                            📥 匯入
+                        </button>
+                        <button type="button" onclick="openExportImportModal('export')" class="w-full px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition active:scale-95">
+                            📤 匯出
+                        </button>
+                    </div>
                 </div>
 
                 <!-- 選項 2（橘色基底）：模擬作答與模擬文章管理 -->
@@ -2332,9 +2346,27 @@
             };
         }
 
+        // v2.1.2：「全部已作答文章」篇數：隱藏的文章照算，封存的文章不算
+        function countStatsAnsweredStories(typeFilter = 'all') {
+            const archivedSet = getArchivedStoryIdSet();
+            return Object.keys(STORIES).filter(id => {
+                if (archivedSet.has(id)) return false;
+                if (typeFilter === 'all') return true;
+                const isLessonStory = isLessonStoryObj(STORIES[id]);
+                return typeFilter === 'lesson' ? isLessonStory : !isLessonStory;
+            }).filter(id => getStoryMetricsForDropdown(id).answeredStudentsCount > 0).length;
+        }
+
         function getSortedStoryMetricsList() {
             const sortMode = state.teacherStorySortBy || 'name_asc';
-            const list = Object.keys(STORIES).map(id => getStoryMetricsForDropdown(id));
+            // v2.1.2：一般排序不列出隱藏、封存的文章；選「隱藏」「封存」時只列出該類文章
+            const hiddenSet = getHiddenStoryIdSet();
+            const archivedSet = getArchivedStoryIdSet();
+            const list = Object.keys(STORIES).filter(id => {
+                if (sortMode === 'archived_only') return archivedSet.has(id);
+                if (sortMode === 'hidden_only') return hiddenSet.has(id) && !archivedSet.has(id);
+                return !hiddenSet.has(id) && !archivedSet.has(id);
+            }).map(id => getStoryMetricsForDropdown(id));
 
             list.sort((a, b) => {
                 if (sortMode === 'import_desc') {
@@ -2459,7 +2491,10 @@
                 const isLessonStory = isLessonStoryObj(item.storyObj);
                 return typeFilter === 'lesson' ? isLessonStory : !isLessonStory;
             });
-            const emptyListText = typeFilter === 'lesson' ? '目前沒有課文' : (typeFilter === 'short' ? '目前沒有短文' : '尚未匯入其他閱讀短文');
+            const sortModeNow = state.teacherStorySortBy || 'name_asc';
+            const emptyListText = sortModeNow === 'hidden_only' ? '目前沒有隱藏的文章'
+                : (sortModeNow === 'archived_only' ? '目前沒有封存的文章'
+                : (typeFilter === 'lesson' ? '目前沒有課文' : (typeFilter === 'short' ? '目前沒有短文' : '尚未匯入其他閱讀短文')));
             const showAccuracy = (state.teacherStorySortBy || 'name_asc') === 'accuracy_asc';
 
             // 同步隱藏原生 select（第一筆固定為「全部已作答文章」）
@@ -2482,15 +2517,23 @@
             } else if (prevVal && STORIES[prevVal]) {
                 resolvedVal = prevVal;
             }
+            // v2.1.2：目前選取的文章被隱藏／封存而不在清單時，仍保留在原生 select 中
+            if (resolvedVal !== ALL_ANSWERED_STORY_ID && !sortedList.some(i => i.storyId === resolvedVal)) {
+                const keepOpt = document.createElement('option');
+                keepOpt.value = resolvedVal;
+                keepOpt.textContent = formatStoryDisplayLabel(STORIES[resolvedVal]);
+                selectEl.appendChild(keepOpt);
+            }
             selectEl.value = resolvedVal;
             state.teacherViewStoryId = resolvedVal;
+            updateStoryVisibilitySelect();
 
             // 更新自訂下拉按鈕顯示內容
             if (selectedTitleEl && selectedStatusEl) {
                 if (resolvedVal === ALL_ANSWERED_STORY_ID) {
                     selectedTitleEl.textContent = '全部已作答文章';
                     selectedTitleEl.classList.remove('text-red-600');
-                    const totalAnsweredStories = sortedList.filter(i => i.answeredStudentsCount > 0).length;
+                    const totalAnsweredStories = countStatsAnsweredStories(typeFilter);
                     selectedStatusEl.textContent = totalAnsweredStories > 0 ? `共${totalAnsweredStories}篇` : '';
                     selectedStatusEl.className = totalAnsweredStories > 0
                         ? 'text-[11px] font-black text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md'
@@ -2510,7 +2553,7 @@
                 state.storyMenuNeedsRebuild = true;
             } else if (menuEl) {
                 state.storyMenuNeedsRebuild = false;
-                const totalAnsweredStories = sortedList.filter(i => i.answeredStudentsCount > 0).length;
+                const totalAnsweredStories = countStatsAnsweredStories(typeFilter);
                 const isAllActive = resolvedVal === ALL_ANSWERED_STORY_ID;
                 let itemsHtml = `
                     <button type="button" onclick="selectTeacherStoryOption('${ALL_ANSWERED_STORY_ID}')" class="w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition ${isAllActive ? 'bg-teal-50 text-teal-900 font-black' : 'hover:bg-slate-50 text-slate-800 font-black'}">
@@ -2903,6 +2946,113 @@
         function buildLockedQueuePatch(queue) {
             const ids = Array.from(new Set((queue || []).filter(Boolean)));
             return { lockedStoryIds: ids, lockedStoryId: ids[0] || '' };
+        }
+
+        // ---- v2.1.2：教師端文章「隱藏／封存」（只影響教師端；學生端照常） ----
+        // 隱藏：教師端排序清單不顯示，但仍列入所有統計
+        // 封存：教師端排序清單不顯示，也不列入任何分數統計（作答資料完整保留；金幣、星星、勳章照常）
+        function getHiddenStoryIdSet() {
+            return new Set(Array.isArray(activeConfig.hiddenStoryIds) ? activeConfig.hiddenStoryIds.filter(Boolean) : []);
+        }
+        function getArchivedStoryIdSet() {
+            return new Set(Array.isArray(activeConfig.archivedStoryIds) ? activeConfig.archivedStoryIds.filter(Boolean) : []);
+        }
+        function isStoryHidden(storyId) { return !!storyId && getHiddenStoryIdSet().has(storyId); }
+        function isStoryArchived(storyId) { return !!storyId && getArchivedStoryIdSet().has(storyId); }
+        function getStoryVisibilityState(storyId) {
+            if (isStoryArchived(storyId)) return 'archived';
+            if (isStoryHidden(storyId)) return 'hidden';
+            return 'open';
+        }
+
+        async function setStoryVisibilityState(storyId, newState) {
+            if (!storyId || !STORIES[storyId]) return;
+            const hidden = getHiddenStoryIdSet();
+            const archived = getArchivedStoryIdSet();
+            hidden.delete(storyId);
+            archived.delete(storyId);
+            if (newState === 'hidden') hidden.add(storyId);
+            if (newState === 'archived') archived.add(storyId);
+            await persistConfig({ hiddenStoryIds: Array.from(hidden), archivedStoryIds: Array.from(archived), updatedAt: Date.now() });
+            rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
+            renderTeacherDashboard();
+            const label = formatStoryDisplayLabel(STORIES[storyId]);
+            const msg = newState === 'hidden' ? `🙈 已隱藏：${label}（仍列入統計）`
+                : (newState === 'archived' ? `📦 已封存：${label}（不列入統計，資料保留）` : `✅ 已開啟：${label}`);
+            showGlobalToast(msg);
+        }
+
+        // 文章名稱左方的下拉：隱藏／封存／開啟
+        function handleStoryVisibilitySelectChange() {
+            const sel = document.getElementById('teacherStoryVisibilitySelect');
+            const storyId = state.teacherViewStoryId;
+            if (!sel || !storyId || storyId === ALL_ANSWERED_STORY_ID || !STORIES[storyId]) {
+                updateStoryVisibilitySelect();
+                return;
+            }
+            const newState = sel.value;
+            if (newState === getStoryVisibilityState(storyId)) return;
+            setStoryVisibilityState(storyId, newState);
+        }
+
+        function updateStoryVisibilitySelect() {
+            const sel = document.getElementById('teacherStoryVisibilitySelect');
+            if (!sel) return;
+            const storyId = state.teacherViewStoryId;
+            const isSingle = !!storyId && storyId !== ALL_ANSWERED_STORY_ID && !!STORIES[storyId];
+            sel.disabled = !isSingle;
+            sel.value = isSingle ? getStoryVisibilityState(storyId) : 'open';
+            sel.classList.toggle('opacity-50', !isSingle);
+            sel.classList.toggle('cursor-not-allowed', !isSingle);
+            sel.classList.toggle('text-amber-700', isSingle && sel.value === 'hidden');
+            sel.classList.toggle('text-slate-500', isSingle && sel.value === 'archived');
+            sel.classList.toggle('text-slate-800', !isSingle || sel.value === 'open');
+        }
+
+        // 封存文章不列入統計：以「排除封存文章」後的作答紀錄重算（金幣保留原值；勳章、星星另以原始紀錄計算）
+        function getRawClassStudentsMap() { return classStudentsMap; }
+        function buildStatsStudentRecord(raw) {
+            if (!raw) return raw;
+            const archived = getArchivedStoryIdSet();
+            if (archived.size === 0) return raw;
+            const history = Array.isArray(raw.sessionHistory) ? raw.sessionHistory : [];
+            const touches = archived.has(raw.storyId) || history.some(h => h && archived.has(h.storyId));
+            if (!touches) return raw;
+            const remaining = history.filter(h => h && !archived.has(h.storyId));
+            if (remaining.length === 0) return null;
+            const rebuilt = buildStudentRecordFromHistory(raw, remaining);
+            const latest = remaining[remaining.length - 1];
+            return {
+                ...rebuilt,
+                coins: raw.coins,
+                pastCoins: raw.pastCoins,
+                currentSessionCoins: latest.coinsEarned || 0,
+                currentAnswers: Array.isArray(latest.answers) ? latest.answers : [],
+                updatedAt: raw.updatedAt
+            };
+        }
+        // 教師端統計用的學生資料：檢視單篇「封存文章」本身時用原始資料，其餘排除封存文章
+        function getStatsClassStudentsMap(selectedStoryId) {
+            const rawMap = classStudentsMap;
+            if (getArchivedStoryIdSet().size === 0) return rawMap;
+            const out = {};
+            if (selectedStoryId && selectedStoryId !== ALL_ANSWERED_STORY_ID && isStoryArchived(selectedStoryId)) {
+                // 檢視封存文章本身：本篇數據照原始紀錄顯示，但「累計」類數據仍排除封存文章
+                const CUM_FIELDS = ['pastSessions', 'pastTotalScore', 'pastCorrect', 'pastAnswered', 'cumulativeTotalScore', 'cumulativeAvgScore', 'cumulativeAccuracy'];
+                Object.entries(rawMap).forEach(([k, v]) => {
+                    if (!v) return;
+                    const rec = buildStatsStudentRecord(v);
+                    const cum = {};
+                    CUM_FIELDS.forEach(f => { cum[f] = rec ? (rec[f] || 0) : 0; });
+                    out[k] = { ...v, ...cum };
+                });
+                return out;
+            }
+            Object.entries(rawMap).forEach(([k, v]) => {
+                const rec = buildStatsStudentRecord(v);
+                if (rec) out[k] = rec;
+            });
+            return out;
         }
 
         // v2.0.2：這篇的派發對象（只派發給部分學生時＝那些座號）是否都已完成作答
@@ -5981,6 +6131,12 @@
 
             let hasAnyAttempt = false;
             const unansweredSeats = [];
+            // v2.1.2：第 2 次以上測驗可能只指派給部分同學：後方括號顯示被指派的座號
+            let assignSuffix = '';
+            if (getStoryTestRoundInfo(STORIES[targetStoryId]).round >= 2 && getStoryMetricsForDropdown(targetStoryId).isDispatched) {
+                const targets = getStoryDispatchTargets(targetStoryId);
+                assignSuffix = targets ? `（指派：${targets.length > 0 ? targets.slice().sort().join('、') : '無'}）` : '（指派：全班）';
+            }
 
             getActiveRoster().forEach(st => {
                 const key = `${st.seat}_${st.name}`;
@@ -6002,20 +6158,20 @@
                 setUnansweredBadgeContent(
                     badgeEl,
                     innerEl,
-                    '尚未作答',
-                    '本篇目前沒有任何學生作答紀錄',
+                    '尚未作答' + assignSuffix,
+                    '本篇目前沒有任何學生作答紀錄' + assignSuffix,
                     'bg-slate-100 border-slate-200 text-slate-600'
                 );
             } else if (unansweredSeats.length === 0) {
                 setUnansweredBadgeContent(
                     badgeEl,
                     innerEl,
-                    '全班皆已完成作答',
-                    '全班皆已完成作答',
+                    '全班皆已完成作答' + assignSuffix,
+                    '全班皆已完成作答' + assignSuffix,
                     'bg-emerald-50 border-emerald-200 text-emerald-700'
                 );
             } else {
-                const text = `尚未作答：${unansweredSeats.join('、')}`;
+                const text = `尚未作答：${unansweredSeats.join('、')}${assignSuffix}`;
                 setUnansweredBadgeContent(
                     badgeEl,
                     innerEl,
@@ -6424,11 +6580,19 @@
             document.body.removeChild(tempInput);
         }
 
-        function openExportImportModal() {
+        function openExportImportModal(mode) {
             const badge = document.getElementById('currentRosterCountBadge');
             if (badge) {
                 badge.textContent = `目前名單：${CLASS_ROSTER.length} 人`;
             }
+            // v2.1.2：mode＝'import' 只顯示匯入項目、'export' 只顯示匯出項目；未指定＝全部
+            document.querySelectorAll('#exportImportModal [data-ei-section]').forEach(el => {
+                el.classList.toggle('hidden', !!mode && el.getAttribute('data-ei-section') !== mode);
+            });
+            const titleEl = document.getElementById('exportImportModalTitle');
+            const iconEl = document.getElementById('exportImportModalIcon');
+            if (titleEl) titleEl.textContent = mode === 'import' ? '資料匯入' : (mode === 'export' ? '資料匯出' : '資料匯出與匯入中心');
+            if (iconEl) iconEl.textContent = mode === 'import' ? '📥' : (mode === 'export' ? '📤' : '📦');
             document.getElementById('exportImportModal').classList.remove('hidden');
         }
 
@@ -9293,6 +9457,8 @@
             const selectedStoryId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || ALL_ANSWERED_STORY_ID;
             const isAllAnsweredMode = (selectedStoryId === ALL_ANSWERED_STORY_ID);
             updateStoryUnansweredSeatsBadge(selectedStoryId);
+            // v2.1.2：封存的文章不列入看板任何統計（以排除封存文章後的紀錄計算；勳章、星星、金幣照原始紀錄）
+            const classStudentsMap = getStatsClassStudentsMap(selectedStoryId);
 
             const currentStoryObj = (!isAllAnsweredMode && selectedStoryId) ? STORIES[selectedStoryId] : null;
             const boardTagEl = document.getElementById('boardCurrentStoryTag');
@@ -9601,8 +9767,9 @@
                     valA = rawA.coins !== undefined ? rawA.coins : (a.coins || 0);
                     valB = rawB.coins !== undefined ? rawB.coins : (b.coins || 0);
                 } else if (sortBy === 'medals') {
-                    const rawA = classStudentsMap[a.key] || a;
-                    const rawB = classStudentsMap[b.key] || b;
+                    // v2.1.2：勳章含封存文章（用原始紀錄）
+                    const rawA = getRawClassStudentsMap()[a.key] || a;
+                    const rawB = getRawClassStudentsMap()[b.key] || b;
                     const compA = getStudentCompletedArticlesCount(rawA, a.status === 'done' ? a.storyId : null);
                     const compB = getStudentCompletedArticlesCount(rawB, b.status === 'done' ? b.storyId : null);
                     valA = getMedalSortScore(compA, rawA.medalExchanges);
@@ -9774,11 +9941,14 @@
                     }
 
                     const rawStudentObj = classStudentsMap[s.key] || s;
-                    const completedArticlesCount = getStudentCompletedArticlesCount(rawStudentObj, isDone ? s.storyId : null);
-                    const badgeIcons = buildMedalBadgeList(completedArticlesCount, 'w-4 h-4', 'text-sm', rawStudentObj.medalExchanges);
-                    const availableStars = getStudentAvailableStars(rawStudentObj);
-                    const canExchange = canExchangeAnyMedal(completedArticlesCount, rawStudentObj.medalExchanges, availableStars);
-                    const studentTotalCoins = rawStudentObj.coins !== undefined ? rawStudentObj.coins : (s.coins || 0);
+                    // v2.1.2：「完成幾篇」不含封存文章；勳章、星星、金幣用原始紀錄（含封存文章）
+                    const fullRawStudentObj = (s.key && getRawClassStudentsMap()[s.key]) || rawStudentObj;
+                    const completedArticlesCount = getStudentCompletedArticlesCount(buildStatsStudentRecord(fullRawStudentObj), (isDone && !isStoryArchived(s.storyId)) ? s.storyId : null);
+                    const medalArticlesCount = getStudentCompletedArticlesCount(fullRawStudentObj, isDone ? s.storyId : null);
+                    const badgeIcons = buildMedalBadgeList(medalArticlesCount, 'w-4 h-4', 'text-sm', fullRawStudentObj.medalExchanges);
+                    const availableStars = getStudentAvailableStars(fullRawStudentObj);
+                    const canExchange = canExchangeAnyMedal(medalArticlesCount, fullRawStudentObj.medalExchanges, availableStars);
+                    const studentTotalCoins = fullRawStudentObj.coins !== undefined ? fullRawStudentObj.coins : (s.coins || 0);
 
                     // 依據是否選取「全部已作答文章」，切換卡片頂部狀態、分數標題與平均秒數
                     const formattedCompletedArticles = String(completedArticlesCount).padStart(2, '0');
@@ -9799,13 +9969,13 @@
                     </div>`;
 
                     const badgeRowHtml = badgeIcons.length > 0
-                        ? `<div class="border-t border-slate-200/70 py-1 px-2 flex items-center justify-between gap-1 min-h-[24px]" title="已完成 ${completedArticlesCount} 篇文章（累計 ${badgeIcons.length} 枚勳章）">
+                        ? `<div class="border-t border-slate-200/70 py-1 px-2 flex items-center justify-between gap-1 min-h-[24px]" title="已完成 ${medalArticlesCount} 篇文章（累計 ${badgeIcons.length} 枚勳章）">
                             <div class="flex items-center flex-wrap gap-1">
                                 ${badgeIcons.map(b => `<span class="inline-flex items-center justify-center leading-none select-none" title="${b.title}">${b.html}</span>`).join('')}
                             </div>
                             ${exchangeGroupHtml}
                            </div>`
-                        : `<div class="border-t border-slate-200/70 py-1 px-2 flex items-center justify-between gap-1 min-h-[24px]" title="已完成 ${completedArticlesCount} 篇文章（每完成 2 篇可獲得銅牌勳章）">
+                        : `<div class="border-t border-slate-200/70 py-1 px-2 flex items-center justify-between gap-1 min-h-[24px]" title="已完成 ${medalArticlesCount} 篇文章（每完成 2 篇可獲得銅牌勳章）">
                             <span class="text-[9px] font-bold text-slate-300">每2篇獲銅牌</span>
                             ${exchangeGroupHtml}
                            </div>`;
@@ -9913,7 +10083,9 @@
             state.activeDetailStudentKey = resolvedKey;
 
             const selectedStoryId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || ALL_ANSWERED_STORY_ID;
-            const s = getStudentRecordForStory(rawStudent, selectedStoryId) || rawStudent;
+            // v2.1.2：統計數據排除封存文章（檢視封存文章本身時用原始紀錄）；勳章、星星、金幣仍用原始紀錄
+            const statsStudent = getStatsClassStudentsMap(selectedStoryId)[resolvedKey] || (buildStatsStudentRecord(rawStudent) || { ...rawStudent, sessionHistory: [], answeredCount: 0, correctCount: 0, currentScore: 0, accuracy: 0, pastSessions: 0, pastTotalScore: 0, pastCorrect: 0, pastAnswered: 0, cumulativeTotalScore: 0, cumulativeAvgScore: 0, cumulativeAccuracy: 0, status: 'playing' });
+            const s = getStudentRecordForStory(statsStudent, selectedStoryId) || statsStudent;
 
             const tierInfo = getDisplayTierMeta(s.tierId);
             const isDone = s.status === 'done';
@@ -9965,15 +10137,15 @@
                 : (s.accuracy === 100 && isDone ? 'bg-gradient-to-r from-amber-500 to-orange-400' : 'bg-gradient-to-r from-slate-800 to-indigo-800');
 
             const labels = ['1', '2', '3', '4'];
-            const historyList = Array.isArray(rawStudent.sessionHistory) ? rawStudent.sessionHistory : [];
+            const historyList = Array.isArray(statsStudent.sessionHistory) ? statsStudent.sessionHistory : [];
             // v1.8.4：已登入（開始）但尚未完成的文章也列出來，教師可單獨清除這筆紀錄
-            const unfinishedStoryId = rawStudent.storyId && !historyList.some(h => h.storyId === rawStudent.storyId) ? rawStudent.storyId : '';
+            const unfinishedStoryId = statsStudent.storyId && !historyList.some(h => h.storyId === statsStudent.storyId) ? statsStudent.storyId : '';
             const unfinishedHtml = unfinishedStoryId ? (() => {
                 const uStory = STORIES[unfinishedStoryId];
-                const uLabel = uStory ? formatStoryDisplayLabel(uStory) : cleanStoryTitle(rawStudent.storyTitle || '閱讀測驗');
-                const uTier = getDisplayTierMeta(rawStudent.tierId);
-                const uAnswered = Number(rawStudent.answeredCount || 0);
-                const uTotal = Number(rawStudent.totalCount || 6);
+                const uLabel = uStory ? formatStoryDisplayLabel(uStory) : cleanStoryTitle(statsStudent.storyTitle || '閱讀測驗');
+                const uTier = getDisplayTierMeta(statsStudent.tierId);
+                const uAnswered = Number(statsStudent.answeredCount || 0);
+                const uTotal = Number(statsStudent.totalCount || 6);
                 const uStatus = uAnswered > 0 ? `作答中 ${uAnswered}/${uTotal} 題` : `尚未作答 0/${uTotal} 題`;
                 return `
                         <div class="bg-amber-50/60 rounded-2xl border border-amber-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-black text-slate-700">
@@ -12705,6 +12877,7 @@
         window.toggleCustomStoryDropdown = toggleCustomStoryDropdown;
         window.selectTeacherStoryOption = selectTeacherStoryOption;
         window.handleTeacherStorySortChange = handleTeacherStorySortChange;
+        window.handleStoryVisibilitySelectChange = handleStoryVisibilitySelectChange; // v2.1.2
         window.handleTeacherStoryTypeFilterChange = handleTeacherStoryTypeFilterChange;
         window.handleBoardSortChange = handleBoardSortChange;
         window.handleBoardSingleSeatChange = handleBoardSingleSeatChange;
