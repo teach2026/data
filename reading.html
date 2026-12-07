@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.0.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.0.5</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1155,6 +1155,8 @@
                                 <div id="feedbackIcon" class="text-3xl shrink-0">🎉</div>
                                 <h4 id="feedbackTitle" class="text-lg font-black">太棒了！</h4>
                             </div>
+                            <!-- v2.0.5：每題小鼓勵（弱點突破／陷阱破解／找到線索／扳回一城，每題最多一個） -->
+                            <span id="feedbackPraiseTag" class="hidden inline-block px-3 py-1 rounded-full bg-amber-400 text-white text-sm font-black shadow-sm"></span>
                             <div class="space-y-2">
                                 <p id="feedbackSub" class="text-sm font-bold opacity-90"></p>
                                 <div class="bg-white/80 rounded-2xl p-3.5 text-sm text-slate-700 leading-relaxed border border-black/5">
@@ -1182,6 +1184,8 @@
                         <span id="resultTitleBadge" class="inline-block bg-white/25 backdrop-blur px-4 py-1 rounded-full text-xs font-black tracking-wider mb-2">閱讀神探稱號</span>
                         <h2 class="text-2xl sm:text-3xl font-black" id="resultHeadline">闖關完成！</h2>
                         <p class="text-amber-50 text-sm font-bold mt-1" id="resultMeta"></p>
+                        <!-- v2.0.5：結算鼓勵（超越自己／個人新紀錄） -->
+                        <div id="resultPraiseRow" class="hidden mt-3 flex flex-wrap justify-center gap-2"></div>
                     </div>
                     <!-- 右側垂直排列兩個操作按鈕：「挑戰下一篇」在上方，「返回首頁」在下方 -->
                     <div class="mt-4 sm:mt-0 sm:absolute sm:right-6 sm:top-1/2 sm:-translate-y-1/2 flex flex-col items-center sm:items-end gap-2.5">
@@ -12122,10 +12126,77 @@
             return formatted;
         }
 
+        // ---- v2.0.5：作答過程的鼓勵 ----
+        // 這位學生「其他文章」已完成的作答紀錄（同一篇只取一次）
+        function getPastDoneSessions(studentKey, excludeStoryId) {
+            const stu = classStudentsMap[studentKey];
+            const list = [];
+            const seen = new Set();
+            (Array.isArray(stu?.sessionHistory) ? stu.sessionHistory : []).forEach(h => {
+                if (!h || h.status !== 'done' || !h.storyId || h.storyId === excludeStoryId || seen.has(h.storyId)) return;
+                seen.add(h.storyId);
+                list.push(h);
+            });
+            return list;
+        }
+
+        // 弱點題型：至少完成 3 篇，誘答題、否定題各至少答過 2 題，取答對率較低的一種（已全對則沒有弱點）
+        function getStudentWeakQuestionType(studentKey, excludeStoryId) {
+            const past = getPastDoneSessions(studentKey, excludeStoryId);
+            if (past.length < 3) return null;
+            const stat = { lure: { c: 0, t: 0 }, negation: { c: 0, t: 0 } };
+            past.forEach(h => {
+                (Array.isArray(h.answers) ? h.answers : []).forEach((ans, idx) => {
+                    if (!ans) return;
+                    const flags = getQuestionTypeFlags(getAnswerQuestionType(h.storyId, h.tierId, ans, idx));
+                    if (flags.lure) { stat.lure.t++; if (ans.isCorrect) stat.lure.c++; }
+                    if (flags.negation) { stat.negation.t++; if (ans.isCorrect) stat.negation.c++; }
+                });
+            });
+            if (stat.lure.t < 2 || stat.negation.t < 2) return null;
+            const rL = stat.lure.c / stat.lure.t;
+            const rN = stat.negation.c / stat.negation.t;
+            if (rL === rN || Math.min(rL, rN) >= 1) return null;
+            return rL < rN ? 'lure' : 'negation';
+        }
+
+        function countHighlightedChars() {
+            return document.querySelectorAll('.char-chip.char-highlighted').length;
+        }
+
+        // 每題最多一個小鼓勵；優先順序：弱點突破 → 陷阱破解 → 找到線索 → 扳回一城
+        function getQuestionPraiseText(qObj, isCorrect) {
+            if (!isCorrect) return '';
+            const flags = getQuestionTypeFlags(normalizeQuestionType(qObj?.qType || ''));
+            if (qObj?.isNegation) flags.negation = true;
+            const weak = state.weakQuestionType;
+            if (weak && flags[weak]) return weak === 'lure' ? '⭐ 弱點突破！誘答題答對了' : '⭐ 弱點突破！否定題答對了';
+            if (flags.lure || flags.negation) return '🕵️ 沒被陷阱騙到！';
+            // 找到線索：這題作答前新畫了至少 4 個字，且整篇畫線不超過一半（避免整段亂畫）
+            const totalChars = document.querySelectorAll('.char-chip').length;
+            const nowHl = countHighlightedChars();
+            const added = nowHl - (state.qHighlightBase || 0);
+            if (added >= 4 && totalChars > 0 && nowHl <= totalChars * 0.5) return '🔍 找到線索了！';
+            const prev = state.records[state.records.length - 2];
+            if (prev && !prev.isCorrect) return '💪 馬上扳回一城！';
+            return '';
+        }
+
+        function showQuestionPraise(text) {
+            const tag = document.getElementById('feedbackPraiseTag');
+            if (!tag) return;
+            if (!text) { tag.classList.add('hidden'); return; }
+            tag.textContent = text;
+            tag.classList.remove('hidden', 'animate-pop'); void tag.offsetWidth; tag.classList.add('animate-pop');
+        }
+
         function loadQuestion() {
             clearIntervals();
             state.answeredCurrent = false;
             state.selectedOptionIdx = null;
+            state.qHighlightBase = countHighlightedChars(); // v2.0.5：找到線索判斷用
+            showQuestionPraise('');
+            state.weakQuestionType = getStudentWeakQuestionType(state.studentKey, getEffectiveStudentStoryId());
             const rightPane = document.getElementById('quizRightQuestionPane');
             if (rightPane) rightPane.scrollTop = 0;
             const total = state.currentQuestions.length;
@@ -12344,6 +12415,7 @@
             document.getElementById('hudStreak').textContent = state.streak;
             document.getElementById('hudCoins').textContent = state.coins;
             document.getElementById('feedbackExplanation').textContent = qObj.explanation;
+            showQuestionPraise(getQuestionPraiseText(qObj, isCorrect)); // v2.0.5：每題小鼓勵
 
             const isLast = (state.qIndex === state.currentQuestions.length - 1);
             document.getElementById('btnNextQuestion').textContent = isLast ? '查看專屬戰績卡 🏆' : '下一題 →';
@@ -12410,6 +12482,27 @@
             document.getElementById('resultTitleBadge').textContent = badge;
             document.getElementById('resultHeadline').textContent = headline;
             document.getElementById('resultMeta').textContent = `${formatStudentDisplay(state.studentSeat, state.studentName)} ・ ${displayTier.name} ・ ${formatStoryDisplayLabel(story)}`;
+
+            // v2.0.5：結算鼓勵——超越自己（比自己過去的平均分數高）、個人新紀錄（完成 3 篇以後才比）
+            const praiseRow = document.getElementById('resultPraiseRow');
+            if (praiseRow) {
+                const past = getPastDoneSessions(state.studentKey, targetStoryId);
+                const nowScore = correctCount * SCORE_PER_QUESTION;
+                const pills = [];
+                if (past.length >= 1) {
+                    const avg = past.reduce((s, h) => s + Number(h.score || 0), 0) / past.length;
+                    const diff = Math.round(nowScore - avg);
+                    if (diff > 0) pills.push(`📈 比你的平均多了 ${diff.toLocaleString()} 分！`);
+                }
+                if (past.length >= 3) {
+                    const bestScore = Math.max(...past.map(h => Number(h.score || 0)));
+                    const bestStreak = Math.max(...past.map(h => Number(h.maxStreak || 0)));
+                    if (nowScore > bestScore) pills.push('🏆 個人最高分新紀錄！');
+                    if (state.maxStreak >= 2 && state.maxStreak > bestStreak) pills.push(`🔥 最長連擊新紀錄（${state.maxStreak} 題）！`);
+                }
+                praiseRow.innerHTML = pills.map(t => `<span class="animate-pop inline-block bg-white/25 backdrop-blur px-4 py-1.5 rounded-full text-sm font-black">${t}</span>`).join('');
+                praiseRow.classList.toggle('hidden', pills.length === 0);
+            }
 
             document.getElementById('statScore').textContent = `${correctCount} / ${total}`;
             document.getElementById('statMaxStreak').textContent = state.maxStreak;
