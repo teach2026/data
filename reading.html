@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.5</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -10560,6 +10560,11 @@
             }
         }
 
+        // v1.9.5：座號已綁定在其他裝置 → 直接擋下（需老師在「座號鎖定管理」解鎖後才能在這台裝置使用）
+        function showSeatBoundToOtherDeviceAlert() {
+            openAlertModal('🔒', '這個座號已綁定在其他裝置！', '請選擇你自己的座號。\n如果這真的是你的座號（例如換了裝置），請找老師解鎖。');
+        }
+
         function showSeatAlreadyLoggedInAlert() {
             openAlertModal('⚠️', '已有同學登入，請選擇正確座號！', '這個座號已經有同學按下「開始閱讀挑戰」了，請確認後選擇你自己的座號。');
         }
@@ -10606,11 +10611,21 @@
                 return;
             }
             if (!teacherFree) {
-                claimSeat(seat);
-                // v1.7.2：座號綁定——尚未綁定則綁到這台裝置；已綁定其他裝置則不顯示已完成文章的作答紀錄
+                // v1.7.2：座號綁定——尚未綁定則綁到這台裝置
+                // v1.9.5：已綁定其他裝置 → 直接擋下，不登記、不顯示該座號的任何文章
                 const lockStatus = await checkSeatLock(seat);
                 if (rosterSelNow && rosterSelNow.value !== val) return;
-                state.seatBoundToOtherDevice = (lockStatus === 'other');
+                if (lockStatus === 'other') {
+                    if (rosterSelNow) rosterSelNow.value = '';
+                    if (mySeatClaim) releaseMySeatClaim();
+                    setStudentSeatSyncState('done');
+                    applyActiveConfigToUI();
+                    document.getElementById('studentArticleBoard')?.classList.add('hidden');
+                    showSeatBoundToOtherDeviceAlert();
+                    return;
+                }
+                claimSeat(seat);
+                state.seatBoundToOtherDevice = false;
                 if (lockStatus === 'none') bindSeatToThisDevice(seat, name);
             }
             try {
@@ -11554,6 +11569,15 @@
                 const claimStatus = await checkSeatClaim(seat);
                 if (claimStatus === 'selected' || claimStatus === 'started') {
                     showSeatAlreadyLoggedInAlert();
+                    return;
+                }
+                // v1.9.5：開始挑戰前再確認一次座號沒有綁定在其他裝置
+                if (await checkSeatLock(seat) === 'other') {
+                    const sel = document.getElementById('quickRosterSelect');
+                    if (sel) sel.value = '';
+                    if (mySeatClaim) releaseMySeatClaim();
+                    document.getElementById('studentArticleBoard')?.classList.add('hidden');
+                    showSeatBoundToOtherDeviceAlert();
                     return;
                 }
             }
