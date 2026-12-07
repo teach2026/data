@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.8</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -248,10 +248,7 @@
                         <span>🔗</span>
                         <span>分享</span>
                     </button>
-                    <button type="button" onclick="openExportImportModal()" class="flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-2 rounded-xl text-xs font-black transition">
-                        <span>📦</span>
-                        <span>匯出/匯入</span>
-                    </button>
+                    <!-- v1.9.8：「匯出/匯入」按鈕已移到「設定」彈窗右欄（資料管理區最上方） -->
                     <input type="file" id="importDataFileInput" accept=".json,.xlsx,.xls,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" class="sr-only" onchange="importAllTeacherData(event)">
                     <input type="file" id="importRosterFileInput" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" class="sr-only" onchange="importStudentRosterFile(event)">
                 </div>
@@ -1286,7 +1283,7 @@
     </div>
 
     <!-- 教師端：整合「匯出/匯入」功能選擇彈窗（最上方為匯入學生名單） -->
-    <div id="exportImportModal" onclick="if(event.target===this) closeExportImportModal()" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div id="exportImportModal" onclick="if(event.target===this) closeExportImportModal()" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-[60] flex items-center justify-center p-4">
         <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop">
             <div class="bg-gradient-to-r from-emerald-600 to-teal-600 text-white p-5 flex items-center justify-between">
                 <div>
@@ -1537,11 +1534,10 @@
                 <button onclick="closeTeacherSettingsModal()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
             </div>
             <div class="p-4 space-y-3">
-              <!-- 加寬版面：兩欄排列，降低整體高度 -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <!-- 加寬版面：兩欄排列；v1.9.8 起左欄＝裝置設定（自動上鎖／測試專用帳號／開啟時預設介面），右欄＝資料管理（匯出/匯入／模擬資料／作答資料），三列對齊 -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 sm:grid-rows-3 sm:grid-flow-col gap-3">
                 <!-- 選項 1：自動上鎖（預設關閉）＋ v1.5.6 測試專用帳號（預設關閉） -->
-                <div class="grid grid-cols-2 gap-3">
-                <div class="bg-indigo-50/80 rounded-2xl px-3 py-3 border border-indigo-200 flex items-center justify-between gap-2">
+                <div class="bg-indigo-50/80 rounded-2xl px-4 py-3 border border-indigo-200 flex items-center justify-between gap-2">
                     <div class="min-w-0">
                         <h4 class="text-sm font-black text-indigo-950">自動上鎖</h4>
                         <p class="text-xs text-indigo-700/90 mt-0.5">16:00 後與跨日自動上鎖</p>
@@ -1551,7 +1547,7 @@
                         <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                     </label>
                 </div>
-                <div class="bg-indigo-50/80 rounded-2xl px-3 py-3 border border-indigo-200 flex items-center justify-between gap-2">
+                <div class="bg-indigo-50/80 rounded-2xl px-4 py-3 border border-indigo-200 flex items-center justify-between gap-2">
                     <div class="min-w-0">
                         <h4 class="text-sm font-black text-indigo-950">測試專用帳號</h4>
                         <p class="text-xs text-indigo-700/90 mt-0.5">固定 99 號</p>
@@ -1561,6 +1557,34 @@
                         <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                     </label>
                 </div>
+
+                <!-- 選項：開啟網頁時的預設介面（僅儲存在本機這台裝置）；v1.9.8 位於左欄第三列 -->
+                <div class="bg-sky-50/80 rounded-2xl px-4 py-3 border border-sky-200 flex items-center justify-between gap-3">
+                    <div>
+                        <h4 class="text-sm font-black text-sky-950">開啟時預設介面</h4>
+                        <p class="text-xs text-sky-700/90 mt-0.5">只套用在這台裝置</p>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5 shrink-0">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="settingDefaultRole" value="teacher" class="sr-only peer">
+                            <div class="px-3 py-1.5 rounded-xl text-center font-black text-xs border border-sky-200 bg-white text-sky-800 transition whitespace-nowrap peer-checked:bg-indigo-600 peer-checked:border-indigo-600 peer-checked:text-white">👩‍🏫 教師端</div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="settingDefaultRole" value="student" class="sr-only peer">
+                            <div class="px-3 py-1.5 rounded-xl text-center font-black text-xs border border-sky-200 bg-white text-sky-800 transition whitespace-nowrap peer-checked:bg-teal-600 peer-checked:border-teal-600 peer-checked:text-white">👦 學生端</div>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- v1.9.8：資料匯出與匯入（由上方工具列的「匯出/匯入」按鈕移入；開啟原本的「資料匯出與匯入中心」彈窗） -->
+                <div class="bg-emerald-50/80 rounded-2xl px-4 py-3 border border-emerald-200 space-y-2">
+                    <div>
+                        <h4 class="text-sm font-black text-emerald-900">資料匯出與匯入</h4>
+                        <p class="text-xs text-emerald-700 mt-0.5">學生名單、題庫與作答資料備份</p>
+                    </div>
+                    <button type="button" onclick="openExportImportModal()" class="w-full px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition active:scale-95">
+                        📦 匯出/匯入
+                    </button>
                 </div>
 
                 <!-- 選項 2（橘色基底）：模擬作答與模擬文章管理 -->
@@ -1576,24 +1600,6 @@
                         <button type="button" onclick="triggerDeleteAllSimulatedStories()" class="px-3 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-black text-xs shadow-xs transition active:scale-95">
                             ❌ 刪除所有模擬文章
                         </button>
-                    </div>
-                </div>
-
-                <!-- 選項：開啟網頁時的預設介面（僅儲存在本機這台裝置）；v1.9.7 與「模擬資料管理」交換位置 -->
-                <div class="bg-sky-50/80 rounded-2xl px-4 py-3 border border-sky-200 flex items-center justify-between gap-3">
-                    <div>
-                        <h4 class="text-sm font-black text-sky-950">開啟時預設介面</h4>
-                        <p class="text-xs text-sky-700/90 mt-0.5">只套用在這台裝置</p>
-                    </div>
-                    <div class="grid grid-cols-2 gap-1.5 shrink-0">
-                        <label class="cursor-pointer">
-                            <input type="radio" name="settingDefaultRole" value="teacher" class="sr-only peer">
-                            <div class="px-3 py-1.5 rounded-xl text-center font-black text-xs border border-sky-200 bg-white text-sky-800 transition whitespace-nowrap peer-checked:bg-indigo-600 peer-checked:border-indigo-600 peer-checked:text-white">👩‍🏫 教師端</div>
-                        </label>
-                        <label class="cursor-pointer">
-                            <input type="radio" name="settingDefaultRole" value="student" class="sr-only peer">
-                            <div class="px-3 py-1.5 rounded-xl text-center font-black text-xs border border-sky-200 bg-white text-sky-800 transition whitespace-nowrap peer-checked:bg-teal-600 peer-checked:border-teal-600 peer-checked:text-white">👦 學生端</div>
-                        </label>
                     </div>
                 </div>
 
