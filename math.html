@@ -572,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.41</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -625,10 +625,15 @@
           <span>📱</span>
           <span>分享</span>
         </button>
-        <button type="button" id="btn-teacher-export-import" onclick="openExportImportModal()"
-          class="hidden px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 shadow-sm flex items-center gap-1 whitespace-nowrap">
-          <span>💾</span>
-          <span>匯出/匯入</span>
+        <!-- v2.41：原「匯出/匯入」位置改為「特效」開關（只影響教師端畫面）；匯出/匯入移到設定最上方 -->
+        <button type="button" id="btn-teacher-fx-toggle" onclick="toggleTeacherEffects()" role="switch" aria-checked="true"
+          title="關閉後，學生作答的鼓勵、徽章、拉高平均與匯入資料動畫都不會顯示在教師端"
+          class="hidden px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 shadow-sm flex items-center gap-1.5 whitespace-nowrap">
+          <span>🎆</span>
+          <span>特效</span>
+          <span id="teacher-fx-switch" class="relative inline-block w-8 h-[18px] rounded-full bg-white/80 transition-all">
+            <span id="teacher-fx-knob" class="absolute top-[2px] left-[16px] w-[14px] h-[14px] rounded-full bg-emerald-700 transition-all"></span>
+          </span>
         </button>
         <button type="button" id="btn-teacher-settings" onclick="openSettingsModal()"
           class="hidden px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all bg-slate-800 hover:bg-slate-700 active:scale-95 text-white shadow-sm flex items-center gap-1 whitespace-nowrap">
@@ -1390,10 +1395,11 @@
 
         <!-- v17.6：計算題（數字鍵盤作答）／應用題（手寫作答、AI 批改）；v18.9：移到難易度左側 -->
         <div class="relative inline-flex items-center">
-          <select id="teacher-style-select" onchange="setQuestionStyle(this.value)" aria-label="選擇計算題或應用題"
+          <select id="teacher-style-select" onchange="setQuestionStyle(this.value)" aria-label="選擇選擇題、計算題或應用題"
             class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            <option value="choice" id="teacher-style-choice-option" disabled class="bg-white text-slate-400">選擇題</option><!-- v2.4.0：三上四則、三上容量專用（其他單元變灰） -->
             <option value="calc" id="teacher-style-calc-option" selected class="bg-white text-slate-800 font-bold">計算題</option>
-            <option value="word" class="bg-white text-slate-800 font-bold">應用題</option>
+            <option value="word" id="teacher-style-word-option" class="bg-white text-slate-800 font-bold">應用題</option>
           </select>
           <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
         </div>
@@ -1955,57 +1961,28 @@
         <button type="button" onclick="closeSettingsModal()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold">✕</button>
       </div>
 
-      <div class="mb-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div>
-            <h4 class="text-sm sm:text-base font-extrabold text-slate-800">📋 九九乘法輔助表（勾選適用座號）</h4>
-            <p class="text-xs text-slate-500 mt-0.5">被打勾的座號輸入座號後，畫面左側會顯示該題除數的九九乘法表</p>
+      <!-- v2.41：匯出/匯入移到設定最上方；九九乘法相關設定改為另一個彈出視窗 -->
+      <div class="space-y-3 mb-4">
+        <button type="button" onclick="openExportImportFromSettings()"
+          class="w-full text-left p-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100/80 active:scale-[0.99] border-2 border-emerald-300 transition-all flex items-center gap-3.5 shadow-xs">
+          <div class="w-11 h-11 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center text-2xl shrink-0 shadow-sm">💾</div>
+          <div class="min-w-0 flex-1">
+            <div class="text-base font-black text-emerald-900">匯出/匯入</div>
+            <p class="text-xs font-semibold text-emerald-700/85 mt-0.5 leading-relaxed">匯入學生名單、匯出學生所有紀錄、匯入舊資料還原紀錄</p>
           </div>
-          <div class="flex items-center gap-1.5">
-            <button type="button" onclick="selectAllMultHelperSeats(true)" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold">全選</button>
-            <button type="button" onclick="selectAllMultHelperSeats(false)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold">全部取消</button>
+        </button>
+        <button type="button" onclick="openMultSettingsModal()"
+          class="w-full text-left p-4 rounded-2xl bg-amber-50 hover:bg-amber-100/80 active:scale-[0.99] border-2 border-amber-300 transition-all flex items-center gap-3.5 shadow-xs">
+          <div class="w-11 h-11 rounded-2xl bg-amber-400 text-slate-900 flex items-center justify-center text-2xl shrink-0 shadow-sm">💡</div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-base font-black text-amber-900">九九乘法提示設定</div>
+              <span id="setting-mult-summary" class="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 text-[11px] font-black">輔助表 0 人</span>
+            </div>
+            <p class="text-xs font-semibold text-amber-700/85 mt-0.5 leading-relaxed">九九乘法輔助表（勾選適用座號）與提示數量設定</p>
           </div>
-        </div>
-
-        <div class="text-xs font-bold text-amber-700 mb-2.5">
-          目前已勾選：<span id="setting-helper-count">0</span> 人
-        </div>
-
-        <div id="setting-seats-grid" class="grid grid-cols-5 sm:grid-cols-10 gap-1.5"></div>
+        </button>
       </div>
-
-      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 mb-4 space-y-3">
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <p class="text-sm sm:text-base font-extrabold text-slate-800">💡 九九乘法提示設定</p>
-            <p class="text-xs text-slate-500 mt-0.5">一個提示直接顯示解答；二或三個提示會隨機顯示包含正解的連續算式讓學生挑選</p>
-          </div>
-          <label class="inline-flex items-center gap-1.5 cursor-pointer shrink-0 pt-0.5" title="關閉學生端提示按鈕">
-            <span class="text-[11px] font-bold text-slate-500">關閉提示</span>
-            <input type="checkbox" id="setting-disable-mult-hint" onchange="toggleDisableMultHint(this.checked)" class="sr-only peer" />
-            <div class="relative w-10 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-rose-500"></div>
-          </label>
-        </div>
-
-        <div id="setting-mult-hint-options" class="grid grid-cols-3 gap-2">
-          <button type="button" id="btn-hint-count-1" onclick="setMultHintCount(1)"
-            class="py-2.5 px-2 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 bg-amber-400 border-amber-500 text-slate-900 shadow-sm">
-            一個提示
-            <span class="block text-[10px] font-semibold opacity-75 mt-0.5">直接給正解</span>
-          </button>
-          <button type="button" id="btn-hint-count-2" onclick="setMultHintCount(2)"
-            class="py-2.5 px-2 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 bg-white border-slate-200 text-slate-700 hover:bg-amber-50">
-            兩個提示
-            <span class="block text-[10px] font-semibold opacity-75 mt-0.5">連續 2 選 1</span>
-          </button>
-          <button type="button" id="btn-hint-count-3" onclick="setMultHintCount(3)"
-            class="py-2.5 px-2 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 bg-white border-slate-200 text-slate-700 hover:bg-amber-50">
-            三個提示
-            <span class="block text-[10px] font-semibold opacity-75 mt-0.5">連續 3 選 1</span>
-          </button>
-        </div>
-      </div>
-
       <!-- v17.1：Gemini API 金鑰（只存在這台老師電腦，不會傳給學生平板） -->
       <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 mb-4 space-y-3">
         <div class="flex items-start justify-between gap-3">
@@ -2059,28 +2036,6 @@
       </div>
 
       <div class="space-y-3">
-        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-4">
-          <div>
-            <p class="text-sm sm:text-base font-extrabold text-slate-800">🎉 啟用匯入後的鼓勵動畫</p>
-            <p class="text-xs text-slate-500 mt-0.5">預設關閉，避免匯入舊資料時連續跳出鼓勵與徽章動畫干擾點選畫面</p>
-          </div>
-          <label class="relative inline-flex items-center cursor-pointer shrink-0">
-            <input type="checkbox" id="setting-enable-import-animations" onchange="toggleEnableImportAnimations(this.checked)" class="sr-only peer" />
-            <div class="w-12 h-7 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-[22px] after:w-[22px] after:transition-all peer-checked:bg-emerald-500"></div>
-          </label>
-        </div>
-
-        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-4">
-          <div>
-            <p class="text-sm sm:text-base font-extrabold text-slate-800">🎆 關閉全班滿分特效（煙火與音效）</p>
-            <p class="text-xs text-slate-500 mt-0.5">開啟此選項後，學生考 100 分時將不播放煙火動畫與慶祝音效</p>
-          </div>
-          <label class="relative inline-flex items-center cursor-pointer shrink-0">
-            <input type="checkbox" id="setting-disable-effects" onchange="toggleDisableEffects(this.checked)" class="sr-only peer" />
-            <div class="w-12 h-7 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-[22px] after:w-[22px] after:transition-all peer-checked:bg-rose-500"></div>
-          </label>
-        </div>
-
         <div class="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <p class="text-sm sm:text-base font-extrabold text-rose-800">🗑️ 清空所有記錄</p>
@@ -2091,6 +2046,76 @@
             清空所有記錄
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== v2.41：九九乘法提示設定彈窗 ==================== -->
+  <div id="mult-settings-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeMultSettingsModal()">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-xl">💡</span>
+          <div>
+            <h3 class="text-xl font-black text-slate-800">九九乘法提示設定</h3>
+            <p class="text-xs font-semibold text-slate-500">設定會即時同步至所有學生平板</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeMultSettingsModal()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold">✕</button>
+      </div>
+      <div class="mb-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div>
+            <h4 class="text-sm sm:text-base font-extrabold text-slate-800">📋 九九乘法輔助表（勾選適用座號）</h4>
+            <p class="text-xs text-slate-500 mt-0.5">被打勾的座號輸入座號後，畫面左側會顯示該題除數的九九乘法表</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="selectAllMultHelperSeats(true)" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold">全選</button>
+            <button type="button" onclick="selectAllMultHelperSeats(false)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold">全部取消</button>
+          </div>
+        </div>
+
+        <div class="text-xs font-bold text-amber-700 mb-2.5">
+          目前已勾選：<span id="setting-helper-count">0</span> 人
+        </div>
+
+        <div id="setting-seats-grid" class="grid grid-cols-5 sm:grid-cols-10 gap-1.5"></div>
+      </div>
+
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 mb-4 space-y-3">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-sm sm:text-base font-extrabold text-slate-800">💡 九九乘法提示設定</p>
+            <p class="text-xs text-slate-500 mt-0.5">一個提示直接顯示解答；二或三個提示會隨機顯示包含正解的連續算式讓學生挑選</p>
+          </div>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer shrink-0 pt-0.5" title="關閉學生端提示按鈕">
+            <span class="text-[11px] font-bold text-slate-500">關閉提示</span>
+            <input type="checkbox" id="setting-disable-mult-hint" onchange="toggleDisableMultHint(this.checked)" class="sr-only peer" />
+            <div class="relative w-10 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-rose-500"></div>
+          </label>
+        </div>
+
+        <div id="setting-mult-hint-options" class="grid grid-cols-3 gap-2">
+          <button type="button" id="btn-hint-count-1" onclick="setMultHintCount(1)"
+            class="py-2.5 px-2 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 bg-amber-400 border-amber-500 text-slate-900 shadow-sm">
+            一個提示
+            <span class="block text-[10px] font-semibold opacity-75 mt-0.5">直接給正解</span>
+          </button>
+          <button type="button" id="btn-hint-count-2" onclick="setMultHintCount(2)"
+            class="py-2.5 px-2 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 bg-white border-slate-200 text-slate-700 hover:bg-amber-50">
+            兩個提示
+            <span class="block text-[10px] font-semibold opacity-75 mt-0.5">連續 2 選 1</span>
+          </button>
+          <button type="button" id="btn-hint-count-3" onclick="setMultHintCount(3)"
+            class="py-2.5 px-2 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 bg-white border-slate-200 text-slate-700 hover:bg-amber-50">
+            三個提示
+            <span class="block text-[10px] font-semibold opacity-75 mt-0.5">連續 3 選 1</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex justify-end">
+        <button type="button" onclick="closeMultSettingsModal()" class="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm">完成設定</button>
       </div>
     </div>
   </div>
@@ -4464,8 +4489,8 @@
     function formatQuestionExpr(obj, sym) {
       if (!obj) return '';
       // v2.0.9：題庫應用題換題時顯示難度與題號
-      if (obj.isWordProblem && obj.wordBankUid) return `${DIFFICULTY_LABELS[obj.difficulty] || ''}應用題第 ${obj.wordBankNo} 題`;
-      if (obj.isOpChoice) return isTextChoiceQuestion(obj) ? '另一題容量選擇題' : '另一題四則應用題'; // v2.1.8；v2.3.9
+      if (obj.isWordProblem && obj.wordBankUid) return `${DIFFICULTY_LABELS[obj.difficulty] || ''}${obj.isOpChoice ? '選擇題' : '應用題'}第 ${obj.wordBankNo} 題`;
+      if (obj.isOpChoice) return isTextChoiceQuestion(obj) ? '另一題容量選擇題' : '另一題四則選擇題'; // v2.1.8；v2.3.9；v2.40：四則也稱選擇題
       if (MEASURE_OPS.includes(obj.operation)) return String(obj.questionText || obj.dividend || '');
       return `${obj.dividend} ${sym} ${obj.divisor}`;
     }
@@ -5259,9 +5284,46 @@
     // ==========================================
     // 4. 音效、煙火與動態鼓勵／徽章過場動畫
     // ==========================================
+    // v2.41：「特效」開關（只存在這台老師電腦）。關閉後，學生作答的鼓勵、徽章、拉高平均、匯入資料等動畫與音效都不在教師端顯示；學生平板照常播放
+    const TEACHER_FX_KEY = 'mathBadge_teacherFxEnabled_v241';
+    let teacherFxEnabled = true;
+    try { teacherFxEnabled = localStorage.getItem(TEACHER_FX_KEY) !== '0'; } catch (e) {}
+    function isTeacherFxSuppressed() {
+      return currentMode === 'teacher' && !teacherFxEnabled;
+    }
+    function renderTeacherFxToggle() {
+      const btn = document.getElementById('btn-teacher-fx-toggle');
+      const sw = document.getElementById('teacher-fx-switch');
+      const knob = document.getElementById('teacher-fx-knob');
+      if (!btn) return;
+      btn.setAttribute('aria-checked', teacherFxEnabled ? 'true' : 'false');
+      btn.classList.toggle('bg-emerald-500', teacherFxEnabled);
+      btn.classList.toggle('hover:bg-emerald-400', teacherFxEnabled);
+      btn.classList.toggle('text-slate-950', teacherFxEnabled);
+      btn.classList.toggle('bg-slate-300', !teacherFxEnabled);
+      btn.classList.toggle('hover:bg-slate-200', !teacherFxEnabled);
+      btn.classList.toggle('text-slate-600', !teacherFxEnabled);
+      if (sw) sw.className = `relative inline-block w-8 h-[18px] rounded-full transition-all ${teacherFxEnabled ? 'bg-white/80' : 'bg-slate-400'}`;
+      if (knob) {
+        knob.style.left = teacherFxEnabled ? '16px' : '2px';
+        knob.className = `absolute top-[2px] w-[14px] h-[14px] rounded-full transition-all ${teacherFxEnabled ? 'bg-emerald-700' : 'bg-white'}`;
+      }
+    }
+    window.toggleTeacherEffects = function() {
+      teacherFxEnabled = !teacherFxEnabled;
+      try { localStorage.setItem(TEACHER_FX_KEY, teacherFxEnabled ? '1' : '0'); } catch (e) {}
+      if (!teacherFxEnabled) {
+        // 關閉時，清掉教師端還在排隊的過場動畫
+        medalAnimQueue = medalAnimQueue.filter((it) => !it.isTeacherView);
+        avgBoosterAnimQueue = [];
+      }
+      renderTeacherFxToggle();
+      showToast(teacherFxEnabled ? '🎆 已開啟教師端特效' : '已關閉教師端特效（學生鼓勵畫面不再同步到教師端）');
+    };
+
     let sharedAudioCtx = null;
     function getAudioCtx() {
-      if (teacherSettings.disableEffects) return null;
+      if (isTeacherFxSuppressed()) return null; // v2.41：原「關閉全班滿分特效」整合到「特效」開關
       try {
         if (!sharedAudioCtx) {
           const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -5364,7 +5426,7 @@
 
     let fwAnimId = null;
     function triggerFireworks(burstCount = 3) {
-      if (teacherSettings.disableEffects) return;
+      if (isTeacherFxSuppressed()) return; // v2.41
       const canvas = document.getElementById('fireworks-canvas');
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
@@ -5437,6 +5499,7 @@
     }
 
     function showEncourageAnimation({ emoji = '🌟', title = '', subtitle = '', theme = 'gold' }) {
+      if (isTeacherFxSuppressed()) return; // v2.41
       const overlay = document.getElementById('encourage-overlay');
       const card = document.getElementById('encourage-card');
       const emojiEl = document.getElementById('encourage-emoji');
@@ -5480,6 +5543,7 @@
     function enqueueMedalCelebration(seat, tier, isTeacherView) {
       const meta = MEDAL_TIERS.find((m) => m.tier === tier);
       if (!meta) return;
+      if (isTeacherView && !teacherFxEnabled) return; // v2.41：特效關閉時，徽章動畫不同步到教師端
       medalAnimQueue.push({ seat, tier, meta, isTeacherView });
       if (!medalAnimRunning) {
         processNextMedalCelebration();
@@ -9165,7 +9229,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const btnRefresh = document.getElementById('btn-student-refresh');
       const btnShare = document.getElementById('btn-teacher-share');
       const btnStudent = document.getElementById('btn-mode-student');
-      const btnExportImport = document.getElementById('btn-teacher-export-import');
+      const btnExportImport = document.getElementById('btn-teacher-fx-toggle'); // v2.41：原匯出/匯入按鈕位置改為特效開關
+      try { renderTeacherFxToggle(); } catch (e) {}
       const btnSettings = document.getElementById('btn-teacher-settings');
       const btnTeacher = document.getElementById('btn-mode-teacher');
       const seatBar = document.getElementById('header-seat-bar');
@@ -9302,15 +9367,30 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       }
       // v2.1.8：「四則」只出應用題，「計算題」選項變灰色不能選
       const calcOpt = document.getElementById('teacher-style-calc-option');
-      const isMix = isChoiceOnlyUnit(opValue, teacherGradeTrack); // v2.3.9：三上容量也只出應用題（選擇題）
-      if (calcOpt) {
-        calcOpt.disabled = isMix;
-        calcOpt.className = isMix ? 'bg-white text-slate-400' : 'bg-white text-slate-800 font-bold';
+      const wordOpt = document.getElementById('teacher-style-word-option');
+      const choiceOpt = document.getElementById('teacher-style-choice-option');
+      const isMix = isChoiceOnlyUnit(opValue, teacherGradeTrack); // v2.3.9：三上容量也只出選擇題
+      // v2.4.0：三上四則、三上容量＝「選擇題」，計算題、應用題變灰不能點；其他單元「選擇題」變灰
+      const setOptState = (opt, enabled) => {
+        if (!opt) return;
+        opt.disabled = !enabled;
+        opt.className = enabled ? 'bg-white text-slate-800 font-bold' : 'bg-white text-slate-400';
+      };
+      setOptState(choiceOpt, isMix);
+      setOptState(calcOpt, !isMix);
+      setOptState(wordOpt, !isMix);
+      if (isMix) {
+        if (styleBeforeChoiceUnit === null) styleBeforeChoiceUnit = currentQuestionStyle;
+        currentQuestionStyle = 'word'; // 程式內部選擇題沿用應用題的出題流程
+      } else if (styleBeforeChoiceUnit !== null) {
+        // v2.4.0：離開選擇題單元時，恢復老師原本選的計算題／應用題
+        currentQuestionStyle = styleBeforeChoiceUnit === 'word' ? 'word' : 'calc';
+        styleBeforeChoiceUnit = null;
       }
-      if (isMix && currentQuestionStyle !== 'word') {
-        currentQuestionStyle = 'word';
-        const styleSel = document.getElementById('teacher-style-select');
-        if (styleSel) styleSel.value = 'word';
+      const styleSel = document.getElementById('teacher-style-select');
+      if (styleSel) {
+        const shown = isMix ? 'choice' : currentQuestionStyle;
+        if (styleSel.value !== shown) styleSel.value = shown;
       }
     }
 
@@ -9347,7 +9427,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       updateDifficultyButtonsUI();
       renderTeacherDashboard();
       showToast(op === MIX_OP
-        ? '已切換為「四則」：只出應用題，學生判斷要用加、減、乘、除哪一種，請按「指派題目」派出'
+        ? '已切換為「四則」：選擇題，學生判斷要用加、減、乘、除哪一種，請按「指派題目」派出'
         : (isChoiceOnlyUnit(op, teacherGradeTrack) ? '已切換為「三上容量」：選擇題，從題庫出題，學生選出正確答案，請按「指派題目」派出' : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派題目」派出`)); // v2.3.9
     };
 
@@ -10360,14 +10440,23 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     // 計算題：原本的直式或數字鍵盤作答；應用題：學生手寫作答（收起數字鍵盤、懸浮送出鈕），由 AI 批改
     const QUESTION_STYLE_STORAGE = 'math_badge_question_style_v1';
     let currentQuestionStyle = 'calc';
+    let styleBeforeChoiceUnit = null; // v2.4.0：進入三上四則／容量（選擇題）前，老師原本選的題型
     try { if (localStorage.getItem(QUESTION_STYLE_STORAGE) === 'word') currentQuestionStyle = 'word'; } catch (e) {}
 
     window.setQuestionStyle = function(style) {
       // v2.1.8：「四則」只能出應用題
-      if (style !== 'word' && isChoiceOnlyUnit(currentOperation, teacherGradeTrack)) { // v2.3.9：三上容量也是
+      // v2.4.0：三上四則、三上容量只能出「選擇題」；其他單元不能選「選擇題」
+      const choiceOnly = isChoiceOnlyUnit(currentOperation, teacherGradeTrack);
+      if (choiceOnly || style === 'choice') {
         const sel0 = document.getElementById('teacher-style-select');
-        if (sel0) sel0.value = 'word';
-        showToast(currentOperation === MIX_OP ? '「四則」只能出應用題喔！' : '「三上容量」是選擇題，只能出應用題喔！');
+        if (choiceOnly) {
+          currentQuestionStyle = 'word';
+          if (sel0) sel0.value = 'choice';
+          if (style !== 'choice') showToast(currentOperation === MIX_OP ? '「三上四則」只能出選擇題喔！' : '「三上容量」只能出選擇題喔！');
+        } else {
+          if (sel0) sel0.value = currentQuestionStyle;
+          showToast('只有「三上四則」與「三上容量」可以出選擇題喔！');
+        }
         return;
       }
       currentQuestionStyle = style === 'word' ? 'word' : 'calc';
@@ -10666,6 +10755,26 @@ ${ruleText}
 
     // v2.0.9：依學生作答情況決定下一題難度（系統只會往上調；要變簡單由學生自己按「換簡單題」）
     function chooseStudentBankDifficulty(seat, q) {
+      // v2.4.1：【三上容量／三上四則】選擇題：一律以老師指派的難度出題；
+      //   只有連續答對 3 題（首次作答 100 分）才提高一個等級，答錯就回到老師指派的難度；絕不低於、也不超過老師難度＋1
+      if (q && q.isOpChoice) {
+        const teacherDiff = BANK_DIFF_ORDER.includes(q.teacherDifficulty) ? q.teacherDifficulty
+          : (BANK_DIFF_ORDER.includes(q.difficulty) ? q.difficulty : 'easy');
+        const upDiff = BANK_DIFF_ORDER[BANK_DIFF_ORDER.indexOf(teacherDiff) + 1] || '';
+        const allowed = [teacherDiff, upDiff].filter(Boolean);
+        const recs = Object.values(allSubmissionsMap || {})
+          .filter((r) => r && String(r.seat) === String(seat) && r.bankScope === q.bankScope && r.bankUid && r.attempts && r.attempts.length)
+          .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0));
+        let streak = 0;
+        for (let i = recs.length - 1; i >= 0; i--) {
+          const r = recs[i];
+          if (!allowed.includes(r.difficulty) || r.attempts[0].score !== 100) break;
+          streak += 1;
+        }
+        const hasD = (d) => (q.bankPool || []).some((c) => c && c.d === d);
+        const target = (streak >= 3 && upDiff && hasD(upDiff)) ? upDiff : teacherDiff;
+        return { target, raised: target !== teacherDiff, streak, teacherDiff };
+      }
       const base = BANK_DIFF_ORDER.includes(q.difficulty) ? q.difficulty : 'easy';
       const recs = Object.values(allSubmissionsMap || {})
         .filter((r) => r && String(r.seat) === String(seat) && r.bankScope === q.bankScope && r.bankUid && r.attempts && r.attempts.length)
@@ -11110,7 +11219,7 @@ ${ruleText}
         const scopeLabel = `${WORD_BANK_GRADE_LABEL[teacherGradeTrack] || teacherGradeTrack}・${OPERATION_LABELS[op] || op}・${DIFFICULTY_LABELS[difficulty] || difficulty}`;
         const desc = bankExhausted
           ? `「${scopeLabel}」題庫的 ${getWordBankMatches(op, teacherGradeTrack, difficulty).length} 題都已經派發過了。（想從第 1 題重新派，可到「設定」按「重設派題紀錄」）`
-          : `題庫裡沒有「${scopeLabel}」的應用題。` + (have.length ? `（這個單元目前有：${have.join('、')}）` : '（這個年段、單元目前沒有匯入題庫）');
+          : `題庫裡沒有「${scopeLabel}」的${isChoiceOnlyUnit(op, teacherGradeTrack) ? '選擇題' : '應用題'}。` + (have.length ? `（這個單元目前有：${have.join('、')}）` : '（這個年段、單元目前沒有匯入題庫）');
         const useAi = await askBankAiConfirm(desc);
         if (myToken !== wordDispatchToken) return;
         if (!useAi) {
@@ -11197,6 +11306,7 @@ ${ruleText}
         index: nextIdx,
         difficulty,
         adaptiveProfile: difficulty,
+        teacherDifficulty: difficulty, // v2.4.1：老師指派的難度（選擇題「挑戰下一題」以此為準）
         questionText: made.text,
         expectedAnswer: op === MIX_OP ? (OPERATION_LABELS[made.choice] || '') : (isCapChoiceUnit ? String(made.options[Number(made.choice) - 1] || '') : String(made.answer)),
         unit: (op === MIX_OP || isCapChoiceUnit) ? '' : (made.unit || ''),
@@ -12015,7 +12125,7 @@ ${ruleText}
           const aiPrefix = classQuestion.isAiSimilar ? '【AI類題】' : '';
           if (isGeneralAiQuestion(classQuestion)) {
             labelText = classQuestion.isWordProblem
-              ? `${OPERATION_LABELS[classQuestion.wordOp] || ''}應用題第 ${classQuestion.index} 題（${diffLabel}）`
+              ? `${OPERATION_LABELS[classQuestion.wordOp] || ''}${classQuestion.isOpChoice ? '選擇題' : '應用題'}第 ${classQuestion.index} 題（${diffLabel}）`
               : `${aiPrefix}全班第 ${classQuestion.index} 題`;
             bodyText = classQuestion.questionText;
           } else {
@@ -12688,6 +12798,7 @@ ${ruleText}
     };
 
     function enqueueAvgBoosterAnimation(seat, score, newAvg) {
+      if (!teacherFxEnabled) return; // v2.41：特效關閉時，不顯示「拉高平均」過場
       avgBoosterAnimQueue.push({ seat, score, newAvg });
       if (!avgBoosterAnimRunning) {
         processNextAvgBoosterAnimation();
@@ -12867,6 +12978,23 @@ ${ruleText}
       document.getElementById('settings-modal').classList.add('hidden');
     };
 
+    // v2.41：設定最上方的「匯出/匯入」與「九九乘法提示設定」
+    window.openExportImportFromSettings = function() {
+      closeSettingsModal();
+      openExportImportModal();
+    };
+
+    window.openMultSettingsModal = function() {
+      loadPriorityTeacherConfigImmediately();
+      renderSettingsModal();
+      document.getElementById('mult-settings-modal').classList.remove('hidden');
+    };
+
+    window.closeMultSettingsModal = function() {
+      document.getElementById('mult-settings-modal').classList.add('hidden');
+      renderSettingsModal();
+    };
+
     function renderSettingsModal() {
       try { renderGeminiKeySettings(); } catch (e) {}
       try { renderWordBankSettings(); } catch (e) {} // v19.1
@@ -12894,6 +13022,15 @@ ${ruleText}
 
       const disableHintChk = document.getElementById('setting-disable-mult-hint');
       if (disableHintChk) disableHintChk.checked = !!teacherSettings.disableMultHint;
+
+      // v2.41：設定頁「九九乘法提示設定」按鈕上的摘要
+      const multSummary = document.getElementById('setting-mult-summary');
+      if (multSummary) {
+        const helperN = normalizeHelperSeatList(teacherSettings.multHelperSeats).length;
+        const hc = [1, 2, 3].includes(Number(teacherSettings.multHintCount)) ? Number(teacherSettings.multHintCount) : 1;
+        const hintText = teacherSettings.disableMultHint ? '提示關閉' : `${['', '一個', '兩個', '三個'][hc]}提示`;
+        multSummary.textContent = `輔助表 ${helperN} 人・${hintText}`;
+      }
 
       const enableImportAnimChk = document.getElementById('setting-enable-import-animations');
       if (enableImportAnimChk) enableImportAnimChk.checked = !!teacherSettings.enableImportAnimations;
@@ -14419,7 +14556,8 @@ ${ruleText}
 
         if (currentMode === 'teacher') {
           renderTeacherDashboard();
-          if (!document.getElementById('settings-modal').classList.contains('hidden')) {
+          if (!document.getElementById('settings-modal').classList.contains('hidden')
+            || !document.getElementById('mult-settings-modal').classList.contains('hidden')) { // v2.41
             renderSettingsModal();
           }
           const latestAttTs = Array.isArray(data.allAttempts) && data.allAttempts.length > 0
@@ -15060,7 +15198,7 @@ ${ruleText}
     // ==========================================
     window.addEventListener('DOMContentLoaded', () => {
       initAiFloatingSubmit();
-      { const styleSel = document.getElementById('teacher-style-select'); if (styleSel) styleSel.value = currentQuestionStyle; }
+      { const styleSel = document.getElementById('teacher-style-select'); if (styleSel) styleSel.value = isChoiceOnlyUnit(currentOperation, teacherGradeTrack) ? 'choice' : currentQuestionStyle; }
       try {
         isTeacherSession = sessionStorage.getItem(SESSION_TEACHER_KEY) === '1';
       } catch (e) {}
