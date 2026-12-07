@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.8.9</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -5635,10 +5635,17 @@
                 if (headerSettingsBtn) headerSettingsBtn.classList.remove('hidden');
                 if (floatingLockBtn) floatingLockBtn.classList.remove('hidden');
                 if (hudStuEl) hudStuEl.classList.add('hidden');
-                if (!state.teacherViewStoryId) {
+                // 一進教師端：自動切到目前已派發的文章，即時顯示學生作答情況
+                if (activeConfig.storyId && STORIES[activeConfig.storyId]) {
+                    state.teacherViewStoryId = activeConfig.storyId;
+                } else if (!state.teacherViewStoryId) {
                     state.teacherViewStoryId = ALL_ANSWERED_STORY_ID;
                 }
                 rebuildStorySelectOptions(state.teacherViewStoryId);
+                const teacherStorySelEl = document.getElementById('teacherStorySelect');
+                if (teacherStorySelEl && Array.from(teacherStorySelEl.options).some(o => o.value === state.teacherViewStoryId)) {
+                    teacherStorySelEl.value = state.teacherViewStoryId;
+                }
                 const savedUrl = getSavedShareUrlFromStorage();
                 const shareInput = document.getElementById('shareUrlInput');
                 if (shareInput && savedUrl) {
@@ -7048,6 +7055,31 @@
                     displayOnlySet.delete(seatKey);
                     updatedTiers[sel.dataset.seat] = sel.value;
                 }
+            });
+            // 卷別有變更的學生：已指派但尚未開始作答（0 題）的文章，一律改為新卷別
+            const prevTiers = activeConfig.studentTiers || {};
+            Object.keys(updatedTiers).forEach(seat => {
+                const newTier = updatedTiers[seat];
+                if (!newTier || prevTiers[seat] === newTier) return;
+                const normSeat = normalizeSeatNumber(seat);
+                Object.keys(classStudentsMap).forEach(key => {
+                    if (normalizeSeatNumber(key.split('_')[0]) !== normSeat) return;
+                    const rec = classStudentsMap[key];
+                    if (!rec) return;
+                    let changed = false;
+                    const retier = (obj) => {
+                        if (!obj || !obj.storyId || obj.status === 'done' || (obj.answeredCount || 0) > 0) return obj;
+                        const t = resolveTierForStory(obj.storyId, newTier);
+                        if (obj.tierId === t) return obj;
+                        changed = true;
+                        return { ...obj, tierId: t, totalCount: getQuestionsForTier(obj.storyId, t).length || obj.totalCount || 6 };
+                    };
+                    const updated = retier({ ...rec });
+                    if (Array.isArray(rec.sessionHistory)) {
+                        updated.sessionHistory = rec.sessionHistory.map(h => retier(h));
+                    }
+                    if (changed) saveStudentRecordTracked(key, updated, true);
+                });
             });
             const minSel = document.getElementById('minDisplayTierSelect');
             const minDisplayTier = minSel ? minSel.value : (activeConfig.minDisplayTier || 'tier1');
@@ -9292,8 +9324,8 @@
                     if (isAllCorrect) {
                         // v1.5.7：全對綠色長條也標示誘、否小字與紫、紅框，方便了解題目難易度
                         const greenCells = Array.from({ length: totalQCount }, (_, idx) => {
-                            const { typeMark, frameStyle } = buildQuestionTypeCellDecor(s.storyId, s.tierId, ansList[idx], idx, totalQCount, 11, false, true);
-                            return `<div class="relative h-6"${frameStyle}>${typeMark}</div>`;
+                            const { typeMark } = buildQuestionTypeCellDecor(s.storyId, s.tierId, ansList[idx], idx, totalQCount, 11, false, true);
+                            return `<div class="relative h-6">${typeMark}</div>`;
                         }).join('');
                         questionBarHtml = `
                             <div class="grid border-t border-emerald-400/50 bg-emerald-400/85" style="grid-template-columns: repeat(${totalQCount}, minmax(0, 1fr));" title="全部答對！">${greenCells}</div>
@@ -9313,10 +9345,10 @@
                                 if (qTypeFlags.lure) marks.push('<span class="text-violet-600">誘</span>');
                                 if (qTypeFlags.negation) marks.push('<span class="text-red-600">否</span>');
                                 if (marks.length) typeMark = `<span class="absolute top-0 right-0.5 text-[8px] font-black leading-none flex gap-px pointer-events-none">${marks.join('')}</span>`;
-                                // 該格外框隨標示文字上色：否＝紅、誘＝紫（兩者皆有則紅外紫內）
+                                // v1.8.9：誘／否不再加紫、紅框；只有答錯的題目加紅框
                                 const frameShadows = [];
-                                if (qTypeFlags.negation) frameShadows.push('inset 0 0 0 1.5px #f87171');
-                                if (qTypeFlags.lure) frameShadows.push(`inset 0 0 0 ${qTypeFlags.negation ? 3 : 1.5}px #a78bfa`);
+                                const isWrongCell = ansItem ? !ansItem.isCorrect : !(idx < (s.correctCount || 0));
+                                if (isWrongCell) frameShadows.push('inset 0 0 0 1.5px #f87171');
                                 if (frameShadows.length) {
                                     // 位於最左／最右格時，外框配合卡片圓角（rounded-xl 12px − 邊框 1px）
                                     const edgeRadius = [];
