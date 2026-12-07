@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.9.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.0.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2319,6 +2319,7 @@
                 storyObj,
                 label: formatStoryDisplayLabel(storyObj),
                 isDispatched,
+                isLocked: storyId === getLockedDispatchStoryId(), // v2.0.0：鎖定派發中的文章（下拉選單紅色顯示）
                 dispatchedAt,
                 answeredStudentsCount,
                 accuracyPct,
@@ -2340,6 +2341,8 @@
                     return a.label.localeCompare(b.label, 'zh-Hant', { numeric: true });
                 }
                 if (sortMode === 'dispatched_first') {
+                    // v2.0.0：鎖定派發的文章固定排第一筆，其餘已派發依最近派發優先
+                    if (a.isLocked !== b.isLocked) return a.isLocked ? -1 : 1;
                     if (a.isDispatched !== b.isDispatched) return a.isDispatched ? -1 : 1;
                     if (b.dispatchedAt !== a.dispatchedAt) return b.dispatchedAt - a.dispatchedAt;
                     if (b.answeredStudentsCount !== a.answeredStudentsCount) return b.answeredStudentsCount - a.answeredStudentsCount;
@@ -2390,20 +2393,27 @@
 
         function formatStoryStatusText(metrics, showAccuracy) {
             if (!metrics) return '';
+            // v2.0.0：鎖定派發的文章：尚無人作答顯示「鎖定派發」；已有人作答則前面加「鎖定・」
+            const lockPrefix = metrics.isLocked ? '鎖定・' : '';
             if (metrics.answeredStudentsCount > 0) {
                 const allDone = isStoryCompletedByWholeClass(metrics);
                 if (showAccuracy && metrics.accuracyPct !== null) {
-                    return allDone
+                    return lockPrefix + (allDone
                         ? `全班皆完成，${metrics.accuracyPct}%`
-                        : `${metrics.answeredStudentsCount}人，${metrics.accuracyPct}%`;
+                        : `${metrics.answeredStudentsCount}人，${metrics.accuracyPct}%`);
                 }
-                return allDone ? '全班皆完成' : `${metrics.answeredStudentsCount}人作答`;
+                return lockPrefix + (allDone ? '全班皆完成' : `${metrics.answeredStudentsCount}人作答`);
             }
+            if (metrics.isLocked) return '鎖定派發';
             return metrics.isDispatched ? '已派發' : '未派發';
         }
 
         function formatStoryStatusBadgeClass(metrics, showAccuracy = false) {
             if (!metrics) return 'text-slate-400';
+            if (metrics.isLocked) {
+                // v2.0.0：鎖定派發：紅色
+                return 'text-red-600 bg-red-50 border border-red-300 px-2 py-0.5 rounded-md';
+            }
             if (metrics.answeredStudentsCount > 0) {
                 if (showAccuracy && metrics.accuracyPct !== null && metrics.accuracyPct < 60) {
                     return 'text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md';
@@ -2469,6 +2479,7 @@
             if (selectedTitleEl && selectedStatusEl) {
                 if (resolvedVal === ALL_ANSWERED_STORY_ID) {
                     selectedTitleEl.textContent = '全部已作答文章';
+                    selectedTitleEl.classList.remove('text-red-600');
                     const totalAnsweredStories = sortedList.filter(i => i.answeredStudentsCount > 0).length;
                     selectedStatusEl.textContent = totalAnsweredStories > 0 ? `共${totalAnsweredStories}篇` : '';
                     selectedStatusEl.className = totalAnsweredStories > 0
@@ -2477,6 +2488,7 @@
                 } else {
                     const currentItem = sortedList.find(i => i.storyId === resolvedVal) || getStoryMetricsForDropdown(resolvedVal);
                     selectedTitleEl.textContent = currentItem.label;
+                    selectedTitleEl.classList.toggle('text-red-600', !!currentItem.isLocked); // v2.0.0：鎖定派發紅色
                     selectedStatusEl.textContent = formatStoryStatusText(currentItem, showAccuracy);
                     selectedStatusEl.className = `text-[11px] font-black ${formatStoryStatusBadgeClass(currentItem, showAccuracy)}`;
                 }
@@ -2513,7 +2525,7 @@
                         const safeId = String(item.storyId).replace(/'/g, "\\'");
                         return `
                             <button type="button" onclick="selectTeacherStoryOption('${safeId}')" class="w-full px-3.5 py-2 text-left flex items-center justify-between gap-2 transition ${isSelected ? 'bg-teal-50 text-teal-900 font-black' : 'hover:bg-slate-50 text-slate-800 font-bold'}">
-                                <span class="truncate text-xs sm:text-sm">${item.label}</span>
+                                <span class="truncate text-xs sm:text-sm${item.isLocked ? ' text-red-600' : ''}">${item.label}</span>
                                 <span class="text-[11px] font-black shrink-0 ${statusCls}">${statusText}</span>
                             </button>
                         `;
@@ -6571,6 +6583,7 @@
             openModal('🔓', '解除鎖定？', `《${label}》將不再鎖定，學生可以自由選擇其他文章作答（這篇仍保留在學生的待完成文章中）。`, async () => {
                 await persistConfig({ lockedStoryId: '', updatedAt: Date.now() });
                 updateLockDispatchButton();
+                rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID); // v2.0.0：清單取消紅色
                 showGlobalToast(`🔓 已解除鎖定：${label}`);
             });
             const confirmBtn = document.getElementById('modalConfirmBtn');
