@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.8</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -868,7 +868,7 @@
                             ✨ 閱讀練功坊・專注閱讀挑戰
                         </span>
                         <h2 id="studentHomeStoryTitle" class="text-2xl sm:text-3xl font-black tracking-tight">
-                            即將挑戰文章：派發中（請等待）
+                            即將挑戰文章：<span class="text-yellow-300 blink-alert">（請選擇自己的座號）</span>
                         </h2>
                         <p class="text-emerald-50 text-sm sm:text-base leading-relaxed">
                             這不是比誰快的比賽！每答對一題會累積<strong class="text-amber-300">「精準連擊 🔥」</strong>與金幣，但亂猜答錯連擊會歸零。靜下心用螢光筆找線索，選好自己的名字就出發吧！
@@ -6213,12 +6213,16 @@
             const effectiveStoryId = getEffectiveStudentStoryId();
             const story = effectiveStoryId ? STORIES[effectiveStoryId] : null;
             // v2.1.7：學生還沒選座號前不顯示文章名稱
+            // v2.1.8：一載入就顯示，加括號、黃色閃爍提醒
             const homeSeatChosen = !!document.getElementById('quickRosterSelect')?.value;
-            document.getElementById('studentHomeStoryTitle').textContent = !hasLoadedLatestStory
-                ? '即將挑戰文章：派發中（請等待）'
-                : (!homeSeatChosen
-                    ? '即將挑戰文章：請選擇自己的座號'
-                    : (story ? `即將挑戰文章：${formatStoryDisplayLabel(story)}` : '即將挑戰文章：派發中（請等待）'));
+            const homeTitleEl = document.getElementById('studentHomeStoryTitle');
+            if (!homeSeatChosen) {
+                homeTitleEl.innerHTML = '即將挑戰文章：<span class="text-yellow-300 blink-alert">（請選擇自己的座號）</span>';
+            } else {
+                homeTitleEl.textContent = (hasLoadedLatestStory && story)
+                    ? `即將挑戰文章：${formatStoryDisplayLabel(story)}`
+                    : '即將挑戰文章：派發中（請等待）';
+            }
 
             const cdText = activeConfig.cooldownSec > 0
                 ? `⏳ 本場防搶快冷卻：${activeConfig.cooldownSec} 秒`
