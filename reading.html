@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.9</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -10086,6 +10086,14 @@
                         })()
                         : `<div class="border-t border-slate-200/70 py-1 px-2 min-h-[22px]"></div>`;
 
+                    const coinBadgeHtml = `<span class="inline-flex items-center gap-1 text-xs font-black px-2 py-0.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/90 shrink-0" title="目前累積金幣總數">
+                                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                        <circle cx="12" cy="12" r="10" fill="#FACC15" stroke="#CA8A04" stroke-width="1.8"/>
+                                        <circle cx="12" cy="12" r="7" fill="#FDE047" stroke="#EAB308" stroke-width="1.2"/>
+                                        <text x="12" y="15.5" text-anchor="middle" font-size="10" font-weight="900" fill="#A16207" font-family="sans-serif">$</text>
+                                    </svg>
+                                    <span>${studentTotalCoins.toLocaleString()}</span>
+                                </span>`;
                     cardGrid.innerHTML += `
                         <div ${s.key ? `data-student-key="${safeAttrKey}" role="button" tabindex="0"` : ''} class="student-grid-card ${s.key ? 'cursor-pointer' : ''} select-none rounded-2xl ${isLowFinalScore ? 'border-2 border-rose-500' : 'border border-slate-200/90'} bg-slate-100/70 hover:bg-slate-100 p-3 flex flex-col justify-between space-y-2 shadow-2xs ${s._unanswered ? 'self-start grayscale opacity-50 hover:opacity-90 transition-opacity' : ''}"><!-- v2.1.4：尚未作答卡片整體淡化（滑過時恢復） -->
                             <!-- 頂部：座號姓名、作答進度（靠左）與目前獲得金幣數量（靠右） -->
@@ -10100,19 +10108,13 @@
                                     </div>
                                     <span data-pill-marquee="1" class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white text-slate-600 border border-slate-200 min-w-0 overflow-hidden whitespace-nowrap" style="flex-shrink: 10;" title="${statusPillText}"><span class="inline-block">${statusPillText}</span></span>
                                 </div>
-                                <span class="inline-flex items-center gap-1 text-xs font-black px-2 py-0.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/90 shrink-0" title="目前累積金幣總數">
-                                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                        <circle cx="12" cy="12" r="10" fill="#FACC15" stroke="#CA8A04" stroke-width="1.8"/>
-                                        <circle cx="12" cy="12" r="7" fill="#FDE047" stroke="#EAB308" stroke-width="1.2"/>
-                                        <text x="12" y="15.5" text-anchor="middle" font-size="10" font-weight="900" fill="#A16207" font-family="sans-serif">$</text>
-                                    </svg>
-                                    <span>${studentTotalCoins.toLocaleString()}</span>
-                                </span>
                             </div>
 
                             <!-- 主焦點：緊湊顯示「此次得分 / 最新得分」與逐題題號對錯長條圖（v2.0.6：尚未作答只顯示灰字） -->
-                            ${s._unanswered ? `<div class="bg-white rounded-xl border border-slate-200/80 h-9 flex items-center justify-center">
-                                <span class="text-xs font-bold text-slate-400">尚未作答</span>
+                            <!-- v2.2.9：金幣移到得分區右上角，平均秒數移到金幣下方，讓上方「完成N篇（今天N篇）」完整顯示 -->
+                            ${s._unanswered ? `<div class="bg-white rounded-xl border border-slate-200/80 h-9 px-2 flex items-center justify-between gap-1">
+                                <span class="text-xs font-bold text-slate-400 pl-1">尚未作答</span>
+                                ${coinBadgeHtml}
                             </div>` : `<div class="bg-white rounded-xl border border-slate-200/80 overflow-hidden">
                                 <div class="px-3 py-2 flex items-center justify-between gap-1">
                                     <div class="min-w-0">
@@ -10122,9 +10124,10 @@
                                             <span class="text-[10px] font-bold text-slate-400">/3600</span>
                                         </div>
                                     </div>
-                                    <span class="text-[10px] font-bold ${avgTimeColorCls} shrink-0">
-                                        ${avgTimeLabelText}
-                                    </span>
+                                    <div class="flex flex-col items-end gap-1 shrink-0">
+                                        ${coinBadgeHtml}
+                                        <span class="text-[10px] font-bold ${avgTimeColorCls} leading-none">${avgTimeLabelText}</span>
+                                    </div>
                                 </div>
                                 ${questionBarHtml}
                             </div>`}
