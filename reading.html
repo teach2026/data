@@ -248,7 +248,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.9</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1800,7 +1800,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, deleteDoc, onSnapshot, collection, enableNetwork, disableNetwork, memoryLocalCache } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
         // 1. 班級名單與題庫容器（預設 15 人分三列顯示；匯入更多名單時自動擴增 16~30 位置）
@@ -4133,9 +4133,19 @@
                 auth = getAuth(app);
                 // 儲存規則1.0：雲端暫存存在硬碟（IndexedDB），中途關閉網頁、斷網時，未上傳資料下次開啟會自動補傳
                 try {
-                    db = initializeFirestore(app, {
-                        localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
-                    });
+                    if (isCloudSafeModeToday()) {
+                        // v2.4.9：這台裝置今天雲端連線卡住過 → 安全模式：不用裝置暫存、改用相容連線（隔天自動恢復一般模式）
+                        db = initializeFirestore(app, {
+                            localCache: memoryLocalCache(),
+                            experimentalForceLongPolling: true
+                        });
+                        console.warn('Cloud safe mode is on for this device today');
+                    } else {
+                        db = initializeFirestore(app, {
+                            localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+                            experimentalAutoDetectLongPolling: true // v2.4.9：部分平板／校園網路擋即時串流時，自動改用相容的連線方式
+                        });
+                    }
                 } catch (cacheErr) {
                     console.warn('Persistent cache unavailable, fallback to memory cache:', cacheErr);
                     db = getFirestore(app);
@@ -4298,6 +4308,7 @@
                 applyActiveConfigToUI(true);
 
                 onSnapshot(configDocRef, async (snap) => {
+                    if (!snap.metadata.fromCache) markCloudLive(); // v2.4.9
                     if (snap.exists()) {
                         await handleIncomingRemoteConfig(snap.data());
                     }
@@ -4306,6 +4317,7 @@
                 const studentsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'reading_students');
                 let studentsSnapshotSeen = false;
                 onSnapshot(studentsColRef, { includeMetadataChanges: true }, (snapshot) => {
+                    if (!snapshot.metadata.fromCache) markCloudLive(); // v2.4.9
                     // v15.1：雲端（非本機暫存）的學生資料第一次進來，才算「資料同步完成」
                     if (cloudInitialLoading && !snapshot.metadata.fromCache) finishCloudInitialLoading();
                     // 只有狀態變化（無資料異動）時不重繪看板
@@ -11632,11 +11644,58 @@
             ]);
         }
 
+        // v2.4.9：左上角狀態與右下角提醒一致：真的收到雲端（非暫存）資料才算連線正常
+        let lastCloudLiveAt = 0;
+        function setCloudStatusDot(ok) {
+            const dot = document.getElementById('syncStatusDot');
+            if (!dot || !useFirestore) return;
+            dot.innerHTML = ok
+                ? `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>雲端即時連線`
+                : `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>雲端重新連線中`;
+        }
+
+        function markCloudLive() {
+            lastCloudLiveAt = Date.now();
+            setCloudStaleWarning(false);
+        }
+
         function setCloudStaleWarning(show) {
+            // v2.4.9：1 分鐘內即時連線有收到雲端資料，就不顯示「未連上雲端」
+            if (show && Date.now() - lastCloudLiveAt < 60 * 1000) show = false;
             const el = document.getElementById('cloudStaleWarning');
+            setCloudStatusDot(!show);
             if (!el) return;
             el.classList.toggle('hidden', !show);
             el.classList.toggle('flex', !!show);
+        }
+
+        // v2.4.9：雲端安全模式（某台平板連線卡住、收不到老師派發時使用；只限今天）
+        const CLOUD_SAFE_MODE_KEY = 'reading_cloud_safe_mode';
+        function isCloudSafeModeToday() {
+            try { return localStorage.getItem(CLOUD_SAFE_MODE_KEY) === getLocalDateKey(); } catch (e) { return false; }
+        }
+        function enterCloudSafeModeAndReload() {
+            if (isCloudSafeModeToday()) return false; // 已經是安全模式，不再重整（避免一直重新整理）
+            if (state.isQuizActive) return false; // 作答中不重整
+            try {
+                if (sessionStorage.getItem('reading_cloud_safe_reload')) return false;
+                sessionStorage.setItem('reading_cloud_safe_reload', '1');
+                localStorage.setItem(CLOUD_SAFE_MODE_KEY, getLocalDateKey());
+            } catch (e) { return false; }
+            showGlobalLoading('正在修復雲端連線，請稍候...');
+            setTimeout(() => location.reload(), 800);
+            return true;
+        }
+
+        // v2.4.9：連線卡住時，重新啟動雲端連線（不需重新整理網頁）
+        async function resetCloudNetwork() {
+            if (!db) return;
+            try {
+                await withTimeout(disableNetwork(db), 4000);
+            } catch (e) {}
+            try {
+                await withTimeout(enableNetwork(db), 6000);
+            } catch (e) { console.warn('enableNetwork failed:', e); }
         }
 
         async function forceServerRefreshForStudent(force = false) {
@@ -11644,20 +11703,32 @@
             if (serverRefreshInFlight) return serverRefreshInFlight;
             if (!force && Date.now() - lastServerRefreshAt < SERVER_REFRESH_MIN_GAP_MS) return true;
             serverRefreshInFlight = (async () => {
-                try {
+                // v2.4.9：讀取失敗時，自動重啟雲端連線再試一次（第二次給更長時間），仍失敗才顯示提醒
+                const fetchOnce = async (ms) => {
                     const [cfgSnap, storiesSnap] = await withTimeout(Promise.all([
                         getDocFromServer(cloudConfigDocRef),
                         getDocsFromServer(cloudStoriesColRef)
-                    ]), SERVER_REFRESH_TIMEOUT_MS);
+                    ]), ms);
                     const remoteStories = {};
                     storiesSnap.forEach(d => { remoteStories[d.id] = d.data(); });
                     if (Object.keys(remoteStories).length > 0) syncCustomStoriesFromConfig(remoteStories);
                     if (cfgSnap.exists()) await handleIncomingRemoteConfig(cfgSnap.data());
+                };
+                try {
+                    try {
+                        await fetchOnce(SERVER_REFRESH_TIMEOUT_MS);
+                    } catch (firstErr) {
+                        console.warn('Force server refresh failed, resetting connection and retrying:', firstErr);
+                        await resetCloudNetwork();
+                        await fetchOnce(20000);
+                    }
                     lastServerRefreshAt = Date.now();
-                    setCloudStaleWarning(false);
+                    markCloudLive();
                     return true;
                 } catch (e) {
                     console.warn('Force server refresh failed:', e);
+                    // v2.4.9：重啟連線後仍讀不到 → 自動切換安全模式重新整理一次（只做一次）
+                    if (enterCloudSafeModeAndReload()) return false;
                     setCloudStaleWarning(true);
                     return false;
                 } finally {
