@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.3</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -772,6 +772,7 @@
                             <option value="tier">卷別</option>
                             <option value="score">得分</option>
                             <option value="avgAcc">答對率</option>
+                            <option value="trap">陷阱題</option><!-- v2.3.3 -->
                             <option value="cumTotal">累計總分</option>
                             <option value="coins">金幣</option>
                             <option value="completed">完成篇數</option><!-- v2.2.8：原「勳章」 -->
@@ -8955,6 +8956,19 @@
             return res;
         }
 
+        // v2.3.3：「陷阱題」排序用：誘答、否定各自的答錯率取較高者（single），以及兩者合計答錯率（combined）
+        //  單篇＝該篇的題目；全部文章＝該生所有作答過文章的誘答／否定題合併計算（不含封存文章）；沒有這類題目＝-1（排最後）
+        function getTrapSortKey(s, scopeStoryId) {
+            const isAll = !scopeStoryId || scopeStoryId === ALL_ANSWERED_STORY_ID;
+            const rawFull = (s && s.key && getRawClassStudentsMap()[s.key]) || classStudentsMap[s?.key] || s;
+            const raw = isAll ? (buildStatsStudentRecord(rawFull) || rawFull) : rawFull;
+            const st = getStudentQuestionPatternStats(raw, isAll ? ALL_ANSWERED_STORY_ID : scopeStoryId);
+            const wrongRate = (o) => o.total > 0 ? (o.total - o.correct) / o.total : null;
+            const rates = [wrongRate(st.lure), wrongRate(st.negation)].filter(v => v !== null);
+            const combined = wrongRate(st.lureOrNeg);
+            return { single: rates.length ? Math.max(...rates) : -1, combined: combined === null ? -1 : combined };
+        }
+
         // v1.9.2：優先關懷七種情況，回傳符合的項目（含短標籤、說明與教學建議）
         //  1. 成績 1800～2400 分，但平均每題不到 20 秒（已交卷）
         //  2. 成績 0～1200 分（已交卷，不論秒數）
@@ -9819,6 +9833,14 @@
                 let valA = 0;
                 let valB = 0;
 
+                if (sortBy === 'trap') {
+                    // v2.3.3：陷阱題（誘答／否定）答錯率高的排前面：先比單項（誘答或否定）最高答錯率，相同再比兩者合計答錯率
+                    const kA = getTrapSortKey(a, isAllAnsweredMode ? ALL_ANSWERED_STORY_ID : selectedStoryId);
+                    const kB = getTrapSortKey(b, isAllAnsweredMode ? ALL_ANSWERED_STORY_ID : selectedStoryId);
+                    if (kA.single !== kB.single) return kB.single - kA.single;
+                    if (kA.combined !== kB.combined) return kB.combined - kA.combined;
+                    return compareSeatAsc(a, b);
+                }
                 if (sortBy === 'tier') {
                     // 若選擇「全部已作答文章」，以目前「卷別設定」中該生的設定卷別進行排序
                     const tierKeyA = isAllAnsweredMode
