@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.2</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -264,8 +264,8 @@
 
 
                 <button id="btnSound" onclick="toggleSound()" class="flex items-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold transition">
-                    <span id="soundIcon">🔊</span>
-                    <span class="hidden sm:inline">音效開</span>
+                    <span id="soundIcon">✨</span>
+                    <span class="hidden sm:inline">特效開</span>
                 </button>
 
                 <!-- 「設定」按鈕位於「音效開關」和「學生端」中間 -->
@@ -2428,7 +2428,10 @@
         function isStoryCompletedByWholeClass(metrics) {
             if (!metrics) return false;
             const rosterCount = getActiveRoster().length;
-            return rosterCount > 0 && metrics.answeredStudentsCount >= rosterCount;
+            if (rosterCount > 0 && metrics.answeredStudentsCount >= rosterCount) return true;
+            // v2.2.2：只派發給部分同學（例如前一次低分）時，被派發的同學都完成就算「全班皆完成」
+            if (metrics.storyId && getStoryDispatchTargets(metrics.storyId)) return isStoryDoneByAllTargets(metrics.storyId);
+            return false;
         }
 
         function formatStoryStatusText(metrics, showAccuracy) {
@@ -2906,7 +2909,7 @@
             pastTotalScore: 0,
             pastCorrect: 0,
             pastAnswered: 0,
-            soundEnabled: true,
+            soundEnabled: (() => { try { return localStorage.getItem('reading_effects_off') !== '1'; } catch (e) { return true; } })(), // v2.2.2：特效開關（記在本機）
             fontSizeStep: 1,
             answeredCurrent: false,
             selectedOptionIdx: null,
@@ -5077,11 +5080,27 @@
             } catch (e) {}
         }
 
+        // v2.2.2：「音效」改為「特效」：關閉後不播放音效；教師端也不顯示學生端傳來的鼓勵特效（連擊、勳章兌換）
+        function updateEffectsButton() {
+            const icon = document.getElementById('soundIcon');
+            const btn = document.getElementById('btnSound');
+            if (icon) icon.textContent = state.soundEnabled ? '✨' : '🚫';
+            if (btn) {
+                btn.lastElementChild.textContent = state.soundEnabled ? '特效開' : '特效關';
+                btn.title = state.soundEnabled ? '特效開啟中：點一下關閉（教師端不再跳出學生的鼓勵特效，也不播放音效）' : '特效已關閉：點一下開啟';
+            }
+        }
+
         function toggleSound() {
             state.soundEnabled = !state.soundEnabled;
-            document.getElementById('soundIcon').textContent = state.soundEnabled ? '🔊' : '🔇';
-            document.getElementById('btnSound').lastElementChild.textContent = state.soundEnabled ? '音效開' : '靜音';
+            try { localStorage.setItem('reading_effects_off', state.soundEnabled ? '0' : '1'); } catch (e) {}
+            updateEffectsButton();
+            if (!state.soundEnabled) {
+                teacherStreakQueue.length = 0; // 排隊中的學生特效一併取消
+                if (state.role === 'teacher') { try { skipMedalCelebration(); } catch (e) {} }
+            }
         }
+        setTimeout(updateEffectsButton, 0);
 
         // --- 慶祝煙火與金幣粒子引擎 ---
         let fwAnimationFrame = null;
@@ -5285,6 +5304,7 @@
             if (!payload || !payload.eventId || playedStreakEventIds.has(payload.eventId)) return;
             playedStreakEventIds.add(payload.eventId);
             if (state.role !== 'teacher') return;
+            if (!state.soundEnabled) return; // v2.2.2：特效關閉時不顯示學生的連擊特效
             if (!payload.timestamp || Math.abs(Date.now() - Number(payload.timestamp)) > STREAK_EVENT_FRESH_MS) return;
             teacherStreakQueue.push(payload);
             if (!teacherStreakPlaying) playNextTeacherStreak();
@@ -5454,7 +5474,7 @@
                 return;
             }
             lastPlayedMedalEventId = payload.eventId;
-            if (state.role === 'teacher') {
+            if (state.role === 'teacher' && state.soundEnabled) { // v2.2.2：特效關閉時不顯示學生的勳章特效
                 showMedalCelebrationOverlay(payload.studentLabel, payload.tierLevel, payload.exchangedMsg);
             }
         }
@@ -6170,6 +6190,9 @@
 
                 const reqTotal = storyRec?.totalCount || 6;
                 const isDone = storyRec && (storyRec.status === 'done' || (storyRec.answeredCount || 0) >= reqTotal);
+                // v2.2.2：沒被指派這篇的同學（例如前一次已達標）不算「尚未作答」
+                const badgeTargets = assignSuffix ? getStoryDispatchTargets(targetStoryId) : null;
+                if (!isDone && badgeTargets && !badgeTargets.includes(normalizeSeatKey(st.seat))) return;
                 if (!isDone) {
                     unansweredSeats.push(st.seat);
                 }
@@ -10006,8 +10029,8 @@
                     // 依據是否選取「全部已作答文章」，切換卡片頂部狀態、分數標題與平均秒數
                     const formattedCompletedArticles = String(completedArticlesCount).padStart(2, '0');
                     const cardAllMode = isAllAnsweredMode && !s._storyLabel;
-                    // v2.0.6：一律顯示「完成幾篇」
-                    const statusPillText = `完成${formattedCompletedArticles}篇`;
+                    // v2.0.6：一律顯示「完成幾篇」；v2.2.2：不補 0，括號內顯示今天完成幾篇（短文＋課文）
+                    const statusPillText = `完成${completedArticlesCount}篇（今天${countAllArticlesDoneTodayForRecord(fullRawStudentObj)}篇）`;
                     const scoreLabelText = cardAllMode ? '最新得分' : '此次得分';
                     const avgTimeLabelText = s.answeredCount > 0
                         ? (cardAllMode ? `平均 ${s.avgTime}秒/題` : `${s.avgTime}秒/題`)
@@ -10059,7 +10082,7 @@
                                         <h4 class="text-sm font-black text-slate-800 tracking-tight truncate">${s.name || ''}</h4>`}
                                         ${isMarkedSeat(s.seat) ? '<span class="text-xs shrink-0" title="已標記">🚩</span>' : ''}
                                     </div>
-                                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white text-slate-600 border border-slate-200 shrink-0">
+                                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white text-slate-600 border border-slate-200 min-w-0 truncate whitespace-nowrap" style="flex-shrink: 10;" title="${statusPillText}">
                                         ${statusPillText}
                                     </span>
                                 </div>
@@ -10499,6 +10522,8 @@
         let seatClaimHeartbeatTimer = null;
         let seatTakenTipTimer = null;
         let mySeatClaim = null; // { seatKey, started }
+        // v2.2.2：座號佔用偵測暫時完全關閉，不阻擋任何學生（程式保留；改成 true 即恢復）
+        const SEAT_CLAIM_BLOCK_ENABLED = false;
 
         function getMyDeviceId() {
             try {
@@ -10524,6 +10549,7 @@
 
         // 回傳：'free'（沒人用）／'mine'（本機）／'selected'（他人已選）／'started'（他人已開始挑戰）
         async function checkSeatClaim(seat) {
+            if (!SEAT_CLAIM_BLOCK_ENABLED) return 'free'; // v2.2.2：座號佔用阻擋暫停（不再跳「請選擇你自己的座號」）
             if (!canUseSeatClaims() || isTestAccountSeat(seat)) return 'free'; // v1.8.7：99 號不偵測佔用
             const seatKey = normalizeSeatKey(seat);
             try {
@@ -10681,7 +10707,7 @@
                 sel.classList.toggle('cursor-not-allowed', !!locked);
             }
             const hint = document.getElementById('seatLockedHint');
-            if (hint) hint.classList.toggle('hidden', !locked);
+            if (hint) hint.classList.toggle('hidden', !locked || !SEAT_DEVICE_LOCK_ENABLED); // v2.2.2：鎖定功能暫停時不顯示「座號已鎖定在這台裝置」
         }
 
         // v1.7.3：教師以連點五下解鎖教師端後（本次開啟網頁期間），學生端不受座號鎖定與佔用限制，
@@ -10830,6 +10856,19 @@
             (Array.isArray(stu.sessionHistory) ? stu.sessionHistory : []).forEach(h => {
                 if (!h || h.status !== 'done' || !h.storyId) return;
                 if (isBatteryFreeStory(h.storyId, h.storyTitle)) return; // v2.0.4：課文不扣電量
+                const ts = Number(h.updatedAt || 0);
+                if (ts && getLocalDateKey(ts) === today) ids.add(h.storyId);
+            });
+            return ids.size;
+        }
+
+        // v2.2.2：今天完成的文章篇數（短文＋課文都算；教師端卡片用）
+        function countAllArticlesDoneTodayForRecord(stu) {
+            if (!stu) return 0;
+            const today = getLocalDateKey();
+            const ids = new Set();
+            (Array.isArray(stu.sessionHistory) ? stu.sessionHistory : []).forEach(h => {
+                if (!h || h.status !== 'done' || !h.storyId) return;
                 const ts = Number(h.updatedAt || 0);
                 if (ts && getLocalDateKey(ts) === today) ids.add(h.storyId);
             });
