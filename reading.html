@@ -75,6 +75,26 @@
         .blink-alert {
             animation: blinkAlert 1s ease-in-out infinite;
         }
+        /* v2.5.0：學生端已完成文章「避開陷阱！」藍色半透明印章 */
+        .trap-avoid-stamp {
+            position: absolute;
+            top: 44%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(-16deg);
+            padding: 4px 12px;
+            border: 3px double rgba(37, 99, 235, 0.75);
+            border-radius: 10px;
+            color: rgba(37, 99, 235, 0.72);
+            background: rgba(219, 234, 254, 0.35);
+            font-size: 16px;
+            font-weight: 900;
+            letter-spacing: 0.06em;
+            white-space: nowrap;
+            pointer-events: none;
+            z-index: 5;
+            box-shadow: inset 0 0 0 2px rgba(37, 99, 235, 0.25);
+            text-shadow: 0 0 1px rgba(37, 99, 235, 0.4);
+        }
         /* v2.4.1：尚未作答卡片：座號紅色閃爍清楚顯示，其餘資訊維持淡色（滑過時恢復） */
         .unanswered-card > :not(:first-child),
         .unanswered-card > :first-child [data-pill-marquee],
@@ -248,7 +268,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3820,8 +3840,18 @@
                 doneRow.innerHTML = `<div class="w-full text-center text-sm font-bold text-slate-400 py-6">🔒 已完成的作答紀錄只能在你第一次登入的裝置查看<br><span class="text-xs">如果換了裝置，請找老師在教師端解鎖座號</span></div>`;
             } else {
                 doneWrap.classList.remove('hidden');
+                // v2.5.0：這篇誘答、否定題全部答對（且有這類題目）→ 蓋上「避開陷阱！」印章
+                const myRawRec = classStudentsMap[stuInfo.key];
+                const isTrapAvoided = (storyId) => {
+                    if (!myRawRec) return false;
+                    try {
+                        const st = getStudentQuestionPatternStats(myRawRec, storyId);
+                        return st.lureOrNeg.total > 0 && st.lureOrNeg.correct === st.lureOrNeg.total;
+                    } catch (e) { return false; }
+                };
                 doneRow.innerHTML = done.map(item => `
-                    <div data-story-id="${encodeURIComponent(item.storyId)}" onclick="openStudentReviewModal(decodeURIComponent(this.dataset.storyId))" title="點選查看逐題解析" class="shrink-0 w-44 sm:w-48 rounded-2xl border-2 border-slate-200 bg-slate-100 hover:border-slate-300 hover:shadow-sm cursor-pointer transition overflow-hidden flex flex-col">
+                    <div data-story-id="${encodeURIComponent(item.storyId)}" onclick="openStudentReviewModal(decodeURIComponent(this.dataset.storyId))" title="點選查看逐題解析" class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 border-slate-200 bg-slate-100 hover:border-slate-300 hover:shadow-sm cursor-pointer transition overflow-hidden flex flex-col">
+                        ${isTrapAvoided(item.storyId) ? '<span class="trap-avoid-stamp">🛡️順利避開陷阱！</span>' : ''}
                         <div class="h-12 bg-slate-300 px-2.5 flex items-center justify-between">
                             <span class="inline-flex items-center gap-1 bg-slate-500/80 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">✓ 已完成</span>
                             <span class="text-xl grayscale">📗</span>
