@@ -299,7 +299,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.9</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3914,12 +3914,13 @@
                         return st.lureOrNeg.total > 0 && st.lureOrNeg.correct === st.lureOrNeg.total;
                     } catch (e) { return false; }
                 };
+                const stampRecentPoses = []; // v2.5.9：記錄前兩張印章的姿勢，避免相鄰相同
                 doneRow.innerHTML = done.map(item => `
                     <div data-story-id="${encodeURIComponent(item.storyId)}" onclick="openStudentReviewModal(decodeURIComponent(this.dataset.storyId))" title="點選查看逐題解析" class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 border-slate-200 bg-slate-100 hover:border-slate-300 hover:shadow-sm cursor-pointer transition overflow-hidden flex flex-col">
                         ${isTrapAvoided(item.storyId) ? (() => {
                             const stampKey = `${stuInfo.key}|${item.storyId}`;
                             const already = trapStampPlayedKeys.has(stampKey);
-                            return `<span class="trap-avoid-stamp${already ? '' : ' stamp-pending'}" style="${getTrapStampPoseStyle(stampKey)}" data-stamp-key="${encodeURIComponent(stampKey)}"><span>順利避開</span><span>陷阱！<span class="stamp-icon">👍</span></span></span>`;
+                            return `<span class="trap-avoid-stamp${already ? '' : ' stamp-pending'}" style="${getTrapStampPoseStyle(stampKey, stampRecentPoses)}" data-stamp-key="${encodeURIComponent(stampKey)}"><span>順利避開</span><span>陷阱！<span class="stamp-icon">👍</span></span></span>`;
                         })() : ''}
                         <div class="h-12 bg-slate-300 px-2.5 flex items-center justify-between">
                             <span class="inline-flex items-center gap-1 bg-slate-500/80 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">✓ 已完成</span>
@@ -3946,7 +3947,7 @@
 
         // v2.5.1：印章在卡片捲進畫面時才「由上往下蓋下去」，卡片同時抖一下；同一次開啟中蓋過的不重播
         // v2.5.8：印章像人工隨手蓋的：依「學生＋文章」算出固定的角度與位置偏移（每張不同，但重新整理不會跳動）
-        function getTrapStampPoseStyle(stampKey) {
+        function getTrapStampPoseStyle(stampKey, recentIdxs) {
             let h = 2166136261;
             const s = String(stampKey || '');
             for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -3957,12 +3958,29 @@
                 t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
                 return (((t ^ (t >>> 14)) >>> 0) / 4294967296) * n;
             };
-            const tilt = 8 + rnd(22);                          // 至少歪 8°，最多 30°
-            const rot = Math.round(rnd(1) < 0.75 ? -tilt : tilt * 0.6); // 約 3/4 往左歪、1/4 往右歪
-            const dx = Math.round(-20 + rnd(40));    // 左右 ±20px
-            const dy = Math.round(-14 + rnd(28));    // 上下 ±14px
-            return `--stamp-rot:${rot}deg;--stamp-dx:${dx}px;--stamp-dy:${dy}px;`;
+            // v2.5.9：改用 8 種彼此明顯不同的姿勢，依文章挑一種；與前兩張已蓋的印章相同時改用下一種（避免相鄰看起來一樣）
+            //  與前兩張的「姿勢相同」或「角度差不到 10°」都換一種
+            let idx = Math.floor(rnd(TRAP_STAMP_POSES.length));
+            const avoid = Array.isArray(recentIdxs) ? recentIdxs : [];
+            const tooClose = (i) => avoid.some(j => j === i || Math.abs(TRAP_STAMP_POSES[j][0] - TRAP_STAMP_POSES[i][0]) < 10);
+            for (let k = 0; k < TRAP_STAMP_POSES.length && tooClose(idx); k++) idx = (idx + 3) % TRAP_STAMP_POSES.length;
+            if (Array.isArray(recentIdxs)) { recentIdxs.push(idx); if (recentIdxs.length > 2) recentIdxs.shift(); }
+            const [rot, dx, dy] = TRAP_STAMP_POSES[idx];
+            // 再加一點點微小差異（±2°、±2px），更像人工
+            const jr = Math.round(rnd(2) - 1), jx = Math.round(rnd(4) - 2), jy = Math.round(rnd(4) - 2);
+            return `--stamp-rot:${rot + jr}deg;--stamp-dx:${dx + jx}px;--stamp-dy:${dy + jy}px;`;
         }
+        // [角度, 左右偏移, 上下偏移]：角度每種相差 7°，位置也彼此拉開
+        const TRAP_STAMP_POSES = [
+            [-33, -14, -10],
+            [-26,  16,   9],
+            [-19, -12,  13],
+            [-12,  18, -12],
+            [ -5, -18,   2],
+            [  2,  10, -10],
+            [  9,   4,  14],
+            [ 16,  -6, -14]
+        ];
         const trapStampPlayedKeys = new Set();
         let trapStampObserver = null;
         let trapStampNextAt = 0;
