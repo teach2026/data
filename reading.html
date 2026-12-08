@@ -248,7 +248,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.2</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -9982,10 +9982,22 @@
                 boardList = [...errCards, ...pendingCards, ...cleanCards, ...restCards];
                 if (cleanCards.length > 0 && (errCards.length + pendingCards.length) > 0) trapFirstCleanIdx = errCards.length + pendingCards.length;
             }
-            // v2.4.1：「單一個人」：該生各篇卡片同樣分開顯示——有踩陷阱的篇（維持最新作答在前）→ 陷阱移除區 → 全對的篇（依得分低→高）
+            // v2.4.1：「單一個人」：該生各篇卡片同樣分開顯示——有踩陷阱的篇 → 陷阱移除區 → 全對的篇（依得分低→高）
+            // v2.4.2：有踩陷阱的篇，排序與全班「陷阱題」相同：單項（誘答或否定）最高答錯率高的在前，相同再比合計答錯率，再相同則最近作答在前
             if (sortBy === 'single') {
                 const errCards = [], cleanCards = [];
-                boardList.forEach(st => (getTrapSortKey(st, st._trapStoryId || st.storyId).single > 0 ? errCards : cleanCards).push(st));
+                const trapKeyMap = new Map();
+                boardList.forEach(st => {
+                    const k = getTrapSortKey(st, st._trapStoryId || st.storyId);
+                    trapKeyMap.set(st, k);
+                    (k.single > 0 ? errCards : cleanCards).push(st);
+                });
+                errCards.sort((a, b) => {
+                    const kA = trapKeyMap.get(a), kB = trapKeyMap.get(b);
+                    if (kA.single !== kB.single) return kB.single - kA.single;
+                    if (kA.combined !== kB.combined) return kB.combined - kA.combined;
+                    return (b._lastTs || 0) - (a._lastTs || 0);
+                });
                 cleanCards.sort((a, b) => {
                     const scA = getStudentPerformanceMetrics(a).currentScore, scB = getStudentPerformanceMetrics(b).currentScore;
                     if (scA !== scB) return scA - scB;
