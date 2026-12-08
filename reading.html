@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.7</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -5990,8 +5990,11 @@
                 if (headerSettingsBtn) headerSettingsBtn.classList.remove('hidden');
                 if (floatingLockBtn) floatingLockBtn.classList.remove('hidden');
                 if (hudStuEl) hudStuEl.classList.add('hidden');
-                // 一進教師端：自動切到目前已派發的文章，即時顯示學生作答情況
-                if (activeConfig.storyId && STORIES[activeConfig.storyId]) {
+                // 一進教師端：v2.3.7 優先顯示「鎖定1」文章；沒有鎖定文章時，顯示最新一次已派發的文章
+                const firstLockedStoryId = (getLockedQueue() || []).find(id => id && STORIES[id]);
+                if (firstLockedStoryId) {
+                    state.teacherViewStoryId = firstLockedStoryId;
+                } else if (activeConfig.storyId && STORIES[activeConfig.storyId]) {
                     state.teacherViewStoryId = activeConfig.storyId;
                 } else if (!state.teacherViewStoryId) {
                     state.teacherViewStoryId = ALL_ANSWERED_STORY_ID;
