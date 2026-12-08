@@ -298,7 +298,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.3</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3912,6 +3912,8 @@
         // v2.5.1：印章在卡片捲進畫面時才「由上往下蓋下去」，卡片同時抖一下；同一次開啟中蓋過的不重播
         const trapStampPlayedKeys = new Set();
         let trapStampObserver = null;
+        let trapStampNextAt = 0;
+        const TRAP_STAMP_GAP_MS = 400;
         function playTrapStamp(stampEl) {
             if (!stampEl || !stampEl.classList.contains('stamp-pending')) return;
             const key = decodeURIComponent(stampEl.dataset.stampKey || '');
@@ -3932,12 +3934,20 @@
             if (trapStampObserver) trapStampObserver.disconnect();
             if (!pendings.length) return;
             if (typeof IntersectionObserver === 'undefined') { pendings.forEach(playTrapStamp); return; }
+            // v2.5.3：同時進入畫面的印章不同時蓋，由左到右依序蓋，每個間隔 0.4 秒
             trapStampObserver = new IntersectionObserver((entries) => {
-                entries.forEach(en => {
-                    if (en.isIntersecting && en.intersectionRatio >= 0.6) {
-                        trapStampObserver.unobserve(en.target);
-                        playTrapStamp(en.target.querySelector('.trap-avoid-stamp.stamp-pending'));
-                    }
+                const ready = entries.filter(en => en.isIntersecting && en.intersectionRatio >= 0.6);
+                ready.sort((a, b) => (a.boundingClientRect.top - b.boundingClientRect.top) > 20 || (b.boundingClientRect.top - a.boundingClientRect.top) > 20
+                    ? a.boundingClientRect.top - b.boundingClientRect.top
+                    : a.boundingClientRect.left - b.boundingClientRect.left);
+                ready.forEach(en => {
+                    trapStampObserver.unobserve(en.target);
+                    const stampEl = en.target.querySelector('.trap-avoid-stamp.stamp-pending');
+                    if (!stampEl) return;
+                    const now = Date.now();
+                    const at = Math.max(now, trapStampNextAt);
+                    trapStampNextAt = at + TRAP_STAMP_GAP_MS;
+                    setTimeout(() => playTrapStamp(stampEl), at - now);
                 });
             }, { threshold: [0, 0.6, 1] });
             pendings.forEach(el => { if (el.parentElement) trapStampObserver.observe(el.parentElement); });
