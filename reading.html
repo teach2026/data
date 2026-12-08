@@ -300,7 +300,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.7</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -2702,8 +2702,13 @@
             if (metrics.answeredStudentsCount > 0) {
                 const allDone = isStoryCompletedByWholeClass(metrics);
                 // v2.2.4：作答人數超過全班一半 → 改顯示「剩幾人」（全班人數－已作答人數）
-                const rosterCount = getActiveRoster().length;
-                const overHalf = rosterCount > 0 && metrics.answeredStudentsCount * 2 > rosterCount;
+                // v2.6.7：第 2 次以上的測驗（通常只派發給部分同學）一律顯示「剩幾人」（派發對象－已作答人數）
+                const isRetestRound = getStoryTestRoundInfo(metrics.storyObj).round >= 2;
+                const retestTargets = isRetestRound ? getStoryDispatchTargets(metrics.storyId) : null;
+                const rosterCount = retestTargets
+                    ? getActiveRoster().filter(st => retestTargets.includes(normalizeSeatKey(st.seat))).length
+                    : getActiveRoster().length;
+                const overHalf = isRetestRound || (rosterCount > 0 && metrics.answeredStudentsCount * 2 > rosterCount);
                 const remainCount = Math.max(0, rosterCount - metrics.answeredStudentsCount);
                 if (showAccuracy && metrics.accuracyPct !== null) {
                     return (allDone
