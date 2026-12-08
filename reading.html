@@ -248,7 +248,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.4</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -9977,6 +9977,46 @@
                     else if (!((st.answeredCount || 0) > 0)) pendingCards.push(st);
                     else if (getTrapSortKey(st, selectedStoryId).single > 0) errCards.push(st);
                     else cleanCards.push(st);
+                });
+                pendingCards.sort(compareSeatAsc);
+                boardList = [...errCards, ...pendingCards, ...cleanCards, ...restCards];
+                if (cleanCards.length > 0 && (errCards.length + pendingCards.length) > 0) trapFirstCleanIdx = errCards.length + pendingCards.length;
+            }
+            // v2.4.4：「標記」排序：被標記的學生同樣分開顯示（規則與全班陷阱題相同）
+            //  判斷用的文章：選「全部已作答文章」時用該生最近一次作答的文章；選某一篇時用該篇
+            if (sortBy === 'marked') {
+                const latestAnsweredStoryIdOf = (st) => {
+                    const raw = (st.key && (classStudentsMap[st.key] || getRawClassStudentsMap()[st.key])) || st;
+                    let bestId = '', bestTs = -1;
+                    (Array.isArray(raw.sessionHistory) ? raw.sessionHistory : []).forEach(h => {
+                        if (!h || !h.storyId || !STORIES[h.storyId] || !((h.answeredCount || 0) > 0)) return;
+                        const ts = Number(h.updatedAt || 0);
+                        if (ts >= bestTs) { bestTs = ts; bestId = h.storyId; }
+                    });
+                    if (raw.storyId && STORIES[raw.storyId] && (raw.answeredCount || 0) > 0 && Number(raw.updatedAt || 0) >= bestTs) bestId = raw.storyId;
+                    return bestId;
+                };
+                const errCards = [], pendingCards = [], cleanCards = [], restCards = [];
+                const markKeyMap = new Map();
+                boardList.forEach(st => {
+                    if (st._unanswered) { pendingCards.push(st); return; }
+                    if (st._displayOnly) { restCards.push(st); return; }
+                    if (!((st.answeredCount || 0) > 0)) { pendingCards.push(st); return; }
+                    const scopeId = isAllAnsweredMode ? latestAnsweredStoryIdOf(st) : selectedStoryId;
+                    const k = scopeId ? getTrapSortKey(st, scopeId) : { single: -1, combined: -1 };
+                    markKeyMap.set(st, k);
+                    (k.single > 0 ? errCards : cleanCards).push(st);
+                });
+                errCards.sort((a, b) => {
+                    const kA = markKeyMap.get(a), kB = markKeyMap.get(b);
+                    if (kA.single !== kB.single) return kB.single - kA.single;
+                    if (kA.combined !== kB.combined) return kB.combined - kA.combined;
+                    return compareSeatAsc(a, b);
+                });
+                cleanCards.sort((a, b) => {
+                    const scA = getStudentPerformanceMetrics(a).currentScore, scB = getStudentPerformanceMetrics(b).currentScore;
+                    if (scA !== scB) return scA - scB;
+                    return compareSeatAsc(a, b);
                 });
                 pendingCards.sort(compareSeatAsc);
                 boardList = [...errCards, ...pendingCards, ...cleanCards, ...restCards];
