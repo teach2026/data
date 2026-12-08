@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.3</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -10082,9 +10082,7 @@
                                         <h4 class="text-sm font-black text-slate-800 tracking-tight truncate">${s.name || ''}</h4>`}
                                         ${isMarkedSeat(s.seat) ? '<span class="text-xs shrink-0" title="已標記">🚩</span>' : ''}
                                     </div>
-                                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white text-slate-600 border border-slate-200 min-w-0 truncate whitespace-nowrap" style="flex-shrink: 10;" title="${statusPillText}">
-                                        ${statusPillText}
-                                    </span>
+                                    <span data-pill-marquee="1" class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white text-slate-600 border border-slate-200 min-w-0 overflow-hidden whitespace-nowrap" style="flex-shrink: 10;" title="${statusPillText}"><span class="inline-block">${statusPillText}</span></span>
                                 </div>
                                 <span class="inline-flex items-center gap-1 text-xs font-black px-2 py-0.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/90 shrink-0" title="目前累積金幣總數">
                                     <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -10140,7 +10138,30 @@
             }
 
             renderEncourageBoard(allStudents, totalCoins);
+            applyCardPillMarquee();
         }
+
+        // v2.2.3：卡片上方「完成N篇（今天N篇）」顯示不下時，不縮短文字，改為慢慢向左循環滾動
+        function applyCardPillMarquee() {
+            requestAnimationFrame(() => {
+                document.querySelectorAll('#cardGrid [data-pill-marquee], .student-grid-card [data-pill-marquee]').forEach(pill => {
+                    const text = pill.getAttribute('title') || '';
+                    pill.innerHTML = `<span class="inline-block">${text}</span>`;
+                    const inner = pill.firstElementChild;
+                    const avail = pill.clientWidth - 12;
+                    if (avail > 0 && inner.scrollWidth > avail) {
+                        inner.className = 'animate-marquee-left';
+                        inner.style.setProperty('--marquee-duration', `${Math.max(6, Math.round(inner.scrollWidth / 12))}s`);
+                        inner.innerHTML = `<span class="pr-6">${text}</span><span class="pr-6">${text}</span>`;
+                    }
+                });
+            });
+        }
+        let cardPillMarqueeResizeTimer = null;
+        window.addEventListener('resize', () => {
+            clearTimeout(cardPillMarqueeResizeTimer);
+            cardPillMarqueeResizeTimer = setTimeout(applyCardPillMarquee, 200);
+        });
 
         function openStudentDetail(studentKey) {
             let resolvedKey = studentKey;
