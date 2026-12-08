@@ -300,7 +300,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -560,6 +560,7 @@
                                     <option value="all">全部</option>
                                     <option value="short">短文</option>
                                     <option value="lesson">課文</option>
+                                    <option value="question">提問</option>
                                 </select>
                             </div>
                             <div class="inline-flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-lg border border-slate-300 shadow-2xs">
@@ -585,6 +586,8 @@
                                 <option value="progress">完成度</option>
                             </select>
                         </div>
+                        <!-- v2.6.6：提問（出題／提問中即時儀表板） -->
+                        <button id="teacherQuestionBtn" type="button" onclick="handleTeacherQuestionBtn()" class="inline-flex items-center gap-1 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white px-3 py-1 rounded-lg text-[11px] font-black shadow-2xs transition active:scale-95">❓ 提問</button>
                     </div>
                     <div class="flex flex-col sm:flex-row items-stretch gap-2.5">
                         <!-- v2.1.2：文章狀態（隱藏／封存／開啟），只作用於目前選取的這一篇 -->
@@ -1791,8 +1794,103 @@
         </div>
     </div>
 
+    <!-- v2.6.6：教師端「❓提問」出題彈窗（選擇題／固定題／範圍題；題目留白＝口頭提問） -->
+    <div id="teacherQuestionModal" onclick="if(event.target===this) closeTeacherQuestionModal()" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-[60] flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop max-h-[92vh] flex flex-col">
+            <div class="bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white px-5 py-4 flex items-center justify-between shrink-0">
+                <div>
+                    <h3 class="text-lg font-black flex items-center gap-2"><span>❓</span> 提問</h3>
+                    <p id="tqGroupHint" class="text-xs text-violet-100 mt-0.5">題目留白＝口頭提問（學生端只出現作答區）</p>
+                </div>
+                <button type="button" onclick="closeTeacherQuestionModal()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
+            </div>
+            <div class="p-5 space-y-3.5 overflow-y-auto">
+                <div class="space-y-1.5">
+                    <div class="text-xs font-black text-slate-500">科目</div>
+                    <div id="tqSubjectRow" class="grid grid-cols-3 gap-2"></div>
+                </div>
+                <div class="space-y-1.5">
+                    <div class="text-xs font-black text-slate-500">題型</div>
+                    <div id="tqTypeRow" class="grid grid-cols-3 gap-2"></div>
+                </div>
+                <div class="space-y-1.5">
+                    <label for="tqText" class="text-xs font-black text-slate-500">題目（可留白）</label>
+                    <textarea id="tqText" rows="2" placeholder="留白＝口頭提問" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-slate-800"></textarea>
+                </div>
+                <!-- 選擇題 -->
+                <div id="tqChoiceBox" class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-black text-slate-500">選項（文字可留白）・點圓圈設定答案</span>
+                        <select id="tqChoiceMode" onchange="renderTeacherQuestionChoiceInputs()" class="text-[11px] font-black text-slate-700 bg-white px-2 py-1 rounded-lg border border-slate-300 outline-none cursor-pointer">
+                            <option value="4">①②③④</option>
+                            <option value="3">①②③</option>
+                            <option value="2">①②</option>
+                            <option value="ox">○ ✕</option>
+                        </select>
+                    </div>
+                    <div id="tqChoiceInputs" class="space-y-1.5"></div>
+                </div>
+                <!-- 固定題 -->
+                <div id="tqFixedBox" class="hidden space-y-1.5">
+                    <label for="tqFixedAnswers" class="text-xs font-black text-slate-500">答案（多個可接受答案用「；」分隔，可留白事後公布）</label>
+                    <input id="tqFixedAnswers" type="text" placeholder="例如：5；五" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-slate-800">
+                </div>
+                <!-- 範圍題 -->
+                <div id="tqRangeBox" class="hidden space-y-1.5">
+                    <div class="text-xs font-black text-slate-500">答案範圍（含兩端數字，可留白事後公布）</div>
+                    <div class="flex items-center gap-2">
+                        <input id="tqRangeLo" type="text" inputmode="decimal" placeholder="最小" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-slate-800 text-center">
+                        <span class="text-sm font-black text-slate-400">～</span>
+                        <input id="tqRangeHi" type="text" inputmode="decimal" placeholder="最大" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-slate-800 text-center">
+                    </div>
+                </div>
+                <!-- 單位（固定題、範圍題） -->
+                <div id="tqUnitBox" class="hidden space-y-1.5">
+                    <label for="tqUnits" class="text-xs font-black text-slate-500">單位選項（用「，」分隔，可留白＝不用單位）</label>
+                    <input id="tqUnits" type="text" oninput="renderTeacherQuestionUnitPicker()" placeholder="例如：公分，公尺，公里" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-slate-800">
+                    <div id="tqUnitPicker" class="flex flex-wrap gap-1.5"></div>
+                </div>
+                <label class="flex items-center gap-2 text-xs font-black text-slate-600 cursor-pointer select-none">
+                    <input id="tqConfidence" type="checkbox" class="w-4 h-4 accent-violet-600">
+                    <span>加上信心度（學生作答時選「我確定」或「我用猜的」）</span>
+                </label>
+                <p id="tqError" class="hidden text-xs font-black text-rose-600"></p>
+            </div>
+            <div class="px-5 pb-5 pt-1 flex gap-2.5 shrink-0">
+                <button type="button" onclick="closeTeacherQuestionModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+                <button type="button" onclick="dispatchTeacherQuestion()" class="flex-[2] py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 hover:from-rose-600 hover:to-orange-600 text-white font-black text-sm shadow-md transition active:scale-95">🔒 鎖定派發</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- v2.6.6：教師端「提問」即時儀表板 -->
+    <div id="teacherQuestionPanel" onclick="if(event.target===this) closeTeacherQuestionPanel()" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-[60] flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop max-h-[92vh] flex flex-col">
+            <div class="bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white px-5 py-4 flex items-center justify-between shrink-0">
+                <div class="min-w-0">
+                    <h3 id="tqpTitle" class="text-lg font-black flex items-center gap-2 truncate">❓ 提問</h3>
+                    <p id="tqpSub" class="text-xs text-violet-100 mt-0.5 truncate"></p>
+                </div>
+                <button type="button" onclick="closeTeacherQuestionPanel()" class="w-8 h-8 shrink-0 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
+            </div>
+            <div id="tqpBody" class="p-5 space-y-3.5 overflow-y-auto"></div>
+            <div id="tqpActions" class="px-5 pb-5 pt-1 grid grid-cols-2 gap-2.5 shrink-0"></div>
+        </div>
+    </div>
+
+    <!-- v2.6.6：學生端「提問」作答畫面 -->
+    <div id="studentQuestionModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[70] flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop max-h-[94vh] flex flex-col">
+            <div class="bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white px-5 py-4 flex items-center justify-between shrink-0">
+                <h3 id="sqTitle" class="text-lg sm:text-xl font-black flex items-center gap-2">❓ 提問</h3>
+                <button type="button" onclick="closeStudentQuestionView()" class="px-3 h-8 shrink-0 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-xs font-black">回首頁</button>
+            </div>
+            <div id="sqBody" class="p-5 sm:p-6 space-y-4 overflow-y-auto"></div>
+        </div>
+    </div>
+
     <!-- 自訂確認／提醒彈窗（取代 confirm / alert） -->
-    <div id="confirmModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[95] flex items-center justify-center p-4">
+    <div id="confirmModal"class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[95] flex items-center justify-center p-4">
         <div class="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center">
             <div id="modalIcon" class="text-4xl">🤔</div>
             <h3 id="modalTitle" class="text-lg font-black text-slate-800">確認操作</h3>
@@ -1905,6 +2003,25 @@
             tier5: { id: 'tier5', rank: 4, name: '進階卷', shortName: '進階', badgeClass: 'bg-orange-100 text-orange-800', barColor: 'bg-orange-500', coinPerQ: 16 },
             tier6: { id: 'tier6', rank: 5, name: '超越卷', shortName: '超越', badgeClass: 'bg-rose-100 text-rose-700', barColor: 'bg-rose-500', coinPerQ: 16 }
         };
+
+        // v2.6.6：提問用的常數與狀態（放在前面，避免初始化前就被使用）
+        const QUESTION_SUBJECTS = [
+            { id: 'math', label: '數學' },
+            { id: 'chinese', label: '國語' },
+            { id: 'other', label: '其他' }
+        ];
+        const QUESTION_GROUP_SIZE = 6;
+        const QUESTION_BASE_COINS = 10;
+        const QUESTION_KIND_LABELS = { choice: '選擇題', fixed: '固定答案', range: '範圍' };
+        const QUESTION_CHOICE_MARKS = ['①', '②', '③', '④'];
+        const QUESTION_OX_MARKS = ['○', '✕'];
+        const LAST_QUESTION_SUBJECT_KEY = 'reading_last_question_subject';
+        const STUDENT_RECORD_WARN_BYTES = 700 * 1024; // 單一學生資料上限約 1 MB，超過 70% 提醒
+        let sqState = null;
+        let tqState = null;
+        let tqpState = { keyFormOpen: false, pick: null, keyCorrect: null, keyUnit: null };
+        let capacityCheckAt = 0;
+        const capacityWarnedKeys = new Set();
 
         // 依題目層次（層次一～四）計算答對基礎金幣
         const LEVEL_COIN_REWARDS = {
@@ -2468,10 +2585,20 @@
             const archivedSet = getArchivedStoryIdSet();
             return Object.keys(STORIES).filter(id => {
                 if (archivedSet.has(id)) return false;
+                if (typeFilter !== 'question' && isQuestionGroupId(id)) return false; // v2.6.6：提問組不算在文章篇數
                 if (typeFilter === 'all') return true;
                 const isLessonStory = isLessonStoryObj(STORIES[id]);
-                return typeFilter === 'lesson' ? isLessonStory : !isLessonStory;
+                return matchStoryTypeFilter(typeFilter, isLessonStory, STORIES[id]);
             }).filter(id => getStoryMetricsForDropdown(id).answeredStudentsCount > 0).length;
+        }
+
+        // v2.6.6：「顯示：」篩選（提問組只出現在「全部」與「提問」）
+        function matchStoryTypeFilter(typeFilter, isLessonStory, storyObj) {
+            const isQ = isQuestionGroupStoryObj(storyObj);
+            if (typeFilter === 'question') return isQ;
+            if (isQ) return typeFilter === 'all';
+            if (typeFilter === 'all') return true;
+            return typeFilter === 'lesson' ? isLessonStory : !isLessonStory;
         }
 
         function getSortedStoryMetricsList() {
@@ -2524,6 +2651,14 @@
                 return a.label.localeCompare(b.label, 'zh-Hant', { numeric: true });
             });
 
+            // v2.6.6：各科最新一組「提問」固定排在最上面（隱藏／封存清單除外）
+            if (sortMode !== 'archived_only' && sortMode !== 'hidden_only') {
+                const pinnedIds = getPinnedQuestionGroupIds();
+                if (pinnedIds.length) {
+                    const pinned = pinnedIds.map(id => list.find(item => item.storyId === id)).filter(Boolean);
+                    return [...pinned, ...list.filter(item => !pinnedIds.includes(item.storyId))];
+                }
+            }
             return list;
         }
 
@@ -2553,6 +2688,13 @@
 
         function formatStoryStatusText(metrics, showAccuracy) {
             if (!metrics) return '';
+            // v2.6.6：提問組：「3題・20人作答」（提問中的組加「・提問中」）
+            if (isQuestionGroupStoryObj(metrics.storyObj)) {
+                const qn = getQuestionGroupQuestions(metrics.storyId).length;
+                const live = isQuestionGroupLive(metrics.storyId) ? '・提問中' : '';
+                const acc = (showAccuracy && metrics.accuracyPct !== null) ? `，${metrics.accuracyPct}%` : '';
+                return `${qn}題` + (metrics.answeredStudentsCount > 0 ? `・${metrics.answeredStudentsCount}人作答${acc}` : '') + live;
+            }
             // v2.0.0：鎖定派發的文章：尚無人作答顯示「鎖定派發」；已有人作答則前面加「鎖定・」
             // v2.0.2：多篇鎖定時加上編號（鎖定派發1、鎖定派發2…；已有人作答：鎖定1・4人作答）
             // v2.0.9：已有人作答時改為「4人作答・鎖定派發1」（人數在前、鎖定在後）
@@ -2576,6 +2718,9 @@
 
         function formatStoryStatusBadgeClass(metrics, showAccuracy = false) {
             if (!metrics) return 'text-slate-400';
+            if (isQuestionGroupStoryObj(metrics.storyObj)) {
+                return 'text-violet-700 bg-violet-50 border border-violet-300 px-2 py-0.5 rounded-md';
+            }
             if (metrics.isLocked) {
                 // v2.0.0：鎖定派發：紅色
                 return 'text-red-600 bg-red-50 border border-red-300 px-2 py-0.5 rounded-md';
@@ -2613,12 +2758,12 @@
             const sortedList = getSortedStoryMetricsList().filter(item => {
                 if (typeFilter === 'all') return true;
                 const isLessonStory = isLessonStoryObj(item.storyObj);
-                return typeFilter === 'lesson' ? isLessonStory : !isLessonStory;
+                return matchStoryTypeFilter(typeFilter, isLessonStory, item.storyObj);
             });
             const sortModeNow = state.teacherStorySortBy || 'name_asc';
             const emptyListText = sortModeNow === 'hidden_only' ? '目前沒有隱藏的文章'
                 : (sortModeNow === 'archived_only' ? '目前沒有封存的文章'
-                : (typeFilter === 'lesson' ? '目前沒有課文' : (typeFilter === 'short' ? '目前沒有短文' : '尚未匯入其他閱讀短文')));
+                : (typeFilter === 'lesson' ? '目前沒有課文' : (typeFilter === 'short' ? '目前沒有短文' : (typeFilter === 'question' ? '目前沒有提問' : '尚未匯入其他閱讀短文'))));
             const showAccuracy = (state.teacherStorySortBy || 'name_asc') === 'accuracy_asc';
 
             // 同步隱藏原生 select（第一筆固定為「全部已作答文章」）
@@ -2752,7 +2897,7 @@
             if (typeFilter !== 'all') {
                 const first = getSortedStoryMetricsList().find(item => {
                     const isLessonStory = isLessonStoryObj(item.storyObj);
-                    return typeFilter === 'lesson' ? isLessonStory : !isLessonStory;
+                    return matchStoryTypeFilter(typeFilter, isLessonStory, item.storyObj);
                 });
                 if (first) nextId = first.storyId;
             }
@@ -2873,6 +3018,8 @@
             Object.entries(mergedMap).forEach(([id, storyObj]) => {
                 if (!storyObj || !storyObj.id) return;
                 if (deletedSet.has(id) || deletedSet.has(storyObj.id)) return;
+                // v2.6.6：提問組以較新的版本為準（避免舊的設定檔副本蓋掉剛出的題目或剛公布的答案）
+                if (isQuestionGroupId(id) && STORIES[id] && Number(STORIES[id].qUpdatedAt || 0) > Number(storyObj.qUpdatedAt || 0)) return;
                 const cleanedTitle = cleanStoryTitle(storyObj.title);
                 STORIES[id] = { ...storyObj, title: cleanedTitle };
             });
@@ -3120,7 +3267,7 @@
             return getSortedStoryMetricsList().filter(item => {
                 if (typeFilter === 'all') return true;
                 const isLessonStory = isLessonStoryObj(item.storyObj);
-                return typeFilter === 'lesson' ? isLessonStory : !isLessonStory;
+                return matchStoryTypeFilter(typeFilter, isLessonStory, item.storyObj);
             });
         }
         function getFirstStoryIdInCurrentView() {
@@ -3157,14 +3304,15 @@
 
         // 封存文章不列入統計：以「排除封存文章」後的作答紀錄重算（金幣保留原值；勳章、星星另以原始紀錄計算）
         function getRawClassStudentsMap() { return classStudentsMap; }
+        // v2.6.6：「提問」組也不列入閱讀統計（另有提問統計）
         function buildStatsStudentRecord(raw) {
             if (!raw) return raw;
             const archived = getArchivedStoryIdSet();
-            if (archived.size === 0) return raw;
+            const isExcluded = (id) => archived.has(id) || isQuestionGroupId(id);
             const history = Array.isArray(raw.sessionHistory) ? raw.sessionHistory : [];
-            const touches = archived.has(raw.storyId) || history.some(h => h && archived.has(h.storyId));
+            const touches = isExcluded(raw.storyId) || history.some(h => h && isExcluded(h.storyId));
             if (!touches) return raw;
-            const remaining = history.filter(h => h && !archived.has(h.storyId));
+            const remaining = history.filter(h => h && !isExcluded(h.storyId));
             if (remaining.length === 0) return null;
             const rebuilt = buildStudentRecordFromHistory(raw, remaining);
             const latest = remaining[remaining.length - 1];
@@ -3180,9 +3328,10 @@
         // 教師端統計用的學生資料：檢視單篇「封存文章」本身時用原始資料，其餘排除封存文章
         function getStatsClassStudentsMap(selectedStoryId) {
             const rawMap = classStudentsMap;
-            if (getArchivedStoryIdSet().size === 0) return rawMap;
+            const hasQuestionData = Object.values(rawMap).some(v => v && (isQuestionGroupId(v.storyId) || (Array.isArray(v.sessionHistory) && v.sessionHistory.some(h => h && isQuestionGroupId(h.storyId)))));
+            if (getArchivedStoryIdSet().size === 0 && !hasQuestionData) return rawMap;
             const out = {};
-            if (selectedStoryId && selectedStoryId !== ALL_ANSWERED_STORY_ID && isStoryArchived(selectedStoryId)) {
+            if (selectedStoryId && selectedStoryId !== ALL_ANSWERED_STORY_ID && (isStoryArchived(selectedStoryId) || isQuestionGroupId(selectedStoryId))) {
                 // 檢視封存文章本身：本篇數據照原始紀錄顯示，但「累計」類數據仍排除封存文章
                 const CUM_FIELDS = ['pastSessions', 'pastTotalScore', 'pastCorrect', 'pastAnswered', 'cumulativeTotalScore', 'cumulativeAvgScore', 'cumulativeAccuracy'];
                 Object.entries(rawMap).forEach(([k, v]) => {
@@ -3489,6 +3638,7 @@
             storyKeys.forEach((storyId, idx) => {
                 const storyObj = STORIES[storyId];
                 if (!storyObj) return;
+                if (isQuestionGroupId(storyId)) return; // v2.6.6：提問另外處理（不是文章）
                 // 已派發更新次數的測驗 → 隱藏前幾次（派發設定可開啟顯示）
                 if (supersededIds.has(storyId)) return;
 
@@ -3707,6 +3857,7 @@
                 histList.forEach(h => { if (h?.storyId && !ids.includes(h.storyId)) ids.push(h.storyId); });
                 if (stu.storyId && !ids.includes(stu.storyId)) ids.push(stu.storyId);
                 ids.forEach(id => {
+                    if (isQuestionGroupId(id)) return; // v2.6.6：提問不列入已完成文章
                     if (!STORIES[id] || !hasStudentCompletedArticle(stuInfo.key, id)) return;
                     const rec = getStudentRecordForStory(stu, id);
                     const h = histList.find(x => x && x.storyId === id);
@@ -3729,12 +3880,20 @@
             // v2.0.2：多篇鎖定依序作答：鎖在「鎖定清單中第一篇這位學生還沒完成」的文章；完成後自動換下一篇
             //  只派發給部分學生的鎖定文章：沒派給這位學生的，不在他的待完成清單中，自動跳過
             const myQueue = getLockedQueue().filter(id => isStoryDispatchedToStudent(id, stuInfo.key));
-            const lockedId = myQueue.find(id => pending.some(p => p.storyId === id)) || null;
-            const lockProgress = lockedId ? { current: myQueue.indexOf(lockedId) + 1, total: myQueue.length } : null;
+            let lockedId = myQueue.find(id => pending.some(p => p.storyId === id)) || null;
+            let lockProgress = lockedId ? { current: myQueue.indexOf(lockedId) + 1, total: myQueue.length } : null;
+            // v2.6.6：老師提問中、這位學生還沒回答 → 提問卡放最前面並鎖住其他文章
+            const qItem = getStudentPendingQuestionItem(stuInfo.key);
+            if (qItem) {
+                pending.unshift(qItem);
+                lockedId = qItem.storyId;
+                lockProgress = null;
+            }
             return { pending, done, lockedId, lockProgress };
         }
 
         function renderStudentArticleBoard() {
+            refreshQuestionUi(); // v2.6.6：提問作答畫面同步（老師結束、換題、公布答案）
             updateStudentBatteryState(); // v1.7.5：每日閱讀電量
             scheduleTrapClearCheck(); // v2.4.8：全班順利移除陷阱
             const board = document.getElementById('studentArticleBoard');
@@ -3766,6 +3925,7 @@
                 return;
             }
 
+            settleStudentQuestionSessions(stuInfo.key); // v2.6.6：提問結算（公布答案、未作答）
             const { pending, done, lockedId, lockProgress } = getStudentArticleBoardData(stuInfo);
 
             // 決定目前選取的文章：鎖定時只能是老師指定那篇；否則沿用學生選的，預設最新派發的
@@ -3786,7 +3946,9 @@
             document.getElementById('studentBoardDoneCount').textContent = `${done.length} 篇`;
             const hintEl = document.getElementById('studentBoardHint');
             if (hintEl) {
-                hintEl.textContent = lockedId
+                hintEl.textContent = (lockedId && isQuestionGroupId(lockedId))
+                    ? '📢 老師提問中，請先回答提問' // v2.6.6
+                    : lockedId
                     ? (lockProgress && lockProgress.total > 1
                         ? `📢 請先完成教師指定的文章（第 ${lockProgress.current}／${lockProgress.total} 篇）` // v2.0.2：多篇鎖定顯示進度
                         : '📢 請先完成教師指定的文章（閃爍框）')
@@ -3818,6 +3980,18 @@
                 btn: 'bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700',
                 pick: 'border-blue-300 text-blue-700'
             };
+            // v2.6.6：提問卡（紫色）
+            const QUESTION_THEME = {
+                kind: '提問',
+                band: 'bg-gradient-to-r from-violet-600 to-fuchsia-600',
+                sel: 'bg-white border-violet-500 ring-2 ring-violet-200 cursor-pointer',
+                idle: 'bg-white border-slate-200 hover:border-violet-300 cursor-pointer',
+                btn: 'bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700',
+                pick: 'border-violet-300 text-violet-700',
+                tagLabel: '❓ 老師提問',
+                btnLabel: '▶ 開始回答提問',
+                statusText: (item) => `第 ${item.qNo} 題・等你回答`
+            };
             if (pending.length === 0) {
                 pendingRow.innerHTML = `<div class="w-full text-center text-sm font-bold text-slate-400 py-6">🎉 目前沒有待完成的文章，請等待老師派發新文章！</div>`;
                 if (lessonWrap) lessonWrap.classList.add('hidden');
@@ -3832,10 +4006,10 @@
                     const isAssigned = item.storyId === lockedId;
                     const isSel = item.storyId === selId;
                     const pct = Math.min(100, Math.round((item.answered / Math.max(1, item.total)) * 100));
-                    const statusText = item.answered > 0 ? `作答中 ${item.answered}/${item.total}` : `尚未開始 0/${item.total}`;
+                    const statusText = theme.statusText ? theme.statusText(item) : (item.answered > 0 ? `作答中 ${item.answered}/${item.total}` : `尚未開始 0/${item.total}`);
                     // v1.6.4：老師目前派發的文章標示「教師指定」（亮紅色）；作答到一半的文章上方改用橘色系
                     const tag = isAssigned
-                        ? '<span class="inline-flex items-center gap-1 bg-red-500 text-white text-[11px] font-black px-2 py-0.5 rounded-lg shadow-sm">📢 教師指定</span>'
+                        ? `<span class="inline-flex items-center gap-1 bg-red-500 text-white text-[11px] font-black px-2 py-0.5 rounded-lg shadow-sm">${theme.tagLabel || '📢 教師指定'}</span>`
                         : (isBlocked
                             ? (isBatteryOut ? '<span class="inline-flex items-center gap-1 bg-slate-500/80 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">' + (isLessonFull ? '📘' : '🔋') + ' 明天再做</span>' : '<span class="inline-flex items-center gap-1 bg-slate-500/80 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">🔒 稍後再做</span>')
                             : '<span class="inline-flex items-center gap-1 bg-slate-800/70 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">📖 已派發</span>');
@@ -3861,14 +4035,14 @@
                                     <path d="M13 28 V18.5 a12 12 0 0 1 24 0 V28" fill="none" stroke="#ffffff" stroke-width="6.5" />
                                     <rect x="4" y="24" width="42" height="31" rx="5" fill="#fcc93c" stroke="#6b7280" stroke-width="3.5" />
                                 </svg>`}
-                            <span class="px-3 py-1 rounded-full bg-slate-700/85 text-white text-sm font-black shadow-sm">${isLessonFull ? '今天課文已完成' : (isBatteryOut ? '短文電量用完' : '先完成指定文章')}</span>
+                            <span class="px-3 py-1 rounded-full bg-slate-700/85 text-white text-sm font-black shadow-sm">${isLessonFull ? '今天課文已完成' : (isBatteryOut ? '短文電量用完' : (isQuestionGroupId(lockedId) ? '先回答提問' : '先完成指定文章'))}</span>
                         </div>`
                         : '';
                     const dateTxt = item.dispatchTs ? `派發日：${formatBoardDate(item.dispatchTs)}` : '派發日：—';
                     const action = isBlocked
-                        ? `<div class="w-full py-1.5 rounded-full border-2 border-dashed border-slate-300 text-slate-400 text-xs font-black text-center">${isBatteryOut ? (isLessonFull ? '📘 明天再做' : '🔋 明天再做') : '🔒 先完成指定文章'}</div>`
+                        ? `<div class="w-full py-1.5 rounded-full border-2 border-dashed border-slate-300 text-slate-400 text-xs font-black text-center">${isBatteryOut ? (isLessonFull ? '📘 明天再做' : '🔋 明天再做') : (isQuestionGroupId(lockedId) ? '🔒 先回答提問' : '🔒 先完成指定文章')}</div>`
                         : (isSel
-                            ? `<button type="button" onclick="event.stopPropagation(); startAssignedQuiz('${item.storyId}')" class="w-full py-1.5 rounded-full ${theme.btn} text-white text-xs font-black shadow-sm transition active:scale-95">▶ 開始挑戰</button>`
+                            ? `<button type="button" onclick="event.stopPropagation(); startAssignedQuiz('${item.storyId}')" class="w-full py-1.5 rounded-full ${theme.btn} text-white text-xs font-black shadow-sm transition active:scale-95">${theme.btnLabel || '▶ 開始挑戰'}</button>`
                             : `<div class="w-full py-1.5 rounded-full border-2 border-dashed ${theme.pick} text-xs font-black text-center">點選這篇</div>`);
                     return `
                     <div data-board-story-id="${item.storyId}" ${isBlocked ? '' : `onclick="selectBoardArticle('${item.storyId}')"`} class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 overflow-hidden flex flex-col transition ${cardCls} ${isAssigned ? 'assigned-frame-blink' : ''}">
@@ -3893,7 +4067,7 @@
                     </div>`;
                 };
                 const lockedCardHtml = lockedItem
-                    ? buildPendingCard(lockedItem, isLessonStoryObj(lockedItem.storyObj) ? LESSON_THEME : SHORT_THEME)
+                    ? buildPendingCard(lockedItem, isQuestionGroupId(lockedItem.storyId) ? QUESTION_THEME : (isLessonStoryObj(lockedItem.storyObj) ? LESSON_THEME : SHORT_THEME))
                     : '';
                 pendingRow.innerHTML = (shortPending.length > 0 || lockedItem)
                     ? lockedCardHtml + shortPending.map(item => buildPendingCard(item, SHORT_THEME)).join('')
@@ -5163,17 +5337,17 @@
                     continue;
                 }
 
-                const latest = remainingHistory[remainingHistory.length - 1];
-                const prior = remainingHistory.slice(0, -1);
+                const latest = pickLatestForRecalc(remainingHistory); // v2.6.6：提問組不當作「最新文章」
+                const prior = remainingHistory.filter(h => h !== latest);
 
-                const pastSessions = prior.length;
-                const pastTotalScore = prior.reduce((sum, h) => sum + (h.score || 0), 0);
-                const pastCorrect = prior.reduce((sum, h) => sum + (h.correctCount || 0), 0);
-                const pastAnswered = prior.reduce((sum, h) => sum + (h.answeredCount || 0), 0);
+                const pastSessions = prior.filter(isReadingHistoryEntry).length;
+                const pastTotalScore = prior.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.score || 0), 0);
+                const pastCorrect = prior.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.correctCount || 0), 0);
+                const pastAnswered = prior.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.answeredCount || 0), 0);
                 const pastCoins = prior.reduce((sum, h) => sum + (h.coinsEarned || 0), 0);
 
                 const currentScore = latest.score || 0;
-                const totalSessions = remainingHistory.length;
+                const totalSessions = remainingHistory.filter(isReadingHistoryEntry).length;
                 const cumulativeTotalScore = pastTotalScore + currentScore;
                 const cumulativeAvgScore = totalSessions > 0 ? Math.round(cumulativeTotalScore / totalSessions) : 0;
                 const totalAnsweredAll = pastAnswered + (latest.answeredCount || 0);
@@ -6515,7 +6689,7 @@
                 ...(Array.isArray(activeConfig.dispatchedStoryIds) ? activeConfig.dispatchedStoryIds : [])
             ].filter(Boolean));
             return Object.keys(STORIES).filter(id => {
-                if (!STORIES[id] || dispatched.has(id)) return false;
+                if (!STORIES[id] || dispatched.has(id) || isQuestionGroupId(id)) return false;
                 const answered = Object.entries(classStudentsMap).some(([k, stu]) => {
                     if (!stu || isTransferredRecord(k, stu)) return false;
                     const rec = getStudentRecordForStory(stu, id);
@@ -7366,6 +7540,11 @@
                 showGlobalToast('⚠️ 請先匯入並選取文章');
                 return;
             }
+            // v2.6.6：提問組不用一般派發，改用「❓ 提問」出題
+            if (isQuestionGroupId(storyId)) {
+                openTeacherQuestionModal();
+                return;
+            }
             // v1.9.3：選取的文章已是鎖定中的文章 → 「鎖定派發」按鈕即為「解除鎖定」
             if (lockMode && getLockedOrder(storyId) > 0) { // v2.0.2：鎖定清單中的任一篇
                 releaseLockedDispatch(storyId);
@@ -7518,17 +7697,17 @@
                     continue;
                 }
 
-                const latest = remainingHistory[remainingHistory.length - 1];
-                const prior = remainingHistory.slice(0, -1);
+                const latest = pickLatestForRecalc(remainingHistory); // v2.6.6：提問組不當作「最新文章」
+                const prior = remainingHistory.filter(h => h !== latest);
 
-                const pastSessions = prior.length;
-                const pastTotalScore = prior.reduce((sum, h) => sum + (h.score || 0), 0);
-                const pastCorrect = prior.reduce((sum, h) => sum + (h.correctCount || 0), 0);
-                const pastAnswered = prior.reduce((sum, h) => sum + (h.answeredCount || 0), 0);
+                const pastSessions = prior.filter(isReadingHistoryEntry).length;
+                const pastTotalScore = prior.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.score || 0), 0);
+                const pastCorrect = prior.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.correctCount || 0), 0);
+                const pastAnswered = prior.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.answeredCount || 0), 0);
                 const pastCoins = prior.reduce((sum, h) => sum + (h.coinsEarned || 0), 0);
 
                 const currentScore = latest.score || 0;
-                const totalSessions = remainingHistory.length;
+                const totalSessions = remainingHistory.filter(isReadingHistoryEntry).length;
                 const cumulativeTotalScore = pastTotalScore + currentScore;
                 const cumulativeAvgScore = totalSessions > 0 ? Math.round(cumulativeTotalScore / totalSessions) : 0;
                 const totalAnsweredAll = pastAnswered + (latest.answeredCount || 0);
@@ -9522,17 +9701,17 @@
 
         // v1.8.4：依剩下的已完成紀錄重新計算學生的目前狀態與累計成績（單篇清除共用）
         function buildStudentRecordFromHistory(s, remainingHistory) {
-            const latest = remainingHistory[remainingHistory.length - 1];
-            const prior = remainingHistory.slice(0, -1);
+            const latest = pickLatestForRecalc(remainingHistory); // v2.6.6：提問組不當作「最新文章」
+            const prior = remainingHistory.filter(h => h !== latest);
 
-            const pastSessions = prior.length;
-            const pastTotalScore = prior.reduce((sum, h) => sum + (h.score || 0), 0);
-            const pastCorrect = prior.reduce((sum, h) => sum + (h.correctCount || 0), 0);
-            const pastAnswered = prior.reduce((sum, h) => sum + (h.answeredCount || 0), 0);
+            const pastSessions = prior.filter(isReadingHistoryEntry).length;
+            const pastTotalScore = prior.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.score || 0), 0);
+            const pastCorrect = prior.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.correctCount || 0), 0);
+            const pastAnswered = prior.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.answeredCount || 0), 0);
             const pastCoins = prior.reduce((sum, h) => sum + (h.coinsEarned || 0), 0);
 
             const currentScore = latest.score || 0;
-            const totalSessions = remainingHistory.length;
+            const totalSessions = remainingHistory.filter(isReadingHistoryEntry).length;
             const cumulativeTotalScore = pastTotalScore + currentScore;
             const cumulativeAvgScore = totalSessions > 0 ? Math.round(cumulativeTotalScore / totalSessions) : 0;
             const totalAnsweredAll = pastAnswered + (latest.answeredCount || 0);
@@ -9876,10 +10055,10 @@
                         : [];
 
                     const currentScore = correctCount * SCORE_PER_QUESTION;
-                    const pastSessions = priorHistory.length;
-                    const pastTotalScore = priorHistory.reduce((sum, h) => sum + (h.score || 0), 0);
-                    const pastCorrect = priorHistory.reduce((sum, h) => sum + (h.correctCount || 0), 0);
-                    const pastAnswered = priorHistory.reduce((sum, h) => sum + (h.answeredCount || 0), 0);
+                    const pastSessions = priorHistory.filter(isReadingHistoryEntry).length;
+                    const pastTotalScore = priorHistory.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.score || 0), 0);
+                    const pastCorrect = priorHistory.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.correctCount || 0), 0);
+                    const pastAnswered = priorHistory.filter(isReadingHistoryEntry).reduce((sum, h) => sum + (h.answeredCount || 0), 0);
                     const pastCoins = priorHistory.reduce((sum, h) => sum + (h.coinsEarned || 0), 0);
 
                     const cumulativeTotalScore = pastTotalScore + currentScore;
@@ -9972,6 +10151,7 @@
         }
 
         function renderTeacherDashboard() {
+            refreshQuestionUi(); // v2.6.6：提問按鈕與即時儀表板
             updateLockDispatchButton(); // v1.9.3
             autoRemoveCompletedLockedStories(); // v2.0.2：派發對象都完成的鎖定文章自動解除
             const selectedStoryId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || ALL_ANSWERED_STORY_ID;
@@ -10309,8 +10489,8 @@
                     // v2.1.2：勳章含封存文章（用原始紀錄）
                     const rawA = getRawClassStudentsMap()[a.key] || a;
                     const rawB = getRawClassStudentsMap()[b.key] || b;
-                    const compA = getStudentCompletedArticlesCount(rawA, a.status === 'done' ? a.storyId : null);
-                    const compB = getStudentCompletedArticlesCount(rawB, b.status === 'done' ? b.storyId : null);
+                    const compA = getStudentMedalArticlesCount(rawA, a.status === 'done' ? a.storyId : null);
+                    const compB = getStudentMedalArticlesCount(rawB, b.status === 'done' ? b.storyId : null);
                     valA = getMedalSortScore(compA, rawA.medalExchanges);
                     valB = getMedalSortScore(compB, rawB.medalExchanges);
                 } else if (sortBy === 'completed' || sortBy === 'today') {
@@ -10573,7 +10753,19 @@
                                     typeFrameStyle = ` style="box-shadow: ${frameShadows.join(', ')};${edgeRadius.length ? ' ' + edgeRadius.join(' ') : ''}"`;
                                 }
                             }
-                            if (ansItem) {
+                            if (ansItem && (ansItem.missed || ansItem.result === 'partial' || ansItem.result === 'pending')) {
+                                // v2.6.6：提問：未作答／未參與（灰）、半對（琥珀）、等老師公布答案（紫）
+                                if (ansItem.missed) {
+                                    cellCls = 'bg-slate-200 text-slate-500/40';
+                                    titleTxt = `第 ${idx + 1} 題：${ansItem.absent ? '未參與（當時在做文章）' : '未作答'}`;
+                                } else if (ansItem.result === 'partial') {
+                                    cellCls = 'bg-amber-100/90 text-amber-700/35';
+                                    titleTxt = `第 ${idx + 1} 題：數字對、單位錯（半對）`;
+                                } else {
+                                    cellCls = 'bg-violet-100/90 text-violet-700/35';
+                                    titleTxt = `第 ${idx + 1} 題：已作答，等老師公布答案`;
+                                }
+                            } else if (ansItem) {
                                 if (ansItem.isCorrect) {
                                     cellCls = 'bg-emerald-100/80 text-emerald-700/25';
                                     titleTxt = `第 ${idx + 1} 題：答對`;
@@ -10600,7 +10792,7 @@
                     // v2.1.2：「完成幾篇」不含封存文章；勳章、星星、金幣用原始紀錄（含封存文章）
                     const fullRawStudentObj = (s.key && getRawClassStudentsMap()[s.key]) || rawStudentObj;
                     const completedArticlesCount = getStudentCompletedArticlesCount(buildStatsStudentRecord(fullRawStudentObj), (isDone && !isStoryArchived(s.storyId)) ? s.storyId : null);
-                    const medalArticlesCount = getStudentCompletedArticlesCount(fullRawStudentObj, isDone ? s.storyId : null);
+                    const medalArticlesCount = getStudentMedalArticlesCount(fullRawStudentObj, isDone ? s.storyId : null);
                     const badgeIcons = buildMedalBadgeList(medalArticlesCount, 'w-4 h-4', 'text-sm', fullRawStudentObj.medalExchanges);
                     const availableStars = getStudentAvailableStars(fullRawStudentObj);
                     const canExchange = canExchangeAnyMedal(medalArticlesCount, fullRawStudentObj.medalExchanges, availableStars);
@@ -10780,7 +10972,7 @@
             const avgAccColor = metrics.avgAccuracy === null ? 'text-slate-400' : (metrics.avgAccuracy >= 80 ? 'text-emerald-600' : (metrics.avgAccuracy >= 60 ? 'text-amber-600' : 'text-rose-600'));
 
             const totalCoinsCount = rawStudent.coins !== undefined ? rawStudent.coins : (s.coins || 0);
-            const completedArticlesCount = getStudentCompletedArticlesCount(rawStudent, isDone ? s.storyId : null);
+            const completedArticlesCount = getStudentMedalArticlesCount(rawStudent, isDone ? s.storyId : null);
             const enlargedMedals = buildMedalBadgeList(completedArticlesCount, 'w-11 h-11', 'text-4xl', rawStudent.medalExchanges);
             const availableStars = getStudentAvailableStars(rawStudent);
             const canExchange = canExchangeAnyMedal(completedArticlesCount, rawStudent.medalExchanges, availableStars);
@@ -11461,7 +11653,7 @@
             const today = getLocalDateKey();
             const ids = new Set();
             (Array.isArray(stu.sessionHistory) ? stu.sessionHistory : []).forEach(h => {
-                if (!h || h.status !== 'done' || !h.storyId) return;
+                if (!h || h.status !== 'done' || !h.storyId || isQuestionGroupId(h.storyId)) return; // v2.6.6：提問不算篇數
                 if (isBatteryFreeStory(h.storyId, h.storyTitle)) return; // v2.0.4：課文不扣電量
                 const ts = Number(h.updatedAt || 0);
                 if (ts && getLocalDateKey(ts) === today) ids.add(h.storyId);
@@ -11475,7 +11667,7 @@
             const today = getLocalDateKey();
             const ids = new Set();
             (Array.isArray(stu.sessionHistory) ? stu.sessionHistory : []).forEach(h => {
-                if (!h || h.status !== 'done' || !h.storyId) return;
+                if (!h || h.status !== 'done' || !h.storyId || isQuestionGroupId(h.storyId)) return; // v2.6.6：提問不算篇數
                 const ts = Number(h.updatedAt || 0);
                 if (ts && getLocalDateKey(ts) === today) ids.add(h.storyId);
             });
@@ -11494,7 +11686,7 @@
             const today = getLocalDateKey();
             const ids = new Set();
             (Array.isArray(stu.sessionHistory) ? stu.sessionHistory : []).forEach(h => {
-                if (!h || h.status !== 'done' || !h.storyId) return;
+                if (!h || h.status !== 'done' || !h.storyId || isQuestionGroupId(h.storyId)) return; // v2.6.6：提問不算篇數
                 if (!isBatteryFreeStory(h.storyId, h.storyTitle)) return;
                 const ts = Number(h.updatedAt || 0);
                 if (ts && getLocalDateKey(ts) === today) ids.add(h.storyId);
@@ -12014,6 +12206,16 @@
 
         async function startAssignedQuiz(cardStoryId = '') {
             if (boardStartingStoryId) return; // 讀取中，不重複開始
+            // v2.6.6：提問卡（或提問中按上方開始鈕）→ 開啟提問作答畫面
+            {
+                const stuQ = getBoardStudentFromRoster();
+                const qItem = stuQ ? getStudentPendingQuestionItem(stuQ.key) : null;
+                if ((typeof cardStoryId === 'string' && isQuestionGroupId(cardStoryId)) || (qItem && !(typeof cardStoryId === 'string' && cardStoryId))) {
+                    if (qItem) openStudentQuestionView();
+                    else renderStudentArticleBoard();
+                    return;
+                }
+            }
             const rosterVal = document.getElementById('quickRosterSelect').value;
             const errEl = document.getElementById('homeErrorMsg');
             if (!rosterVal) {
@@ -12037,6 +12239,10 @@
                 state.homeTitleSyncing = false;
                 setStudentHomeTitle(getEffectiveStudentStoryId(), '即將挑戰文章：目前沒有待完成的文章');
                 const targetStoryId = getEffectiveStudentStoryId();
+                if (isQuestionGroupId(targetStoryId)) { // v2.6.6：提問組 → 提問作答畫面
+                    if (getActiveQuestionInfo()?.status === 'open') openStudentQuestionView();
+                    return;
+                }
                 if (!targetStoryId || !STORIES[targetStoryId]) {
                     openAlertModal('⏳', '請等待老師派發文章哦！', '老師目前正在準備閱讀任務，請稍候老師派發文章後再開始挑戰！');
                     return;
@@ -12104,20 +12310,27 @@
             const histList = Array.isArray(rawStudentObj.sessionHistory) ? rawStudentObj.sessionHistory : [];
             const completedStorySet = new Set();
             histList.forEach(h => {
-                if (h && h.storyId && (h.status === 'done' || (h.answeredCount || 0) >= (h.totalCount || 6))) {
+                if (h && h.storyId && !isQuestionGroupId(h.storyId) && (h.status === 'done' || (h.answeredCount || 0) >= (h.totalCount || 6))) {
                     completedStorySet.add(h.storyId);
                 }
             });
-            if (rawStudentObj.status === 'done' && rawStudentObj.storyId) {
+            if (rawStudentObj.status === 'done' && rawStudentObj.storyId && !isQuestionGroupId(rawStudentObj.storyId)) {
                 completedStorySet.add(rawStudentObj.storyId);
             }
-            if (extraCompletedStoryId) {
+            if (extraCompletedStoryId && !isQuestionGroupId(extraCompletedStoryId)) {
                 completedStorySet.add(extraCompletedStoryId);
             }
+            const latestIsReading = !isQuestionGroupId(rawStudentObj.storyId) && !(extraCompletedStoryId && isQuestionGroupId(extraCompletedStoryId));
             return Math.max(
                 completedStorySet.size,
-                (rawStudentObj.pastSessions || 0) + ((rawStudentObj.status === 'done' || extraCompletedStoryId) ? 1 : 0)
+                (rawStudentObj.pastSessions || 0) + (latestIsReading && (rawStudentObj.status === 'done' || extraCompletedStoryId) ? 1 : 0)
             );
+        }
+
+        // v2.6.6：勳章用的篇數＝閱讀完成篇數＋提問（每答 6 題算 1 篇；12 題＝1 枚銅牌）
+        function getStudentMedalArticlesCount(rawStudentObj, extraCompletedStoryId = null) {
+            return getStudentCompletedArticlesCount(rawStudentObj, extraCompletedStoryId)
+                + Math.floor(countStudentAnsweredQuestions(rawStudentObj) / 6);
         }
 
         // 單篇分數對應獲得的兌換星星數：2400 分獲 1 顆，3000 分以上獲 2 顆
@@ -12236,7 +12449,7 @@
                 if (!rawStudent) return null;
                 const availableStars = getStudentAvailableStars(rawStudent);
                 if (availableStars < 1) return null;
-                const completedCount = getStudentCompletedArticlesCount(rawStudent);
+                const completedCount = getStudentMedalArticlesCount(rawStudent);
                 return {
                     key: Object.keys(classStudentsMap).find(k => classStudentsMap[k] === rawStudent) || key,
                     rawStudent,
@@ -12312,7 +12525,7 @@
                 return;
             }
 
-            const completedCount = getStudentCompletedArticlesCount(rawStudent);
+            const completedCount = getStudentMedalArticlesCount(rawStudent);
             const inv = computeMedalInventory(completedCount, rawStudent.medalExchanges);
             const nextEx = { ...inv.normalizedExchanges };
             let exchangedMsg = '';
@@ -12386,7 +12599,7 @@
             if (!container) return;
             const rawStudentObj = studentKey ? classStudentsMap[studentKey] : null;
             const completedCount = Math.max(
-                getStudentCompletedArticlesCount(rawStudentObj),
+                getStudentMedalArticlesCount(rawStudentObj),
                 state.pastSessions || 0
             );
             const badgeIcons = buildMedalBadgeList(completedCount, 'w-6 h-6 sm:w-7 sm:h-7', 'text-xl sm:text-2xl', rawStudentObj?.medalExchanges);
@@ -12679,6 +12892,12 @@
         async function startQuizInner(tierKey, isTeacherAssigned = false) {
             syncCustomStoriesFromConfig(activeConfig.customStories, activeConfig.activeStoryData);
             const targetStoryId = getEffectiveStudentStoryId();
+            // v2.6.6：提問組不是文章，改開提問作答畫面
+            if (isQuestionGroupId(targetStoryId)) {
+                if (getActiveQuestionInfo()?.status === 'open') openStudentQuestionView();
+                else renderStudentArticleBoard();
+                return;
+            }
             if (!targetStoryId || !STORIES[targetStoryId]) {
                 openAlertModal('⏳', '請等待老師派發文章哦！', '老師目前正在準備閱讀任務，請稍候老師派發文章後再開始挑戰！');
                 return;
@@ -12835,13 +13054,15 @@
                 }
             }
 
-            const otherCompletedSessions = prevHistoryList.filter(h => h.storyId !== targetStoryId && h.status === 'done');
+            // v2.6.6：提問組（不論是否滿 6 題）一律保留在作答紀錄；只採計金幣，不列入閱讀篇數、分數、正確率
+            const otherCompletedSessions = prevHistoryList.filter(h => h && h.storyId !== targetStoryId && (h.status === 'done' || isQuestionGroupId(h.storyId)));
             const otherSessionsSum = otherCompletedSessions.reduce((acc, h) => {
+                acc.coins += (h.coinsEarned || 0);
+                if (isQuestionGroupId(h.storyId)) return acc;
                 acc.sessions += 1;
                 acc.score += (h.score || 0);
                 acc.correct += (h.correctCount || 0);
                 acc.answered += (h.answeredCount || 0);
-                acc.coins += (h.coinsEarned || 0);
                 return acc;
             }, { sessions: 0, score: 0, correct: 0, answered: 0, coins: 0 });
 
@@ -13786,6 +14007,1018 @@
         window.fillCurrentPageUrl = fillCurrentPageUrl;
         window.copyShareUrl = copyShareUrl;
         window.openExportImportModal = openExportImportModal;
+
+        // ==========================================
+        // v2.6.6：「提問」第一階段
+        //  題型：選擇題（①～④、○✕）、固定答案、範圍；題目留白＝口頭提問（學生端只出現作答區）
+        //  每科 6 題一組（提問數學01、提問國語01、提問其他01…），一組存成一篇獨立資料（reading_stories）
+        //  計分：每題 600 分（數字對、單位錯 300 分）；金幣、連續答對同文章；滿 6 題結算星星
+        //  不列入閱讀篇數、電量、閱讀累計分數與正確率；勳章：每答 6 題算 1 篇（12 題＝1 枚銅牌）
+        // ==========================================
+
+        function escQ(s) {
+            return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        function isQuestionGroupId(id) { return typeof id === 'string' && id.startsWith('qgroup_'); }
+        function isQuestionGroupStoryObj(o) { return !!o && (o.isQuestionGroup === true || isQuestionGroupId(o.id)); }
+        function isReadingHistoryEntry(h) { return !!h && !isQuestionGroupId(h.storyId); }
+        // 重算紀錄時，「最新文章」取最後一篇閱讀文章（提問組不當作最新文章）
+        function pickLatestForRecalc(list) {
+            for (let i = list.length - 1; i >= 0; i--) if (isReadingHistoryEntry(list[i])) return list[i];
+            return list[list.length - 1];
+        }
+        function getQuestionSubjectLabel(id) { return (QUESTION_SUBJECTS.find(s => s.id === id) || QUESTION_SUBJECTS[2]).label; }
+        function getQuestionGroupQuestions(groupId) {
+            const s = STORIES[groupId];
+            return (s && s.customTiers && Array.isArray(s.customTiers.tier1)) ? s.customTiers.tier1 : [];
+        }
+        function getQuestionGroupsList() {
+            return Object.values(STORIES).filter(isQuestionGroupStoryObj);
+        }
+        function getActiveQuestionInfo() {
+            const aq = activeConfig.activeQuestion;
+            if (!aq || !aq.groupId || !aq.qid || !STORIES[aq.groupId]) return null;
+            const qs = getQuestionGroupQuestions(aq.groupId);
+            const qIndex = qs.findIndex(q => q && q.qid === aq.qid);
+            if (qIndex < 0) return null;
+            return { ...aq, qIndex, q: qs[qIndex], group: STORIES[aq.groupId] };
+        }
+        function isQuestionGroupLive(groupId) {
+            const aq = activeConfig.activeQuestion;
+            return !!aq && aq.groupId === groupId && aq.status === 'open';
+        }
+        // 各科最新一組（提問中的那組排最前面）
+        function getPinnedQuestionGroupIds() {
+            const hidden = getHiddenStoryIdSet();
+            const archived = getArchivedStoryIdSet();
+            const ids = [];
+            QUESTION_SUBJECTS.forEach(sub => {
+                const groups = getQuestionGroupsList().filter(g => g.qSubject === sub.id);
+                if (!groups.length) return;
+                groups.sort((a, b) => (Number(b.qGroupNo || 0) - Number(a.qGroupNo || 0)) || (Number(b.importedAt || 0) - Number(a.importedAt || 0)));
+                const latest = groups[0];
+                if (!hidden.has(latest.id) && !archived.has(latest.id)) ids.push(latest.id);
+            });
+            const liveId = activeConfig.activeQuestion?.status === 'open' ? activeConfig.activeQuestion.groupId : null;
+            if (liveId && ids.includes(liveId)) return [liveId, ...ids.filter(id => id !== liveId)];
+            return ids;
+        }
+        function getQuestionChoiceMarks(q) {
+            if (!q) return [];
+            if (q.optionMode === 'ox') return QUESTION_OX_MARKS.slice();
+            const n = Math.max(2, Math.min(4, parseInt(q.optionMode, 10) || (Array.isArray(q.opts) ? q.opts.length : 4) || 4));
+            return QUESTION_CHOICE_MARKS.slice(0, n);
+        }
+        function getQuestionChoiceLabel(q, idx) {
+            const marks = getQuestionChoiceMarks(q);
+            if (!Number.isInteger(idx) || idx < 0 || idx >= marks.length) return '';
+            const txt = q.optionMode === 'ox' ? '' : String((q.optTexts || [])[idx] || '').trim();
+            return txt ? `${marks[idx]} ${txt}` : marks[idx];
+        }
+
+        // ---- 答案比對 ----
+        function normalizeQuestionAnswerText(s) {
+            return String(s ?? '')
+                .replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+                .replace(/　/g, ' ')
+                .replace(/\s+/g, '')
+                .toLowerCase();
+        }
+        function parseQuestionNumber(s) {
+            const t = normalizeQuestionAnswerText(s).replace(/,/g, '');
+            if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(t)) return NaN;
+            return Number(t);
+        }
+        function getQuestionAnswerKey(q, a) {
+            if (!a) return '';
+            if (q.kind === 'choice') return 'c' + a.chosenIdx;
+            return normalizeQuestionAnswerText(a.text) + '|' + (Number.isInteger(a.unitIdx) ? a.unitIdx : '');
+        }
+        function hasQuestionKey(q) {
+            if (!q) return false;
+            if (q.kind === 'choice') return Number.isInteger(q.correct);
+            const units = Array.isArray(q.units) ? q.units : [];
+            const unitOk = units.length === 0 || Number.isInteger(q.correctUnit);
+            if (q.kind === 'fixed') return unitOk && (q.answers || []).some(s => String(s).trim() !== '');
+            return unitOk && Array.isArray(q.range) && q.range.length === 2 && q.range.every(v => v !== null && v !== '' && !isNaN(Number(v)));
+        }
+        // 結果：correct／partial（數字對、單位錯）／wrong／pending（等老師公布答案）
+        function gradeQuestionResponse(q, a) {
+            if (!q || !a) return 'wrong';
+            const ov = q.overrides && q.overrides[getQuestionAnswerKey(q, a)];
+            if (ov === 'correct' || ov === 'wrong' || ov === 'partial') return ov;
+            if (q.kind === 'choice') {
+                if (!Number.isInteger(q.correct)) return 'pending';
+                return a.chosenIdx === q.correct ? 'correct' : 'wrong';
+            }
+            let numOk = false;
+            if (q.kind === 'fixed') {
+                const keys = (q.answers || []).filter(s => String(s).trim() !== '');
+                if (!keys.length) return 'pending';
+                const t = normalizeQuestionAnswerText(a.text);
+                const n = parseQuestionNumber(a.text);
+                numOk = keys.some(k => {
+                    const kn = parseQuestionNumber(k);
+                    if (!isNaN(kn) && !isNaN(n)) return Math.abs(kn - n) < 1e-9;
+                    return normalizeQuestionAnswerText(k) === t;
+                });
+            } else {
+                const r = q.range;
+                if (!Array.isArray(r) || r.length < 2 || r.some(v => v === null || v === '' || isNaN(Number(v)))) return 'pending';
+                const n = parseQuestionNumber(a.text);
+                const lo = Math.min(Number(r[0]), Number(r[1])), hi = Math.max(Number(r[0]), Number(r[1]));
+                numOk = !isNaN(n) && n >= lo - 1e-9 && n <= hi + 1e-9;
+            }
+            if (!numOk) return 'wrong';
+            const units = Array.isArray(q.units) ? q.units : [];
+            if (units.length === 0) return 'correct';
+            if (!Number.isInteger(q.correctUnit)) return 'pending';
+            return a.unitIdx === q.correctUnit ? 'correct' : 'partial';
+        }
+        function formatQuestionKeyText(q) {
+            if (!q || !hasQuestionKey(q)) return '';
+            const unit = (Array.isArray(q.units) && Number.isInteger(q.correctUnit)) ? (q.units[q.correctUnit] || '') : '';
+            if (q.kind === 'choice') return getQuestionChoiceLabel(q, q.correct);
+            if (q.kind === 'fixed') return (q.answers || []).filter(s => String(s).trim() !== '').join('／') + (unit ? ` ${unit}` : '');
+            return `${q.range[0]}～${q.range[1]}` + (unit ? ` ${unit}` : '');
+        }
+        function formatQuestionResponseText(q, a) {
+            if (!q || !a) return '';
+            if (a.missed) return a.absent ? '未參與' : '未作答';
+            if (q.kind === 'choice') return getQuestionChoiceLabel(q, a.chosenIdx) || '—';
+            const unit = (Array.isArray(q.units) && Number.isInteger(a.unitIdx)) ? (q.units[a.unitIdx] || '') : '';
+            return `${String(a.text ?? '').trim() || '—'}${unit ? ' ' + unit : ''}`;
+        }
+
+        // ---- 學生作答紀錄（存在 sessionHistory，一組一筆） ----
+        function buildQuestionAnswerEntry(q, a, idx) {
+            const base = {
+                qid: q.qid,
+                qIndex: idx,
+                qText: q.q || '',
+                qType: '提問',
+                kind: q.kind,
+                opts: q.kind === 'choice' ? getQuestionChoiceMarks(q) : [],
+                chosenIdx: Number.isInteger(a.chosenIdx) ? a.chosenIdx : null,
+                text: a.text !== undefined ? String(a.text) : '',
+                unitIdx: Number.isInteger(a.unitIdx) ? a.unitIdx : null,
+                confidence: a.confidence || null,
+                timeSpent: Number(a.timeSpent || 0),
+                answeredAt: Number(a.answeredAt || 0)
+            };
+            if (a.missed) return { ...base, missed: true, absent: !!a.absent, result: 'missed', isCorrect: false, chosenText: base.absent ? '未參與' : '未作答', correctText: formatQuestionKeyText(q) };
+            const result = gradeQuestionResponse(q, a);
+            return {
+                ...base,
+                result,
+                isCorrect: result === 'correct',
+                chosenText: formatQuestionResponseText(q, a),
+                correctText: formatQuestionKeyText(q)
+            };
+        }
+        // 依目前題目與答案（含老師之後公布的答案）重新計算整組成績，金幣不會重複發放
+        function buildQuestionGroupSession(groupId, studentKey, rawAnswers, prevSession) {
+            const group = STORIES[groupId];
+            if (!group) return null;
+            const qs = getQuestionGroupQuestions(groupId);
+            const aq = activeConfig.activeQuestion;
+            const byQid = {};
+            (rawAnswers || []).forEach(a => { if (a && a.qid) byQid[a.qid] = a; });
+            const entries = [];
+            qs.forEach((q, i) => {
+                if (!q) return;
+                let a = byQid[q.qid];
+                if (!a || a.missed) {
+                    const isOpen = aq && aq.groupId === groupId && aq.qid === q.qid && aq.status === 'open';
+                    if (isOpen) return;
+                    a = { qid: q.qid, missed: true, absent: Array.isArray(q.absentKeys) && q.absentKeys.includes(studentKey) };
+                }
+                entries.push(buildQuestionAnswerEntry(q, a, i));
+            });
+            let score = 0, correct = 0, answered = 0, graded = 0, coins = 0, streak = 0, maxStreak = 0, totalTime = 0, resolved = 0;
+            entries.forEach(e => {
+                if (e.missed) { streak = 0; resolved++; return; }
+                answered++;
+                totalTime += e.timeSpent || 0;
+                if (e.result === 'pending') return; // 等老師公布答案：不計分、不影響連續答對
+                resolved++;
+                graded++;
+                if (e.result === 'correct') {
+                    score += SCORE_PER_QUESTION;
+                    correct += 1;
+                    streak++;
+                    if (streak > maxStreak) maxStreak = streak;
+                    coins += QUESTION_BASE_COINS + getStreakBonusCoins(streak);
+                } else if (e.result === 'partial') {
+                    // 半對：一半分數；不算連續答對，但也不中斷
+                    score += SCORE_PER_QUESTION / 2;
+                    correct += 0.5;
+                    coins += Math.round(QUESTION_BASE_COINS / 2);
+                } else {
+                    streak = 0;
+                }
+            });
+            if (answered === 0) return null;
+            const isDone = qs.length >= QUESTION_GROUP_SIZE && resolved >= QUESTION_GROUP_SIZE;
+            return {
+                sessionId: `${groupId}_tier1`,
+                storyId: groupId,
+                storyTitle: group.title || '',
+                tierId: 'tier1',
+                isQuestionGroup: true,
+                answeredCount: answered,
+                totalCount: QUESTION_GROUP_SIZE,
+                correctCount: correct,
+                accuracy: graded > 0 ? Math.round((correct / graded) * 100) : 0,
+                score,
+                coinsEarned: coins,
+                maxStreak,
+                avgTime: answered > 0 ? Math.round(totalTime / answered) : 0,
+                status: isDone ? 'done' : 'playing',
+                startedAt: prevSession?.startedAt || Date.now(),
+                updatedAt: prevSession?.updatedAt || Date.now(),
+                answers: entries
+            };
+        }
+        function questionSessionSignature(s) {
+            if (!s) return '';
+            return JSON.stringify([s.answeredCount, s.correctCount, s.score, s.coinsEarned, s.status, s.storyTitle,
+                (s.answers || []).map(e => [e.qid, e.result, e.correctText, e.chosenText, !!e.absent])]);
+        }
+        function countStudentAnsweredQuestions(raw) {
+            if (!raw || !Array.isArray(raw.sessionHistory)) return 0;
+            return raw.sessionHistory.reduce((sum, h) => {
+                if (!h || !isQuestionGroupId(h.storyId) || !Array.isArray(h.answers)) return sum;
+                return sum + h.answers.filter(e => e && !e.missed).length;
+            }, 0);
+        }
+        function writeStudentQuestionSession(studentKey, seat, name, groupId, rawAnswers) {
+            const raw = classStudentsMap[studentKey] || null;
+            const hist = raw && Array.isArray(raw.sessionHistory) ? raw.sessionHistory : [];
+            const prev = hist.find(h => h && h.storyId === groupId) || null;
+            const session = buildQuestionGroupSession(groupId, studentKey, rawAnswers, prev);
+            if (!session) return false;
+            if (prev && questionSessionSignature(prev) === questionSessionSignature(session)) return false;
+            session.updatedAt = Date.now();
+            const newHist = prev ? hist.map(h => (h === prev ? session : h)) : [...hist, session];
+            const coinsDelta = (session.coinsEarned || 0) - (prev?.coinsEarned || 0);
+            const starsOld = prev && prev.status === 'done' ? getStarsRewardForScore(prev.score || 0) : 0;
+            const starsNew = session.status === 'done' ? getStarsRewardForScore(session.score || 0) : 0;
+            const histStars = newHist.reduce((sum, h) => (h && (h.status === 'done' || (h.answeredCount || 0) >= (h.totalCount || 6))) ? sum + getStarsRewardForScore(h.score || 0) : sum, 0);
+            const base = raw || {
+                seat, name, storyId: '', tierId: 'tier1', answeredCount: 0, totalCount: 6, correctCount: 0, accuracy: 0,
+                currentScore: 0, pastSessions: 0, pastTotalScore: 0, pastCorrect: 0, pastAnswered: 0, pastCoins: 0,
+                cumulativeTotalScore: 0, cumulativeAvgScore: 0, cumulativeAccuracy: 0, coins: 0, currentSessionCoins: 0,
+                currentAnswers: [], streak: 0, maxStreak: 0, avgTime: 0, status: 'idle', levelStatsJson: '{}',
+                medalExchanges: {}, retestDeclines: {}, earnedStarsTotal: 0, praiseCount: 0
+            };
+            const payload = {
+                ...base,
+                seat: base.seat || seat,
+                name: base.name || name,
+                sessionHistory: newHist,
+                coins: (Number(base.coins) || 0) + coinsDelta,
+                earnedStarsTotal: Math.max(histStars, (Number(base.earnedStarsTotal) || 0) - starsOld + starsNew),
+                updatedAt: Date.now()
+            };
+            persistStudentProgress(studentKey, payload);
+            return { session, coinsDelta };
+        }
+        // 學生端：老師公布答案、結束題目後，自動結算（補上未作答、重新計分）
+        function settleStudentQuestionSessions(studentKey) {
+            if (state.role !== 'student' || state.isQuestionSettling || !studentKey) return;
+            const raw = classStudentsMap[studentKey];
+            if (!raw || !Array.isArray(raw.sessionHistory)) return;
+            const stuInfo = getBoardStudentFromRoster();
+            const groupSessions = raw.sessionHistory.filter(h => h && isQuestionGroupId(h.storyId) && STORIES[h.storyId]);
+            if (!groupSessions.length) return;
+            state.isQuestionSettling = true;
+            try {
+                groupSessions.forEach(h => {
+                    const rawAnswers = (h.answers || []).filter(e => e && !e.missed);
+                    writeStudentQuestionSession(studentKey, stuInfo?.seat || raw.seat, stuInfo?.name || raw.name, h.storyId, rawAnswers);
+                });
+            } finally {
+                state.isQuestionSettling = false;
+            }
+        }
+        function getStudentQuestionAnswer(raw, groupId, qid) {
+            if (!raw || !Array.isArray(raw.sessionHistory)) return null;
+            const h = raw.sessionHistory.find(x => x && x.storyId === groupId);
+            if (!h || !Array.isArray(h.answers)) return null;
+            return h.answers.find(e => e && e.qid === qid && !e.missed) || null;
+        }
+        // 學生端文章方塊區：老師提問中、這位學生還沒回答 → 提問卡
+        function getStudentPendingQuestionItem(studentKey) {
+            const info = getActiveQuestionInfo();
+            if (!info || info.status !== 'open' || !studentKey) return null;
+            if (getStudentQuestionAnswer(classStudentsMap[studentKey], info.groupId, info.qid)) return null;
+            if (state.sqSubmittedQids && state.sqSubmittedQids[info.qid] === studentKey) return null;
+            return {
+                storyId: info.groupId,
+                storyObj: info.group,
+                numOrder: 0,
+                fallbackIdx: -1,
+                answered: 0,
+                total: 1,
+                dispatchTs: Number(info.openedAt || 0),
+                qNo: info.qIndex + 1
+            };
+        }
+
+        // ---- 學生端作答畫面 ----
+        function openStudentQuestionView() {
+            const stu = getBoardStudentFromRoster();
+            const info = getActiveQuestionInfo();
+            if (!stu || !info || info.status !== 'open') {
+                showGlobalToast('老師目前沒有提問');
+                renderStudentArticleBoard();
+                return;
+            }
+            sqState = {
+                key: stu.key, seat: stu.seat, name: stu.name,
+                groupId: info.groupId, qid: info.qid, openedAt: Date.now(),
+                chosenIdx: null, text: '', unitIdx: null, confidence: null,
+                submitted: false, ended: false, error: ''
+            };
+            document.getElementById('studentQuestionModal').classList.remove('hidden');
+            renderStudentQuestionView();
+        }
+        function closeStudentQuestionView() {
+            document.getElementById('studentQuestionModal')?.classList.add('hidden');
+            sqState = null;
+            renderStudentArticleBoard();
+        }
+        function renderStudentQuestionView() {
+            const body = document.getElementById('sqBody');
+            const titleEl = document.getElementById('sqTitle');
+            if (!body || !sqState) return;
+            const group = STORIES[sqState.groupId];
+            const qs = getQuestionGroupQuestions(sqState.groupId);
+            const qIndex = qs.findIndex(q => q && q.qid === sqState.qid);
+            const q = qs[qIndex];
+            if (!group || !q) {
+                body.innerHTML = `<div class="text-center py-8 text-slate-500 font-bold">題目讀取中…</div>`;
+                return;
+            }
+            titleEl.textContent = `❓ ${formatStoryDisplayLabel(group)}・第 ${qIndex + 1} 題`;
+            const qTextHtml = String(q.q || '').trim()
+                ? `<div class="text-lg sm:text-xl font-black text-slate-800 leading-relaxed whitespace-pre-wrap">${escQ(q.q)}</div>`
+                : `<div class="text-base font-black text-violet-700 bg-violet-50 border border-violet-200 rounded-2xl px-4 py-3 text-center">🗣️ 請聽老師說題目，再作答</div>`;
+
+            if (sqState.submitted) {
+                const raw = classStudentsMap[sqState.key];
+                const ans = getStudentQuestionAnswer(raw, sqState.groupId, sqState.qid);
+                const entry = ans ? buildQuestionAnswerEntry(q, ans, qIndex) : null;
+                const result = entry ? entry.result : 'pending';
+                const myText = entry ? entry.chosenText : '';
+                let box = '';
+                if (result === 'pending') {
+                    box = `<div class="rounded-2xl bg-violet-50 border border-violet-200 p-4 text-center space-y-1">
+                        <div class="text-3xl">📨</div>
+                        <div class="text-lg font-black text-violet-700">已送出！</div>
+                        <div class="text-sm font-bold text-slate-500">等老師公布答案後，會自動算分。</div>
+                    </div>`;
+                } else if (result === 'correct') {
+                    box = `<div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center space-y-1">
+                        <div class="text-3xl">🎉</div>
+                        <div class="text-lg font-black text-emerald-700">答對了！＋${SCORE_PER_QUESTION} 分</div>
+                        ${entry.confidence === 'guess' ? '<div class="text-xs font-bold text-amber-600">（你說是用猜的，下次試著想清楚喔！）</div>' : ''}
+                    </div>`;
+                } else if (result === 'partial') {
+                    box = `<div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-center space-y-1">
+                        <div class="text-3xl">👍</div>
+                        <div class="text-lg font-black text-amber-700">數字對了，單位錯了！＋${SCORE_PER_QUESTION / 2} 分</div>
+                        <div class="text-sm font-bold text-slate-600">正確答案：${escQ(formatQuestionKeyText(q))}</div>
+                    </div>`;
+                } else {
+                    box = `<div class="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-center space-y-1">
+                        <div class="text-3xl">💪</div>
+                        <div class="text-lg font-black text-rose-600">答錯了，再接再厲！</div>
+                        <div class="text-sm font-bold text-slate-600">正確答案：${escQ(formatQuestionKeyText(q))}</div>
+                    </div>`;
+                }
+                const next = getStudentPendingQuestionItem(sqState.key);
+                body.innerHTML = `
+                    ${qTextHtml}
+                    <div class="text-sm font-bold text-slate-500 text-center">你的答案：<span class="text-slate-800 font-black">${escQ(myText)}</span></div>
+                    ${box}
+                    <div class="flex gap-2.5">
+                        <button type="button" onclick="closeStudentQuestionView()" class="flex-1 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm">回首頁</button>
+                        ${next ? `<button type="button" onclick="openStudentQuestionView()" class="flex-[2] py-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white font-black text-sm shadow-md transition active:scale-95">▶ 回答下一題</button>` : ''}
+                    </div>`;
+                return;
+            }
+            if (sqState.ended) {
+                body.innerHTML = `
+                    ${qTextHtml}
+                    <div class="rounded-2xl bg-slate-50 border border-slate-200 p-4 text-center space-y-1">
+                        <div class="text-3xl">⏹️</div>
+                        <div class="text-lg font-black text-slate-700">老師已結束這一題</div>
+                    </div>
+                    <button type="button" onclick="closeStudentQuestionView()" class="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm">回首頁</button>`;
+                return;
+            }
+
+            let answerHtml = '';
+            if (q.kind === 'choice') {
+                const marks = getQuestionChoiceMarks(q);
+                const isOx = q.optionMode === 'ox';
+                answerHtml = `<div class="${isOx ? 'grid grid-cols-2 gap-3' : 'space-y-2.5'}">` + marks.map((m, i) => {
+                    const sel = sqState.chosenIdx === i;
+                    const txt = isOx ? '' : String((q.optTexts || [])[i] || '').trim();
+                    const cls = sel
+                        ? 'bg-violet-600 border-violet-600 text-white shadow-md'
+                        : 'bg-white border-slate-300 text-slate-800 hover:border-violet-400';
+                    return isOx
+                        ? `<button type="button" onclick="sqPickChoice(${i})" class="h-20 rounded-2xl border-2 text-4xl font-black transition active:scale-95 ${cls}">${m}</button>`
+                        : `<button type="button" onclick="sqPickChoice(${i})" class="w-full min-h-[3.25rem] px-4 py-2.5 rounded-2xl border-2 text-left flex items-center gap-3 transition active:scale-[0.98] ${cls}"><span class="text-2xl font-black leading-none">${m}</span><span class="text-base font-bold">${escQ(txt)}</span></button>`;
+                }).join('') + `</div>`;
+            } else {
+                const isRange = q.kind === 'range';
+                answerHtml = `
+                    <input id="sqTextInput" type="text" ${isRange ? 'inputmode="decimal"' : ''} value="${escQ(sqState.text)}" oninput="sqInput(this.value)" placeholder="${isRange ? '請輸入數字' : '請輸入答案'}" autocomplete="off" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-300 focus:border-violet-500 outline-none text-2xl font-black text-slate-800 text-center">`;
+            }
+            const units = Array.isArray(q.units) ? q.units : [];
+            const unitHtml = (q.kind !== 'choice' && units.length)
+                ? `<div class="space-y-1.5"><div class="text-xs font-black text-slate-500 text-center">選擇單位</div><div class="flex flex-wrap justify-center gap-2">` + units.map((u, i) => {
+                    const sel = sqState.unitIdx === i;
+                    return `<button type="button" onclick="sqPickUnit(${i})" class="px-4 py-2 rounded-xl border-2 text-base font-black transition active:scale-95 ${sel ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-violet-400'}">${escQ(u)}</button>`;
+                }).join('') + `</div></div>`
+                : '';
+            const confHtml = q.confidence
+                ? `<div class="grid grid-cols-2 gap-2.5">
+                    <button type="button" onclick="sqSetConfidence('sure')" class="py-2.5 rounded-xl border-2 text-sm font-black transition ${sqState.confidence === 'sure' ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-400'}">😎 我確定</button>
+                    <button type="button" onclick="sqSetConfidence('guess')" class="py-2.5 rounded-xl border-2 text-sm font-black transition ${sqState.confidence === 'guess' ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-amber-400'}">🤔 我用猜的</button>
+                </div>`
+                : '';
+            body.innerHTML = `
+                ${qTextHtml}
+                ${answerHtml}
+                ${unitHtml}
+                ${confHtml}
+                ${sqState.error ? `<p class="text-sm font-black text-rose-600 text-center">${escQ(sqState.error)}</p>` : ''}
+                <button type="button" onclick="sqSubmit()" class="w-full py-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white font-black text-base shadow-md transition active:scale-95">送出答案</button>`;
+        }
+        function sqPickChoice(i) { if (!sqState) return; sqState.chosenIdx = i; sqState.error = ''; renderStudentQuestionView(); }
+        function sqPickUnit(i) { if (!sqState) return; sqState.unitIdx = i; sqState.error = ''; renderStudentQuestionView(); }
+        function sqSetConfidence(v) { if (!sqState) return; sqState.confidence = v; sqState.error = ''; renderStudentQuestionView(); }
+        function sqInput(v) { if (sqState) sqState.text = v; }
+        function sqSubmit() {
+            if (!sqState || sqState.submitted) return;
+            const info = getActiveQuestionInfo();
+            if (!info || info.status !== 'open' || info.qid !== sqState.qid) {
+                sqState.ended = true;
+                renderStudentQuestionView();
+                return;
+            }
+            const q = info.q;
+            const units = Array.isArray(q.units) ? q.units : [];
+            const fail = (msg) => { sqState.error = msg; renderStudentQuestionView(); };
+            if (q.kind === 'choice' && !Number.isInteger(sqState.chosenIdx)) return fail('請先選一個答案');
+            if (q.kind !== 'choice') {
+                const t = String(document.getElementById('sqTextInput')?.value ?? sqState.text).trim();
+                sqState.text = t;
+                if (!t) return fail('請先輸入答案');
+                if (q.kind === 'range' && isNaN(parseQuestionNumber(t))) return fail('請輸入數字');
+                if (units.length && !Number.isInteger(sqState.unitIdx)) return fail('請選擇單位');
+            }
+            if (q.confidence && !sqState.confidence) return fail('請選「我確定」或「我用猜的」');
+            const raw = classStudentsMap[sqState.key];
+            const h = raw && Array.isArray(raw.sessionHistory) ? raw.sessionHistory.find(x => x && x.storyId === sqState.groupId) : null;
+            const prevAnswers = h && Array.isArray(h.answers) ? h.answers.filter(e => e && !e.missed && e.qid !== sqState.qid) : [];
+            const newAns = {
+                qid: sqState.qid,
+                chosenIdx: q.kind === 'choice' ? sqState.chosenIdx : null,
+                text: q.kind === 'choice' ? '' : sqState.text,
+                unitIdx: q.kind === 'choice' ? null : (Number.isInteger(sqState.unitIdx) ? sqState.unitIdx : null),
+                confidence: q.confidence ? sqState.confidence : null,
+                timeSpent: Math.max(1, Math.round((Date.now() - sqState.openedAt) / 1000)),
+                answeredAt: Date.now()
+            };
+            writeStudentQuestionSession(sqState.key, sqState.seat, sqState.name, sqState.groupId, [...prevAnswers, newAns]);
+            state.sqSubmittedQids = state.sqSubmittedQids || {};
+            state.sqSubmittedQids[sqState.qid] = sqState.key;
+            sqState.submitted = true;
+            renderStudentQuestionView();
+        }
+        function refreshStudentQuestionView() {
+            if (!sqState) return;
+            const info = getActiveQuestionInfo();
+            if (!sqState.submitted && !sqState.ended) {
+                if (!info || info.qid !== sqState.qid || info.status !== 'open') {
+                    // 老師換下一題 → 直接換成新題目；老師結束本題 → 顯示已結束
+                    if (info && info.status === 'open' && info.qid !== sqState.qid) { openStudentQuestionView(); return; }
+                    sqState.ended = true;
+                    renderStudentQuestionView();
+                }
+                return;
+            }
+            renderStudentQuestionView();
+        }
+
+        // ---- 教師端：出題 ----
+        function handleTeacherQuestionBtn() {
+            const info = getActiveQuestionInfo();
+            if (info && info.status === 'open') openTeacherQuestionPanel();
+            else openTeacherQuestionModal();
+        }
+        function openTeacherQuestionModal() {
+            let subject = 'math';
+            try { subject = localStorage.getItem(LAST_QUESTION_SUBJECT_KEY) || 'math'; } catch (e) {}
+            if (!QUESTION_SUBJECTS.some(s => s.id === subject)) subject = 'math';
+            tqState = { subject, kind: 'choice', correct: null, optTexts: ['', '', '', ''], correctUnit: null };
+            document.getElementById('tqText').value = '';
+            document.getElementById('tqChoiceMode').value = '4';
+            document.getElementById('tqFixedAnswers').value = '';
+            document.getElementById('tqRangeLo').value = '';
+            document.getElementById('tqRangeHi').value = '';
+            document.getElementById('tqUnits').value = '';
+            document.getElementById('tqConfidence').checked = false;
+            document.getElementById('tqError').classList.add('hidden');
+            closeTeacherQuestionPanel();
+            renderTeacherQuestionModal();
+            document.getElementById('teacherQuestionModal').classList.remove('hidden');
+        }
+        function closeTeacherQuestionModal() {
+            document.getElementById('teacherQuestionModal')?.classList.add('hidden');
+        }
+        function getNextQuestionGroupTarget(subject) {
+            const groups = getQuestionGroupsList().filter(g => g.qSubject === subject)
+                .sort((a, b) => (Number(b.qGroupNo || 0) - Number(a.qGroupNo || 0)) || (Number(b.importedAt || 0) - Number(a.importedAt || 0)));
+            const latest = groups[0] || null;
+            if (latest && getQuestionGroupQuestions(latest.id).length < QUESTION_GROUP_SIZE) {
+                return { group: latest, isNew: false, qNo: getQuestionGroupQuestions(latest.id).length + 1 };
+            }
+            const no = (latest ? Number(latest.qGroupNo || 0) : 0) + 1;
+            return { group: null, isNew: true, no, qNo: 1 };
+        }
+        function renderTeacherQuestionModal() {
+            if (!tqState) return;
+            const target = getNextQuestionGroupTarget(tqState.subject);
+            const label = getQuestionSubjectLabel(tqState.subject);
+            const groupName = target.group ? formatStoryDisplayLabel(target.group) : `提問${label}${String(target.no).padStart(2, '0')}`;
+            document.getElementById('tqGroupHint').textContent = `${groupName}・第 ${target.qNo} 題${target.isNew ? '（新的一組）' : ''}　題目留白＝口頭提問`;
+            document.getElementById('tqSubjectRow').innerHTML = QUESTION_SUBJECTS.map(s => {
+                const sel = s.id === tqState.subject;
+                return `<button type="button" onclick="tqSetSubject('${s.id}')" class="py-2 rounded-xl border-2 text-sm font-black transition ${sel ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:border-violet-300'}">${s.label}</button>`;
+            }).join('');
+            document.getElementById('tqTypeRow').innerHTML = ['choice', 'fixed', 'range'].map(k => {
+                const sel = k === tqState.kind;
+                return `<button type="button" onclick="tqSetKind('${k}')" class="py-2 rounded-xl border-2 text-sm font-black transition ${sel ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:border-violet-300'}">${QUESTION_KIND_LABELS[k]}</button>`;
+            }).join('');
+            document.getElementById('tqChoiceBox').classList.toggle('hidden', tqState.kind !== 'choice');
+            document.getElementById('tqFixedBox').classList.toggle('hidden', tqState.kind !== 'fixed');
+            document.getElementById('tqRangeBox').classList.toggle('hidden', tqState.kind !== 'range');
+            document.getElementById('tqUnitBox').classList.toggle('hidden', tqState.kind === 'choice');
+            renderTeacherQuestionChoiceInputs();
+            renderTeacherQuestionUnitPicker();
+        }
+        function tqSetSubject(id) { if (!tqState) return; tqState.subject = id; renderTeacherQuestionModal(); }
+        function tqSetKind(k) { if (!tqState) return; tqState.kind = k; renderTeacherQuestionModal(); }
+        function tqSetCorrect(i) { if (!tqState) return; tqState.correct = tqState.correct === i ? null : i; renderTeacherQuestionChoiceInputs(); }
+        function tqSetOpt(i, v) { if (tqState) tqState.optTexts[i] = v; }
+        function tqSetUnit(i) { if (!tqState) return; tqState.correctUnit = tqState.correctUnit === i ? null : i; renderTeacherQuestionUnitPicker(); }
+        function renderTeacherQuestionChoiceInputs() {
+            if (!tqState) return;
+            const mode = document.getElementById('tqChoiceMode').value;
+            const marks = mode === 'ox' ? QUESTION_OX_MARKS : QUESTION_CHOICE_MARKS.slice(0, parseInt(mode, 10) || 4);
+            if (Number.isInteger(tqState.correct) && tqState.correct >= marks.length) tqState.correct = null;
+            document.getElementById('tqChoiceInputs').innerHTML = marks.map((m, i) => {
+                const sel = tqState.correct === i;
+                const circle = `<button type="button" onclick="tqSetCorrect(${i})" title="設為正確答案" class="shrink-0 w-10 h-10 rounded-full border-2 text-lg font-black transition ${sel ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-emerald-400'}">${m}</button>`;
+                return mode === 'ox'
+                    ? `<div class="flex items-center gap-2">${circle}<span class="text-xs font-bold ${sel ? 'text-emerald-600' : 'text-slate-400'}">${sel ? '✔ 正確答案' : ''}</span></div>`
+                    : `<div class="flex items-center gap-2">${circle}<input type="text" value="${escQ(tqState.optTexts[i] || '')}" oninput="tqSetOpt(${i}, this.value)" placeholder="選項文字（可留白）" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-slate-800"></div>`;
+            }).join('') + `<p class="text-[11px] font-bold text-slate-400">${Number.isInteger(tqState.correct) ? '' : '沒有設定答案＝事後再公布答案'}</p>`;
+        }
+        function parseQuestionUnitList(str) {
+            return String(str || '').split(/[,，、;；\s]+/).map(s => s.trim()).filter(Boolean).slice(0, 8);
+        }
+        function renderTeacherQuestionUnitPicker() {
+            if (!tqState) return;
+            const units = parseQuestionUnitList(document.getElementById('tqUnits').value);
+            if (Number.isInteger(tqState.correctUnit) && tqState.correctUnit >= units.length) tqState.correctUnit = null;
+            document.getElementById('tqUnitPicker').innerHTML = units.length
+                ? `<span class="text-[11px] font-bold text-slate-400 self-center">正確單位：</span>` + units.map((u, i) => {
+                    const sel = tqState.correctUnit === i;
+                    return `<button type="button" onclick="tqSetUnit(${i})" class="px-2.5 py-1 rounded-lg border text-xs font-black transition ${sel ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-emerald-400'}">${escQ(u)}</button>`;
+                }).join('')
+                : '';
+        }
+        // 保存提問組（同時更新本機設定副本，避免舊副本蓋回）
+        function saveQuestionGroup(groupObj) {
+            const obj = { ...groupObj, qUpdatedAt: Date.now() };
+            STORIES[obj.id] = obj;
+            activeConfig.customStories = { ...(activeConfig.customStories || {}), [obj.id]: obj };
+            return persistStoryToBackend(obj);
+        }
+        // 正在做文章（還沒做完）的學生：本題記為「未參與」
+        function computeQuestionAbsentKeys() {
+            const now = Date.now();
+            return Object.entries(classStudentsMap).filter(([k, stu]) => {
+                if (!stu || isTransferredRecord(k, stu)) return false;
+                if (!stu.storyId || isQuestionGroupId(stu.storyId) || stu.status === 'done') return false;
+                const answered = stu.answeredCount || 0;
+                return answered > 0 && answered < (stu.totalCount || 6) && (now - Number(stu.updatedAt || 0)) < 90 * 60 * 1000;
+            }).map(([k]) => k);
+        }
+        async function closeActiveQuestionInternal() {
+            const info = getActiveQuestionInfo();
+            if (!info || info.status !== 'open') return;
+            const qs = getQuestionGroupQuestions(info.groupId).map(q => (q && q.qid === info.qid)
+                ? { ...q, closedAt: Date.now(), absentKeys: computeQuestionAbsentKeys().filter(k => !getStudentQuestionAnswer(classStudentsMap[k], info.groupId, info.qid)) }
+                : q);
+            await saveQuestionGroup({ ...info.group, customTiers: { ...(info.group.customTiers || {}), tier1: qs } });
+            await persistConfig({ activeQuestion: { ...activeConfig.activeQuestion, status: 'closed', closedAt: Date.now() }, updatedAt: Date.now() });
+        }
+        async function dispatchTeacherQuestion() {
+            if (!tqState) return;
+            const errEl = document.getElementById('tqError');
+            const fail = (msg) => { errEl.textContent = msg; errEl.classList.remove('hidden'); };
+            const text = document.getElementById('tqText').value.trim();
+            const kind = tqState.kind;
+            const q = {
+                qid: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                q: text,
+                qType: '提問',
+                level: 1,
+                kind,
+                confidence: document.getElementById('tqConfidence').checked,
+                createdAt: Date.now(),
+                opts: [],
+                correct: null
+            };
+            if (kind === 'choice') {
+                const mode = document.getElementById('tqChoiceMode').value;
+                q.optionMode = mode;
+                const marks = mode === 'ox' ? QUESTION_OX_MARKS : QUESTION_CHOICE_MARKS.slice(0, parseInt(mode, 10) || 4);
+                q.optTexts = mode === 'ox' ? [] : marks.map((_, i) => String(tqState.optTexts[i] || '').trim());
+                q.opts = marks.map((m, i) => (q.optTexts[i] ? `${m} ${q.optTexts[i]}` : m));
+                q.correct = Number.isInteger(tqState.correct) ? tqState.correct : null;
+            } else {
+                const units = parseQuestionUnitList(document.getElementById('tqUnits').value);
+                q.units = units;
+                q.correctUnit = (units.length && Number.isInteger(tqState.correctUnit)) ? tqState.correctUnit : null;
+                if (kind === 'fixed') {
+                    q.answers = document.getElementById('tqFixedAnswers').value.split(/[;；]/).map(s => s.trim()).filter(Boolean);
+                } else {
+                    const loTxt = document.getElementById('tqRangeLo').value.trim();
+                    const hiTxt = document.getElementById('tqRangeHi').value.trim();
+                    if (loTxt || hiTxt) {
+                        const lo = parseQuestionNumber(loTxt), hi = parseQuestionNumber(hiTxt);
+                        if (isNaN(lo) || isNaN(hi)) return fail('範圍請填兩個數字（或兩格都留白，事後再公布）');
+                        q.range = [Math.min(lo, hi), Math.max(lo, hi)];
+                    } else {
+                        q.range = null;
+                    }
+                }
+            }
+            errEl.classList.add('hidden');
+            closeTeacherQuestionModal();
+            showGlobalToast('📢 派發提問中…');
+            try {
+                // 一次只有一題：先結束上一題
+                await closeActiveQuestionInternal();
+                const target = getNextQuestionGroupTarget(tqState.subject);
+                const label = getQuestionSubjectLabel(tqState.subject);
+                let group = target.group;
+                if (!group) {
+                    const ts = Date.now();
+                    group = {
+                        id: `qgroup_${tqState.subject}_${String(target.no).padStart(2, '0')}_${ts}`,
+                        title: `提問${label}${String(target.no).padStart(2, '0')}`,
+                        useFileNameTitle: true,
+                        isQuestionGroup: true,
+                        qSubject: tqState.subject,
+                        qGroupNo: target.no,
+                        content: '',
+                        customTiers: { tier1: [] },
+                        importedAt: ts
+                    };
+                }
+                const qs = [...getQuestionGroupQuestions(group.id), q];
+                await saveQuestionGroup({ ...group, customTiers: { ...(group.customTiers || {}), tier1: qs } });
+                await persistConfig({ activeQuestion: { groupId: group.id, qid: q.qid, status: 'open', openedAt: Date.now() }, updatedAt: Date.now() });
+                try { localStorage.setItem(LAST_QUESTION_SUBJECT_KEY, tqState.subject); } catch (e) {}
+                rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
+                openTeacherQuestionPanel();
+                showGlobalToast(`🔒 已派發：${group.title}・第 ${qs.length} 題`);
+            } catch (e) {
+                console.warn('Dispatch question failed:', e);
+                openAlertModal('⚠️', '提問派發失敗', '請確認網路後再試一次。');
+            }
+        }
+
+        // ---- 教師端：即時儀表板 ----
+        function openTeacherQuestionPanel() {
+            const info = getActiveQuestionInfo();
+            if (!info) { openTeacherQuestionModal(); return; }
+            tqpState = { keyFormOpen: false, pick: null, keyCorrect: null, keyUnit: null, qid: info.qid };
+            document.getElementById('teacherQuestionPanel').classList.remove('hidden');
+            renderTeacherQuestionPanel();
+        }
+        function closeTeacherQuestionPanel() {
+            document.getElementById('teacherQuestionPanel')?.classList.add('hidden');
+        }
+        function getRosterQuestionRows(info) {
+            const bySeat = {};
+            Object.entries(classStudentsMap).forEach(([k, stu]) => {
+                if (!stu || isTransferredRecord(k, stu)) return;
+                bySeat[normalizeSeatKey(getRecordSeat(k, stu))] = { key: k, stu };
+            });
+            return getActiveRoster().map(st => {
+                const hit = bySeat[normalizeSeatKey(st.seat)];
+                const ans = hit ? getStudentQuestionAnswer(hit.stu, info.groupId, info.qid) : null;
+                const entry = ans ? buildQuestionAnswerEntry(info.q, ans, info.qIndex) : null;
+                const absent = !ans && Array.isArray(info.q.absentKeys) && hit && info.q.absentKeys.includes(hit.key);
+                return { seat: st.seat, name: st.name, key: hit ? hit.key : `${st.seat}_${st.name}`, ans, entry, absent };
+            });
+        }
+        function renderTeacherQuestionPanel() {
+            const panel = document.getElementById('teacherQuestionPanel');
+            if (!panel || panel.classList.contains('hidden')) return;
+            const info = getActiveQuestionInfo();
+            const body = document.getElementById('tqpBody');
+            const actions = document.getElementById('tqpActions');
+            if (!info) { body.innerHTML = '<p class="text-sm font-bold text-slate-400 text-center py-6">目前沒有提問</p>'; actions.innerHTML = ''; return; }
+            if (tqpState.qid !== info.qid) tqpState = { keyFormOpen: false, pick: null, keyCorrect: null, keyUnit: null, qid: info.qid };
+            const q = info.q;
+            const isOpen = info.status === 'open';
+            document.getElementById('tqpTitle').textContent = `❓ ${formatStoryDisplayLabel(info.group)}・第 ${info.qIndex + 1} 題`;
+            document.getElementById('tqpSub').textContent = `${QUESTION_KIND_LABELS[q.kind] || ''}${q.confidence ? '・信心度' : ''}・${isOpen ? '提問中' : '已結束'}`;
+            const rows = getRosterQuestionRows(info);
+            const answered = rows.filter(r => r.entry);
+            const graded = answered.filter(r => r.entry.result !== 'pending');
+            const correctPts = graded.reduce((s, r) => s + (r.entry.result === 'correct' ? 1 : (r.entry.result === 'partial' ? 0.5 : 0)), 0);
+            const accTxt = graded.length ? `${Math.round((correctPts / graded.length) * 100)}%` : '—';
+            const guessOk = answered.filter(r => r.entry.result === 'correct' && r.entry.confidence === 'guess').length;
+            const keyTxt = formatQuestionKeyText(q);
+
+            const qTextHtml = String(q.q || '').trim()
+                ? `<div class="text-base font-black text-slate-800 whitespace-pre-wrap">${escQ(q.q)}</div>`
+                : `<div class="text-sm font-black text-violet-700">🗣️ 口頭提問</div>`;
+            const keyHtml = `<div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                    <span class="text-sm font-black ${keyTxt ? 'text-emerald-700' : 'text-slate-400'}">答案：${keyTxt ? escQ(keyTxt) : '尚未公布'}</span>
+                    <button type="button" onclick="tqpToggleKeyForm()" class="shrink-0 text-xs font-black px-2.5 py-1 rounded-lg ${keyTxt ? 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-100' : 'bg-gradient-to-r from-rose-500 to-orange-500 text-white shadow-sm'}">${keyTxt ? '修改答案' : '📣 公布答案'}</button>
+                </div>`;
+            const statsHtml = `<div class="grid grid-cols-3 gap-2 text-center">
+                    <div class="bg-violet-50 border border-violet-200 rounded-xl py-2"><div class="text-[11px] font-black text-violet-500">已作答</div><div class="text-xl font-black text-violet-700">${answered.length}<span class="text-sm text-violet-400">/${rows.length}</span></div></div>
+                    <div class="bg-emerald-50 border border-emerald-200 rounded-xl py-2"><div class="text-[11px] font-black text-emerald-500">答對率</div><div class="text-xl font-black text-emerald-700">${accTxt}</div></div>
+                    <div class="bg-amber-50 border border-amber-200 rounded-xl py-2"><div class="text-[11px] font-black text-amber-500">猜對</div><div class="text-xl font-black text-amber-700">${q.confidence ? guessOk : '—'}</div></div>
+                </div>`;
+
+            // 答案分布
+            let distHtml = '';
+            if (q.kind === 'choice') {
+                const marks = getQuestionChoiceMarks(q);
+                const max = Math.max(1, ...marks.map((_, i) => answered.filter(r => r.entry.chosenIdx === i).length));
+                distHtml = marks.map((m, i) => {
+                    const n = answered.filter(r => r.entry.chosenIdx === i).length;
+                    const isKey = q.correct === i;
+                    return `<div class="flex items-center gap-2">
+                        <span class="w-16 shrink-0 text-sm font-black ${isKey ? 'text-emerald-600' : 'text-slate-600'} truncate" title="${escQ(getQuestionChoiceLabel(q, i))}">${m}${isKey ? ' ✔' : ''}</span>
+                        <div class="flex-1 h-5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${isKey ? 'bg-emerald-400' : 'bg-violet-300'}" style="width:${Math.round(n / max * 100)}%"></div></div>
+                        <span class="w-8 text-right text-sm font-black text-slate-700">${n}</span>
+                    </div>`;
+                }).join('');
+            } else {
+                const groups = {};
+                answered.forEach(r => {
+                    const k = getQuestionAnswerKey(q, r.ans);
+                    if (!groups[k]) groups[k] = { key: k, text: r.entry.chosenText, result: r.entry.result, n: 0 };
+                    groups[k].n++;
+                });
+                const list = Object.values(groups).sort((a, b) => b.n - a.n);
+                const ov = q.overrides || {};
+                distHtml = list.length ? list.map((g, gi) => {
+                    const cls = g.result === 'correct' ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : (g.result === 'partial' ? 'bg-amber-50 border-amber-200 text-amber-700'
+                        : (g.result === 'pending' ? 'bg-violet-50 border-violet-200 text-violet-700' : 'bg-rose-50 border-rose-200 text-rose-600'));
+                    const manual = ov[g.key] ? '<span class="text-[10px] font-black text-slate-400">（手動）</span>' : '';
+                    return `<div class="flex items-center gap-2 border rounded-xl px-2.5 py-1.5 ${cls}">
+                        <span class="flex-1 min-w-0 text-sm font-black truncate">${escQ(g.text)} ${manual}</span>
+                        <span class="text-xs font-black">${g.n} 人</span>
+                        <button type="button" onclick="tqpOverride(${gi}, 'correct')" class="text-[11px] font-black px-1.5 py-0.5 rounded-md bg-white/80 border border-slate-200 text-emerald-600 hover:bg-white">判對</button>
+                        <button type="button" onclick="tqpOverride(${gi}, 'wrong')" class="text-[11px] font-black px-1.5 py-0.5 rounded-md bg-white/80 border border-slate-200 text-rose-600 hover:bg-white">判錯</button>
+                        ${ov[g.key] ? `<button type="button" onclick="tqpOverride(${gi}, '')" class="text-[11px] font-black px-1.5 py-0.5 rounded-md bg-white/80 border border-slate-200 text-slate-500 hover:bg-white">還原</button>` : ''}
+                    </div>`;
+                }).join('') : '<p class="text-xs font-bold text-slate-400">還沒有人作答</p>';
+                tqpState.distKeys = list.map(g => g.key);
+            }
+
+            // 座號：已作答（依結果上色）、未作答（灰）
+            const seatChips = rows.map(r => {
+                let cls = 'bg-slate-100 border-slate-200 text-slate-400';
+                let tip = '尚未作答';
+                if (r.entry) {
+                    const res = r.entry.result;
+                    cls = res === 'correct' ? 'bg-emerald-100 border-emerald-300 text-emerald-700'
+                        : (res === 'partial' ? 'bg-amber-100 border-amber-300 text-amber-700'
+                        : (res === 'pending' ? 'bg-violet-100 border-violet-300 text-violet-700' : 'bg-rose-100 border-rose-300 text-rose-600'));
+                    tip = `${r.entry.chosenText}${r.entry.confidence === 'guess' ? '（猜的）' : ''}`;
+                } else if (!isOpen) {
+                    tip = r.absent ? '未參與（當時在做文章）' : '未作答';
+                }
+                const guessDot = r.entry && r.entry.confidence === 'guess' ? '<span class="absolute -top-1 -right-1 text-[9px]">🤔</span>' : '';
+                return `<span class="relative inline-flex items-center justify-center w-9 h-7 rounded-lg border text-xs font-black ${cls}" title="${escQ(formatStudentDisplay(r.seat, r.name))}：${escQ(tip)}">${escQ(String(r.seat).padStart(2, '0'))}${guessDot}</span>`;
+            }).join('');
+
+            const pickHtml = tqpState.pick
+                ? `<div class="rounded-2xl bg-gradient-to-r from-violet-50 to-fuchsia-50 border border-violet-200 px-4 py-3 text-center">
+                    <div class="text-xs font-black text-violet-500">🎲 抽到</div>
+                    <div class="text-2xl font-black text-slate-800">${escQ(formatStudentDisplay(tqpState.pick.seat, tqpState.pick.name))}</div>
+                    <div class="text-sm font-bold text-slate-500">答：${escQ(tqpState.pick.text)}</div>
+                </div>`
+                : '';
+
+            body.innerHTML = `
+                ${qTextHtml}
+                ${keyHtml}
+                ${tqpState.keyFormOpen ? buildTeacherQuestionKeyFormHtml(q) : ''}
+                ${statsHtml}
+                ${pickHtml}
+                <div class="space-y-1.5"><div class="text-xs font-black text-slate-500">答案分布</div>${distHtml}</div>
+                <div class="space-y-1.5"><div class="text-xs font-black text-slate-500">座號（綠＝對、黃＝半對、紅＝錯、紫＝等公布答案、灰＝未作答）</div><div class="flex flex-wrap gap-1.5">${seatChips}</div></div>`;
+
+            actions.innerHTML = isOpen
+                ? `<button type="button" onclick="tqpRandomPick()" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm">🎲 隨機點人</button>
+                   <button type="button" onclick="closeActiveQuestionNow()" class="py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 hover:from-rose-600 hover:to-orange-600 text-white font-black text-sm shadow-md transition active:scale-95">⏹ 結束本題（收題）</button>`
+                : `<button type="button" onclick="tqpRandomPick()" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm">🎲 隨機點人</button>
+                   <button type="button" onclick="openTeacherQuestionModal()" class="py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white font-black text-sm shadow-md transition active:scale-95">➕ 下一題</button>`;
+        }
+        function buildTeacherQuestionKeyFormHtml(q) {
+            const btn = (sel) => sel ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-emerald-400';
+            let inner = '';
+            if (q.kind === 'choice') {
+                const cur = Number.isInteger(tqpState.keyCorrect) ? tqpState.keyCorrect : q.correct;
+                inner = `<div class="flex flex-wrap gap-2">` + getQuestionChoiceMarks(q).map((m, i) =>
+                    `<button type="button" onclick="tqpSetKeyChoice(${i})" class="w-11 h-11 rounded-full border-2 text-lg font-black transition ${btn(cur === i)}">${m}</button>`).join('') + `</div>`;
+            } else {
+                const units = Array.isArray(q.units) ? q.units : [];
+                const curUnit = Number.isInteger(tqpState.keyUnit) ? tqpState.keyUnit : q.correctUnit;
+                inner = q.kind === 'fixed'
+                    ? `<input id="tqpKeyFixed" type="text" value="${escQ((q.answers || []).join('；'))}" placeholder="答案（多個用「；」分隔）" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-slate-800">`
+                    : `<div class="flex items-center gap-2">
+                        <input id="tqpKeyLo" type="text" inputmode="decimal" value="${escQ(q.range ? q.range[0] : '')}" placeholder="最小" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-center">
+                        <span class="text-sm font-black text-slate-400">～</span>
+                        <input id="tqpKeyHi" type="text" inputmode="decimal" value="${escQ(q.range ? q.range[1] : '')}" placeholder="最大" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-center">
+                    </div>`;
+                if (units.length) {
+                    inner += `<div class="flex flex-wrap gap-1.5 items-center"><span class="text-[11px] font-bold text-slate-400">正確單位：</span>` + units.map((u, i) =>
+                        `<button type="button" onclick="tqpSetKeyUnit(${i})" class="px-2.5 py-1 rounded-lg border text-xs font-black transition ${btn(curUnit === i)}">${escQ(u)}</button>`).join('') + `</div>`;
+                }
+            }
+            return `<div class="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
+                <div class="text-xs font-black text-emerald-700">設定正確答案（公布後學生自動算分）</div>
+                ${inner}
+                <div class="flex gap-2">
+                    <button type="button" onclick="tqpToggleKeyForm()" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+                    <button type="button" onclick="tqpSaveKey()" class="flex-[2] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm">📣 公布答案</button>
+                </div>
+            </div>`;
+        }
+        function tqpToggleKeyForm() { tqpState.keyFormOpen = !tqpState.keyFormOpen; tqpState.keyCorrect = null; tqpState.keyUnit = null; renderTeacherQuestionPanel(); }
+        function tqpSetKeyChoice(i) { tqpState.keyCorrect = i; renderTeacherQuestionPanel(); }
+        function tqpSetKeyUnit(i) {
+            // 先記住輸入框內容，避免重畫時消失
+            const keepFixed = document.getElementById('tqpKeyFixed')?.value;
+            const keepLo = document.getElementById('tqpKeyLo')?.value, keepHi = document.getElementById('tqpKeyHi')?.value;
+            tqpState.keyUnit = i;
+            renderTeacherQuestionPanel();
+            if (keepFixed !== undefined && document.getElementById('tqpKeyFixed')) document.getElementById('tqpKeyFixed').value = keepFixed;
+            if (keepLo !== undefined && document.getElementById('tqpKeyLo')) document.getElementById('tqpKeyLo').value = keepLo;
+            if (keepHi !== undefined && document.getElementById('tqpKeyHi')) document.getElementById('tqpKeyHi').value = keepHi;
+        }
+        async function updateActiveQuestionObject(mutator) {
+            const info = getActiveQuestionInfo();
+            if (!info) return false;
+            const qs = getQuestionGroupQuestions(info.groupId).map(q => (q && q.qid === info.qid) ? mutator({ ...q }) : q);
+            await saveQuestionGroup({ ...info.group, customTiers: { ...(info.group.customTiers || {}), tier1: qs } });
+            return true;
+        }
+        async function tqpSaveKey() {
+            const info = getActiveQuestionInfo();
+            if (!info) return;
+            const q = info.q;
+            const patch = {};
+            if (q.kind === 'choice') {
+                const c = Number.isInteger(tqpState.keyCorrect) ? tqpState.keyCorrect : q.correct;
+                if (!Number.isInteger(c)) { showGlobalToast('⚠️ 請點選正確的選項'); return; }
+                patch.correct = c;
+            } else {
+                const units = Array.isArray(q.units) ? q.units : [];
+                const cu = Number.isInteger(tqpState.keyUnit) ? tqpState.keyUnit : q.correctUnit;
+                if (units.length && !Number.isInteger(cu)) { showGlobalToast('⚠️ 請點選正確的單位'); return; }
+                patch.correctUnit = units.length ? cu : null;
+                if (q.kind === 'fixed') {
+                    const ans = (document.getElementById('tqpKeyFixed')?.value || '').split(/[;；]/).map(s => s.trim()).filter(Boolean);
+                    if (!ans.length) { showGlobalToast('⚠️ 請輸入答案'); return; }
+                    patch.answers = ans;
+                } else {
+                    const lo = parseQuestionNumber(document.getElementById('tqpKeyLo')?.value), hi = parseQuestionNumber(document.getElementById('tqpKeyHi')?.value);
+                    if (isNaN(lo) || isNaN(hi)) { showGlobalToast('⚠️ 範圍請填兩個數字'); return; }
+                    patch.range = [Math.min(lo, hi), Math.max(lo, hi)];
+                }
+            }
+            patch.revealedAt = Date.now();
+            tqpState.keyFormOpen = false;
+            await updateActiveQuestionObject(qq => ({ ...qq, ...patch }));
+            renderTeacherQuestionPanel();
+            showGlobalToast('📣 已公布答案，學生端會自動算分');
+        }
+        async function tqpOverride(gi, verdict) {
+            const key = (tqpState.distKeys || [])[gi];
+            if (key === undefined) return;
+            await updateActiveQuestionObject(qq => {
+                const ov = { ...(qq.overrides || {}) };
+                if (verdict) ov[key] = verdict; else delete ov[key];
+                return { ...qq, overrides: ov };
+            });
+            renderTeacherQuestionPanel();
+        }
+        function tqpRandomPick() {
+            const info = getActiveQuestionInfo();
+            if (!info) return;
+            const answered = getRosterQuestionRows(info).filter(r => r.entry);
+            if (!answered.length) { showGlobalToast('還沒有人作答'); return; }
+            const r = answered[Math.floor(Math.random() * answered.length)];
+            tqpState.pick = { seat: r.seat, name: r.name, text: r.entry.chosenText };
+            renderTeacherQuestionPanel();
+        }
+        async function closeActiveQuestionNow() {
+            await closeActiveQuestionInternal();
+            renderTeacherQuestionPanel();
+            showGlobalToast('⏹ 已結束本題');
+        }
+        function updateTeacherQuestionBtn() {
+            const btn = document.getElementById('teacherQuestionBtn');
+            if (!btn) return;
+            const info = getActiveQuestionInfo();
+            if (info && info.status === 'open') {
+                const rows = getRosterQuestionRows(info);
+                btn.textContent = `❓ 提問中 ${rows.filter(r => r.entry).length}/${rows.length}`;
+                btn.classList.add('assigned-frame-blink');
+            } else {
+                btn.textContent = '❓ 提問';
+                btn.classList.remove('assigned-frame-blink');
+            }
+        }
+        function refreshQuestionUi() {
+            try {
+                if (state.role === 'teacher') {
+                    updateTeacherQuestionBtn();
+                    if (!tqpState.keyFormOpen) renderTeacherQuestionPanel(); // 正在輸入答案時不重畫
+                    checkStudentRecordCapacity();
+                } else {
+                    refreshStudentQuestionView();
+                }
+            } catch (e) { console.warn('Question UI refresh failed:', e); }
+        }
+        // 學生資料容量提醒：單一學生超過約 700 KB（上限 1 MB 的 70%）時提醒老師（每次開啟只提醒一次）
+        function checkStudentRecordCapacity() {
+            if (Date.now() - capacityCheckAt < 60 * 1000) return;
+            capacityCheckAt = Date.now();
+            const over = [];
+            Object.entries(classStudentsMap).forEach(([k, stu]) => {
+                if (!stu || capacityWarnedKeys.has(k)) return;
+                try {
+                    const bytes = new Blob([JSON.stringify(stu)]).size;
+                    if (bytes > STUDENT_RECORD_WARN_BYTES) { over.push(`${formatStudentDisplay(getRecordSeat(k, stu), stu.name || '')}（約 ${Math.round(bytes / 1024)} KB）`); capacityWarnedKeys.add(k); }
+                } catch (e) {}
+            });
+            if (over.length) {
+                openAlertModal('⚠️', '學生資料接近容量上限', `以下學生的作答資料已超過上限（約 1024 KB）的 70%：\n${over.join('\n')}\n請將此畫面拍照告知程式維護者。`);
+            }
+        }
+
+        window.handleTeacherQuestionBtn = handleTeacherQuestionBtn;
+        window.openTeacherQuestionModal = openTeacherQuestionModal;
+        window.closeTeacherQuestionModal = closeTeacherQuestionModal;
+        window.renderTeacherQuestionChoiceInputs = renderTeacherQuestionChoiceInputs;
+        window.renderTeacherQuestionUnitPicker = renderTeacherQuestionUnitPicker;
+        window.dispatchTeacherQuestion = dispatchTeacherQuestion;
+        window.tqSetSubject = tqSetSubject;
+        window.tqSetKind = tqSetKind;
+        window.tqSetCorrect = tqSetCorrect;
+        window.tqSetOpt = tqSetOpt;
+        window.tqSetUnit = tqSetUnit;
+        window.openTeacherQuestionPanel = openTeacherQuestionPanel;
+        window.closeTeacherQuestionPanel = closeTeacherQuestionPanel;
+        window.tqpToggleKeyForm = tqpToggleKeyForm;
+        window.tqpSetKeyChoice = tqpSetKeyChoice;
+        window.tqpSetKeyUnit = tqpSetKeyUnit;
+        window.tqpSaveKey = tqpSaveKey;
+        window.tqpOverride = tqpOverride;
+        window.tqpRandomPick = tqpRandomPick;
+        window.closeActiveQuestionNow = closeActiveQuestionNow;
+        window.openStudentQuestionView = openStudentQuestionView;
+        window.closeStudentQuestionView = closeStudentQuestionView;
+        window.sqPickChoice = sqPickChoice;
+        window.sqPickUnit = sqPickUnit;
+        window.sqSetConfidence = sqSetConfidence;
+        window.sqInput = sqInput;
+        window.sqSubmit = sqSubmit;
         window.closeExportImportModal = closeExportImportModal;
         window.confirmExportWithStudentCount = confirmExportWithStudentCount;
         window.triggerImportRosterFile = triggerImportRosterFile;
