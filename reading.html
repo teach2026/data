@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.3.4</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -9837,6 +9837,17 @@
                     // v2.3.3：陷阱題（誘答／否定）答錯率高的排前面：先比單項（誘答或否定）最高答錯率，相同再比兩者合計答錯率
                     const kA = getTrapSortKey(a, isAllAnsweredMode ? ALL_ANSWERED_STORY_ID : selectedStoryId);
                     const kB = getTrapSortKey(b, isAllAnsweredMode ? ALL_ANSWERED_STORY_ID : selectedStoryId);
+                    // v2.3.4：單篇文章時，陷阱題完全沒錯的學生排在後面（另起一列），依該篇得分低→高
+                    if (!isAllAnsweredMode) {
+                        const okA = kA.single <= 0, okB = kB.single <= 0;
+                        if (okA !== okB) return okA ? 1 : -1;
+                        if (okA && okB) {
+                            const scA = (a.answeredCount || 0) > 0 ? getStudentPerformanceMetrics(a).currentScore : Infinity;
+                            const scB = (b.answeredCount || 0) > 0 ? getStudentPerformanceMetrics(b).currentScore : Infinity;
+                            if (scA !== scB) return scA - scB;
+                            return compareSeatAsc(a, b);
+                        }
+                    }
                     if (kA.single !== kB.single) return kB.single - kA.single;
                     if (kA.combined !== kB.combined) return kB.combined - kA.combined;
                     return compareSeatAsc(a, b);
@@ -9951,7 +9962,19 @@
                 const top3AvgMin = top3Threshold(top3Metrics.filter(m => m.totalSessions > 0).map(m => Number(m.cumulativeAvgScore)));
                 const top3TotalMin = top3Threshold(top3Metrics.filter(m => m.cumulativeTotalScore > 0).map(m => Number(m.cumulativeTotalScore)));
 
+                // v2.3.4：陷阱題排序（單篇）：陷阱題全對的學生從下一列開始顯示
+                const trapSplit = sortBy === 'trap' && !isAllAnsweredMode;
+                let trapBreakDone = false;
+                let trapHasErrorRow = false;
                 boardList.forEach(s => {
+                    if (trapSplit && !trapBreakDone && !s._displayOnly && !s._unanswered) {
+                        const noErr = getTrapSortKey(s, selectedStoryId).single <= 0;
+                        if (!noErr) trapHasErrorRow = true;
+                        else {
+                            trapBreakDone = true;
+                            if (trapHasErrorRow) cardGrid.innerHTML += `<div class="col-span-full flex items-center gap-2 pt-1 text-[11px] font-black text-emerald-700"><span class="h-px flex-1 bg-emerald-200"></span>誘答、否定題全對（依得分低→高）<span class="h-px flex-1 bg-emerald-200"></span></div>`;
+                        }
+                    }
                     // v2.0.6：尚未作答的學生若有個人資料，改用一般卡片顯示累計資訊（得分與題號區改為「尚未作答」灰字）
                     if (s._displayOnly && s._unanswered) {
                         const seatKey = normalizeSeatKey(s.seat);
