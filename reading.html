@@ -75,25 +75,55 @@
         .blink-alert {
             animation: blinkAlert 1s ease-in-out infinite;
         }
-        /* v2.5.0：學生端已完成文章「避開陷阱！」藍色半透明印章 */
+        /* v2.5.1：學生端已完成文章「順利避開陷阱！」藍色半透明圓形印章（歪斜；捲到畫面上時由上往下蓋下，卡片抖一下） */
         .trap-avoid-stamp {
             position: absolute;
-            top: 44%;
+            top: 46%;
             left: 50%;
-            transform: translate(-50%, -50%) rotate(-16deg);
-            padding: 4px 12px;
-            border: 3px double rgba(37, 99, 235, 0.75);
-            border-radius: 10px;
-            color: rgba(37, 99, 235, 0.72);
-            background: rgba(219, 234, 254, 0.35);
+            width: 112px;
+            height: 112px;
+            margin: -56px 0 0 -56px;
+            border: 4px double rgba(37, 99, 235, 0.75);
+            border-radius: 50%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 1px;
+            transform: rotate(-16deg);
+            color: rgba(37, 99, 235, 0.75);
+            background: rgba(219, 234, 254, 0.38);
             font-size: 16px;
             font-weight: 900;
-            letter-spacing: 0.06em;
+            line-height: 1.15;
+            letter-spacing: 0.04em;
             white-space: nowrap;
+            text-align: center;
             pointer-events: none;
             z-index: 5;
-            box-shadow: inset 0 0 0 2px rgba(37, 99, 235, 0.25);
+            box-shadow: inset 0 0 0 3px rgba(219, 234, 254, 0.35), inset 0 0 0 5px rgba(37, 99, 235, 0.3);
             text-shadow: 0 0 1px rgba(37, 99, 235, 0.4);
+        }
+        .trap-avoid-stamp .stamp-icon { font-size: 14px; line-height: 1; }
+        .trap-avoid-stamp.stamp-pending { opacity: 0; }
+        .trap-avoid-stamp.stamp-go { animation: trapStampDown 0.5s cubic-bezier(0.3, 0, 0.6, 1) both; }
+        @keyframes trapStampDown {
+            0%   { opacity: 0; transform: translateY(-140px) rotate(-16deg) scale(2.4); }
+            55%  { opacity: 1; transform: translateY(0) rotate(-16deg) scale(0.9); }
+            75%  { transform: translateY(0) rotate(-16deg) scale(1.06); }
+            100% { opacity: 1; transform: translateY(0) rotate(-16deg) scale(1); }
+        }
+        .stamp-shake { animation: trapStampShake 0.45s ease-in-out 0.27s both; }
+        @keyframes trapStampShake {
+            0%, 100% { transform: translate(0, 0) rotate(0); }
+            15% { transform: translate(-4px, 3px) rotate(-1.5deg); }
+            30% { transform: translate(4px, -2px) rotate(1.5deg); }
+            45% { transform: translate(-3px, 2px) rotate(-1deg); }
+            60% { transform: translate(3px, -1px) rotate(1deg); }
+            80% { transform: translate(-1px, 1px) rotate(0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .trap-avoid-stamp.stamp-go, .stamp-shake { animation: none; }
         }
         /* v2.4.1：尚未作答卡片：座號紅色閃爍清楚顯示，其餘資訊維持淡色（滑過時恢復） */
         .unanswered-card > :not(:first-child),
@@ -268,7 +298,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.0</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.1</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3851,7 +3881,11 @@
                 };
                 doneRow.innerHTML = done.map(item => `
                     <div data-story-id="${encodeURIComponent(item.storyId)}" onclick="openStudentReviewModal(decodeURIComponent(this.dataset.storyId))" title="點選查看逐題解析" class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 border-slate-200 bg-slate-100 hover:border-slate-300 hover:shadow-sm cursor-pointer transition overflow-hidden flex flex-col">
-                        ${isTrapAvoided(item.storyId) ? '<span class="trap-avoid-stamp">🛡️順利避開陷阱！</span>' : ''}
+                        ${isTrapAvoided(item.storyId) ? (() => {
+                            const stampKey = `${stuInfo.key}|${item.storyId}`;
+                            const already = trapStampPlayedKeys.has(stampKey);
+                            return `<span class="trap-avoid-stamp${already ? '' : ' stamp-pending'}" data-stamp-key="${encodeURIComponent(stampKey)}"><span class="stamp-icon">🛡️</span><span>順利</span><span>避開陷阱！</span></span>`;
+                        })() : ''}
                         <div class="h-12 bg-slate-300 px-2.5 flex items-center justify-between">
                             <span class="inline-flex items-center gap-1 bg-slate-500/80 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">✓ 已完成</span>
                             <span class="text-xl grayscale">📗</span>
@@ -3869,9 +3903,44 @@
                             ${buildBoardDoneAnswerStripHtml(item)}
                         </div>
                     </div>`).join('');
+                setupTrapStampObserver(doneRow);
             }
 
             board.classList.remove('hidden');
+        }
+
+        // v2.5.1：印章在卡片捲進畫面時才「由上往下蓋下去」，卡片同時抖一下；同一次開啟中蓋過的不重播
+        const trapStampPlayedKeys = new Set();
+        let trapStampObserver = null;
+        function playTrapStamp(stampEl) {
+            if (!stampEl || !stampEl.classList.contains('stamp-pending')) return;
+            const key = decodeURIComponent(stampEl.dataset.stampKey || '');
+            if (key) trapStampPlayedKeys.add(key);
+            stampEl.classList.remove('stamp-pending');
+            stampEl.classList.add('stamp-go');
+            const card = stampEl.parentElement;
+            if (card) {
+                card.classList.remove('stamp-shake');
+                void card.offsetWidth;
+                card.classList.add('stamp-shake');
+                setTimeout(() => card.classList.remove('stamp-shake'), 900);
+            }
+        }
+        function setupTrapStampObserver(container) {
+            if (!container) return;
+            const pendings = container.querySelectorAll('.trap-avoid-stamp.stamp-pending');
+            if (trapStampObserver) trapStampObserver.disconnect();
+            if (!pendings.length) return;
+            if (typeof IntersectionObserver === 'undefined') { pendings.forEach(playTrapStamp); return; }
+            trapStampObserver = new IntersectionObserver((entries) => {
+                entries.forEach(en => {
+                    if (en.isIntersecting && en.intersectionRatio >= 0.6) {
+                        trapStampObserver.unobserve(en.target);
+                        playTrapStamp(en.target.querySelector('.trap-avoid-stamp.stamp-pending'));
+                    }
+                });
+            }, { threshold: [0, 0.6, 1] });
+            pendings.forEach(el => { if (el.parentElement) trapStampObserver.observe(el.parentElement); });
         }
 
         // v1.6.5：學生端點選已完成文章 → 顯示逐題作答紀錄與解析（樣式同教師端「已作答文章與逐題紀錄」，無清除功能）
