@@ -78,8 +78,9 @@
         /* v2.5.1：學生端已完成文章「順利避開陷阱！」藍色半透明圓形印章（歪斜；捲到畫面上時由上往下蓋下，卡片抖一下） */
         .trap-avoid-stamp {
             position: absolute;
-            top: 46%;
-            left: 50%;
+            /* v2.6.0：位置可落在整張卡片任何地方（--stamp-px／--stamp-py：0～1），四周保留 6px，不會凸出卡片 */
+            top: calc(62px + var(--stamp-py, 0.45) * (100% - 124px));
+            left: calc(62px + var(--stamp-px, 0.5) * (100% - 124px));
             width: 112px;
             height: 112px;
             margin: -56px 0 0 -56px;
@@ -299,7 +300,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3962,24 +3963,30 @@
             //  與前兩張的「姿勢相同」或「角度差不到 10°」都換一種
             let idx = Math.floor(rnd(TRAP_STAMP_POSES.length));
             const avoid = Array.isArray(recentIdxs) ? recentIdxs : [];
-            const tooClose = (i) => avoid.some(j => j === i || Math.abs(TRAP_STAMP_POSES[j][0] - TRAP_STAMP_POSES[i][0]) < 10);
-            for (let k = 0; k < TRAP_STAMP_POSES.length && tooClose(idx); k++) idx = (idx + 3) % TRAP_STAMP_POSES.length;
+            // v2.6.0：位置也要與前兩張拉開（卡片上的相對位置相差太近也換一種）
+            const P = TRAP_STAMP_POSES;
+            const tooClose = (i) => avoid.some(j => j === i
+                || Math.abs(P[j][0] - P[i][0]) < 10
+                || (Math.abs(P[j][1] - P[i][1]) + Math.abs(P[j][2] - P[i][2])) < 0.45);
+            for (let k = 0; k < P.length && tooClose(idx); k++) idx = (idx + 3) % P.length;
             if (Array.isArray(recentIdxs)) { recentIdxs.push(idx); if (recentIdxs.length > 2) recentIdxs.shift(); }
-            const [rot, dx, dy] = TRAP_STAMP_POSES[idx];
-            // 再加一點點微小差異（±2°、±2px），更像人工
-            const jr = Math.round(rnd(2) - 1), jx = Math.round(rnd(4) - 2), jy = Math.round(rnd(4) - 2);
-            return `--stamp-rot:${rot + jr}deg;--stamp-dx:${dx + jx}px;--stamp-dy:${dy + jy}px;`;
+            const [rot, px, py] = P[idx];
+            // 再加一點點微小差異（角度 ±1°、位置 ±0.06），更像人工；位置限制在 0～1 之間（不凸出卡片）
+            const clamp01 = (v) => Math.min(1, Math.max(0, v));
+            const jr = Math.round(rnd(2) - 1);
+            const fx = clamp01(px + rnd(0.12) - 0.06).toFixed(2), fy = clamp01(py + rnd(0.12) - 0.06).toFixed(2);
+            return `--stamp-rot:${rot + jr}deg;--stamp-px:${fx};--stamp-py:${fy};`;
         }
-        // [角度, 左右偏移, 上下偏移]：角度每種相差 7°，位置也彼此拉開
+        // [角度, 左右位置 0（最左）～1（最右）, 上下位置 0（最上）～1（最下）]：角度每種相差 7°，位置散布整張卡片
         const TRAP_STAMP_POSES = [
-            [-33, -14, -10],
-            [-26,  16,   9],
-            [-19, -12,  13],
-            [-12,  18, -12],
-            [ -5, -18,   2],
-            [  2,  10, -10],
-            [  9,   4,  14],
-            [ 16,  -6, -14]
+            [-33, 0.05, 0.08],
+            [-26, 0.95, 0.80],
+            [-19, 0.15, 0.95],
+            [-12, 0.90, 0.10],
+            [ -5, 0.00, 0.50],
+            [  2, 0.55, 0.30],
+            [  9, 1.00, 0.45],
+            [ 16, 0.45, 0.75]
         ];
         const trapStampPlayedKeys = new Set();
         let trapStampObserver = null;
