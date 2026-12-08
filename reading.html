@@ -248,7 +248,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.3</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -9998,10 +9998,10 @@
                     if (kA.combined !== kB.combined) return kB.combined - kA.combined;
                     return (b._lastTs || 0) - (a._lastTs || 0);
                 });
+                // v2.4.3：陷阱移除區（全對的篇）改為最近作答的排前面，方便老師觀察有無進步
                 cleanCards.sort((a, b) => {
-                    const scA = getStudentPerformanceMetrics(a).currentScore, scB = getStudentPerformanceMetrics(b).currentScore;
-                    if (scA !== scB) return scA - scB;
-                    return (b._lastTs || 0) - (a._lastTs || 0);
+                    if ((b._lastTs || 0) !== (a._lastTs || 0)) return (b._lastTs || 0) - (a._lastTs || 0);
+                    return (b._histPos || 0) - (a._histPos || 0);
                 });
                 boardList = [...errCards, ...cleanCards];
                 if (errCards.length > 0 && cleanCards.length > 0) trapFirstCleanIdx = errCards.length;
