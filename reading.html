@@ -248,7 +248,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.8</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -335,6 +335,21 @@
     </div>
 
     <!-- 2. 勳章兌換大螢幕動態慶祝畫面（學生端兌換時顯示，並即時同步至教師端大螢幕給全班看） -->
+    <!-- v2.4.8：全班順利移除陷阱（某篇文章全班誘答、否定題都沒錯）鼓勵畫面：師生同步顯示 -->
+    <div id="trapClearOverlay" onclick="if(event.target===this) closeTrapClearCelebration()" class="hidden fixed inset-0 z-[120] bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-4 select-none">
+        <div class="animate-streak-pop relative max-w-2xl w-full rounded-[2rem] p-7 sm:p-10 text-center text-white shadow-2xl border-4 border-yellow-300 overflow-hidden bg-gradient-to-br from-blue-600 via-indigo-600 to-emerald-500">
+            <div class="text-7xl sm:text-8xl leading-none mb-3 drop-shadow-lg">🛡️🎉</div>
+            <span class="inline-flex items-center gap-1.5 px-5 py-1.5 rounded-full text-xs sm:text-sm font-black tracking-widest mb-4 bg-white/20 border border-white/30">✨ 全班陷阱移除成功 ✨</span>
+            <h2 class="text-3xl sm:text-5xl font-black leading-tight drop-shadow-md">恭喜全班這次<br>順利移除陷阱！</h2>
+            <p id="trapClearStoryName" class="mt-4 text-base sm:text-xl font-black text-yellow-200"></p>
+            <p class="mt-2 text-sm sm:text-base font-bold text-white/90">全班的誘答題、否定題都沒有被騙到，太厲害了！</p>
+            <div class="mt-5 inline-flex items-center gap-2 px-5 py-2 rounded-2xl bg-white/15 border border-white/30 text-base sm:text-lg font-black">🏆 全班累計順利移除陷阱：<span id="trapClearCount" class="text-2xl sm:text-3xl text-yellow-300">1</span> 次</div>
+            <div class="mt-6">
+                <button type="button" onclick="closeTrapClearCelebration()" class="px-8 py-3 rounded-full bg-yellow-300 hover:bg-yellow-200 text-indigo-900 text-lg font-black shadow-lg transition active:scale-95">太棒了！</button>
+            </div>
+        </div>
+    </div>
+
     <div id="medalCelebrationOverlay" onclick="skipMedalCelebration()" class="hidden fixed inset-0 z-[110] bg-slate-950/65 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer select-none">
         <div id="medalCelCard" class="animate-streak-pop relative max-w-2xl w-full rounded-[2rem] p-7 sm:p-10 text-center text-white shadow-2xl border-4 overflow-hidden flex flex-col items-center justify-center">
             <!-- 旋轉光芒層（隨勳章等級加強） -->
@@ -3635,6 +3650,7 @@
 
         function renderStudentArticleBoard() {
             updateStudentBatteryState(); // v1.7.5：每日閱讀電量
+            scheduleTrapClearCheck(); // v2.4.8：全班順利移除陷阱
             const board = document.getElementById('studentArticleBoard');
             if (!board) return;
             const homeView = document.getElementById('view-home');
@@ -4000,6 +4016,7 @@
                     } else if (msg.type === 'STUDENTS_UPDATED' && msg.students) {
                         classStudentsMap = msg.students;
                         checkIncomingPraiseForCurrentStudent();
+                        scheduleTrapClearCheck(); // v2.4.8
                         if (state.role === 'teacher') {
                             rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
                             renderTeacherDashboard();
@@ -4055,6 +4072,7 @@
                     try {
                         classStudentsMap = JSON.parse(e.newValue) || {};
                         checkIncomingPraiseForCurrentStudent();
+                        scheduleTrapClearCheck(); // v2.4.8
                         if (state.role === 'teacher') {
                             rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
                             renderTeacherDashboard();
@@ -4300,6 +4318,7 @@
                     classStudentsMap = updated;
                     try { localStorage.setItem(LOCAL_STUDENTS_STORAGE_KEY, JSON.stringify(classStudentsMap)); } catch (e) {}
                     checkIncomingPraiseForCurrentStudent();
+                    scheduleTrapClearCheck(); // v2.4.8：同學資料更新時，檢查全班是否順利移除陷阱
                     if (state.role === 'teacher') {
                         rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
                         renderTeacherDashboard();
@@ -5520,6 +5539,126 @@
             medalCelTimer = setTimeout(() => {
                 skipMedalCelebration();
             }, cfg.duration);
+        }
+
+        // ---- v2.4.8：全班順利移除陷阱 ----
+        //  條件：該篇（未封存）的派發對象（沒有指定時＝全班）都已完成，且至少半班；全班作答的誘答＋否定題全部答對（且至少有這類題目）
+        //  紀錄：教師端寫入 activeConfig.trapClearedStories = { 文章ID: 完成時間 }，次數＝紀錄篇數
+        //  顯示：每台裝置各記錄看過哪些（localStorage）；只顯示本功能啟用後才達成的；
+        //        學生端只顯示 20 分鐘內剛達成的（作答中先不打擾）；教師端沒開時，下次打開補顯示（特效關閉也顯示）
+        const TRAP_CLEAR_SEEN_KEY = 'reading_trap_clear_seen';
+        const TRAP_CLEAR_INIT_KEY = 'reading_trap_clear_init_ts';
+        let trapClearCheckTimer = null;
+        let trapClearQueue = [];
+        let trapClearShowingId = null;
+
+        function getTrapClearInitTs() {
+            let ts = 0;
+            try { ts = Number(localStorage.getItem(TRAP_CLEAR_INIT_KEY) || 0); } catch (e) {}
+            if (!ts) {
+                ts = Date.now();
+                try { localStorage.setItem(TRAP_CLEAR_INIT_KEY, String(ts)); } catch (e) {}
+            }
+            return ts;
+        }
+
+        function getTrapClearSeenSet() {
+            try { return new Set(JSON.parse(localStorage.getItem(TRAP_CLEAR_SEEN_KEY) || '[]')); } catch (e) { return new Set(); }
+        }
+
+        function markTrapClearSeen(storyId) {
+            const s = getTrapClearSeenSet();
+            s.add(storyId);
+            try { localStorage.setItem(TRAP_CLEAR_SEEN_KEY, JSON.stringify([...s])); } catch (e) {}
+        }
+
+        // 回傳達成時間（全班最後一位完成的時間）；未達成回傳 0
+        function getStoryTrapClearTs(storyId) {
+            if (!storyId || !STORIES[storyId] || isStoryArchived(storyId)) return 0;
+            const roster = getActiveRoster().filter(st => !isDisplayOnlySeat(st.seat));
+            if (roster.length === 0) return 0;
+            const rosterSeatSet = new Set(roster.map(st => normalizeSeatKey(st.seat)));
+            const targets = getStoryDispatchTargets(storyId);
+            const seats = (targets ? targets.map(normalizeSeatKey).filter(sk => rosterSeatSet.has(sk)) : [...rosterSeatSet]);
+            if (seats.length === 0 || seats.length * 2 < roster.length) return 0;
+            let trapTotal = 0, lastTs = 0;
+            for (const sk of seats) {
+                const st = roster.find(x => normalizeSeatKey(x.seat) === sk);
+                const key = findStudentKeyBySeat(sk, st?.name || '');
+                const raw = classStudentsMap[key];
+                if (!raw || !hasStudentCompletedArticle(key, storyId)) return 0;
+                const stats = getStudentQuestionPatternStats(raw, storyId);
+                if (stats.lureOrNeg.correct < stats.lureOrNeg.total) return 0;
+                trapTotal += stats.lureOrNeg.total;
+                const h = (Array.isArray(raw.sessionHistory) ? raw.sessionHistory : []).find(x => x && x.storyId === storyId);
+                const ts = Number(h?.updatedAt || 0) || (raw.storyId === storyId ? Number(raw.updatedAt || 0) : 0);
+                if (ts > lastTs) lastTs = ts;
+            }
+            if (trapTotal <= 0) return 0;
+            return lastTs || Date.now();
+        }
+
+        function getTrapClearedCount(extraId) {
+            const rec = activeConfig?.trapClearedStories || {};
+            const n = Object.keys(rec).length;
+            return (extraId && !rec[extraId]) ? n + 1 : n;
+        }
+
+        function scheduleTrapClearCheck() {
+            if (trapClearCheckTimer) clearTimeout(trapClearCheckTimer);
+            trapClearCheckTimer = setTimeout(checkTrapClearCelebrations, 1500);
+        }
+
+        async function checkTrapClearCelebrations() {
+            trapClearCheckTimer = null;
+            if (!hasLoadedLatestStory) return;
+            const isTeacher = state.role === 'teacher';
+            const initTs = getTrapClearInitTs();
+            const seen = getTrapClearSeenSet();
+            const recorded = { ...(activeConfig?.trapClearedStories || {}) };
+            const found = {};
+            Object.keys(STORIES).forEach(id => {
+                let ts = 0;
+                try { ts = getStoryTrapClearTs(id); } catch (e) { ts = 0; }
+                if (ts) found[id] = ts;
+            });
+            // 教師端：寫入紀錄（只新增，不刪除）
+            if (isTeacher) {
+                const newOnes = Object.keys(found).filter(id => !recorded[id]);
+                if (newOnes.length > 0) {
+                    newOnes.forEach(id => { recorded[id] = found[id]; });
+                    activeConfig.trapClearedStories = recorded;
+                    try { await persistConfig({ trapClearedStories: recorded }); } catch (e) {}
+                }
+            }
+            const candidates = { ...recorded, ...found };
+            Object.entries(candidates)
+                .filter(([id, ts]) => STORIES[id] && !seen.has(id) && Number(ts) >= initTs - 60000)
+                .filter(([id, ts]) => isTeacher || (Date.now() - Number(ts) <= 20 * 60 * 1000))
+                .sort((a, b) => Number(a[1]) - Number(b[1]))
+                .forEach(([id]) => {
+                    if (id !== trapClearShowingId && !trapClearQueue.includes(id)) trapClearQueue.push(id);
+                });
+            showNextTrapClearCelebration();
+        }
+
+        function showNextTrapClearCelebration() {
+            const overlay = document.getElementById('trapClearOverlay');
+            if (!overlay || !overlay.classList.contains('hidden')) return;
+            if (state.role !== 'teacher' && state.isQuizActive) return; // 學生作答中先不打擾，作答完再顯示
+            const id = trapClearQueue.shift();
+            if (!id) return;
+            trapClearShowingId = id;
+            markTrapClearSeen(id);
+            document.getElementById('trapClearStoryName').textContent = STORIES[id] ? `《${formatStoryDisplayLabel(STORIES[id])}》` : '';
+            document.getElementById('trapClearCount').textContent = String(getTrapClearedCount(id));
+            overlay.classList.remove('hidden');
+        }
+
+        function closeTrapClearCelebration() {
+            document.getElementById('trapClearOverlay')?.classList.add('hidden');
+            trapClearShowingId = null;
+            setTimeout(showNextTrapClearCelebration, 300);
         }
 
         function skipMedalCelebration() {
@@ -10356,6 +10495,7 @@
 
             renderEncourageBoard(allStudents, totalCoins);
             applyCardPillMarquee();
+            scheduleTrapClearCheck(); // v2.4.8
         }
 
         // v2.2.3：卡片上方「完成N篇（今天N篇）」顯示不下時，不縮短文字，改為慢慢向左循環滾動
@@ -13390,6 +13530,7 @@
         window.closeCareAnalysisModal = closeCareAnalysisModal;
         window.changeStudentBoardSort = changeStudentBoardSort;
         window.closeDispatchSettingsModal = closeDispatchSettingsModal;
+        window.closeTrapClearCelebration = closeTrapClearCelebration;
         window.openDeleteStoryConfirm = openDeleteStoryConfirm;
         window.openTeacherSettingsModal = openTeacherSettingsModal;
         window.closeTeacherSettingsModal = closeTeacherSettingsModal;
