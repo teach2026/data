@@ -298,7 +298,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.5</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -10274,6 +10274,7 @@
             // v2.3.9：陷阱題排序（單篇）：有錯 → 尚未作答 → 陷阱移除區（全對）→ 僅顯示空框
             const trapSplit = sortBy === 'trap' && !isAllAnsweredMode;
             let trapFirstCleanIdx = -1;
+            let pendingFirstIdx = -1; // v2.5.5：尚未作答的學生從這一張開始另起一列
             if (trapSplit) {
                 const errCards = [], pendingCards = [], cleanCards = [], restCards = [];
                 boardList.forEach(st => {
@@ -10286,6 +10287,7 @@
                 pendingCards.sort(compareSeatAsc);
                 boardList = [...errCards, ...pendingCards, ...cleanCards, ...restCards];
                 if (cleanCards.length > 0 && (errCards.length + pendingCards.length) > 0) trapFirstCleanIdx = errCards.length + pendingCards.length;
+                if (pendingCards.length > 0 && errCards.length > 0) pendingFirstIdx = errCards.length; // v2.5.5
             }
             // v2.4.4：「標記」排序：被標記的學生同樣分開顯示（規則與全班陷阱題相同）
             //  判斷用的文章：選「全部已作答文章」時用該生最近一次作答的文章；選某一篇時用該篇
@@ -10326,6 +10328,20 @@
                 pendingCards.sort(compareSeatAsc);
                 boardList = [...errCards, ...pendingCards, ...cleanCards, ...restCards];
                 if (cleanCards.length > 0 && (errCards.length + pendingCards.length) > 0) trapFirstCleanIdx = errCards.length + pendingCards.length;
+                if (!isAllAnsweredMode && pendingCards.length > 0 && errCards.length > 0) pendingFirstIdx = errCards.length; // v2.5.5
+            }
+            // v2.5.5：選某一篇文章時（其他排序方式），這篇還沒作答的學生從下一列開始排（依座號）
+            if (!isAllAnsweredMode && sortBy !== 'single' && sortBy !== 'trap' && sortBy !== 'marked') {
+                const doneCards = [], pendingCards = [];
+                boardList.forEach(st => {
+                    if (st._unanswered || (!st._displayOnly && !((st.answeredCount || 0) > 0))) pendingCards.push(st);
+                    else doneCards.push(st);
+                });
+                if (pendingCards.length > 0 && doneCards.length > 0) {
+                    pendingCards.sort(compareSeatAsc);
+                    boardList = [...doneCards, ...pendingCards];
+                    pendingFirstIdx = doneCards.length;
+                }
             }
             // v2.4.1：「單一個人」：該生各篇卡片同樣分開顯示——有踩陷阱的篇 → 陷阱移除區 → 全對的篇（依得分低→高）
             // v2.4.2：有踩陷阱的篇，排序與全班「陷阱題」相同：單項（誘答或否定）最高答錯率高的在前，相同再比合計答錯率，再相同則最近作答在前
@@ -10383,6 +10399,9 @@
 
                 // v2.3.4：陷阱題排序（單篇）：陷阱題全對的學生從下一列開始顯示（v2.3.9：尚未作答排在有錯的後面、分隔線上方）
                 boardList.forEach((s, boardIdx) => {
+                    if (boardIdx === pendingFirstIdx) {
+                        cardGrid.innerHTML += `<div class="col-span-full h-0" aria-hidden="true"></div>`; // v2.5.5：換到下一列
+                    }
                     if (boardIdx === trapFirstCleanIdx) {
                         cardGrid.innerHTML += `<div class="col-span-full flex items-center gap-3 pt-1 text-base font-black text-blue-600"><span class="h-1 flex-1 rounded-full bg-blue-200"></span>陷阱移除區<span class="h-1 flex-1 rounded-full bg-blue-200"></span></div>`;
                     }
