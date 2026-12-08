@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -6214,8 +6214,10 @@
                 return;
             }
             const [seat, name] = rosterVal.split('|');
+            // v2.2.0：選了座號 → 黃色閃爍「請按下開始閱讀挑戰」；按下後同步中 →「正在更新...」
             if (state.role === 'student' && state.homeTitleSyncedKey !== `${seat}_${name || ''}`) {
-                el.textContent = '即將挑戰文章：更新中...';
+                if (state.homeTitleSyncing) el.textContent = '即將挑戰文章：正在更新...';
+                else el.innerHTML = '即將挑戰文章：<span class="text-yellow-300 blink-alert">請按下開始閱讀挑戰</span>';
                 return;
             }
             el.textContent = storyId && STORIES[storyId]
@@ -11288,6 +11290,8 @@
             // v1.8.2：畫面上找不到對應卡片（例如按上方「🚀 開始閱讀挑戰」）時，改用全畫面「讀取中」
             const cardFound = setBoardCardLoading((typeof cardStoryId === 'string' && cardStoryId) || getEffectiveStudentStoryId() || '__none__');
             if (!cardFound) showGlobalLoading('讀取中，請稍候...');
+            state.homeTitleSyncing = true;
+            setStudentHomeTitle(null, '');
             try {
                 await refreshLatestConfigBeforeStart(true);
                 // v2.1.9：按下開始才同步該生目前應作答的文章（依自己的完成情況決定鎖定順序中的哪一篇），再顯示文章名稱
@@ -11296,6 +11300,7 @@
                 await refreshStudentRecordBeforeStart(rKey);
                 if (!(typeof cardStoryId === 'string' && cardStoryId)) renderStudentArticleBoard();
                 state.homeTitleSyncedKey = rKey;
+                state.homeTitleSyncing = false;
                 setStudentHomeTitle(getEffectiveStudentStoryId(), '即將挑戰文章：目前沒有待完成的文章');
                 const targetStoryId = getEffectiveStudentStoryId();
                 if (!targetStoryId || !STORIES[targetStoryId]) {
@@ -11307,6 +11312,7 @@
                 const assignedTier = activeConfig.studentTiers?.[seat] || activeConfig.studentTiers?.[normSeat] || 'tier1';
                 await startQuiz(assignedTier, true);
             } finally {
+                if (state.homeTitleSyncing) { state.homeTitleSyncing = false; setStudentHomeTitle(getEffectiveStudentStoryId(), '即將挑戰文章：目前沒有待完成的文章'); } // 同步失敗時恢復提示
                 setBoardCardLoading(null);
                 if (!cardFound) hideGlobalLoading();
             }
