@@ -75,6 +75,21 @@
         .blink-alert {
             animation: blinkAlert 1s ease-in-out infinite;
         }
+        /* v2.4.1：尚未作答卡片：座號紅色閃爍清楚顯示，其餘資訊維持淡色（滑過時恢復） */
+        .unanswered-card > :not(:first-child),
+        .unanswered-card > :first-child [data-pill-marquee],
+        .unanswered-card > :first-child h4,
+        .unanswered-card > :first-child .unanswered-dim {
+            filter: grayscale(1);
+            opacity: 0.5;
+            transition: opacity 0.15s;
+        }
+        .unanswered-card:hover > :not(:first-child),
+        .unanswered-card:hover > :first-child [data-pill-marquee],
+        .unanswered-card:hover > :first-child h4,
+        .unanswered-card:hover > :first-child .unanswered-dim {
+            opacity: 0.9;
+        }
         /* v1.5.4：學生端文章方塊「老師指定」外框閃爍 */
         @keyframes assignedFrameBlink {
             0%, 100% { box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.95); }
@@ -233,7 +248,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.0</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.1</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -6392,7 +6407,7 @@
                 .filter(id => STORIES[id])
                 .map(id => {
                     const rec = getStudentRecordForStory(stu, id);
-                    return rec ? { key, ...rec, _storyLabel: formatStoryDisplayLabel(STORIES[id]), _lastTs: lastAnsweredTs(id), _histPos: histPos(id) } : null;
+                    return rec ? { key, ...rec, _trapStoryId: id, _storyLabel: formatStoryDisplayLabel(STORIES[id]), _lastTs: lastAnsweredTs(id), _histPos: histPos(id) } : null;
                 })
                 .filter(r => r && (r.answeredCount || 0) > 0)
                 .sort((a, b) => {
@@ -9967,6 +9982,18 @@
                 boardList = [...errCards, ...pendingCards, ...cleanCards, ...restCards];
                 if (cleanCards.length > 0 && (errCards.length + pendingCards.length) > 0) trapFirstCleanIdx = errCards.length + pendingCards.length;
             }
+            // v2.4.1：「單一個人」：該生各篇卡片同樣分開顯示——有踩陷阱的篇（維持最新作答在前）→ 陷阱移除區 → 全對的篇（依得分低→高）
+            if (sortBy === 'single') {
+                const errCards = [], cleanCards = [];
+                boardList.forEach(st => (getTrapSortKey(st, st._trapStoryId || st.storyId).single > 0 ? errCards : cleanCards).push(st));
+                cleanCards.sort((a, b) => {
+                    const scA = getStudentPerformanceMetrics(a).currentScore, scB = getStudentPerformanceMetrics(b).currentScore;
+                    if (scA !== scB) return scA - scB;
+                    return (b._lastTs || 0) - (a._lastTs || 0);
+                });
+                boardList = [...errCards, ...cleanCards];
+                if (errCards.length > 0 && cleanCards.length > 0) trapFirstCleanIdx = errCards.length;
+            }
 
             const cardGrid = document.getElementById('teacherStudentCardGrid');
             const emptyState = document.getElementById('emptyDashboardState');
@@ -10169,16 +10196,16 @@
                                     <span>${studentTotalCoins.toLocaleString()}</span>
                                 </span>`;
                     cardGrid.innerHTML += `
-                        <div ${s.key ? `data-student-key="${safeAttrKey}" role="button" tabindex="0"` : ''} class="student-grid-card ${s.key ? 'cursor-pointer' : ''} select-none rounded-2xl ${isLowFinalScore ? 'border-2 border-rose-500' : 'border border-slate-200/90'} bg-slate-100/70 hover:bg-slate-100 p-3 flex flex-col justify-between space-y-2 shadow-2xs ${s._unanswered ? 'self-start grayscale opacity-50 hover:opacity-90 transition-opacity' : ''}"><!-- v2.1.4：尚未作答卡片整體淡化（滑過時恢復） -->
+                        <div ${s.key ? `data-student-key="${safeAttrKey}" role="button" tabindex="0"` : ''} class="student-grid-card ${s.key ? 'cursor-pointer' : ''} select-none rounded-2xl ${isLowFinalScore ? 'border-2 border-rose-500' : 'border border-slate-200/90'} bg-slate-100/70 hover:bg-slate-100 p-3 flex flex-col justify-between space-y-2 shadow-2xs ${s._unanswered ? 'self-start unanswered-card' : ''}"><!-- v2.1.4：尚未作答卡片整體淡化（滑過時恢復） -->
                             <!-- 頂部：座號姓名、作答進度（靠左）與目前獲得金幣數量（靠右） -->
                             <div class="flex items-center justify-between gap-1.5">
                                 <div class="flex items-center gap-1.5 min-w-0 flex-1"><!-- v2.3.1：完成篇數不加白底框、靠右對齊下方框框 -->
                                     <div class="flex items-center gap-1 min-w-0">
                                         ${s._storyLabel
                                             ? `<h4 class="text-sm font-black text-slate-800 tracking-tight truncate" title="${s._storyLabel}">${s._storyLabel}</h4>`
-                                            : `<span class="text-sm font-black text-slate-600 shrink-0">${s.seat}${s.name ? '' : '號'}</span>
+                                            : `<span class="text-sm font-black ${s._unanswered ? 'text-red-600 blink-alert' : 'text-slate-600'} shrink-0">${s.seat}${s.name ? '' : '號'}</span>
                                         <h4 class="text-sm font-black text-slate-800 tracking-tight truncate">${s.name || ''}</h4>`}
-                                        ${isMarkedSeat(s.seat) ? '<span class="text-xs shrink-0" title="已標記">🚩</span>' : ''}
+                                        ${isMarkedSeat(s.seat) ? '<span class="unanswered-dim text-xs shrink-0" title="已標記">🚩</span>' : ''}
                                     </div>
                                     <span data-pill-marquee="1" class="ml-auto text-[10px] font-bold text-slate-600 min-w-0 overflow-hidden whitespace-nowrap text-right" style="flex-shrink: 10;" title="${statusPillText}"><span class="inline-block">${statusPillText}</span></span>
                                 </div>
