@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3077,9 +3077,12 @@
         }
 
         // v2.0.2：這篇的派發對象（只派發給部分學生時＝那些座號）是否都已完成作答
-        function isStoryDoneByAllTargets(storyId) {
+        // v2.1.6：overrideTargets＝預先檢查用的派發對象（null＝全班；未傳＝用已儲存的對象）
+        function isStoryDoneByAllTargets(storyId, overrideTargets) {
             if (!storyId || !STORIES[storyId]) return false;
-            const targets = getStoryDispatchTargets(storyId);
+            const targets = overrideTargets === undefined
+                ? getStoryDispatchTargets(storyId)
+                : (Array.isArray(overrideTargets) ? overrideTargets.map(normalizeSeatKey) : null);
             let roster = CLASS_ROSTER.filter(st => !isTransferredSeat(st.seat) && !isTestAccountSeat(st.seat));
             if (targets) roster = roster.filter(st => targets.includes(normalizeSeatKey(st.seat)));
             if (roster.length === 0) return false;
@@ -6845,6 +6848,13 @@
             }
         }
 
+        // v2.1.6：派發對象都已完成時，鎖定沒有作用（會被自動解除），改為跳出說明
+        function showLockNoEffectAlert(storyObj, targets) {
+            const label = formatStoryDisplayLabel(storyObj);
+            const whoText = Array.isArray(targets) ? `指派的同學（${targets.map(s => `${s}號`).join('、')}）` : '全班同學';
+            openAlertModal('🔒', '這篇不需要鎖定', `《${label}》的${whoText}都已完成作答，鎖定後會立刻自動解除，所以這次沒有鎖定。${Array.isArray(targets) ? '\n如果要讓其他還沒做的同學也必須完成，請在派發時選「全班派發」。' : ''}`);
+        }
+
         // v1.9.3：目前選取的文章就是鎖定中的文章時，「鎖定派發」按鈕改成「解除鎖定」
         function updateLockDispatchButton() {
             const btn = document.getElementById('teacherLockDispatchBtn');
@@ -6906,9 +6916,14 @@
                 const lowSeats = getLowScoreRetestSeats(storyId);
                 const choice = await askRetestDispatchTarget(targetStory, lowSeats);
                 if (choice === 'cancel') return;
-                await executeActualDispatch(storyId, targetStory, cooldownSec, existingAttempts.length > 0, choice === 'low' ? lowSeats : null, lockMode);
+                const chosenTargets = choice === 'low' ? lowSeats : null;
+                if (lockMode && isStoryDoneByAllTargets(storyId, chosenTargets)) { showLockNoEffectAlert(targetStory, chosenTargets); return; }
+                await executeActualDispatch(storyId, targetStory, cooldownSec, existingAttempts.length > 0, chosenTargets, lockMode);
                 return;
             }
+
+            // v2.1.6：全班都已做完的文章，鎖定會立刻被自動解除 → 先說明，不默默失效
+            if (lockMode && isStoryDoneByAllTargets(storyId, null)) { showLockNoEffectAlert(targetStory, null); return; }
 
             if (existingAttempts.length > 0) {
                 const storyLabel = formatStoryDisplayLabel(targetStory);
