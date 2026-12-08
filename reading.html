@@ -248,7 +248,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -11147,10 +11147,8 @@
         // v2.0.4：電量用完時，是否還有可以作答的課文（有鎖定文章時，只看鎖定的那篇是不是課文）
         function hasDoableLessonWhenBatteryEmpty(stuInfo) {
             if (!stuInfo) return false;
-            if (getLessonRemaining(stuInfo.key) <= 0) return false; // v2.4.5：今天課文也達上限
-            const { pending, lockedId } = getStudentArticleBoardData(stuInfo);
-            if (lockedId) return isBatteryFreeStory(lockedId);
-            return pending.some(p => isLessonStoryObj(p.storyObj));
+            // v2.4.6：只要今天課文額度還有，就不休眠；短文電量與課文額度兩者都用完才休眠
+            return getLessonRemaining(stuInfo.key) > 0;
         }
 
         function getLocalBatterySleep() {
