@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.2.8</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -774,7 +774,8 @@
                             <option value="avgAcc">答對率</option>
                             <option value="cumTotal">累計總分</option>
                             <option value="coins">金幣</option>
-                            <option value="medals">勳章</option>
+                            <option value="completed">完成篇數</option><!-- v2.2.8：原「勳章」 -->
+                            <option value="today">今天篇數</option>
                             <option value="marked">標記</option>
                             <option value="single">單一個人</option>
                         </select>
@@ -9852,6 +9853,19 @@
                     const compB = getStudentCompletedArticlesCount(rawB, b.status === 'done' ? b.storyId : null);
                     valA = getMedalSortScore(compA, rawA.medalExchanges);
                     valB = getMedalSortScore(compB, rawB.medalExchanges);
+                } else if (sortBy === 'completed' || sortBy === 'today') {
+                    // v2.2.8：完成篇數（與卡片「完成N篇」相同，不含封存文章）／今天篇數（短文＋課文），多的排前面
+                    const rawA = getRawClassStudentsMap()[a.key] || a;
+                    const rawB = getRawClassStudentsMap()[b.key] || b;
+                    const doneA = getStudentCompletedArticlesCount(buildStatsStudentRecord(rawA), (a.status === 'done' && !isStoryArchived(a.storyId)) ? a.storyId : null);
+                    const doneB = getStudentCompletedArticlesCount(buildStatsStudentRecord(rawB), (b.status === 'done' && !isStoryArchived(b.storyId)) ? b.storyId : null);
+                    if (sortBy === 'today') {
+                        const tA = countAllArticlesDoneTodayForRecord(rawA);
+                        const tB = countAllArticlesDoneTodayForRecord(rawB);
+                        if (tA !== tB) return tB - tA;
+                    }
+                    valA = doneA;
+                    valB = doneB;
                 }
 
                 if (valB !== valA) return valB - valA;
