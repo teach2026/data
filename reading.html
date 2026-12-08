@@ -248,7 +248,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.4.7</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1503,7 +1503,7 @@
                 <div class="flex-1 bg-violet-50/70 rounded-2xl p-4 border border-violet-200 flex items-center justify-between gap-3">
                     <div>
                         <h4 class="text-sm font-black text-violet-900"><span class="mr-1">🔋</span>限制學生一天作答文章數量</h4>
-                        <p class="text-xs text-violet-700 mt-0.5">每位學生一天最多完成的短文篇數，也就是學生端🔋電池的格數；每完成一篇短文扣一格（課文不扣電量），用完後當天只能作答課文，沒有課文可做時進入「休眠充電中」，隔天自動充飽（預設 5 篇）。</p>
+                        <p class="text-xs text-violet-700 mt-0.5">每位學生一天最多完成的短文篇數，也就是學生端🔋電池的格數；每完成一篇短文扣一格（課文不扣電量），用完後當天只能作答課文，課文額度也用完時才進入「休眠充電中」，隔天自動充飽（電池共 5 格，預設 3 格）。</p>
                     </div>
                     <div class="shrink-0 flex flex-col gap-2">
                         <select id="settingDailyArticleLimit" onchange="changeDailyArticleLimit(this.value)" class="h-[38px] px-2.5 rounded-xl border border-violet-200 bg-white focus:border-violet-500 outline-none text-xs sm:text-sm font-bold text-slate-800 shadow-2xs transition cursor-pointer">
@@ -12635,12 +12635,12 @@
         // 派發設定「限制學生一天作答文章數量」：1～5 篇（v1.7.5 起預設 5 篇，不再提供「不限制」；即學生端電池格數）
         function getDailyArticleLimit() {
             const n = parseInt(activeConfig?.dailyArticleLimit, 10);
-            return (n >= 1 && n <= 5) ? n : 5;
+            return (n >= 1 && n <= 5) ? n : 3; // v2.4.7：預設 3 格
         }
 
         async function changeDailyArticleLimit(value) {
             const n = parseInt(value, 10);
-            const limit = (n >= 1 && n <= 5) ? n : 5;
+            const limit = (n >= 1 && n <= 5) ? n : 3;
             activeConfig.dailyArticleLimit = limit;
             await persistConfig({ dailyArticleLimit: limit });
             showGlobalToast(`🔋 每日閱讀電量：${limit} 篇（${limit} 格）`);
