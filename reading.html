@@ -298,7 +298,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3626,6 +3626,38 @@
             return { typeMark, frameStyle };
         }
 
+        // v2.5.6：學生端待完成清單中，同一課課文的各卷（不分第幾次測驗）依卷號由小到大排列（卷1在左、卷2在右）
+        //  該課整組維持在原排序中「最前面那一卷」的位置，其他文章順序不變
+        function getLessonVolumeInfo(storyObj) {
+            if (!isLessonStoryObj(storyObj)) return null;
+            const label = String(formatStoryDisplayLabel(storyObj) || '')
+                .replace(/[《》]/g, '')
+                .replace(/\s*[（(]\s*\d+\s*次測驗\s*[）)]\s*$/, '')
+                .trim();
+            const m = label.match(/^(.*?)\s*[（(_\-－＿]?\s*卷\s*(\d+)\s*[）)]?\s*$/);
+            if (!m) return null;
+            return { lessonKey: m[1].replace(/[\s　_＿\-－]+$/g, ''), vol: parseInt(m[2], 10) };
+        }
+        function reorderLessonVolumesAscending(list) {
+            if (!Array.isArray(list) || list.length < 2) return list;
+            const infos = list.map(p => getLessonVolumeInfo(p.storyObj));
+            const groups = {};
+            infos.forEach((info, idx) => {
+                if (!info) return;
+                (groups[info.lessonKey] = groups[info.lessonKey] || []).push(idx);
+            });
+            const result = list.slice();
+            Object.values(groups).forEach(idxs => {
+                if (idxs.length < 2) return;
+                // 同一課的各卷占用原本的位置，依卷號（相同卷號維持原順序）重新放入
+                const items = idxs.map(i => ({ item: list[i], vol: infos[i].vol, ord: i }))
+                    .sort((a, b) => (a.vol - b.vol) || (a.ord - b.ord));
+                idxs.forEach((pos, k) => { result[pos] = items[k].item; });
+            });
+            result.forEach((item, i) => { list[i] = item; });
+            return list;
+        }
+
         function getStudentArticleBoardData(stuInfo) {
             const stu = classStudentsMap[stuInfo.key] || null;
             const normSeat = normalizeSeatNumber(stuInfo.seat);
@@ -3663,6 +3695,7 @@
             } else {
                 pending.sort(byDispatch);
             }
+            reorderLessonVolumesAscending(pending); // v2.5.6：同一課的卷1、卷2…依卷號由左到右
 
             const done = [];
             if (stu) {
