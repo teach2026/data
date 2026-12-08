@@ -233,7 +233,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.1.9</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3618,12 +3618,7 @@
             state.boardSelectedStoryId = selId;
             state.overrideStoryId = selId;
 
-            const titleEl = document.getElementById('studentHomeStoryTitle');
-            if (titleEl && hasLoadedLatestStory) {
-                titleEl.textContent = selId && STORIES[selId]
-                    ? `即將挑戰文章：${formatStoryDisplayLabel(STORIES[selId])}`
-                    : '即將挑戰文章：目前沒有待完成的文章';
-            }
+            if (hasLoadedLatestStory) setStudentHomeTitle(selId, '即將挑戰文章：目前沒有待完成的文章');
 
             document.getElementById('studentBoardPendingCount').textContent = `${pending.length} 篇`;
             document.getElementById('studentBoardDoneCount').textContent = `${done.length} 篇`;
@@ -6208,21 +6203,31 @@
             }
         }
 
+        // v2.1.7：學生還沒選座號前不顯示文章名稱；v2.1.8：括號、黃色閃爍提醒
+        // v2.1.9：選了座號後先顯示「更新中...」，按下「開始閱讀挑戰」同步完該生的文章後才顯示文章名稱
+        function setStudentHomeTitle(storyId, emptyText) {
+            const el = document.getElementById('studentHomeStoryTitle');
+            if (!el) return;
+            const rosterVal = document.getElementById('quickRosterSelect')?.value || '';
+            if (!rosterVal) {
+                el.innerHTML = '即將挑戰文章：<span class="text-yellow-300 blink-alert">（請選擇自己的座號）</span>';
+                return;
+            }
+            const [seat, name] = rosterVal.split('|');
+            if (state.role === 'student' && state.homeTitleSyncedKey !== `${seat}_${name || ''}`) {
+                el.textContent = '即將挑戰文章：更新中...';
+                return;
+            }
+            el.textContent = storyId && STORIES[storyId]
+                ? `即將挑戰文章：${formatStoryDisplayLabel(STORIES[storyId])}`
+                : emptyText;
+        }
+
         function applyActiveConfigToUI(forceSelectSync = false) {
             syncCustomStoriesFromConfig(activeConfig.customStories, activeConfig.activeStoryData);
             const effectiveStoryId = getEffectiveStudentStoryId();
             const story = effectiveStoryId ? STORIES[effectiveStoryId] : null;
-            // v2.1.7：學生還沒選座號前不顯示文章名稱
-            // v2.1.8：一載入就顯示，加括號、黃色閃爍提醒
-            const homeSeatChosen = !!document.getElementById('quickRosterSelect')?.value;
-            const homeTitleEl = document.getElementById('studentHomeStoryTitle');
-            if (!homeSeatChosen) {
-                homeTitleEl.innerHTML = '即將挑戰文章：<span class="text-yellow-300 blink-alert">（請選擇自己的座號）</span>';
-            } else {
-                homeTitleEl.textContent = (hasLoadedLatestStory && story)
-                    ? `即將挑戰文章：${formatStoryDisplayLabel(story)}`
-                    : '即將挑戰文章：派發中（請等待）';
-            }
+            setStudentHomeTitle(hasLoadedLatestStory && story ? effectiveStoryId : null, '即將挑戰文章：派發中（請等待）');
 
             const cdText = activeConfig.cooldownSec > 0
                 ? `⏳ 本場防搶快冷卻：${activeConfig.cooldownSec} 秒`
@@ -11285,6 +11290,13 @@
             if (!cardFound) showGlobalLoading('讀取中，請稍候...');
             try {
                 await refreshLatestConfigBeforeStart(true);
+                // v2.1.9：按下開始才同步該生目前應作答的文章（依自己的完成情況決定鎖定順序中的哪一篇），再顯示文章名稱
+                const [rSeat, rName] = rosterVal.split('|');
+                const rKey = `${rSeat}_${rName || ''}`;
+                await refreshStudentRecordBeforeStart(rKey);
+                if (!(typeof cardStoryId === 'string' && cardStoryId)) renderStudentArticleBoard();
+                state.homeTitleSyncedKey = rKey;
+                setStudentHomeTitle(getEffectiveStudentStoryId(), '即將挑戰文章：目前沒有待完成的文章');
                 const targetStoryId = getEffectiveStudentStoryId();
                 if (!targetStoryId || !STORIES[targetStoryId]) {
                     openAlertModal('⏳', '請等待老師派發文章哦！', '老師目前正在準備閱讀任務，請稍候老師派發文章後再開始挑戰！');
