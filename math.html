@@ -572,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9734,7 +9734,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       return `<b class="text-indigo-700 font-math">${n}</b>`;
     }
 
-    // 減法說明（含借位）：a − b
+    // 減法說明（含借位）：a − b（v2.5.7：照課本，借來的 1 說成 10）
     function explainHintSubtraction(a, b) {
       const r = a - b;
       const a1 = a % 10;
@@ -9742,7 +9742,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const a10 = Math.floor(a / 10);
       const b10 = Math.floor(b / 10);
       if (a >= 10 && a1 < b1) {
-        return `${hintNum(a)} − ${hintNum(b)}：個位 ${hintNum(a1)} 不夠減 ${hintNum(b1)}，要向十位借 1，變成 ${hintNum(a1 + 10)} − ${hintNum(b1)} = ${hintNum(a1 + 10 - b1)}；`
+        return `${hintNum(a)} − ${hintNum(b)}：個位 ${hintNum(a1)} 不夠減 ${hintNum(b1)}，要向十位借 1，借來的 1 就是 ${hintNum(10)}，${hintNum(10)} + ${hintNum(a1)} = ${hintNum(a1 + 10)}，${hintNum(a1 + 10)} − ${hintNum(b1)} = ${hintNum(a1 + 10 - b1)}；`
           + `十位 ${hintNum(a10)} 被借走 1 剩 ${hintNum(a10 - 1)}，${hintNum(a10 - 1)} − ${hintNum(b10)} = ${hintNum(a10 - 1 - b10)}。所以答案是 ${hintNum(r)}。`;
       }
       if (a >= 10) {
@@ -9997,10 +9997,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           const forgot = stuOnes !== '' && Number(stuOnes) === b1 - a1;
           steps.push({
             cells: ['ar_c1'],
-            // v2.3.6：十位劃一撇寫小一號的數，個位上方寫借來後的數，箭頭帶出個位相減
-            borrowFlow: { strike: 'ar_a10', strikeNote: String(a10 - 1), start: 'ar_a1', startNote: String(a1 + 10), sub: 'ar_b1', result: 'ar_c1', answer: String(a1 + 10 - b1), side: 'right' },
+            // v2.3.6：十位劃一撇寫小一號的數，個位上方寫借來的數，箭頭帶出個位相減
+            // v2.5.7：照課本教法，個位上方寫借來的「10」（不是合起來的數，例如 16）
+            borrowFlow: { strike: 'ar_a10', strikeNote: String(a10 - 1), start: 'ar_a1', startNote: '10', sub: 'ar_b1', result: 'ar_c1', answer: String(a1 + 10 - b1), side: 'right' },
             title: '個位不夠減，要向十位借 1',
-            body: `個位是 ${hintNum(a1)} − ${hintNum(b1)}，${hintNum(a1)} 比 ${hintNum(b1)} 小，不夠減！${forgot ? `不能倒過來用 ${hintNum(b1)} − ${hintNum(a1)}。` : ''}<br>要向十位借 1（借來的 1 就是 10），個位變成 ${hintNum(a1 + 10)}，${hintNum(a1 + 10)} − ${hintNum(b1)} = ${hintNum(a1 + 10 - b1)}，個位寫 ${hintNum(a1 + 10 - b1)}。`
+            body: `個位是 ${hintNum(a1)} − ${hintNum(b1)}，${hintNum(a1)} 比 ${hintNum(b1)} 小，不夠減！${forgot ? `不能倒過來用 ${hintNum(b1)} − ${hintNum(a1)}。` : ''}<br>向十位借 1，十位的 ${hintNum(a10)} 劃掉、上面寫 ${hintNum(a10 - 1)}；借來的 1 就是 10，在個位上面寫 ${hintNum(10)}。<br>個位變成 ${hintNum(10)} + ${hintNum(a1)} = ${hintNum(a1 + 10)}，${hintNum(a1 + 10)} − ${hintNum(b1)} = ${hintNum(a1 + 10 - b1)}，個位寫 ${hintNum(a1 + 10 - b1)}。`
           });
         } else {
           steps.push({ cells: ['ar_c1'], title: '個位算錯了', body: `個位是 ${hintNum(a1)} − ${hintNum(b1)} = ${hintNum(a1 - b1)}，個位寫 ${hintNum(a1 - b1)}。` });
