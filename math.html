@@ -583,7 +583,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -12330,6 +12330,16 @@ ${ruleText}
     }
 
     // v2.5.5：鎖定學生列表（鎖定指派視窗、主畫面「鎖定清單」共用）；fullLabel＝顯示完整的年段・單元・題型・難度
+    // v2.6.9：哪些學生的排隊清單被點開了
+    var lockListExpandedSeats = new Set();
+    window.toggleLockSeatExpand = function(seat) {
+      const s = normLockSeat(seat);
+      if (lockListExpandedSeats.has(s)) lockListExpandedSeats.delete(s);
+      else lockListExpandedSeats.add(s);
+      const listEl = document.getElementById('lock-assign-list');
+      if (listEl) listEl.innerHTML = buildLockListHtml(false);
+      renderLockListPanel();
+    };
     function buildLockListHtml(fullLabel, onlySeat) { // v2.6.8：onlySeat＝只列這位學生
       const assignments = getLockAssignments();
       {
@@ -12345,7 +12355,7 @@ ${ruleText}
             const xBtn = (i) => `<button type="button" onclick="event.stopPropagation(); removeLockTask('${s}', ${i})" title="取消這一項鎖定" class="ml-1 w-5 h-5 inline-flex items-center justify-center rounded-md bg-white/80 border border-rose-200 text-rose-600 hover:bg-rose-100 text-[11px] font-black leading-none align-middle">✕</button>`;
             // v2.6.4：任務順序改用序號 ①②③（取代灰色箭頭，換行時不會被誤會）
             const seqNo = (i) => `<span class="mr-1">${i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`}</span>`;
-            const chips = lock.tasks.map((t, i) => {
+            const chipList = lock.tasks.map((t, i) => {
               const tp = prog.tasks[i];
               const shortLabel = fullLabel ? getLockTaskLabel(t) : `${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || ''}`;
               if (tp.passed) {
@@ -12355,7 +12365,25 @@ ${ruleText}
                 return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-amber-100 border border-amber-400 text-amber-900 text-xs font-black">${seqNo(i)}▶ ${shortLabel}（第 ${tp.setOffset + tp.sets.length + 1} 組 ${tp.inSet}／${LOCK_SET_SIZE}・對 ${tp.curCorrect}）${xBtn(i)}</span>`;
               }
               return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold">${seqNo(i)}${shortLabel}${xBtn(i)}</span>`;
-            }).join('');
+            });
+            // v2.6.9：平常只顯示目前這一項；後面還有排隊的，就在右下方疊出卡片框＋「+N」，點一下才展開全部
+            const others = lock.tasks.length - 1;
+            const expanded = !!onlySeat || others === 0 || lockListExpandedSeats.has(s);
+            let chips;
+            if (expanded) {
+              chips = chipList.join('') + ((others > 0 && !onlySeat)
+                ? `<button type="button" onclick="toggleLockSeatExpand('${s}')" class="px-2 py-1 rounded-lg text-[11px] font-black text-slate-500 hover:bg-slate-100 whitespace-nowrap">收起 ▲</button>`
+                : '');
+            } else {
+              const twoLayers = others >= 2;
+              chips = `<div role="button" tabindex="0" onclick="toggleLockSeatExpand('${s}')" title="還有 ${others} 項排隊中，點一下查看"
+                class="relative inline-flex cursor-pointer ${twoLayers ? 'mr-3.5 mb-3' : 'mr-2 mb-1.5'}">
+                ${twoLayers ? '<span class="absolute inset-0 rounded-lg border-2 border-slate-300 bg-slate-100" style="transform: translate(12px, 10px);"></span>' : ''}
+                <span class="absolute inset-0 rounded-lg border-2 border-slate-300 bg-white" style="transform: translate(6px, 5px);"></span>
+                <span class="relative inline-flex">${chipList[prog.currentIdx]}</span>
+                <span class="absolute -top-2 -right-2 z-10 px-1.5 py-0.5 rounded-full bg-slate-700 text-white text-[10px] font-black leading-none shadow-sm">+${others}</span>
+              </div>`;
+            }
             return `<div class="rounded-xl border-2 ${prog.allDone ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-white'} px-3 py-2 flex flex-wrap items-center gap-2">
               ${onlySeat ? '' : `<span class="text-sm font-black text-slate-800 whitespace-nowrap">${escapeLockHtml(getSeatDisplayLabel(s))}</span>`}
               ${prog.allDone ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[11px] font-black">全部完成</span>' : ''}
