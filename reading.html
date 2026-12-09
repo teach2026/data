@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.3</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1888,7 +1888,7 @@
                     <h3 id="tqpTitle" class="text-lg font-black flex items-center gap-2 truncate">❓ 提問</h3>
                     <p id="tqpSub" class="text-xs text-violet-100 mt-0.5 truncate"></p>
                 </div>
-                <button type="button" onclick="closeTeacherQuestionPanel()" class="w-8 h-8 shrink-0 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
+                <button type="button" onclick="dismissTeacherQuestionPanel()" title="結束提問，學生端回到首頁" class="w-8 h-8 shrink-0 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
             </div>
             <div id="tqpBody" class="p-5 space-y-3.5 overflow-y-auto"></div>
             <div id="tqpActions" class="px-5 pb-5 pt-1 grid grid-cols-2 gap-2.5 shrink-0"></div>
@@ -1900,7 +1900,7 @@
         <div class="bg-white rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-200 animate-pop max-h-[94vh] flex flex-col">
             <div class="bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white px-5 py-4 flex items-center justify-between shrink-0">
                 <h3 id="sqTitle" class="text-lg sm:text-xl font-black flex items-center gap-2">❓ 提問</h3>
-                <button type="button" onclick="closeStudentQuestionView()" class="px-3 h-8 shrink-0 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-xs font-black">回首頁</button>
+                <!-- v2.7.3：學生不能自己離開提問畫面，等老師在教師端按 ✕ 才會回首頁 -->
             </div>
             <div id="sqBody" class="p-5 sm:p-6 space-y-4 overflow-y-auto"></div>
         </div>
@@ -14431,7 +14431,10 @@
         function openStudentQuestionView() {
             const stu = getBoardStudentFromRoster();
             const info = getActiveQuestionInfo();
-            if (!stu || !info || info.status !== 'open') {
+            // v2.7.3：老師還沒按 ✕ 放行前，已作答（或題目已收）的學生也回到提問畫面
+            const alreadyAnswered = !!(stu && info && (getStudentQuestionAnswer(classStudentsMap[stu.key], info.groupId, info.qid)
+                || (state.sqSubmittedQids && state.sqSubmittedQids[info.qid] === stu.key)));
+            if (!stu || !info || info.released || (info.status !== 'open' && !alreadyAnswered)) {
                 showGlobalToast('老師目前沒有提問');
                 renderStudentArticleBoard();
                 return;
@@ -14440,7 +14443,7 @@
                 key: stu.key, seat: stu.seat, name: stu.name,
                 groupId: info.groupId, qid: info.qid, openedAt: Date.now(),
                 chosenIdx: null, text: '', unitIdx: null, confidence: 'guess', // v2.7.2：信心度預設「我用猜的」，確定的學生自己按「我確定」
-                submitted: false, ended: false, error: ''
+                submitted: alreadyAnswered, ended: !alreadyAnswered && info.status !== 'open', error: ''
             };
             document.getElementById('studentQuestionModal').classList.remove('hidden');
             renderStudentQuestionView();
@@ -14500,14 +14503,13 @@
                     </div>`;
                 }
                 const next = getStudentPendingQuestionItem(sqState.key);
+                // v2.7.3：拿掉「回首頁」，停在這裡等老師解答；老師在教師端按 ✕ 才回首頁
                 body.innerHTML = `
                     ${qTextHtml}
-                    <div class="text-sm font-bold text-slate-500 text-center">你的答案：<span class="text-slate-800 font-black">${escQ(myText)}</span></div>
+                    <div class="text-sm font-bold text-slate-500 text-center">你的答案：<span class="text-slate-800 font-black">${escQ(myText)}</span>${entry && entry.confidence === 'sure' ? '<span class="ml-1.5 text-xs font-black text-emerald-600">（確定）</span>' : (entry && entry.confidence === 'guess' ? '<span class="ml-1.5 text-xs font-black text-amber-600">（猜的）</span>' : '')}</div>
                     ${box}
-                    <div class="flex gap-2.5">
-                        <button type="button" onclick="closeStudentQuestionView()" class="flex-1 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm">回首頁</button>
-                        ${next ? `<button type="button" onclick="openStudentQuestionView()" class="flex-[2] py-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white font-black text-sm shadow-md transition active:scale-95">▶ 回答下一題</button>` : ''}
-                    </div>`;
+                    ${next ? `<button type="button" onclick="openStudentQuestionView()" class="w-full py-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white font-black text-sm shadow-md transition active:scale-95">▶ 回答下一題</button>`
+                        : `<div class="text-center text-xs font-bold text-slate-400">👀 請看老師解答，老師說可以了才會回到首頁</div>`}`;
                 return;
             }
             if (sqState.ended) {
@@ -14516,8 +14518,9 @@
                     <div class="rounded-2xl bg-slate-50 border border-slate-200 p-4 text-center space-y-1">
                         <div class="text-3xl">⏹️</div>
                         <div class="text-lg font-black text-slate-700">老師已結束這一題</div>
+                        ${Number.isInteger(q.correct) || (Array.isArray(q.answers) && q.answers.length) || Array.isArray(q.range) ? `<div class="text-sm font-bold text-slate-600">正確答案：${escQ(formatQuestionKeyText(q))}</div>` : ''}
                     </div>
-                    <button type="button" onclick="closeStudentQuestionView()" class="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm">回首頁</button>`;
+                    <div class="text-center text-xs font-bold text-slate-400">👀 請看老師解答，老師說可以了才會回到首頁</div>`;
                 return;
             }
 
@@ -14547,19 +14550,23 @@
                     return `<button type="button" onclick="sqPickUnit(${i})" class="px-4 py-2 rounded-xl border-2 text-base font-black transition active:scale-95 ${sel ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-violet-400'}">${escQ(u)}</button>`;
                 }).join('') + `</div></div>`
                 : '';
+            // v2.7.3：「猜的／確定」放在「送出答案」左邊（預設「猜的」）
+            const confBtn = (v, label, onCls, hoverCls) => `<button type="button" onclick="sqSetConfidence('${v}')" class="px-3.5 sm:px-4 py-3 rounded-xl border-2 text-sm font-black transition active:scale-95 ${sqState.confidence === v ? onCls : `bg-white border-slate-300 text-slate-600 ${hoverCls}`}">${label}</button>`;
             const confHtml = q.confidence
-                ? `<div class="grid grid-cols-2 gap-2.5">
-                    <button type="button" onclick="sqSetConfidence('sure')" class="py-2.5 rounded-xl border-2 text-sm font-black transition ${sqState.confidence === 'sure' ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-400'}">😎 我確定</button>
-                    <button type="button" onclick="sqSetConfidence('guess')" class="py-2.5 rounded-xl border-2 text-sm font-black transition ${sqState.confidence === 'guess' ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-amber-400'}">🤔 我用猜的</button>
+                ? `<div class="shrink-0 flex gap-1.5">
+                    ${confBtn('guess', '🤔 猜的', 'bg-amber-500 border-amber-500 text-white', 'hover:border-amber-400')}
+                    ${confBtn('sure', '😎 確定', 'bg-emerald-500 border-emerald-500 text-white', 'hover:border-emerald-400')}
                 </div>`
                 : '';
             body.innerHTML = `
                 ${qTextHtml}
                 ${answerHtml}
                 ${unitHtml}
-                ${confHtml}
                 ${sqState.error ? `<p class="text-sm font-black text-rose-600 text-center">${escQ(sqState.error)}</p>` : ''}
-                <button type="button" onclick="sqSubmit()" class="w-full py-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white font-black text-base shadow-md transition active:scale-95">送出答案</button>`;
+                <div class="flex items-stretch gap-2">
+                    ${confHtml}
+                    <button type="button" onclick="sqSubmit()" class="flex-1 min-w-0 py-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white font-black text-base shadow-md transition active:scale-95">送出答案</button>
+                </div>`;
         }
         function sqPickChoice(i) { if (!sqState) return; sqState.chosenIdx = i; sqState.error = ''; renderStudentQuestionView(); }
         function sqPickUnit(i) { if (!sqState) return; sqState.unitIdx = i; sqState.error = ''; renderStudentQuestionView(); }
@@ -14604,8 +14611,25 @@
             renderStudentQuestionView();
         }
         function refreshStudentQuestionView() {
-            if (!sqState) return;
+            if (!sqState) {
+                // v2.7.3：重新整理或重開網頁後，已作答但老師還沒放行 → 自動回到提問畫面（不能離開）
+                try {
+                    const aq = activeConfig.activeQuestion;
+                    const stu = (aq && !aq.released) ? getBoardStudentFromRoster() : null;
+                    if (stu && aq.groupId && aq.qid && (getStudentQuestionAnswer(classStudentsMap[stu.key], aq.groupId, aq.qid)
+                        || (state.sqSubmittedQids && state.sqSubmittedQids[aq.qid] === stu.key))) {
+                        openStudentQuestionView();
+                    }
+                } catch (e) {}
+                return;
+            }
             const info = getActiveQuestionInfo();
+            // v2.7.3：老師在教師端按 ✕（放行）→ 學生自動離開提問畫面、回到首頁
+            const aqNow = activeConfig.activeQuestion;
+            if (!aqNow || (aqNow.released && aqNow.qid === sqState.qid) || (aqNow.qid !== sqState.qid && aqNow.released)) {
+                closeStudentQuestionView();
+                return;
+            }
             if (!sqState.submitted && !sqState.ended) {
                 if (!info || info.qid !== sqState.qid || info.status !== 'open') {
                     // 老師換下一題 → 直接換成新題目；老師結束本題 → 顯示已結束
@@ -14635,7 +14659,7 @@
             document.getElementById('tqRangeLo').value = '';
             document.getElementById('tqRangeHi').value = '';
             document.getElementById('tqUnits').value = '';
-            document.getElementById('tqConfidence').checked = false;
+            document.getElementById('tqConfidence').checked = true; // v2.7.3：預設加上信心度（學生端「猜的／確定」）
             document.getElementById('tqError').classList.add('hidden');
             closeTeacherQuestionPanel();
             renderTeacherQuestionModal();
@@ -14858,6 +14882,21 @@
         }
         function closeTeacherQuestionPanel() {
             document.getElementById('teacherQuestionPanel')?.classList.add('hidden');
+        }
+        // v2.7.3：教師端按右上角 ✕ ＝ 結束這一題（還在提問中就收題）並放行學生，學生端自動回首頁
+        async function dismissTeacherQuestionPanel() {
+            closeTeacherQuestionPanel();
+            const aq = activeConfig.activeQuestion;
+            if (!aq || !aq.qid || aq.released) return;
+            try {
+                if (aq.status === 'open') await closeActiveQuestionInternal();
+                const cur = activeConfig.activeQuestion || aq;
+                await persistConfig({ activeQuestion: { ...cur, status: 'closed', closedAt: cur.closedAt || Date.now(), released: true, releasedAt: Date.now() }, updatedAt: Date.now() });
+                try { updateTeacherQuestionBtn(); } catch (e) {}
+                showGlobalToast('👋 已結束提問，學生端回到首頁');
+            } catch (e) {
+                console.warn('Release question failed:', e);
+            }
         }
         function getRosterQuestionRows(info) {
             const bySeat = {};
@@ -15145,6 +15184,7 @@
         window.tqSetUnit = tqSetUnit;
         window.openTeacherQuestionPanel = openTeacherQuestionPanel;
         window.closeTeacherQuestionPanel = closeTeacherQuestionPanel;
+        window.dismissTeacherQuestionPanel = dismissTeacherQuestionPanel; // v2.7.3
         window.tqpToggleKeyForm = tqpToggleKeyForm;
         window.tqpSetKeyChoice = tqpSetKeyChoice;
         window.tqpSetKeyUnit = tqpSetKeyUnit;
