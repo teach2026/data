@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1701,6 +1701,12 @@
         </div>
         <!-- 排序功能（座號由小到大，其餘由大到小） -->
         <div class="flex items-center gap-1.5">
+          <!-- v2.8.5：「單一個人」時才顯示的座號選單 -->
+          <div id="teacher-board-single-seat-wrap" class="hidden relative inline-flex items-center mr-1">
+            <select id="teacher-board-single-seat-select" onchange="setTeacherBoardSingleSeat(this.value)" aria-label="選擇學生座號"
+              class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300 text-xs sm:text-sm font-extrabold shadow-xs transition-all outline-none whitespace-nowrap"></select>
+            <span class="pointer-events-none absolute right-2.5 text-emerald-700 text-[10px] font-black">▼</span>
+          </div>
           <label for="teacher-board-sort-select" class="text-xs sm:text-sm font-extrabold text-emerald-900 whitespace-nowrap">排序：</label>
           <div class="relative inline-flex items-center">
             <select id="teacher-board-sort-select" onchange="setTeacherBoardSort(this.value)" aria-label="看板排序方式"
@@ -1711,6 +1717,7 @@
               <option value="count">答題數</option>
               <option value="retry">重答次數</option>
               <option value="switch">換題次數</option>
+              <option value="single">單一個人</option>
               <option value="weak">待加強</option>
             </select>
             <span class="pointer-events-none absolute right-2.5 text-emerald-700 text-[10px] font-black">▼</span>
@@ -9946,7 +9953,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     };
 
     window.setTeacherBoardSort = function(sortBy) {
-      const allowed = ['seat', 'avg', 'medal', 'count', 'retry', 'switch', 'weak']; // v2.8.3：待加強
+      const allowed = ['seat', 'avg', 'medal', 'count', 'retry', 'switch', 'single', 'weak']; // v2.8.3：待加強；v2.8.5：單一個人
       if (!allowed.includes(sortBy)) return;
       teacherBoardSortBy = sortBy;
       renderExtraPracticeSection();
@@ -14807,6 +14814,127 @@ ${ruleText}
       showToast(`✅ 已將 ${getSeatDisplayLabel(oldSeat)} 的作答紀錄修正為 ${getSeatDisplayLabel(newSeat)}！`);
     };
 
+    // ==================== v2.8.5：看板「單一個人」 ====================
+    // 選一位學生：上方＝作答過的各單元（平均低的在前）→「已通過」（平均 83 分以上）→「鎖定指派」→「鎖定已通過」
+    var teacherBoardSingleSeat = '';
+    window.setTeacherBoardSingleSeat = function(seat) {
+      teacherBoardSingleSeat = String(seat || '');
+      renderExtraPracticeSection();
+    };
+    function getSingleBoardSeatList() {
+      const set = new Set();
+      Object.values(allSubmissionsMap).forEach((r) => { if (r && r.seat !== undefined && r.attempts && r.attempts.length) set.add(String(parseInt(r.seat, 10) || r.seat)); });
+      Object.keys(getLockAssignments()).forEach((s) => { if (getSeatLock(s)) set.add(String(parseInt(s, 10) || s)); });
+      Object.keys(normalizeStudentRoster(teacherSettings.studentRoster)).forEach((s) => set.add(String(parseInt(s, 10) || s)));
+      return Array.from(set).sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
+    }
+    function getRecordUnitInfo(r) {
+      const cat = getRecordCategory(r);
+      const style = r.questionStyle || (r.isOpChoice ? 'choice' : (r.isWordProblem || r.questionText ? 'word' : 'calc'));
+      const t = { op: cat, grade: r.gradeTrack || '', style, difficulty: r.difficulty || 'easy' };
+      if (cat === TIMES_OP) t.table = Number(r.nineTable) || 'mix';
+      const hasGrade = !!WORD_BANK_GRADE_LABEL[t.grade];
+      let label;
+      if (cat === 'ai') label = `AI類題・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`;
+      else if (cat === TIMES_OP) label = getLockTaskLabel(t);
+      else label = `${hasGrade ? WORD_BANK_GRADE_LABEL[t.grade] + '・' : ''}${OPERATION_LABELS[cat] || cat}・${LOCK_STYLE_LABELS[style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`;
+      return { key: [cat, hasGrade ? t.grade : '', style, t.difficulty, t.table || ''].join('|'), label, cat };
+    }
+    function renderSingleStudentBoard(grid) {
+      const seats = getSingleBoardSeatList();
+      if (!seats.includes(teacherBoardSingleSeat)) teacherBoardSingleSeat = seats[0] || '';
+      const seatSel = document.getElementById('teacher-board-single-seat-select');
+      if (seatSel) {
+        seatSel.innerHTML = seats.length
+          ? seats.map((s) => `<option value="${s}" ${s === teacherBoardSingleSeat ? 'selected' : ''}>${escapeLockHtml(getSeatDisplayLabel(s))}</option>`).join('')
+          : '<option value="">（尚無學生）</option>';
+      }
+      const seat = teacherBoardSingleSeat;
+      if (!seat) { grid.innerHTML = '<p class="col-span-full text-center text-sm font-bold text-slate-400 py-6">目前還沒有學生資料</p>'; return; }
+
+      // 一般作答（不含鎖定指派），依單元分組，採每題首次作答
+      const units = new Map();
+      Object.values(allSubmissionsMap).forEach((r) => {
+        if (!r || r.lockId || !r.attempts || !r.attempts.length) return;
+        if (String(parseInt(r.seat, 10) || r.seat) !== seat) return;
+        const info = getRecordUnitInfo(r);
+        if (!units.has(info.key)) units.set(info.key, { ...info, scores: [], lastTs: 0, lastScore: null });
+        const u = units.get(info.key);
+        u.scores.push(Number(r.attempts[0].score) || 0);
+        const la = r.attempts[r.attempts.length - 1];
+        if ((la.timestamp || 0) >= u.lastTs) { u.lastTs = la.timestamp || 0; u.lastScore = la.score; }
+      });
+      const unitList = Array.from(units.values()).map((u) => ({ ...u, avg: Math.round(u.scores.reduce((a, b) => a + b, 0) / u.scores.length) }))
+        .sort((a, b) => (a.avg - b.avg) || (b.scores.length - a.scores.length));
+      const weakUnits = unitList.filter((u) => u.avg < LOCK_PASS_AVG);
+      const passUnits = unitList.filter((u) => u.avg >= LOCK_PASS_AVG);
+
+      const unitCard = (u, passed) => {
+        const color = u.avg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.avg >= 70 ? 'text-blue-600' : 'text-rose-600';
+        return `
+          <div class="text-left rounded-2xl p-3.5 ${passed ? 'bg-emerald-50/60' : 'bg-white'} border-2 border-emerald-300 shadow-sm flex flex-col justify-between gap-1.5">
+            <div class="flex items-center justify-between gap-1">
+              <span class="px-2.5 py-0.5 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-black truncate max-w-[68%]">${escapeLockHtml(OPERATION_LABELS[u.cat] || (u.cat === 'ai' ? 'AI類題' : u.cat))}</span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold shrink-0">共 ${u.scores.length} 題</span>
+            </div>
+            <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(u.label)}</p>
+            <div class="flex items-baseline justify-between gap-1">
+              <div class="font-math">
+                <span class="text-3xl sm:text-4xl font-black ${color}">${u.avg}</span>
+                <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
+              </div>
+              <span class="text-[11px] font-bold text-slate-400 font-math">最近 ${u.lastScore ?? '--'} 分</span>
+            </div>
+            <p class="text-[11px] font-bold ${passed ? 'text-emerald-600' : 'text-slate-400'}">${passed ? '✅ 平均達 ' + LOCK_PASS_AVG + ' 分' : '平均（每題首次作答）'}</p>
+          </div>`;
+      };
+
+      // 鎖定指派
+      const lock = getSeatLock(seat);
+      const lockPending = [], lockPassed = [];
+      if (lock) {
+        const prog = computeLockProgress(seat, lock);
+        lock.tasks.forEach((t, i) => {
+          const tp = prog.tasks[i];
+          const status = tp.passed ? '已過關' : (i === prog.currentIdx ? '進行中' : '排隊中');
+          const html = `
+            <div class="text-left rounded-2xl p-3.5 ${tp.passed ? 'bg-slate-50' : 'bg-white'} border-2 ${tp.passed ? 'border-slate-300' : 'border-blue-300'} shadow-sm flex flex-col justify-between gap-1.5">
+              <div class="flex items-center justify-between gap-1">
+                <span class="px-2.5 py-0.5 rounded-xl ${tp.passed ? 'bg-slate-400' : 'bg-blue-600'} text-white text-xs sm:text-sm font-black truncate max-w-[68%]">🔒 ${escapeLockHtml(t.op === TIMES_OP ? '九九乘法' : (OPERATION_LABELS[t.op] || t.op))}</span>
+                <span class="px-2 py-0.5 rounded-full ${tp.passed ? 'bg-emerald-100 text-emerald-700' : status === '進行中' ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-600'} text-[11px] font-bold shrink-0">${status}</span>
+              </div>
+              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(getLockTaskLabel(t))}</p>
+              <div class="flex items-baseline justify-between gap-1">
+                <div class="font-math">
+                  <span class="text-3xl sm:text-4xl font-black ${tp.inSet ? (tp.recentAvg >= LOCK_PASS_AVG ? 'text-emerald-600' : tp.recentAvg >= 70 ? 'text-blue-600' : 'text-rose-600') : 'text-slate-400'}">${tp.inSet ? tp.recentAvg : '--'}</span>
+                  <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
+                </div>
+                <span class="text-[11px] font-bold text-slate-400 font-math">共 ${tp.total} 題</span>
+              </div>
+              <p class="text-[11px] font-bold text-slate-400">最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題</p>
+            </div>`;
+          (tp.passed ? lockPassed : lockPending).push(html);
+        });
+      }
+
+      const divider = (label, tone) => `
+          <div class="col-span-full flex items-center gap-3 my-1">
+            <div class="flex-1 border-t-2 border-dashed border-${tone}-300"></div>
+            <span class="px-3 py-1 rounded-full bg-${tone}-50 border border-${tone}-300 text-${tone}-700 text-xs sm:text-sm font-black whitespace-nowrap">${label}</span>
+            <div class="flex-1 border-t-2 border-dashed border-${tone}-300"></div>
+          </div>`;
+      const empty = (text) => `<p class="col-span-full text-center text-xs font-bold text-slate-400 py-2">${text}</p>`;
+      grid.innerHTML = [
+        weakUnits.length ? weakUnits.map((u) => unitCard(u, false)).join('') : empty(unitList.length ? '🎉 作答過的單元平均都達 ' + LOCK_PASS_AVG + ' 分以上' : '還沒有作答紀錄'),
+        divider(`✅ 已通過（平均 ${LOCK_PASS_AVG} 分以上）`, 'emerald'),
+        passUnits.length ? passUnits.map((u) => unitCard(u, true)).join('') : empty('還沒有平均達 ' + LOCK_PASS_AVG + ' 分的單元'),
+        divider('🔒 鎖定指派', 'blue'),
+        lockPending.length ? lockPending.join('') : empty('目前沒有待完成的鎖定指派'),
+        divider('🏅 鎖定已通過', 'slate'),
+        lockPassed.length ? lockPassed.join('') : empty('還沒有通過的鎖定指派')
+      ].join('');
+    }
+
     function renderExtraPracticeSection() {
       const section = document.getElementById('teacher-extra-section');
       const emptyEl = document.getElementById('teacher-extra-empty');
@@ -14815,6 +14943,15 @@ ${ruleText}
 
       if (emptyEl) emptyEl.classList.add('hidden');
 
+      // v2.8.5：單一個人
+      const singleWrap = document.getElementById('teacher-board-single-seat-wrap');
+      if (singleWrap) singleWrap.classList.toggle('hidden', teacherBoardSortBy !== 'single');
+      if (teacherBoardSortBy === 'single') {
+        const sortSel = document.getElementById('teacher-board-sort-select');
+        if (sortSel && sortSel.value !== 'single') sortSel.value = 'single';
+        renderSingleStudentBoard(grid);
+        return;
+      }
       const boardCat = teacherBoardOperation;
       const opName = OPERATION_LABELS[boardCat] || '除法';
       const opSym = OPERATION_SYMBOLS[boardCat] || '÷';
