@@ -583,7 +583,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -12396,9 +12396,9 @@ ${ruleText}
       if (legendEl) {
         legendEl.classList.toggle('hidden', !warn);
         if (warn) {
-          legendEl.innerHTML = warn.counts.size
-            ? '依各單元「加減法算錯」的紀錄提醒：<span class="text-orange-600">橘框＝錯 1 次（可能是粗心）</span>、<span class="text-rose-600">紅框＝錯 2 次以上</span>、<span class="text-rose-600">紅框閃爍＝錯最多的前三名</span>'
-            : '各單元目前沒有「加減法算錯」的紀錄。';
+          legendEl.innerHTML = warn.levels.size // v2.7.5：改用錯誤率
+            ? '依各單元「加減法算錯」的<b>錯誤率</b>（錯的題數 ÷ 作答題數）提醒：<span class="text-orange-600">橘框＝錯誤率 10% 以上</span>、<span class="text-rose-600">紅框＝錯誤率 25% 以上且錯 2 次以上</span>、<span class="text-rose-600">紅框閃爍＝錯誤率最高的前三名</span>；平均 90 分以上且錯誤率未滿 20% 不標示。滑鼠停在座號上可看錯幾題。'
+            : '目前沒有學生的「加減法算錯」錯誤率需要提醒。';
         }
       }
       if (grid) {
@@ -12408,13 +12408,15 @@ ${ruleText}
           const seatLock = getSeatLock(s);
           const locked = !!(seatLock && seatLock.tasks.some((t) => getLockTaskKey(t) === selKey));
           const name = getStudentNameBySeat(s);
-          const errN = warn ? (warn.counts.get(s) || 0) : 0;
-          const warnBorder = !errN ? '' : (errN >= 2 ? '!border-rose-500' : '!border-orange-400');
+          const lv = warn ? warn.levels.get(s) : ''; // v2.7.5：依錯誤率分級
+          const wi = warn ? warn.info.get(s) : null;
+          const errN = lv ? 1 : 0;
+          const warnBorder = !lv ? '' : (lv === 'red' ? '!border-rose-500' : '!border-orange-400');
           const warnBlink = errN && warn.top.has(s) ? 'lock-warn-blink' : '';
           const cls = on
             ? 'bg-amber-400 border-amber-500 text-amber-950 shadow-sm'
             : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50';
-          const warnTitle = errN ? `（加減法算錯 ${errN} 次）` : '';
+          const warnTitle = wi ? `（加減法算錯 ${wi.err}／${wi.n} 題，錯誤率 ${Math.round(wi.rate * 100)}%，平均 ${Math.round(wi.avg)} 分）` : '';
           return `<button type="button" onclick="toggleLockAssignSeat(${n})" title="${getSeatDisplayLabel(s)}${warnTitle}"
             class="relative py-1.5 px-1 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 ${cls} ${warnBorder} ${warnBlink}">
             ${String(n).padStart(2, '0')}${name ? `<span class="block text-[10px] font-bold opacity-75 truncate">${escapeLockHtml(name)}</span>` : ''}
@@ -12428,27 +12430,47 @@ ${ruleText}
     }
 
     // v2.6.7：統計每位學生在各單元（四則選擇題、三上容量選擇題除外）首次作答被診斷為「加減法算錯」的次數
+    // v2.7.5：改用「錯誤率」判斷（錯誤率＝加減法算錯次數 ÷ 該生作答題數），作答多、平均高的學生不會因為偶爾錯幾次就被標示
+    //   不標：錯誤率未滿 10%，或平均 90 分以上且錯誤率未滿 20%
+    //   橘框：其餘有錯的（錯誤率 10%～25%，或錯誤率高但只錯 1 次）
+    //   紅框：錯誤率 25% 以上且至少錯 2 次；紅框閃爍：紅框中錯誤率最高的前三名（同錯誤率一起算）
+    const ADDSUB_WARN = { minRate: 0.10, highAvg: 90, highAvgMinRate: 0.20, redRate: 0.25, redMinErr: 2 };
     function getAddSubErrorWarnings() {
-      const counts = new Map();
+      const stat = new Map(); // 座號 → { err, n, sum }
       Object.values(allSubmissionsMap || {}).forEach((r) => {
         if (!r || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
         const cat = getRecordCategory(r);
         if (cat === MIX_OP) return;
         const first = r.attempts[0];
-        if (!first || first.score === 100) return;
+        if (!first) return;
         const err = first.errors || {};
-        if (err.capChoiceErr || !err.subError) return;
+        if (err.capChoiceErr) return;
         const s = normLockSeat(r.seat);
-        counts.set(s, (counts.get(s) || 0) + 1);
+        const st = stat.get(s) || { err: 0, n: 0, sum: 0 };
+        st.n += 1;
+        st.sum += Number(first.score) || 0;
+        if (first.score !== 100 && err.subError) st.err += 1;
+        stat.set(s, st);
       });
-      // 前三名：錯 2 次以上、依次數排序；同次數一起算（例如第三名有兩人同分，兩人都閃）
-      const ranked = Array.from(counts.entries()).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]);
+      const levels = new Map(); // 座號 → 'orange' | 'red'
+      const info = new Map();   // 座號 → { err, n, rate, avg }
+      stat.forEach((st, s) => {
+        if (!st.err) return;
+        const rate = st.err / st.n;
+        const avg = st.sum / st.n;
+        info.set(s, { err: st.err, n: st.n, rate, avg });
+        if (rate < ADDSUB_WARN.minRate) return;
+        if (avg >= ADDSUB_WARN.highAvg && rate < ADDSUB_WARN.highAvgMinRate) return;
+        levels.set(s, (rate >= ADDSUB_WARN.redRate && st.err >= ADDSUB_WARN.redMinErr) ? 'red' : 'orange');
+      });
+      const ranked = Array.from(levels.entries()).filter(([, lv]) => lv === 'red')
+        .map(([s]) => [s, info.get(s).rate]).sort((a, b) => b[1] - a[1]);
       const top = new Set();
       if (ranked.length) {
         const cut = ranked[Math.min(2, ranked.length - 1)][1];
-        ranked.forEach(([s, c]) => { if (c >= cut) top.add(s); });
+        ranked.forEach(([s, rt]) => { if (rt >= cut - 1e-9) top.add(s); });
       }
-      return { counts, top };
+      return { levels, info, top, counts: levels };
     }
 
     // v2.5.5：鎖定學生列表（鎖定指派視窗、主畫面「鎖定清單」共用）；fullLabel＝顯示完整的年段・單元・題型・難度
