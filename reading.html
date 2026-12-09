@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.2</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1823,14 +1823,19 @@
                 <button type="button" onclick="closeTeacherQuestionModal()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
             </div>
             <div class="p-5 space-y-3.5 overflow-y-auto">
-                <div class="space-y-1.5">
-                    <div class="text-xs font-black text-slate-500">科目</div>
-                    <div id="tqSubjectRow" class="grid grid-cols-3 gap-2"></div>
+                <!-- v2.7.2：科目、題型標題放大，和三個選項排在同一列；信心度移到題型下方 -->
+                <div class="flex items-center gap-3">
+                    <div class="shrink-0 w-12 text-base font-black text-slate-600">科目</div>
+                    <div id="tqSubjectRow" class="flex-1 min-w-0 grid grid-cols-3 gap-2"></div>
                 </div>
-                <div class="space-y-1.5">
-                    <div class="text-xs font-black text-slate-500">題型</div>
-                    <div id="tqTypeRow" class="grid grid-cols-3 gap-2"></div>
+                <div class="flex items-center gap-3">
+                    <div class="shrink-0 w-12 text-base font-black text-slate-600">題型</div>
+                    <div id="tqTypeRow" class="flex-1 min-w-0 grid grid-cols-3 gap-2"></div>
                 </div>
+                <label class="flex items-center gap-2 text-xs font-black text-slate-600 cursor-pointer select-none">
+                    <input id="tqConfidence" type="checkbox" class="w-4 h-4 accent-violet-600">
+                    <span>加上信心度（學生作答時選「我確定」或「我用猜的」）</span>
+                </label>
                 <div class="space-y-1.5">
                     <label for="tqText" class="text-xs font-black text-slate-500">題目（可留白）</label>
                     <textarea id="tqText" rows="2" placeholder="留白＝口頭提問" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-slate-800"></textarea>
@@ -1841,8 +1846,6 @@
                         <span class="text-xs font-black text-slate-500">選項（文字可留白）・點圓圈設定答案</span>
                         <select id="tqChoiceMode" onchange="renderTeacherQuestionChoiceInputs()" class="text-[11px] font-black text-slate-700 bg-white px-2 py-1 rounded-lg border border-slate-300 outline-none cursor-pointer">
                             <option value="4">①②③④</option>
-                            <option value="3">①②③</option>
-                            <option value="2">①②</option>
                             <option value="ox">○ ✕</option>
                         </select>
                     </div>
@@ -1868,10 +1871,6 @@
                     <input id="tqUnits" type="text" oninput="renderTeacherQuestionUnitPicker()" placeholder="例如：公分，公尺，公里" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-slate-800">
                     <div id="tqUnitPicker" class="flex flex-wrap gap-1.5"></div>
                 </div>
-                <label class="flex items-center gap-2 text-xs font-black text-slate-600 cursor-pointer select-none">
-                    <input id="tqConfidence" type="checkbox" class="w-4 h-4 accent-violet-600">
-                    <span>加上信心度（學生作答時選「我確定」或「我用猜的」）</span>
-                </label>
                 <p id="tqError" class="hidden text-xs font-black text-rose-600"></p>
             </div>
             <div class="px-5 pb-5 pt-1 flex gap-2.5 shrink-0">
@@ -2031,7 +2030,10 @@
         const QUESTION_GROUP_SIZE = 6;
         const QUESTION_BASE_COINS = 10;
         const QUESTION_KIND_LABELS = { choice: '選擇題', fixed: '固定答案', range: '範圍' };
-        const QUESTION_CHOICE_MARKS = ['①', '②', '③', '④'];
+        // v2.7.2：選項可手動增減（最少 2 個、最多 10 個）
+        const QUESTION_CHOICE_MARKS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+        const QUESTION_CHOICE_MIN = 2;
+        const QUESTION_CHOICE_MAX = 10;
         const QUESTION_OX_MARKS = ['○', '✕'];
         const LAST_QUESTION_SUBJECT_KEY = 'reading_last_question_subject';
         const STUDENT_RECORD_WARN_BYTES = 700 * 1024; // 單一學生資料上限約 1 MB，超過 70% 提醒
@@ -14165,7 +14167,7 @@
         function getQuestionChoiceMarks(q) {
             if (!q) return [];
             if (q.optionMode === 'ox') return QUESTION_OX_MARKS.slice();
-            const n = Math.max(2, Math.min(4, parseInt(q.optionMode, 10) || (Array.isArray(q.opts) ? q.opts.length : 4) || 4));
+            const n = Math.max(QUESTION_CHOICE_MIN, Math.min(QUESTION_CHOICE_MAX, parseInt(q.optionMode, 10) || (Array.isArray(q.opts) ? q.opts.length : 4) || 4));
             return QUESTION_CHOICE_MARKS.slice(0, n);
         }
         function getQuestionChoiceLabel(q, idx) {
@@ -14437,7 +14439,7 @@
             sqState = {
                 key: stu.key, seat: stu.seat, name: stu.name,
                 groupId: info.groupId, qid: info.qid, openedAt: Date.now(),
-                chosenIdx: null, text: '', unitIdx: null, confidence: null,
+                chosenIdx: null, text: '', unitIdx: null, confidence: 'guess', // v2.7.2：信心度預設「我用猜的」，確定的學生自己按「我確定」
                 submitted: false, ended: false, error: ''
             };
             document.getElementById('studentQuestionModal').classList.remove('hidden');
@@ -14626,7 +14628,7 @@
             let subject = 'math';
             try { subject = localStorage.getItem(LAST_QUESTION_SUBJECT_KEY) || 'math'; } catch (e) {}
             if (!QUESTION_SUBJECTS.some(s => s.id === subject)) subject = 'math';
-            tqState = { subject, kind: 'choice', correct: null, optTexts: ['', '', '', ''], correctUnit: null };
+            tqState = { subject, kind: 'choice', correct: null, optTexts: ['', '', '', ''], optCount: 4, correctUnit: null };
             document.getElementById('tqText').value = '';
             document.getElementById('tqChoiceMode').value = '4';
             document.getElementById('tqFixedAnswers').value = '';
@@ -14678,18 +14680,55 @@
         function tqSetCorrect(i) { if (!tqState) return; tqState.correct = tqState.correct === i ? null : i; renderTeacherQuestionChoiceInputs(); }
         function tqSetOpt(i, v) { if (tqState) tqState.optTexts[i] = v; }
         function tqSetUnit(i) { if (!tqState) return; tqState.correctUnit = tqState.correctUnit === i ? null : i; renderTeacherQuestionUnitPicker(); }
+        // v2.7.2：選擇題目前的選項（①②…依 tqState.optCount；○✕ 固定兩個）
+        function getTeacherQuestionChoiceMarks() {
+            const mode = document.getElementById('tqChoiceMode').value;
+            if (mode === 'ox') return QUESTION_OX_MARKS.slice();
+            const n = Math.max(QUESTION_CHOICE_MIN, Math.min(QUESTION_CHOICE_MAX, Number(tqState && tqState.optCount) || 4));
+            return QUESTION_CHOICE_MARKS.slice(0, n);
+        }
+        function tqAddOption() {
+            if (!tqState) return;
+            const n = Number(tqState.optCount) || 4;
+            if (n >= QUESTION_CHOICE_MAX) return;
+            tqState.optCount = n + 1;
+            while (tqState.optTexts.length < tqState.optCount) tqState.optTexts.push('');
+            renderTeacherQuestionChoiceInputs();
+            const inputs = document.querySelectorAll('#tqChoiceInputs input[type="text"]');
+            if (inputs.length) inputs[inputs.length - 1].focus();
+        }
+        function tqRemoveOption(i) {
+            if (!tqState) return;
+            const n = Number(tqState.optCount) || 4;
+            if (n <= QUESTION_CHOICE_MIN || i < 0 || i >= n) return;
+            // 刪掉這個選項，後面的選項往前補；正確答案跟著移動
+            tqState.optTexts.splice(i, 1);
+            tqState.optCount = n - 1;
+            while (tqState.optTexts.length < tqState.optCount) tqState.optTexts.push('');
+            if (tqState.correct === i) tqState.correct = null;
+            else if (Number.isInteger(tqState.correct) && tqState.correct > i) tqState.correct -= 1;
+            renderTeacherQuestionChoiceInputs();
+        }
         function renderTeacherQuestionChoiceInputs() {
             if (!tqState) return;
             const mode = document.getElementById('tqChoiceMode').value;
-            const marks = mode === 'ox' ? QUESTION_OX_MARKS : QUESTION_CHOICE_MARKS.slice(0, parseInt(mode, 10) || 4);
+            const marks = getTeacherQuestionChoiceMarks();
             if (Number.isInteger(tqState.correct) && tqState.correct >= marks.length) tqState.correct = null;
+            const canRemove = marks.length > QUESTION_CHOICE_MIN;
             document.getElementById('tqChoiceInputs').innerHTML = marks.map((m, i) => {
                 const sel = tqState.correct === i;
                 const circle = `<button type="button" onclick="tqSetCorrect(${i})" title="設為正確答案" class="shrink-0 w-10 h-10 rounded-full border-2 text-lg font-black transition ${sel ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-emerald-400'}">${m}</button>`;
+                const removeBtn = canRemove
+                    ? `<button type="button" onclick="tqRemoveOption(${i})" title="刪除這個選項" class="shrink-0 w-8 h-8 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-400 hover:text-rose-600 font-black text-sm transition">✕</button>`
+                    : `<span class="shrink-0 w-8 h-8"></span>`;
                 return mode === 'ox'
                     ? `<div class="flex items-center gap-2">${circle}<span class="text-xs font-bold ${sel ? 'text-emerald-600' : 'text-slate-400'}">${sel ? '✔ 正確答案' : ''}</span></div>`
-                    : `<div class="flex items-center gap-2">${circle}<input type="text" value="${escQ(tqState.optTexts[i] || '')}" oninput="tqSetOpt(${i}, this.value)" placeholder="選項文字（可留白）" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-slate-800"></div>`;
-            }).join('') + `<p class="text-[11px] font-bold text-slate-400">${Number.isInteger(tqState.correct) ? '' : '沒有設定答案＝事後再公布答案'}</p>`;
+                    : `<div class="flex items-center gap-2">${circle}<input type="text" value="${escQ(tqState.optTexts[i] || '')}" oninput="tqSetOpt(${i}, this.value)" placeholder="選項文字（可留白）" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 focus:border-violet-500 outline-none text-sm font-bold text-slate-800">${removeBtn}</div>`;
+            }).join('')
+                + (mode !== 'ox' && marks.length < QUESTION_CHOICE_MAX
+                    ? `<button type="button" onclick="tqAddOption()" class="w-full py-2 rounded-xl border-2 border-dashed border-slate-300 hover:border-violet-400 hover:bg-violet-50 text-slate-500 hover:text-violet-700 text-sm font-black transition">＋ 新增選項 ${QUESTION_CHOICE_MARKS[marks.length]}</button>`
+                    : '')
+                + `<p class="text-[11px] font-bold text-slate-400">${Number.isInteger(tqState.correct) ? '' : '沒有設定答案＝事後再公布答案'}</p>`;
         }
         function parseQuestionUnitList(str) {
             return String(str || '').split(/[,，、;；\s]+/).map(s => s.trim()).filter(Boolean).slice(0, 8);
@@ -14750,8 +14789,8 @@
             };
             if (kind === 'choice') {
                 const mode = document.getElementById('tqChoiceMode').value;
-                q.optionMode = mode;
-                const marks = mode === 'ox' ? QUESTION_OX_MARKS : QUESTION_CHOICE_MARKS.slice(0, parseInt(mode, 10) || 4);
+                const marks = getTeacherQuestionChoiceMarks(); // v2.7.2：選項數依手動增減
+                q.optionMode = mode === 'ox' ? 'ox' : String(marks.length);
                 q.optTexts = mode === 'ox' ? [] : marks.map((_, i) => String(tqState.optTexts[i] || '').trim());
                 q.opts = marks.map((m, i) => (q.optTexts[i] ? `${m} ${q.optTexts[i]}` : m));
                 q.correct = Number.isInteger(tqState.correct) ? tqState.correct : null;
@@ -15101,6 +15140,8 @@
         window.tqSetKind = tqSetKind;
         window.tqSetCorrect = tqSetCorrect;
         window.tqSetOpt = tqSetOpt;
+        window.tqAddOption = tqAddOption; // v2.7.2
+        window.tqRemoveOption = tqRemoveOption; // v2.7.2
         window.tqSetUnit = tqSetUnit;
         window.openTeacherQuestionPanel = openTeacherQuestionPanel;
         window.closeTeacherQuestionPanel = closeTeacherQuestionPanel;
