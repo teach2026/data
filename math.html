@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1884,7 +1884,7 @@
           <div class="min-w-0 flex-1">
             <div class="text-base font-black text-emerald-900">2. 匯出學生所有紀錄</div>
             <p class="text-xs font-semibold text-emerald-700/85 mt-1 leading-relaxed">
-              下載包含全班做過的題目、所有成績、徽章與完整還原資料的 Excel 備份檔
+              下載包含全班做過的題目、所有成績、徽章、鎖定指派（目前任務、補強練習紀錄、補強之星）與完整還原資料的 Excel 備份檔
             </p>
           </div>
         </button>
@@ -2137,7 +2137,7 @@
         <div class="w-11 h-11 rounded-2xl bg-rose-500 text-slate-950 flex items-center justify-center text-2xl shrink-0 shadow-sm">🗑️</div>
         <div class="min-w-0 flex-1">
           <div class="text-base font-black text-rose-900">清空所有記錄</div>
-          <p class="text-xs font-semibold text-rose-700/85 mt-0.5 leading-relaxed">將所有出題題號重置並清空所有學生作答與額外練習記錄</p>
+          <p class="text-xs font-semibold text-rose-700/85 mt-0.5 leading-relaxed">將所有出題題號重置並清空所有學生作答與額外練習記錄，連同所有學生的鎖定指派（任務卡片、補強練習紀錄與補強之星）也一併清空</p>
         </div>
       </button>
     </div>
@@ -2324,7 +2324,7 @@
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-rose-200 text-center">
       <div class="w-14 h-14 mx-auto rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-3xl mb-3">🗑️</div>
       <h3 class="text-xl font-black text-slate-800">確定要清空所有記錄？</h3>
-      <p class="text-sm text-slate-500 mt-2">此操作將會清空<span class="font-bold text-rose-600">所有出題進度</span>與<span class="font-bold text-rose-600">全班學生作答記錄</span>（含額外練習），恢復為等待老師指派狀態，無法復原。</p>
+      <p class="text-sm text-slate-500 mt-2">此操作將會清空<span class="font-bold text-rose-600">所有出題進度</span>與<span class="font-bold text-rose-600">全班學生作答記錄</span>（含額外練習），以及<span class="font-bold text-rose-600">所有學生的鎖定指派</span>（任務卡片、補強練習紀錄與補強之星），恢復為等待老師指派狀態，無法復原。</p>
       <div class="mt-6 grid grid-cols-2 gap-3">
         <button type="button" onclick="closeResetAllModal()" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
         <button type="button" onclick="confirmResetAllRecords()" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">確定清空全部</button>
@@ -15491,6 +15491,18 @@ ${ruleText}
       sessionEpoch = `epoch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       classQuestion = null;
       teacherSettings.teacherSessionId = tabClientId;
+      // v2.8.2：鎖定指派一併清空（任務卡片；補強練習紀錄與補強之星在作答紀錄裡，上面已清空），自動鎖定與過關通知從現在重新開始
+      try {
+        teacherSettings.autoLockHandled = [];
+        teacherSettings.autoLockSince = Date.now();
+        localStorage.setItem(`div_quiz_autolock_since_v5_${roomCode}`, String(teacherSettings.autoLockSince));
+        localStorage.removeItem(`div_quiz_autolock_handled_v5_${roomCode}`);
+        localStorage.setItem(`div_quiz_lock_pass_notified_v1_${roomCode}`, '[]');
+        lockAssignSelectedSeats = new Set();
+        lockListExpandedSeats.clear();
+        saveLockData({});
+        renderLockAssignModal();
+      } catch (e) {}
       saveLocalState();
       if (cloudSyncEnabled && cloudApi) {
         cloudApi.clearAllRoomSubmissions();
@@ -15808,13 +15820,73 @@ ${ruleText}
         return;
       }
       const records = Object.values(allSubmissionsMap).filter((r) => r.attempts && r.attempts.length > 0);
-      if (records.length === 0) {
+      const lockSeatsNow = Object.keys(getLockAssignments()).filter((s) => getSeatLock(s)); // v2.8.2
+      if (records.length === 0 && !lockSeatsNow.length) {
         showToast('目前尚無學生作答紀錄可匯出');
         return;
       }
 
-      const seats = Array.from(new Set(records.map((r) => String(r.seat))))
+      const seats = Array.from(new Set([...records.map((r) => String(parseInt(r.seat, 10) || r.seat)), ...lockSeatsNow]))
         .sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+
+      // ---------- v2.8.2：鎖定指派（目前任務）、補強練習作答、補強之星 ----------
+      const lockTaskLabelOfRecord = (r) => {
+        const parts = String(r.lockTaskKey || '').split('|');
+        if (parts.length >= 4) return getLockTaskLabel({ grade: parts[0], op: parts[1], style: parts[2], difficulty: parts[3], table: parts[4] && parts[4] !== 'mix' ? Number(parts[4]) : parts[4] });
+        const owner = getSeatLock(r.seat);
+        if (owner && owner.lockId === r.lockId && owner.tasks[Number(r.lockTaskIdx) || 0]) return getLockTaskLabel(owner.tasks[Number(r.lockTaskIdx) || 0]);
+        return '老師指定任務';
+      };
+      const lockListRows = [];
+      seats.forEach((seat) => {
+        const lock = getSeatLock(seat);
+        if (!lock) return;
+        const prog = computeLockProgress(seat, lock);
+        lock.tasks.forEach((t, i) => {
+          const tp = prog.tasks[i];
+          lockListRows.push({
+            '座號': `${seat} 號`,
+            '姓名': getStudentNameBySeat(seat) || '',
+            '順序': i + 1,
+            '任務（年段・單元・題型・難度）': getLockTaskLabel(t),
+            '狀態': tp.passed ? '已過關' : (i === prog.currentIdx ? '進行中' : '排隊中'),
+            '已練習題數': tp.total,
+            '最近 6 題答對': `${tp.curCorrect}／${tp.inSet}`,
+            '最近 6 題平均(分)': tp.inSet ? tp.recentAvg : '',
+            '指派日': (t.createdAt || lock.createdAt) ? new Date(Number(t.createdAt || lock.createdAt)).toLocaleString('zh-TW') : ''
+          });
+        });
+      });
+      const lockRecordRows = [];
+      records.filter((r) => r.lockId)
+        .sort((a, b) => (parseInt(a.seat, 10) - parseInt(b.seat, 10)) || ((a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0)))
+        .forEach((rec) => {
+          const cat = getRecordCategory(rec);
+          const opSym = OPERATION_SYMBOLS[cat] || '÷';
+          rec.attempts.forEach((att, idx) => {
+            lockRecordRows.push({
+              '座號': `${rec.seat} 號`,
+              '姓名': getStudentNameBySeat(rec.seat) || '',
+              '鎖定任務': lockTaskLabelOfRecord(rec),
+              '算式': rec.questionText ? rec.questionText : `${formatQuestionExpr(rec, opSym)}`,
+              '作答次數': `第 ${idx + 1} 次${idx === 0 ? ' (首次)' : ''}`,
+              '得分': att.score,
+              '作答時間': att.timestamp ? new Date(att.timestamp).toLocaleString('zh-TW') : ''
+            });
+          });
+        });
+      const starRows = [];
+      seats.forEach((seat) => {
+        getLockPassEvents(seat).forEach((ev, i) => {
+          starRows.push({
+            '座號': `${seat} 號`,
+            '姓名': getStudentNameBySeat(seat) || '',
+            '第幾顆': i + 1,
+            '過關的任務': ev.label,
+            '過關時間': ev.ts ? new Date(ev.ts).toLocaleString('zh-TW') : ''
+          });
+        });
+      });
 
       const summaryRows = seats.map((seat) => {
         const addSt = computeStudentStats(seat, 'add');
@@ -15831,7 +15903,11 @@ ${ruleText}
           '乘法平均(分)': mulSt.avg ?? 0,
           '乘法徽章數': mulSt.unlockedMedals.length,
           '除法平均(分)': divSt.avg ?? 0,
-          '除法徽章數': divSt.unlockedMedals.length
+          '除法徽章數': divSt.unlockedMedals.length,
+          '九九乘法平均(分)': computeStudentStats(seat, TIMES_OP).avg ?? 0, // v2.8.2
+          '九九乘法徽章數': computeStudentStats(seat, TIMES_OP).unlockedMedals.length,
+          '補強之星(顆)': countLockStars(seat),
+          '目前鎖定指派': (() => { const l = getSeatLock(seat); if (!l) return ''; const p = computeLockProgress(seat, l); return l.tasks.map((t, i) => `${i + 1}.${getLockTaskLabel(t)}（${p.tasks[i].passed ? '已過關' : (i === p.currentIdx ? '進行中' : '排隊中')}）`).join('；'); })()
         };
       });
 
@@ -15851,7 +15927,7 @@ ${ruleText}
               '座號': `${rec.seat} 號`,
               '姓名': getStudentNameBySeat(rec.seat) || '',
               '題型': opName,
-              '題目類型': rec.isExtra ? '額外挑戰' : `${opName}第 ${rec.questionIndex} 題`,
+              '題目類型': rec.lockId ? '鎖定指派（補強練習）' : (rec.isExtra ? '額外挑戰' : `${opName}第 ${rec.questionIndex} 題`), // v2.8.2
               '難度': DIFFICULTY_LABELS[rec.difficulty] || rec.difficulty || '簡單',
               '算式': rec.questionText ? rec.questionText : `${formatQuestionExpr(rec, opSym)}`,
               '作答次數': `第 ${idx + 1} 次${idx === 0 ? ' (首次)' : ''}`,
@@ -15888,6 +15964,10 @@ ${ruleText}
       const ws3 = XLSX.utils.json_to_sheet(backupRows);
       XLSX.utils.book_append_sheet(wb, ws1, '學生個人總覽');
       XLSX.utils.book_append_sheet(wb, ws2, '完整歷次作答明細');
+      // v2.8.2：鎖定指派相關
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lockListRows.length ? lockListRows : [{ '說明': '目前沒有學生被鎖定指派' }]), '目前鎖定指派');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lockRecordRows.length ? lockRecordRows : [{ '說明': '沒有補強練習作答紀錄' }]), '補強練習作答明細');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(starRows.length ? starRows : [{ '說明': '還沒有學生得到補強之星' }]), '補強之星紀錄');
       XLSX.utils.book_append_sheet(wb, ws3, '系統完整備份資料');
 
       const now = new Date();
