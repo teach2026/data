@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -14980,25 +14980,26 @@ ${ruleText}
       const btnCancel = (text, fn) => `<button type="button" onclick="${fn}" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">${text}</button>`;
       if (lockCardModalCtx.step === 'delete') {
         title.textContent = '確定要刪除這張鎖定卡片？';
-        desc.innerHTML = `${who}的「<span class="font-bold text-rose-600">${escapeLockHtml(label)}</span>」將從鎖定指派中移除，學生端也不會再出現這張卡片；已作答的紀錄保留。`;
+        desc.innerHTML = `${who}的「<span class="font-bold text-rose-600">${escapeLockHtml(label)}</span>」將<span class="font-bold text-rose-600">完全刪除</span>：卡片從鎖定指派中移除，連同這張卡片的所有作答紀錄（${recCount} 題）、補強之星與過關印章一併刪除，就像從來沒有指派過，無法復原。`;
         actions.className = 'mt-6 grid grid-cols-2 gap-3';
         actions.innerHTML = btnCancel('返回', `openLockCardModal('${s}', ${idx})`) +
           '<button type="button" onclick="confirmLockCardDelete()" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">確定刪除</button>';
       } else if (lockCardModalCtx.step === 'clear') {
-        title.textContent = '確定要清空作答紀錄？';
-        desc.innerHTML = `將清空${who}「<span class="font-bold text-rose-600">${escapeLockHtml(label)}</span>」的<span class="font-bold text-rose-600">所有補強練習作答紀錄（${recCount} 題）</span>，連同這張卡片得到的補強之星、過關印章一併移除，卡片從頭開始練習，無法復原。`;
+        title.textContent = '確定只清空作答紀錄？';
+        desc.innerHTML = `將清空${who}「<span class="font-bold text-rose-600">${escapeLockHtml(label)}</span>」的<span class="font-bold text-rose-600">所有補強練習作答紀錄（${recCount} 題）</span>，連同這張卡片得到的補強之星、過關印章一併移除；<span class="font-bold text-slate-700">卡片保留</span>，學生可以重新作答，無法復原。`;
         actions.className = 'mt-6 grid grid-cols-2 gap-3';
         actions.innerHTML = btnCancel('返回', `openLockCardModal('${s}', ${idx})`) +
-          '<button type="button" onclick="confirmLockCardClear()" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">確定清空</button>';
+          '<button type="button" onclick="confirmLockCardClear()" class="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm">確定清空</button>';
       } else {
         const prog = computeLockProgress(s, lock);
         const tp = prog.tasks[idx];
         title.textContent = `${getSeatDisplayLabel(s)}・鎖定卡片`;
         desc.innerHTML = `<span class="font-bold text-slate-700">${escapeLockHtml(label)}</span><br>${tp.passed ? '已過關' : (idx === prog.currentIdx ? '進行中' : '排隊中')}・已練習 ${tp.total} 題`;
         actions.className = 'mt-6 grid gap-3';
+        // v2.9.2：順序與文字調整：先「只清空作答紀錄」，再「刪除這張鎖定卡片」（連紀錄一起刪）
         actions.innerHTML =
-          `<button type="button" onclick="openLockCardModal('${s}', ${idx}, 'delete')" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">🗑️ 刪除這張鎖定卡片</button>` +
-          `<button type="button" onclick="openLockCardModal('${s}', ${idx}, 'clear')" ${recCount ? '' : 'disabled'} class="py-2.5 rounded-xl ${recCount ? 'bg-amber-500 hover:bg-amber-600 text-white' : 'bg-slate-100 text-slate-400 cursor-not-allowed'} font-bold text-sm">🧹 清空作答紀錄（含補強之星）${recCount ? '' : '：尚無紀錄'}</button>` +
+          `<button type="button" onclick="openLockCardModal('${s}', ${idx}, 'clear')" ${recCount ? '' : 'disabled'} class="py-2.5 px-3 rounded-xl ${recCount ? 'bg-amber-500 hover:bg-amber-600 text-white' : 'bg-slate-100 text-slate-400 cursor-not-allowed'} font-bold text-sm leading-snug">🧹 只清空作答紀錄（含補強之星）<span class="block text-[11px] font-semibold opacity-90">${recCount ? '保留卡片，可重新作答' : '尚無作答紀錄'}</span></button>` +
+          `<button type="button" onclick="openLockCardModal('${s}', ${idx}, 'delete')" class="py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm leading-snug">🗑️ 刪除這張鎖定卡片<span class="block text-[11px] font-semibold opacity-90">會完全刪除該卡片所有作答紀錄和相關獎勵，相當於抹除曾經存在過的痕跡</span></button>` +
           btnCancel('取消', 'closeLockCardModal()');
       }
       document.getElementById('lock-card-modal').classList.remove('hidden');
@@ -15015,28 +15016,15 @@ ${ruleText}
       const idx = lock.taskIds.indexOf(lockCardModalCtx.taskId); // 防止期間清單有變動
       return idx >= 0 ? { lock, idx } : null;
     }
-    window.confirmLockCardDelete = function() {
-      const ctx = getLockCardCtxIdx();
-      const seat = lockCardModalCtx && lockCardModalCtx.seat;
-      closeLockCardModal();
-      if (!ctx) return;
-      removeLockTask(seat, ctx.idx);
-      renderTeacherDashboard();
-    };
-    window.confirmLockCardClear = function() {
-      const ctx = getLockCardCtxIdx();
-      const seat = lockCardModalCtx && lockCardModalCtx.seat;
-      closeLockCardModal();
-      if (!ctx) return;
-      const { lock, idx } = ctx;
-      const label = getLockTaskLabel(lock.tasks[idx]);
+    // 清掉某張卡片的作答紀錄、接續分數、過關通知；回傳刪掉的題數
+    function wipeLockCardRecords(seat, lock, idx) {
       const keys = getLockCardRecordKeys(seat, lock, idx);
       keys.forEach((k) => { delete allSubmissionsMap[k]; });
-      // 之前接續帶過來的分數也一起清掉，卡片從頭開始
       const a = getLockAssignments()[seat];
-      if (a && a.carry && a.carry[lockCardModalCtxTaskIdSafe(lock, idx)]) {
+      const tid = lock.taskIds[idx];
+      if (a && a.carry && a.carry[tid]) { // 之前接續帶過來的分數也一起清掉
         const carry = { ...a.carry };
-        delete carry[lock.taskIds[idx]];
+        delete carry[tid];
         const next = { ...a };
         if (Object.keys(carry).length) next.carry = carry; else delete next.carry;
         saveLockData({ ...getLockAssignments(), [seat]: next });
@@ -15050,11 +15038,34 @@ ${ruleText}
       if (cloudSyncEnabled && cloudApi && typeof cloudApi.reassignSeatRecords === 'function' && keys.length) {
         cloudApi.reassignSeatRecords(keys, []);
       }
+      return keys.length;
+    }
+    window.confirmLockCardDelete = function() {
+      const ctx = getLockCardCtxIdx();
+      const seat = lockCardModalCtx && lockCardModalCtx.seat;
+      const taskId = lockCardModalCtx && lockCardModalCtx.taskId;
+      closeLockCardModal();
+      if (!ctx) return;
+      const label = getLockTaskLabel(ctx.lock.tasks[ctx.idx]);
+      const n = wipeLockCardRecords(seat, ctx.lock, ctx.idx); // v2.9.2：刪卡片時連紀錄與獎勵一起刪
+      const lock2 = getSeatLock(seat);
+      const idx2 = lock2 ? lock2.taskIds.indexOf(taskId) : -1;
+      if (idx2 >= 0) removeLockTask(seat, idx2);
       renderTeacherDashboard();
       renderLockAssignModal();
-      showToast(`🧹 已清空 ${getSeatDisplayLabel(seat)}「${label}」的 ${keys.length} 題作答紀錄與補強之星`);
+      showToast(`🗑️ 已完全刪除 ${getSeatDisplayLabel(seat)}「${label}」鎖定卡片，連同 ${n} 題作答紀錄與補強之星`);
     };
-    function lockCardModalCtxTaskIdSafe(lock, idx) { return lock.taskIds[idx]; }
+    window.confirmLockCardClear = function() {
+      const ctx = getLockCardCtxIdx();
+      const seat = lockCardModalCtx && lockCardModalCtx.seat;
+      closeLockCardModal();
+      if (!ctx) return;
+      const label = getLockTaskLabel(ctx.lock.tasks[ctx.idx]);
+      const n = wipeLockCardRecords(seat, ctx.lock, ctx.idx);
+      renderTeacherDashboard();
+      renderLockAssignModal();
+      showToast(`🧹 已清空 ${getSeatDisplayLabel(seat)}「${label}」的 ${n} 題作答紀錄與補強之星，卡片保留可重新作答`);
+    };
 
     function renderExtraPracticeSection() {
       const section = document.getElementById('teacher-extra-section');
