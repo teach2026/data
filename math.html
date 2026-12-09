@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -14879,10 +14879,11 @@ ${ruleText}
         if (!units.has(info.key)) units.set(info.key, { ...info, scores: [], lastTs: 0, lastScore: null });
         const u = units.get(info.key);
         u.scores.push(Number(r.attempts[0].score) || 0);
+        (u.finals = u.finals || []).push(Number(r.attempts[r.attempts.length - 1].score) || 0); // v2.9.3：每題最後一次（訂正後）分數
         const la = r.attempts[r.attempts.length - 1];
         if ((la.timestamp || 0) >= u.lastTs) { u.lastTs = la.timestamp || 0; u.lastScore = la.score; }
       });
-      const unitList = Array.from(units.values()).map((u) => ({ ...u, avg: Math.round(u.scores.reduce((a, b) => a + b, 0) / u.scores.length) }))
+      const unitList = Array.from(units.values()).map((u) => ({ ...u, avg: Math.round(u.scores.reduce((a, b) => a + b, 0) / u.scores.length), finalAvg: Math.round(u.finals.reduce((a, b) => a + b, 0) / u.finals.length) }))
         .sort((a, b) => (a.avg - b.avg) || (b.scores.length - a.scores.length));
       singleBoardUnits = unitList; singleBoardUnitsSeat = seat; // v2.9.1
       const weakUnits = unitList.filter((u) => u.avg < LOCK_PASS_AVG);
@@ -14902,7 +14903,7 @@ ${ruleText}
                 <span class="text-3xl sm:text-4xl font-black ${color}">${u.avg}</span>
                 <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
               </div>
-              <span class="text-[11px] font-bold text-slate-400 font-math">最近 ${u.lastScore ?? '--'} 分</span>
+              <span class="text-[11px] font-bold text-slate-400 font-math" title="每一題最後一次作答（訂正後）的平均">訂正後平均 ${u.finalAvg} 分</span>
             </div>
             <p class="text-[11px] font-bold ${passed ? 'text-emerald-600' : 'text-slate-400'}">${passed ? '✅ 平均達 ' + LOCK_PASS_AVG + ' 分' : '平均（每題首次作答）'}</p>
           </div>`;
