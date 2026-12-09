@@ -583,6 +583,9 @@
       text-shadow: 0 0 1px rgba(37, 99, 235, 0.25);
     }
     .lock-pass-stamp .stamp-icon { font-size: 15px; line-height: 1; margin-left: 1px; opacity: 0.6; }
+    /* v2.9.5：教師端「單一個人」單元卡片的「滿分」章（樣式同過關印章，字放大） */
+    .lock-pass-stamp.full-score-stamp { font-size: 26px; letter-spacing: 0.12em; color: rgba(37, 99, 235, 0.85); border-color: rgba(37, 99, 235, 0.75); background: rgba(239, 246, 255, 0.88); }
+    .lock-pass-stamp.full-score-stamp .stamp-icon { font-size: 18px; }
     .lock-pass-stamp.stamp-pending { opacity: 0; }
     .lock-pass-stamp.stamp-go { animation: lockStampDown 0.5s cubic-bezier(0.3, 0, 0.6, 1) both; }
     @keyframes lockStampDown {
@@ -614,7 +617,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -14839,6 +14842,17 @@ ${ruleText}
     // 選一位學生：上方＝作答過的各單元（平均低的在前）→「已通過」（平均 83 分以上）→「鎖定指派」→「鎖定已通過」
     var teacherBoardSingleSeat = '';
     var singleBoardUnits = [], singleBoardUnitsSeat = ''; // v2.9.1
+    // v2.9.5：「滿分」章：第一次出現時播放蓋章動畫（每張卡片只播一次），之後直接顯示
+    function markFullStampSeen(key) {
+      const sk = `div_quiz_full_stamp_seen_v1_${roomCode}`;
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(sk) || '[]'); } catch (e) {}
+      if (!Array.isArray(list)) list = [];
+      if (list.includes(key)) return false;
+      list.push(key);
+      try { localStorage.setItem(sk, JSON.stringify(list.slice(-500))); } catch (e) {}
+      return true;
+    }
     var singleRecent10 = (() => { try { return localStorage.getItem('div_quiz_single_recent10_v1') !== '0'; } catch (e) { return true; } })(); // v2.9.4：預設打開
     window.toggleSingleRecent10 = function(on) {
       singleRecent10 = !!on;
@@ -14895,19 +14909,24 @@ ${ruleText}
         const u = units.get(info.key);
         u.scores.push(Number(r.attempts[0].score) || 0);
         (u.firstList = u.firstList || []).push({ s: Number(r.attempts[0].score) || 0, t: Number(r.attempts[0].timestamp) || 0 }); // v2.9.4：首答（含時間，算最近 10 題用）
+        (u.finals = u.finals || []).push(Number(r.attempts[r.attempts.length - 1].score) || 0); // v2.9.5：每題最後一次（訂正後）分數
         const la = r.attempts[r.attempts.length - 1];
         if ((la.timestamp || 0) >= u.lastTs) { u.lastTs = la.timestamp || 0; u.lastScore = la.score; }
       });
-      const unitList = Array.from(units.values()).map((u) => ({ ...u, avg: Math.round(u.scores.reduce((a, b) => a + b, 0) / u.scores.length), recent: (() => { const l = u.firstList.slice().sort((a, b) => a.t - b.t); const use = singleRecent10 ? l.slice(-10) : l; return { avg: Math.round(use.reduce((a, b) => a + b.s, 0) / use.length), n: use.length, cut: use.length < l.length }; })() }))
+      const unitList = Array.from(units.values()).map((u) => ({ ...u, avg: Math.round(u.scores.reduce((a, b) => a + b, 0) / u.scores.length), finalAvg: Math.round(u.finals.reduce((a, b) => a + b, 0) / u.finals.length), recent: (() => { const l = u.firstList.slice().sort((a, b) => a.t - b.t); const use = singleRecent10 ? l.slice(-10) : l; return { avg: Math.round(use.reduce((a, b) => a + b.s, 0) / use.length), n: use.length, cut: use.length < l.length }; })() }))
         .sort((a, b) => (a.avg - b.avg) || (b.scores.length - a.scores.length));
       singleBoardUnits = unitList; singleBoardUnitsSeat = seat; // v2.9.1
       const weakUnits = unitList.filter((u) => u.avg < LOCK_PASS_AVG);
       const passUnits = unitList.filter((u) => u.avg >= LOCK_PASS_AVG);
 
       const unitCard = (u, passed) => {
-        const color = u.avg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.avg >= 70 ? 'text-blue-600' : 'text-rose-600';
+        const color = u.finalAvg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.finalAvg >= 70 ? 'text-blue-600' : 'text-rose-600'; // v2.9.5：大字＝訂正後平均
+        const fullStamp = singleRecent10 && u.recent.avg === 100; // v2.9.5：最近10題首答全對 → 蓋「滿分」章
+        const stampKey = `${seat}|${u.key}|full`;
+        const stampPending = fullStamp && markFullStampSeen(stampKey);
         return `
-          <div role="button" tabindex="0" onclick="openSingleUnitDetailIdx(${unitList.indexOf(u)})" title="點此看這個單元每一題的作答與錯誤診斷" class="cursor-pointer text-left rounded-2xl p-3.5 ${passed ? 'bg-emerald-50/60 hover:bg-emerald-100/70' : 'bg-white hover:bg-emerald-50/70'} border-2 border-emerald-300 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col justify-between gap-1.5">
+          <div role="button" tabindex="0" onclick="openSingleUnitDetailIdx(${unitList.indexOf(u)})" title="點此看這個單元每一題的作答與錯誤診斷" class="relative overflow-hidden cursor-pointer text-left rounded-2xl p-3.5 ${passed ? 'bg-emerald-50/60 hover:bg-emerald-100/70' : 'bg-white hover:bg-emerald-50/70'} border-2 border-emerald-300 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col justify-between gap-1.5">
+            ${fullStamp ? `<span class="lock-pass-stamp full-score-stamp${stampPending ? ' stamp-pending' : ''}"><span>滿分</span><span class="stamp-icon">💯</span></span>` : ''}
             <div class="flex items-center justify-between gap-1">
               <span class="px-2.5 py-0.5 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-black truncate max-w-[68%]">${escapeLockHtml(OPERATION_LABELS[u.cat] || (u.cat === 'ai' ? 'AI類題' : u.cat))}</span>
               <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold shrink-0">共 ${u.scores.length} 題</span>
@@ -14915,12 +14934,12 @@ ${ruleText}
             <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(u.label)}</p>
             <div class="flex items-baseline justify-between gap-1">
               <div class="font-math">
-                <span class="text-3xl sm:text-4xl font-black ${color}">${u.avg}</span>
+                <span class="text-3xl sm:text-4xl font-black ${color}">${u.finalAvg}</span>
                 <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
               </div>
               <span class="text-[11px] font-bold text-slate-500 font-math text-right leading-tight" title="${u.recent.cut ? '最新作答 10 題的首次作答平均' : '全部題目的首次作答平均'}">首答平均 <span class="${u.recent.avg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.recent.avg >= 70 ? 'text-blue-600' : 'text-rose-600'} font-black">${u.recent.avg}</span> 分${u.recent.cut ? '<br><span class="text-[10px] text-slate-400">（最近 10 題）</span>' : ''}</span>
             </div>
-            <p class="text-[11px] font-bold ${passed ? 'text-emerald-600' : 'text-slate-400'}">${passed ? '✅ 全部題目首答平均達 ' + LOCK_PASS_AVG + ' 分' : '大字＝全部題目首答平均'}</p>
+            <p class="text-[11px] font-bold ${passed ? 'text-emerald-600' : 'text-slate-400'}">${passed ? '✅ 全部題目首答平均達 ' + LOCK_PASS_AVG + ' 分・大字＝訂正後平均' : '大字＝訂正後平均（每題最後一次）'}</p>
           </div>`;
       };
 
@@ -14968,6 +14987,15 @@ ${ruleText}
         divider('🏅 鎖定已通過', 'slate'),
         lockPassed.length ? lockPassed.join('') : empty('還沒有通過的鎖定指派')
       ].join('');
+      // v2.9.5：新出現的「滿分」章播放蓋章動畫（與鎖定過關印章相同）
+      grid.querySelectorAll('.full-score-stamp.stamp-pending').forEach((el, i) => {
+        setTimeout(() => {
+          el.classList.remove('stamp-pending');
+          el.classList.add('stamp-go');
+          const card = el.parentElement;
+          if (card) { card.classList.remove('stamp-shake'); void card.offsetWidth; card.classList.add('stamp-shake'); setTimeout(() => card.classList.remove('stamp-shake'), 900); }
+        }, 350 + i * 400);
+      });
     }
 
     // ==================== v2.9.0：鎖定卡片管理（刪除卡片／清空這張卡片的作答紀錄與補強之星） ====================
