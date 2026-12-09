@@ -300,7 +300,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -10767,7 +10767,7 @@
                     const currentScoreColor = s.answeredCount === 0
                         ? 'text-slate-300'
                         : qScoreRate !== null ? (qScoreRate >= 5 / 6 ? 'text-emerald-600' : (qScoreRate >= 4 / 6 ? 'text-indigo-600' : 'text-rose-600'))
-                        : !isDone ? 'text-slate-300'
+                        : !isDone ? 'text-slate-200' // v2.7.0：還在作答（尚未完成）的得分再淡一點，沒有參考價值
                         : (metrics.currentScore >= 3000 ? 'text-emerald-600' : (metrics.currentScore >= 2400 ? 'text-indigo-600' : 'text-rose-600'));
 
                     const totalQCount = s.totalCount || 6;
@@ -10792,13 +10792,18 @@
                             // 誘答題／否定題：在已作答（綠／紅）格子右上角標示迷你「誘」「否」
                             let typeMark = '';
                             let typeFrameStyle = '';
-                            if (ansItem || idx < (s.answeredCount || 0)) {
-                                let qTypeFlags = { lure: false, negation: false };
+                            // v2.7.0：還沒作答的題目也先標出「誘」「否」（答錯的紅框仍等作答後才顯示）
+                            let qTypeFlags = { lure: false, negation: false };
+                            if (s.storyId && !s._unanswered) {
                                 try { qTypeFlags = getQuestionTypeFlags(getAnswerQuestionType(s.storyId, s.tierId, ansItem, idx)); } catch (e) {}
+                            }
+                            {
                                 const marks = [];
                                 if (qTypeFlags.lure) marks.push('<span class="text-violet-600">誘</span>');
                                 if (qTypeFlags.negation) marks.push('<span class="text-red-600">否</span>');
                                 if (marks.length) typeMark = `<span class="absolute top-0 right-0.5 text-[8px] font-black leading-none flex gap-px pointer-events-none">${marks.join('')}</span>`;
+                            }
+                            if (ansItem || idx < (s.answeredCount || 0)) {
                                 // v1.8.9：誘／否不再加紫、紅框；v2.0.1：只有「誘答題或否定題」且答錯時才加紅框
                                 const frameShadows = [];
                                 const isWrongCell = ansItem ? !ansItem.isCorrect : !(idx < (s.correctCount || 0));
