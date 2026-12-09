@@ -577,7 +577,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -12197,13 +12197,15 @@ ${ruleText}
     function renderLockAssignModal() {
       const labelEl = document.getElementById('lock-assign-task-label');
       if (labelEl) labelEl.textContent = getLockTaskLabel(getTeacherLockTaskSelection());
-      const assignments = getLockAssignments();
       const grid = document.getElementById('lock-assign-seat-grid');
+      // v2.6.3：只有「目前選的這項任務」已經鎖給這位學生，座號才顯示 🔒（其他單元的鎖定不算）
+      const selKey = getLockTaskKey(getTeacherLockTaskSelection());
       if (grid) {
         grid.innerHTML = getVisibleMultHelperSeatNumbers().map((n) => {
           const s = String(n);
           const on = lockAssignSelectedSeats.has(s);
-          const locked = !!assignments[s];
+          const seatLock = getSeatLock(s);
+          const locked = !!(seatLock && seatLock.tasks.some((t) => getLockTaskKey(t) === selKey));
           const name = getStudentNameBySeat(s);
           const cls = on
             ? 'bg-amber-400 border-amber-500 text-amber-950 shadow-sm'
@@ -12232,16 +12234,18 @@ ${ruleText}
             const lock = getSeatLock(s);
             if (!lock) return '';
             const prog = computeLockProgress(s, lock);
+            // v2.6.3：每一項任務後面都有 ✕，可以只取消這一項
+            const xBtn = (i) => `<button type="button" onclick="event.stopPropagation(); removeLockTask('${s}', ${i})" title="取消這一項鎖定" class="ml-1 w-5 h-5 inline-flex items-center justify-center rounded-md bg-white/80 border border-rose-200 text-rose-600 hover:bg-rose-100 text-[11px] font-black leading-none align-middle">✕</button>`;
             const chips = lock.tasks.map((t, i) => {
               const tp = prog.tasks[i];
               const shortLabel = fullLabel ? getLockTaskLabel(t) : `${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || ''}`;
               if (tp.passed) {
-                return `<span class="px-2 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-black">✅ ${shortLabel}</span>`;
+                return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-black">✅ ${shortLabel}${xBtn(i)}</span>`;
               }
               if (i === prog.currentIdx) {
-                return `<span class="px-2 py-1 rounded-lg bg-amber-100 border border-amber-400 text-amber-900 text-xs font-black">▶ ${shortLabel}（第 ${tp.setOffset + tp.sets.length + 1} 組 ${tp.inSet}／${LOCK_SET_SIZE}・對 ${tp.curCorrect}）</span>`;
+                return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-amber-100 border border-amber-400 text-amber-900 text-xs font-black">▶ ${shortLabel}（第 ${tp.setOffset + tp.sets.length + 1} 組 ${tp.inSet}／${LOCK_SET_SIZE}・對 ${tp.curCorrect}）${xBtn(i)}</span>`;
               }
-              return `<span class="px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold">${shortLabel}</span>`;
+              return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold">${shortLabel}${xBtn(i)}</span>`;
             }).join('<span class="text-slate-300 font-black">→</span>');
             return `<div class="rounded-xl border-2 ${prog.allDone ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-white'} px-3 py-2 flex flex-wrap items-center gap-2">
               <span class="text-sm font-black text-slate-800 whitespace-nowrap">${escapeLockHtml(getSeatDisplayLabel(s))}</span>
@@ -12388,6 +12392,53 @@ ${ruleText}
       saveLockData(assignments);
       renderLockAssignModal();
       showToast(`🔓 已解除 ${getSeatDisplayLabel(seat)} 的鎖定`);
+    };
+
+    // v2.6.3：只取消某位學生的其中一項鎖定任務，其他任務的進度保留
+    window.removeLockTask = function(seat, idx) {
+      const s = normLockSeat(seat);
+      const lock = getSeatLock(s);
+      if (!lock || idx < 0 || idx >= lock.taskIds.length) return;
+      const label = getLockTaskLabel(lock.tasks[idx]);
+      if (lock.taskIds.length <= 1) { // 只剩這一項，等於整個取消
+        const all = { ...getLockAssignments() };
+        delete all[s];
+        saveLockData(all);
+        renderLockAssignModal();
+        showToast(`🔓 已取消 ${getSeatDisplayLabel(s)} 的「${label}」鎖定`);
+        return;
+      }
+      const prog = computeLockProgress(s, lock);
+      const recs = Object.values(allSubmissionsMap || {}).filter((r) => r && String(r.seat) === s && r.lockId === lock.lockId);
+      const maxRecIdx = recs.reduce((m, r) => Math.max(m, Number(r.lockTaskIdx) || 0), -1);
+      const oldCarry = lock.carry && typeof lock.carry === 'object' ? lock.carry : {};
+      const keepIds = lock.taskIds.filter((_, i) => i !== idx);
+      let next;
+      if (idx > maxRecIdx && idx > prog.currentIdx) {
+        // 取消的是還沒開始的後面任務：前面任務的作答紀錄位置不變，直接拿掉
+        next = { lockId: lock.lockId, taskIds: keepIds, createdAt: lock.createdAt || Date.now() };
+        const c = {};
+        keepIds.forEach((id) => { if (oldCarry[id]) c[id] = oldCarry[id]; });
+        if (Object.keys(c).length) next.carry = c;
+      } else {
+        // 取消的是做過或正在做的任務：換新的鎖定編號，其他任務已做的進度帶過去（接續作答）
+        const nowTs = Date.now();
+        const c = {};
+        lock.taskIds.forEach((id, i) => {
+          if (i === idx) return;
+          const tp = prog.tasks[i];
+          const carry = getLockCarry(lock, i);
+          const list = recs.filter((r) => (Number(r.lockTaskIdx) || 0) === i && Array.isArray(r.attempts) && r.attempts.length)
+            .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0));
+          const scores = [...(carry ? carry.scores : []), ...list.map((r) => r.attempts[0].score)];
+          if (scores.length) c[id] = { scores, priorSets: tp ? tp.setOffset : 0 };
+        });
+        next = { lockId: `lk_${nowTs}_${s}_${Math.random().toString(36).slice(2, 6)}`, taskIds: keepIds, createdAt: lock.createdAt || nowTs };
+        if (Object.keys(c).length) next.carry = c;
+      }
+      saveLockData({ ...getLockAssignments(), [s]: next });
+      renderLockAssignModal();
+      showToast(`🔓 已取消 ${getSeatDisplayLabel(s)} 的「${label}」鎖定，其他任務照常進行`);
     };
 
     window.clearAllLockAssignments = function() {
