@@ -577,7 +577,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10396,6 +10396,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const isLast = divisionHintIndex >= total - 1;
       ov.innerHTML = '';
       ov.classList.remove('hidden');
+      // v2.6.1：按「重播」時，這一步畫好後把所有動畫放慢一倍
+      if (divisionHintSlowNext) {
+        divisionHintSlowNext = false;
+        setTimeout(slowDownDivisionHintAnimations, 0);
+      }
 
       // 進入提示模式：關掉紅框與正確數字小標，只把要看的格子標出來
       document.body.classList.add('div-hint-active');
@@ -10652,9 +10657,20 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     };
 
     // v2.6.0：重播這一步的教學動畫
+    // v2.6.1：重播時速度放慢一倍（箭頭、數字出現的時間都變成兩倍），學生比較看得懂
+    var divisionHintSlowNext = false;
     window.replayDivisionHint = function() {
+      divisionHintSlowNext = true;
       window.showDivisionHint(divisionHintIndex);
     };
+    function slowDownDivisionHintAnimations() {
+      const ov = ensureDivisionHintOverlay();
+      if (!ov || !document.getAnimations) return;
+      document.getAnimations().forEach((a) => {
+        const t = a.effect && a.effect.target;
+        if (t && ov.contains(t)) a.playbackRate = 0.5;
+      });
+    }
 
     window.nextDivisionHint = function() {
       divisionHintIndex += 1;
