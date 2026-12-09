@@ -572,7 +572,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -811,6 +811,11 @@
           <span id="grade-mode-pill" class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">
             等待老師派題
           </span>
+        </div>
+        <!-- v2.5.2：鎖定指派的任務列 -->
+        <div id="student-lock-banner" class="hidden mb-2 shrink-0 rounded-xl bg-amber-50 border-2 border-amber-300 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+          <span id="student-lock-banner-task" class="text-sm sm:text-base font-black text-amber-900"></span>
+          <span id="student-lock-banner-progress" class="px-2.5 py-0.5 rounded-full bg-white border border-amber-300 text-xs sm:text-sm font-black text-amber-800 font-math whitespace-nowrap"></span>
         </div>
 
         <!-- ========== 尚未派題時的「等待老師指派中...」畫面 ========== -->
@@ -1418,6 +1423,11 @@
         <button type="button" onclick="nextClassQuestion()"
           class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-xs sm:text-sm font-black shadow-sm transition-all whitespace-nowrap">
           » 指派題目
+        </button>
+        <!-- v2.5.2：鎖定指派（指定學生依序完成任務） -->
+        <button type="button" onclick="openLockAssignModal()"
+          class="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-amber-950 text-xs sm:text-sm font-black shadow-sm transition-all whitespace-nowrap">
+          🔒 鎖定指派<span id="lock-assign-count-badge" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-white/80 text-amber-900 text-[10px] font-black"></span>
         </button>
       </div>
      </div>
@@ -2250,6 +2260,43 @@
         class="mt-6 w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">
         我知道了
       </button>
+    </div>
+  </div>
+
+  <!-- v2.5.2：鎖定指派（老師指定學生依序完成任務，每 6 題一組，答對 5 題過關） -->
+  <div id="lock-assign-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeLockAssignModal()">
+    <div class="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border-4 border-amber-400">
+      <div class="flex items-center justify-between gap-3 mb-3">
+        <h3 class="text-xl sm:text-2xl font-black text-slate-800">🔒 鎖定指派</h3>
+        <button type="button" onclick="closeLockAssignModal()" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-black">✕</button>
+      </div>
+      <p class="text-xs sm:text-sm font-bold text-slate-500 leading-relaxed mb-3">
+        勾選的學生輸入座號後，會直接進入老師指定的任務，不跟全班題目。每 6 題一組，一組答對 5 題就過關、換下一項任務；全部完成後自動回到全班題目。
+      </p>
+      <div class="rounded-2xl bg-amber-50 border-2 border-amber-200 p-3 sm:p-4 mb-3">
+        <div class="flex flex-wrap items-center gap-2 mb-2.5">
+          <span class="text-sm font-black text-amber-900">要加入的任務：</span>
+          <span id="lock-assign-task-label" class="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-sm font-black text-slate-800">—</span>
+        </div>
+        <p class="text-[11px] font-bold text-amber-800/80 mb-2">（任務＝上方選單目前選的年段、單元、題型、難度；要加第二項任務，請先關掉視窗改選單，再回來勾同一批學生加入）</p>
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <span class="text-sm font-black text-slate-700">勾選學生座號</span>
+          <div class="flex gap-1.5">
+            <button type="button" onclick="lockAssignSelectAll(true)" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-extrabold text-slate-700 hover:bg-slate-50">全選</button>
+            <button type="button" onclick="lockAssignSelectAll(false)" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-extrabold text-slate-700 hover:bg-slate-50">全不選</button>
+          </div>
+        </div>
+        <div id="lock-assign-seat-grid" class="grid grid-cols-5 sm:grid-cols-8 gap-1.5"></div>
+        <button type="button" onclick="addLockTaskToSelectedSeats()"
+          class="mt-3 w-full py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-base shadow-md transition-all">
+          ➕ 把這項任務加給勾選的學生
+        </button>
+      </div>
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <span class="text-sm sm:text-base font-black text-slate-800">目前鎖定中的學生</span>
+        <button type="button" onclick="clearAllLockAssignments()" class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-xs font-extrabold text-rose-700 hover:bg-rose-100">全部解除</button>
+      </div>
+      <div id="lock-assign-list" class="flex flex-col gap-2"></div>
     </div>
   </div>
 
@@ -7596,7 +7643,7 @@
       const cat = getRecordCategory(prevQ);
       const stats = computeStudentStats(seat, cat);
       const avgNow = stats.avg !== null ? stats.avg : 50;
-      const easierQ = generateEasierQuestionFrom(prevQ, avgNow, true);
+      const easierQ = generateEasierQuestionFrom(prevQ, avgNow, true); copyLockTag(prevQ, easierQ); // v2.5.2
       if (isTrack3b(easierQ)) classQuestion3b = easierQ;
       loadQuestionForStudent(easierQ, { keepTempMultHelper: tempMultHelperActive, autoStart: true });
       const opSym = getQuestionOpSymbol(easierQ);
@@ -8616,6 +8663,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         submissionPayload.bankScope = activeQuestion.bankScope || '';
         markStudentBankProgress(seat, activeQuestion);
       }
+      // v2.5.2：鎖定指派的題目記下是哪一次鎖定、第幾項任務（用來算每 6 題一組的進度）
+      if (activeQuestion.lockId) {
+        submissionPayload.lockId = activeQuestion.lockId;
+        submissionPayload.lockTaskIdx = Number(activeQuestion.lockTaskIdx) || 0;
+      }
 
       removeHiddenSeat(seat);
       mergeRecordIntoMap(submissionPayload);
@@ -8629,6 +8681,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
       updateStudentPersonalStats();
       renderStudentMedalRack(highestNewTier);
+      renderStudentLockBanner(); // v2.5.2
       if (currentMode === 'teacher') {
         renderTeacherDashboard();
       } else {
@@ -8836,7 +8889,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
             '這題是否太難了呢？換一題簡單的吧！',
             '沒關係，我們先從比較簡單的題目開始暖身，你一定可以的！',
             () => {
-              const easierQ = generateEasierQuestionFrom(prevQ, avgNow, isSlow);
+              const easierQ = generateEasierQuestionFrom(prevQ, avgNow, isSlow); copyLockTag(prevQ, easierQ); // v2.5.2
               if (isTrack3b(easierQ)) classQuestion3b = easierQ;
               loadQuestionForStudent(easierQ, { keepTempMultHelper: tempMultHelperActive, autoStart: true });
               const opSym = getQuestionOpSymbol(easierQ);
@@ -8854,6 +8907,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const seat = getStudentSeat();
       const prevQ = activeQuestion;
       if (!prevQ) return;
+      // v2.5.2：鎖定指派中，下一題照老師指定的任務出；鎖定已解除時回到全班題目
+      if (startLockNextQuestion()) return;
+      if (prevQ.lockId && classQuestion && classQuestion.id) {
+        loadQuestionForStudent(classQuestion, { autoStart: true });
+        showToast('📢 老師指定任務結束了，回到全班題目！');
+        return;
+      }
 
       // v17.2：老師派的是 AI 類題時，「下一題」接著出同批 Gemini 準備好的類題，不再退回一般除法題
       // v2.0.9：題庫應用題：依學生作答情況選難度，從題庫接著出這個學生還沒做過的下一題
@@ -11083,6 +11143,7 @@ ${ruleText}
     function tryResumeStudentBankProgress() {
       try {
         if (currentMode !== 'student') return;
+        if (isStudentLockActive()) return; // v2.5.2
         const seat = getStudentSeat();
         const cq = classQuestion;
         const q = activeQuestion;
@@ -11714,51 +11775,12 @@ ${ruleText}
       if (!currentTeacherOwnerToken) {
         currentTeacherOwnerToken = `tch_${nowTs}_${Math.random().toString(36).slice(2, 8)}`;
       }
-      const wordQ = {
-        id: `ai_word_${nowTs}_${Math.random().toString(36).slice(2, 7)}`,
-        confirmCode: generateUniqueConfirmCode('ai'),
-        operation: 'ai',
-        gradeTrack: 'ai_general',
-        isGeneralAi: true,
-        isWordProblem: true,
-        wordOp: op,
-        wordGrade: teacherGradeTrack, // v19.5：學生端用這個年段的直式格子作答
-        index: nextIdx,
-        difficulty,
-        adaptiveProfile: difficulty,
-        teacherDifficulty: difficulty, // v2.4.1：老師指派的難度（選擇題「挑戰下一題」以此為準）
-        questionText: made.text,
-        expectedAnswer: op === MIX_OP ? (OPERATION_LABELS[made.choice] || '') : (isCapChoiceUnit ? String(made.options[Number(made.choice) - 1] || '') : String(made.answer)),
-        unit: (op === MIX_OP || isCapChoiceUnit) ? '' : (made.unit || ''),
-        referenceSolution: (op === MIX_OP || isCapChoiceUnit) ? '' : (made.solution || ''),
-        isOpChoice: op === MIX_OP || isCapChoiceUnit, // v2.1.8：四則：學生選加減乘除哪一種；v2.3.9：三上容量也是選擇題
-        choiceAnswer: (op === MIX_OP || isCapChoiceUnit) ? (made.choice || '') : '',
-        choiceOptions: isCapChoiceUnit ? made.options : null, // v2.3.9（不是容量題時明確寫 null，避免雲端合併時留著上一題的選項）
-        choiceOp: isCapChoiceUnit ? op : '', // v2.3.9：作答紀錄歸到「容量」
-        // v19.1：題庫出題時，學生按「下一題」也從題庫同年段、同單元、同難度的其他題目練習
-        // v2.0.9：題庫出題時，備用題改成接在這題後面的題號（不再隨機）
-        extraPool: bankPick
-          ? bankPick.matches.filter((it) => it.no > bankPick.item.no).concat(bankPick.matches.filter((it) => it.no < bankPick.item.no)).slice(0, 10).map(bankItemToPoolEntry)
-          : (isMeasureOp ? [] : (op === MIX_OP ? buildMixWordProblemPool(difficulty, [...mixPrevHistory, made.choice]) : buildWordProblemPool(op, difficulty))),
-        opHistory: op === MIX_OP && !bankPick ? mixPrevHistory : [], // v2.4.8：這題之前的兩題四則算法
-        fromWordBank: !!bankPick,
-        bankPlusOne: bankPick ? !!made.plusOne : null, // v20.3：題庫標示這題要不要＋1（AI 出題時沒有標示）
-        wordBankNo: bankPick ? bankPick.item.no : '',
-        wordBankUid: bankPick ? bankPick.item.uid : '', // v2.0.9：這題的專屬編號
-        bankScope: bankPick ? `${op}|${teacherGradeTrack}` : '',
-        // v2.0.9：整份同年段＋單元題庫（三種難度），學生「挑戰下一題」依程度從這裡出題
-        bankPool: bankPick ? buildCompactBankPool(op, teacherGradeTrack) : [],
-        dividend: 0,
-        divisor: 0,
-        quotient: 0,
-        remainder: 0,
-        isExtra: false,
-        isAiSimilar: false,
-        dispatchSeq: prevSeq + 1,
-        dispatchedAt: nowTs,
-        teacherOwnerId: currentTeacherOwnerToken,
-        createdAt: nowTs
-      };
+      const wordQ = buildWordQuestionCore(op, teacherGradeTrack, difficulty, made, bankPick, mixPrevHistory);
+      wordQ.confirmCode = generateUniqueConfirmCode('ai');
+      wordQ.index = nextIdx;
+      wordQ.dispatchSeq = prevSeq + 1;
+      wordQ.dispatchedAt = nowTs;
+      wordQ.teacherOwnerId = currentTeacherOwnerToken;
       classQuestion = wordQ;
       if (BOARD_OPS.includes(op)) teacherBoardOperation = op; // v2.2.3：派應用題時看板（和錯題診斷）也切到該單元
       teacherSettings.teacherOwnerId = currentTeacherOwnerToken;
@@ -11783,6 +11805,554 @@ ${ruleText}
             }
           });
       }
+    }
+
+    // v2.5.2：應用題／選擇題題目物件（派題與「鎖定指派」共用；不含派題序號、確認碼）
+    function buildWordQuestionCore(op, grade, difficulty, made, bankPick, mixPrevHistory = []) {
+      const isCapChoiceUnit = isChoiceOnlyUnit(op, grade) && op !== MIX_OP;
+      const isMeasureOp = MEASURE_OPS.includes(op);
+      const nowTs = Date.now();
+      return {
+        id: `ai_word_${nowTs}_${Math.random().toString(36).slice(2, 7)}`,
+        operation: 'ai',
+        gradeTrack: 'ai_general',
+        isGeneralAi: true,
+        isWordProblem: true,
+        wordOp: op,
+        wordGrade: grade, // v19.5：學生端用這個年段的直式格子作答
+        index: 1,
+        difficulty,
+        adaptiveProfile: difficulty,
+        teacherDifficulty: difficulty, // v2.4.1：老師指派的難度（選擇題「挑戰下一題」以此為準）
+        questionText: made.text,
+        expectedAnswer: op === MIX_OP ? (OPERATION_LABELS[made.choice] || '') : (isCapChoiceUnit ? String(made.options[Number(made.choice) - 1] || '') : String(made.answer)),
+        unit: (op === MIX_OP || isCapChoiceUnit) ? '' : (made.unit || ''),
+        referenceSolution: (op === MIX_OP || isCapChoiceUnit) ? '' : (made.solution || ''),
+        isOpChoice: op === MIX_OP || isCapChoiceUnit, // v2.1.8：四則：學生選加減乘除哪一種；v2.3.9：三上容量也是選擇題
+        choiceAnswer: (op === MIX_OP || isCapChoiceUnit) ? (made.choice || '') : '',
+        choiceOptions: isCapChoiceUnit ? made.options : null, // v2.3.9（不是容量題時明確寫 null，避免雲端合併時留著上一題的選項）
+        choiceOp: isCapChoiceUnit ? op : '', // v2.3.9：作答紀錄歸到「容量」
+        // v19.1：題庫出題時，學生按「下一題」也從題庫同年段、同單元、同難度的其他題目練習
+        // v2.0.9：題庫出題時，備用題改成接在這題後面的題號（不再隨機）
+        extraPool: bankPick
+          ? bankPick.matches.filter((it) => it.no > bankPick.item.no).concat(bankPick.matches.filter((it) => it.no < bankPick.item.no)).slice(0, 10).map(bankItemToPoolEntry)
+          : (isMeasureOp ? [] : (op === MIX_OP ? buildMixWordProblemPool(difficulty, [...mixPrevHistory, made.choice]) : buildWordProblemPool(op, difficulty))),
+        opHistory: op === MIX_OP && !bankPick ? mixPrevHistory : [], // v2.4.8：這題之前的兩題四則算法
+        fromWordBank: !!bankPick,
+        bankPlusOne: bankPick ? !!made.plusOne : null, // v20.3：題庫標示這題要不要＋1（AI 出題時沒有標示）
+        wordBankNo: bankPick ? bankPick.item.no : '',
+        wordBankUid: bankPick ? bankPick.item.uid : '', // v2.0.9：這題的專屬編號
+        bankScope: bankPick ? `${op}|${grade}` : '',
+        // v2.0.9：整份同年段＋單元題庫（三種難度），學生「挑戰下一題」依程度從這裡出題
+        bankPool: bankPick ? buildCompactBankPool(op, grade) : [],
+        dividend: 0,
+        divisor: 0,
+        quotient: 0,
+        remainder: 0,
+        isExtra: false,
+        isAiSimilar: false,
+        createdAt: nowTs
+      };
+    }
+
+    // ==========================================
+    // v2.5.2：鎖定指派
+    //   老師把「年段＋單元＋題型＋難度」當成任務，指定給勾選的學生（可排好幾項，依序完成）。
+    //   學生每 6 題一組，一組第一次作答 100 分達 5 題就過關、換下一項；全部完成後回到全班題目。
+    //   資料放在 teacherSettings.lockAssignments（座號 → 鎖定）與 teacherSettings.lockTasks（任務編號 → 任務），
+    //   隨老師端狀態同步給學生；作答紀錄記下 lockId、lockTaskIdx 來計算進度（老師、學生兩端算法相同）。
+    // ==========================================
+    const LOCK_SET_SIZE = 6;
+    const LOCK_PASS_COUNT = 5;
+    const LOCK_STYLE_LABELS = { calc: '計算題', word: '應用題', choice: '選擇題' };
+    const LOCK_ACK_STORAGE = 'math_badge_lock_ack_v1';
+    const LOCK_AUTO_CLEAR_MS = 2 * 60 * 1000; // 全部完成 2 分鐘後，老師端自動解除
+    let lockAssignSelectedSeats = new Set();
+    const lockAckKeys = (() => {
+      try { return new Set(JSON.parse(localStorage.getItem(LOCK_ACK_STORAGE) || '[]')); } catch (e) { return new Set(); }
+    })();
+    function ackLockKey(key) {
+      lockAckKeys.add(key);
+      try { localStorage.setItem(LOCK_ACK_STORAGE, JSON.stringify(Array.from(lockAckKeys).slice(-300))); } catch (e) {}
+    }
+
+    function getLockAssignments() {
+      const m = teacherSettings.lockAssignments;
+      return (m && typeof m === 'object') ? m : {};
+    }
+    function getLockTasks() {
+      const m = teacherSettings.lockTasks;
+      return (m && typeof m === 'object') ? m : {};
+    }
+    function normLockSeat(seat) {
+      return String(parseInt(seat, 10) || seat || '');
+    }
+    function getSeatLock(seat) {
+      if (!seat) return null;
+      const a = getLockAssignments()[normLockSeat(seat)];
+      if (!a || !a.lockId || !Array.isArray(a.taskIds) || !a.taskIds.length) return null;
+      const taskMap = getLockTasks();
+      const tasks = a.taskIds.map((id) => taskMap[id]).filter(Boolean);
+      if (tasks.length !== a.taskIds.length) return null;
+      return { ...a, tasks };
+    }
+    function getLockTaskLabel(t) {
+      if (!t) return '';
+      return `${WORD_BANK_GRADE_LABEL[t.grade] || t.grade}・${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`;
+    }
+    function copyLockTag(fromQ, toQ) {
+      if (fromQ && toQ && fromQ.lockId) {
+        toQ.lockId = fromQ.lockId;
+        toQ.lockTaskIdx = Number(fromQ.lockTaskIdx) || 0;
+      }
+    }
+
+    // 進度：每項任務依作答先後，每 6 題一組；一組第一次作答 100 分 ≥ 5 題 → 過關
+    function computeLockProgress(seat, lock) {
+      const s = normLockSeat(seat);
+      const recs = Object.values(allSubmissionsMap || {}).filter((r) =>
+        r && String(r.seat) === s && r.lockId === lock.lockId && Array.isArray(r.attempts) && r.attempts.length);
+      let lastTs = 0;
+      const tasks = lock.tasks.map((t, i) => {
+        const list = recs.filter((r) => (Number(r.lockTaskIdx) || 0) === i)
+          .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0));
+        const scores = list.map((r) => r.attempts[0].score);
+        list.forEach((r) => { lastTs = Math.max(lastTs, Number(r.attempts[0].timestamp) || 0); });
+        const sets = [];
+        let passed = false;
+        for (let k = 0; k + LOCK_SET_SIZE <= scores.length; k += LOCK_SET_SIZE) {
+          const correct = scores.slice(k, k + LOCK_SET_SIZE).filter((x) => x === 100).length;
+          sets.push(correct);
+          if (correct >= LOCK_PASS_COUNT) { passed = true; break; }
+        }
+        const inSet = passed ? LOCK_SET_SIZE : scores.length % LOCK_SET_SIZE;
+        const curCorrect = passed ? sets[sets.length - 1] : scores.slice(scores.length - inSet).filter((x) => x === 100).length;
+        return { passed, sets, total: scores.length, inSet, curCorrect };
+      });
+      const firstOpen = tasks.findIndex((t) => !t.passed);
+      return { tasks, currentIdx: firstOpen === -1 ? lock.tasks.length - 1 : firstOpen, allDone: firstOpen === -1, lastTs };
+    }
+
+    function isStudentLockActive() {
+      if (currentMode !== 'student') return false;
+      const seat = getStudentSeat();
+      const lock = getSeatLock(seat);
+      return !!lock && !computeLockProgress(seat, lock).allDone;
+    }
+
+    function hasStudentTypedAnswer() {
+      return Object.values(studentAnswers || {}).some((v) => v !== '' && v !== undefined && v !== null) || !!opChoiceSelected;
+    }
+
+    // ---------- 教師端：建立任務（應用題／選擇題先在老師端準備好第一題與題庫，學生端接著出題） ----------
+    function getTeacherLockTaskSelection() {
+      const diffSel = document.getElementById('teacher-difficulty-select');
+      const opSel = document.getElementById('teacher-operation-select');
+      const difficulty = (diffSel && DIFFICULTY_LABELS[diffSel.value]) ? diffSel.value : currentDifficulty;
+      const op = (opSel && BANK_OPS.includes(opSel.value)) ? opSel.value : currentOperation;
+      const grade = teacherGradeTrack;
+      const style = isChoiceOnlyUnit(op, grade) ? 'choice' : (currentQuestionStyle === 'word' ? 'word' : 'calc');
+      return { op, grade, style, difficulty };
+    }
+
+    function buildLockTaskSeed(sel) {
+      const { op, grade, style, difficulty } = sel;
+      if (!BANK_OPS.includes(op) || op === 'ai') return { error: 'AI類題不能鎖定指派，請改選加、減、乘、除等單元。' };
+      if (style === 'calc') return { seed: null };
+      const matches = getWordBankMatches(op, grade, difficulty);
+      const isCapChoiceUnit = isChoiceOnlyUnit(op, grade) && op !== MIX_OP;
+      let made = null;
+      let bankPick = null;
+      if (matches.length) {
+        bankPick = { item: matches[0], matches };
+        const entry = bankItemToPoolEntry(matches[0]);
+        made = { text: entry.question, answer: entry.answer, unit: '', solution: entry.solution, plusOne: entry.plusOne };
+        if (op === MIX_OP) made.choice = parseOpChoice(entry.answer);
+        if (isCapChoiceUnit) { made.choice = entry.choice; made.options = entry.options; }
+        if (isCapChoiceUnit && !Array.isArray(made.options)) return { error: '題庫裡的三上容量題目沒有選項，請重新匯入題庫。' };
+      } else if (isCapChoiceUnit) {
+        return { error: `題庫裡沒有「三上・容量・${DIFFICULTY_LABELS[difficulty] || difficulty}」的選擇題，請先到「設定」匯入題庫。` };
+      } else if (MEASURE_OPS.includes(op)) {
+        return { error: `長度、面積、容量的應用題要有題庫才能鎖定指派（題庫裡沒有「${WORD_BANK_GRADE_LABEL[grade] || grade}・${OPERATION_LABELS[op]}・${DIFFICULTY_LABELS[difficulty]}」），可以改用「計算題」。` };
+      } else if (op === MIX_OP) {
+        const rndOp = pickMixOp([]);
+        const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: grade, isExtra: true });
+        made = buildTemplateWordProblem(rndOp, baseQ.dividend, baseQ.divisor);
+        made.choice = rndOp;
+      } else {
+        const baseQ = generateQuestion(difficulty, 1, { operation: op, gradeTrack: grade, isExtra: true });
+        made = buildTemplateWordProblem(op, baseQ.dividend, baseQ.divisor);
+        made.dividend = baseQ.dividend;
+        made.divisor = baseQ.divisor;
+      }
+      const seed = buildWordQuestionCore(op, grade, difficulty, made, bankPick, []);
+      seed.isExtra = true;
+      // 鎖定任務只出這個難度，題庫只帶這個難度的題目（資料量較小）
+      if (Array.isArray(seed.bankPool)) seed.bankPool = seed.bankPool.filter((c) => c && c.d === difficulty);
+      return { seed };
+    }
+
+    window.openLockAssignModal = function() {
+      lockAssignSelectedSeats = new Set();
+      renderLockAssignModal();
+      const m = document.getElementById('lock-assign-modal');
+      if (m) m.classList.remove('hidden');
+    };
+    window.closeLockAssignModal = function() {
+      const m = document.getElementById('lock-assign-modal');
+      if (m) m.classList.add('hidden');
+    };
+    window.toggleLockAssignSeat = function(n) {
+      const s = String(n);
+      if (lockAssignSelectedSeats.has(s)) lockAssignSelectedSeats.delete(s);
+      else lockAssignSelectedSeats.add(s);
+      renderLockAssignModal();
+    };
+    window.lockAssignSelectAll = function(all) {
+      lockAssignSelectedSeats = new Set(all ? getVisibleMultHelperSeatNumbers().map(String) : []);
+      renderLockAssignModal();
+    };
+
+    function renderLockAssignModal() {
+      const labelEl = document.getElementById('lock-assign-task-label');
+      if (labelEl) labelEl.textContent = getLockTaskLabel(getTeacherLockTaskSelection());
+      const assignments = getLockAssignments();
+      const grid = document.getElementById('lock-assign-seat-grid');
+      if (grid) {
+        grid.innerHTML = getVisibleMultHelperSeatNumbers().map((n) => {
+          const s = String(n);
+          const on = lockAssignSelectedSeats.has(s);
+          const locked = !!assignments[s];
+          const name = getStudentNameBySeat(s);
+          const cls = on
+            ? 'bg-amber-400 border-amber-500 text-amber-950 shadow-sm'
+            : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50';
+          return `<button type="button" onclick="toggleLockAssignSeat(${n})" title="${getSeatDisplayLabel(s)}"
+            class="relative py-1.5 px-1 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 ${cls}">
+            ${String(n).padStart(2, '0')}${name ? `<span class="block text-[10px] font-bold opacity-75 truncate">${escapeLockHtml(name)}</span>` : ''}
+            ${locked ? '<span class="absolute -top-1.5 -right-1 text-[11px]">🔒</span>' : ''}
+          </button>`;
+        }).join('');
+      }
+      const listEl = document.getElementById('lock-assign-list');
+      if (listEl) {
+        const seats = Object.keys(assignments).sort((a, b) => Number(a) - Number(b));
+        if (!seats.length) {
+          listEl.innerHTML = '<p class="text-sm font-bold text-slate-400 text-center py-3">目前沒有鎖定的學生</p>';
+        } else {
+          listEl.innerHTML = seats.map((s) => {
+            const lock = getSeatLock(s);
+            if (!lock) return '';
+            const prog = computeLockProgress(s, lock);
+            const chips = lock.tasks.map((t, i) => {
+              const tp = prog.tasks[i];
+              const shortLabel = `${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || ''}`;
+              if (tp.passed) {
+                return `<span class="px-2 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-black">✅ ${shortLabel}</span>`;
+              }
+              if (i === prog.currentIdx) {
+                return `<span class="px-2 py-1 rounded-lg bg-amber-100 border border-amber-400 text-amber-900 text-xs font-black">▶ ${shortLabel}（第 ${tp.sets.length + 1} 組 ${tp.inSet}／${LOCK_SET_SIZE}・對 ${tp.curCorrect}）</span>`;
+              }
+              return `<span class="px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold">${shortLabel}</span>`;
+            }).join('<span class="text-slate-300 font-black">→</span>');
+            return `<div class="rounded-xl border-2 ${prog.allDone ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-white'} px-3 py-2 flex flex-wrap items-center gap-2">
+              <span class="text-sm font-black text-slate-800 whitespace-nowrap">${escapeLockHtml(getSeatDisplayLabel(s))}</span>
+              ${prog.allDone ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[11px] font-black">全部完成</span>' : ''}
+              <div class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">${chips}</div>
+              <button type="button" onclick="removeLockAssignment('${s}')" class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-xs font-extrabold text-rose-700 hover:bg-rose-100 whitespace-nowrap">解除</button>
+            </div>`;
+          }).join('');
+        }
+      }
+      updateLockAssignCountBadge();
+    }
+
+    function escapeLockHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function updateLockAssignCountBadge() {
+      const badge = document.getElementById('lock-assign-count-badge');
+      if (!badge) return;
+      const n = Object.keys(getLockAssignments()).length;
+      badge.textContent = n ? `${n} 人` : '';
+      badge.classList.toggle('hidden', !n);
+    }
+
+    // 刪掉沒有學生在用的任務
+    function saveLockData(assignments) {
+      const used = new Set();
+      Object.values(assignments).forEach((a) => (a && Array.isArray(a.taskIds) ? a.taskIds : []).forEach((id) => used.add(id)));
+      const tasks = {};
+      Object.entries(getLockTasks()).forEach(([id, t]) => { if (used.has(id)) tasks[id] = t; });
+      teacherSettings.lockAssignments = assignments;
+      teacherSettings.lockTasks = tasks;
+      commitSettingsChange();
+    }
+
+    window.addLockTaskToSelectedSeats = function() {
+      if (!lockAssignSelectedSeats.size) {
+        showToast('請先勾選要鎖定的學生座號');
+        return;
+      }
+      const sel = getTeacherLockTaskSelection();
+      const res = buildLockTaskSeed(sel);
+      if (res.error) {
+        showCenterAlert('⚠️', '這項任務不能鎖定指派', res.error);
+        return;
+      }
+      const nowTs = Date.now();
+      const taskId = `lt_${nowTs}_${Math.random().toString(36).slice(2, 7)}`;
+      teacherSettings.lockTasks = { ...getLockTasks(), [taskId]: { ...sel, seed: res.seed, createdAt: nowTs } };
+      const assignments = { ...getLockAssignments() };
+      let appended = 0;
+      lockAssignSelectedSeats.forEach((s) => {
+        const cur = getSeatLock(s);
+        if (cur && !computeLockProgress(s, cur).allDone) {
+          assignments[s] = { lockId: cur.lockId, taskIds: [...cur.taskIds, taskId], createdAt: cur.createdAt || nowTs };
+          appended += 1;
+        } else {
+          assignments[s] = { lockId: `lk_${nowTs}_${s}_${Math.random().toString(36).slice(2, 6)}`, taskIds: [taskId], createdAt: nowTs };
+        }
+      });
+      const count = lockAssignSelectedSeats.size;
+      saveLockData(assignments);
+      lockAssignSelectedSeats = new Set();
+      renderLockAssignModal();
+      showToast(`🔒 已把「${getLockTaskLabel(sel)}」加給 ${count} 位學生${appended ? `（其中 ${appended} 位排在原本任務之後）` : ''}`);
+    };
+
+    window.removeLockAssignment = function(seat) {
+      const assignments = { ...getLockAssignments() };
+      delete assignments[normLockSeat(seat)];
+      saveLockData(assignments);
+      renderLockAssignModal();
+      showToast(`🔓 已解除 ${getSeatDisplayLabel(seat)} 的鎖定`);
+    };
+
+    window.clearAllLockAssignments = function() {
+      if (!Object.keys(getLockAssignments()).length) return;
+      saveLockData({});
+      renderLockAssignModal();
+      showToast('🔓 已解除全部學生的鎖定');
+    };
+
+    // 教師端每 5 秒：更新視窗裡的進度；全部完成超過 2 分鐘的學生自動解除
+    function tickTeacherLockAssignments() {
+      try {
+        if (currentMode !== 'teacher') return;
+        const assignments = getLockAssignments();
+        const seats = Object.keys(assignments);
+        updateLockAssignCountBadge();
+        if (!seats.length) return;
+        const nowTs = Date.now();
+        let changed = false;
+        const next = { ...assignments };
+        seats.forEach((s) => {
+          const lock = getSeatLock(s);
+          if (!lock) { delete next[s]; changed = true; return; }
+          const prog = computeLockProgress(s, lock);
+          if (prog.allDone && prog.lastTs && nowTs - prog.lastTs > LOCK_AUTO_CLEAR_MS) {
+            delete next[s];
+            changed = true;
+          }
+        });
+        if (changed) saveLockData(next);
+        const m = document.getElementById('lock-assign-modal');
+        if (m && !m.classList.contains('hidden')) renderLockAssignModal();
+      } catch (e) {}
+    }
+
+    // ---------- 學生端 ----------
+    function makeLockQuestion(lock, idx, prevQ) {
+      const t = lock.tasks[idx];
+      const seat = getStudentSeat();
+      const sameTask = !!(prevQ && prevQ.lockId === lock.lockId && (Number(prevQ.lockTaskIdx) || 0) === idx);
+      const nowTs = Date.now();
+      let q = null;
+      if (t.style === 'calc') {
+        extraQuestionCounter += 1;
+        q = generateQuestion(t.difficulty, extraQuestionCounter, {
+          operation: t.op,
+          gradeTrack: t.grade,
+          isExtra: true,
+          avoidDividend: sameTask ? prevQ.dividend : 0,
+          avoidDivisor: sameTask ? prevQ.divisor : 0
+        });
+      } else if (t.seed) {
+        const base = sameTask ? prevQ : { ...t.seed, wordBankUid: '' };
+        // 題庫：接著出這位學生在這個難度還沒做過的題目
+        if (Array.isArray(base.bankPool) && base.bankPool.length && base.bankScope) {
+          const picked = pickStudentBankEntry(seat, base, t.difficulty);
+          if (picked) q = buildStudentBankQuestion(base, picked.entry, t.difficulty);
+        }
+        if (!q && !sameTask) {
+          extraQuestionCounter += 1;
+          q = { ...t.seed, id: `lock_${nowTs}_${Math.random().toString(36).slice(2, 7)}`, index: extraQuestionCounter, isExtra: true, createdAt: nowTs };
+        }
+        if (!q) {
+          // 沒有題庫：輪流出老師端準備好的備用題（四則照原本的算法順序規則）
+          const pool = (Array.isArray(prevQ.extraPool) ? prevQ.extraPool : []).filter((it) => it && it.question);
+          if (pool.length) {
+            const lastIdx = Number.isInteger(prevQ.extraPoolIdx) ? prevQ.extraPoolIdx : -1;
+            const mixHist = getMixOpHistory(prevQ);
+            const nextIdx = mixHist.length && !isTextChoiceQuestion(prevQ)
+              ? pickMixPoolIndex(pool, (lastIdx + 1) % pool.length, mixHist)
+              : (lastIdx + 1) % pool.length;
+            const item = pool[nextIdx];
+            extraQuestionCounter += 1;
+            q = {
+              ...prevQ,
+              opHistory: mixHist,
+              id: `ai_extra_${nowTs}_${Math.random().toString(36).slice(2, 7)}`,
+              index: extraQuestionCounter,
+              questionText: item.question,
+              expectedAnswer: toHalfWidthDigits(String(item.answer || '')),
+              expectedAnswerRaw: String(item.answer || ''),
+              bankPlusOne: typeof item.plusOne === 'boolean' ? item.plusOne : null,
+              choiceAnswer: prevQ.isOpChoice ? (item.choice || parseOpChoice(item.answer)) : '',
+              choiceOptions: Array.isArray(item.options) ? item.options : undefined,
+              unit: item.unit || '',
+              referenceSolution: item.solution || '',
+              extraPool: pool,
+              extraPoolIdx: nextIdx,
+              isExtra: true,
+              createdAt: nowTs
+            };
+          } else {
+            extraQuestionCounter += 1;
+            q = { ...t.seed, id: `lock_${nowTs}_${Math.random().toString(36).slice(2, 7)}`, index: extraQuestionCounter, isExtra: true, createdAt: nowTs };
+          }
+        }
+      }
+      if (!q) return null;
+      q.lockId = lock.lockId;
+      q.lockTaskIdx = idx;
+      return q;
+    }
+
+    // 學生按「挑戰下一題」或剛被鎖定時：出老師指定任務的下一題；一組 6 題做完先顯示成績
+    function startLockNextQuestion() {
+      if (currentMode !== 'student') return false;
+      const seat = getStudentSeat();
+      const lock = getSeatLock(seat);
+      if (!lock) return false;
+      const prog = computeLockProgress(seat, lock);
+      const prevQ = activeQuestion;
+      const prevIdx = (prevQ && prevQ.lockId === lock.lockId) ? (Number(prevQ.lockTaskIdx) || 0) : -1;
+      if (prevIdx >= 0 && prog.tasks[prevIdx]) {
+        const tp = prog.tasks[prevIdx];
+        if (tp.sets.length && (tp.passed || tp.inSet === 0)) {
+          const setNo = tp.sets.length;
+          const key = `${lock.lockId}|${prevIdx}|${setNo}`;
+          if (!lockAckKeys.has(key)) {
+            ackLockKey(key);
+            showLockSetSummary(lock, prevIdx, setNo, tp.sets[setNo - 1]);
+            return true;
+          }
+        }
+      }
+      if (prog.allDone) {
+        if (prevIdx < 0) return false; // 不在任務題目上：照一般流程
+        finishStudentLock();
+        return true;
+      }
+      const idx = prog.currentIdx;
+      const t = lock.tasks[idx];
+      const q = makeLockQuestion(lock, idx, prevIdx === idx ? prevQ : null);
+      if (!q) return false;
+      loadQuestionForStudent(q, { autoStart: true });
+      renderStudentLockBanner();
+      showToast(prevIdx === idx
+        ? `✨ 繼續挑戰老師指定的${OPERATION_LABELS[t.op] || ''}題目！`
+        : `🔒 老師指定任務（第 ${idx + 1} 項）：${getLockTaskLabel(t)}`);
+      return true;
+    }
+
+    function showLockSetSummary(lock, idx, setNo, correct) {
+      const t = lock.tasks[idx];
+      const nextT = lock.tasks[idx + 1];
+      const passed = correct >= LOCK_PASS_COUNT;
+      const opName = OPERATION_LABELS[t.op] || '';
+      if (passed) {
+        try { playSuccessSound(); triggerFireworks(3); } catch (e) {}
+        showCenterAlert('🏆', `過關！${LOCK_SET_SIZE} 題答對 ${correct} 題`,
+          nextT
+            ? `「${opName}」任務完成了！接下來挑戰：${getLockTaskLabel(nextT)}`
+            : '老師指定的任務全部完成了，太厲害了！接下來回到全班題目。',
+          () => startLockNextQuestion());
+      } else {
+        showCenterAlert('💪', `第 ${setNo} 組：${LOCK_SET_SIZE} 題答對 ${correct} 題`,
+          `答對 ${LOCK_PASS_COUNT} 題就過關！再來一組${opName}，你一定可以！`,
+          () => startLockNextQuestion());
+      }
+    }
+
+    function finishStudentLock() {
+      renderStudentLockBanner();
+      if (classQuestion && classQuestion.id) {
+        loadQuestionForStudent(classQuestion, { autoStart: true });
+        showToast('📢 老師指定任務完成，回到全班題目！');
+      } else {
+        loadQuestionForStudent(null);
+        showToast('🎉 老師指定任務完成！等老師派下一題喔');
+      }
+      renderStudentLockBanner();
+    }
+
+    function renderStudentLockBanner() {
+      const el = document.getElementById('student-lock-banner');
+      if (!el) return;
+      const seat = currentMode === 'student' ? getStudentSeat() : '';
+      const lock = getSeatLock(seat);
+      const q = activeQuestion;
+      if (!lock || !q || q.lockId !== lock.lockId) {
+        el.classList.add('hidden');
+        return;
+      }
+      const prog = computeLockProgress(seat, lock);
+      const idx = Number(q.lockTaskIdx) || 0;
+      const t = lock.tasks[idx];
+      const tp = prog.tasks[idx];
+      if (!t || !tp) { el.classList.add('hidden'); return; }
+      const taskEl = document.getElementById('student-lock-banner-task');
+      const progEl = document.getElementById('student-lock-banner-progress');
+      if (taskEl) taskEl.textContent = `🔒 老師指定任務：${getLockTaskLabel(t)}（第 ${idx + 1} 項／共 ${lock.tasks.length} 項）`;
+      if (progEl) {
+        const setJustDone = tp.passed || (isGraded && tp.inSet === 0 && tp.sets.length > 0);
+        progEl.textContent = setJustDone
+          ? `第 ${tp.sets.length} 組完成・答對 ${tp.sets[tp.sets.length - 1]}／${LOCK_SET_SIZE}`
+          : `第 ${tp.sets.length + 1} 組・第 ${tp.inSet + (isGraded ? 0 : 1)}／${LOCK_SET_SIZE} 題・已答對 ${tp.curCorrect}`;
+      }
+      el.classList.remove('hidden');
+    }
+
+    // 學生端每 1.5 秒：剛被鎖定（或換了新鎖定）且還沒開始作答 → 換成任務題目；鎖定被解除且還沒作答 → 回到全班題目
+    function checkStudentLockTask() {
+      try {
+        if (currentMode !== 'student') return;
+        renderStudentLockBanner();
+        const seat = getStudentSeat();
+        if (!seat) return;
+        const q = activeQuestion;
+        const lock = getSeatLock(seat);
+        const centerOpen = !document.getElementById('center-alert-modal').classList.contains('hidden');
+        if (centerOpen) return;
+        if (!lock || computeLockProgress(seat, lock).allDone) {
+          if (q && q.lockId && !isGraded && !hasStudentTypedAnswer() && (!lock || q.lockId !== lock.lockId)) {
+            if (classQuestion && classQuestion.id) {
+              loadQuestionForStudent(classQuestion, { autoStart: true });
+              showToast('🔓 老師解除了指定任務，回到全班題目！');
+            } else {
+              loadQuestionForStudent(null);
+            }
+          }
+          return;
+        }
+        if (q && q.lockId === lock.lockId) return;
+        if (q && (isGraded || hasStudentTypedAnswer())) return; // 正在作答或看成績：等按「挑戰下一題」再進任務
+        startLockNextQuestion();
+      } catch (e) {}
     }
 
     window.nextClassQuestion = function() {
@@ -11909,6 +12479,8 @@ ${ruleText}
         renderTeacherDashboard();
         return;
       }
+      // v2.5.2：被老師鎖定指派的學生先不換成全班題目（記在 classQuestion，任務完成後再接回來）
+      if (isStudentLockActive()) return;
 
       const alreadyConfirmedByCode = !!(
         incomingCode && (
@@ -14296,6 +14868,10 @@ ${ruleText}
         allSubmissionsMap[key].bankNo = Number(payload.bankNo) || 0;
         allSubmissionsMap[key].bankScope = payload.bankScope || '';
       }
+      if (payload.lockId && !allSubmissionsMap[key].lockId) { // v2.5.2
+        allSubmissionsMap[key].lockId = String(payload.lockId);
+        allSubmissionsMap[key].lockTaskIdx = Number(payload.lockTaskIdx) || 0;
+      }
 
       const incomingAttempts = Array.isArray(payload.allAttempts)
         ? payload.allAttempts
@@ -15677,6 +16253,8 @@ ${ruleText}
       loadQuestionForStudent(classQuestion || null);
       // v2.4.5：每 1.5 秒檢查一次是否要接續題庫進度（座號輸入完成、雲端作答紀錄同步到、收到老師題目時都會接上）
       setInterval(tryResumeStudentBankProgress, 1500);
+      setInterval(checkStudentLockTask, 1500); // v2.5.2：鎖定指派（學生端）
+      setInterval(tickTeacherLockAssignments, 5000); // v2.5.2：鎖定指派（教師端進度、完成後自動解除）
       updateMultHelperVisibility();
       updateStudentPersonalStats();
       renderStudentMedalRack(0);
