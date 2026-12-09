@@ -583,7 +583,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2358,7 +2358,7 @@
         <button type="button" onclick="closeLockAssignModal()" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-black">✕</button>
       </div>
       <p class="text-xs sm:text-sm font-bold text-slate-500 leading-relaxed mb-3">
-        勾選的學生輸入座號後，會直接進入老師指定的任務，不跟全班題目。每 6 題一組，一組答對 5 題就過關、換下一項任務；全部完成後自動回到全班題目。
+        勾選的學生輸入座號後，會直接進入老師指定的任務，不跟全班題目。每 6 題一組，一組答對 5 題（或平均 83 分以上）就過關、換下一項任務；全部完成後自動回到全班題目。
       </p>
       <div class="rounded-2xl bg-amber-50 border-2 border-amber-200 p-3 sm:p-4 mb-3">
         <div class="flex flex-wrap items-center gap-2 mb-2.5">
@@ -12104,6 +12104,14 @@ ${ruleText}
     // ==========================================
     const LOCK_SET_SIZE = 6;
     const LOCK_PASS_COUNT = 5;
+    const LOCK_PASS_AVG = 83; // v2.7.4：一組平均 83 分以上也算過關（斟酌給分）
+    function isLockSetPassed(scores6) {
+      const arr = (scores6 || []).map((x) => Number(x) || 0);
+      if (!arr.length) return false;
+      const correct = arr.filter((x) => x === 100).length;
+      const avg = arr.reduce((a, b) => a + b, 0) / arr.length;
+      return correct >= LOCK_PASS_COUNT || avg >= LOCK_PASS_AVG;
+    }
     const LOCK_STYLE_LABELS = { calc: '計算題', word: '應用題', choice: '選擇題' };
     const LOCK_ACK_STORAGE = 'math_badge_lock_ack_v1';
     const LOCK_AUTO_CLEAR_MS = 2 * 60 * 1000; // 全部完成 2 分鐘後，老師端自動解除
@@ -12250,7 +12258,7 @@ ${ruleText}
         if (passed) return;
         scores.push(r.attempts[0].score);
         if (scores.length === LOCK_SET_SIZE) {
-          if (scores.filter((x) => x === 100).length >= LOCK_PASS_COUNT) passed = true;
+          if (isLockSetPassed(scores)) passed = true; // v2.7.4
           else priorSets += 1;
           scores = [];
         }
@@ -12273,15 +12281,17 @@ ${ruleText}
         const setOffset = carry ? carry.priorSets : 0;
         list.forEach((r) => { lastTs = Math.max(lastTs, Number(r.attempts[0].timestamp) || 0); });
         const sets = [];
+        const setAvgs = []; // v2.7.4
         let passed = false;
         for (let k = 0; k + LOCK_SET_SIZE <= scores.length; k += LOCK_SET_SIZE) {
           const correct = scores.slice(k, k + LOCK_SET_SIZE).filter((x) => x === 100).length;
           sets.push(correct);
-          if (correct >= LOCK_PASS_COUNT) { passed = true; break; }
+          setAvgs.push(Math.round(scores.slice(k, k + LOCK_SET_SIZE).reduce((a, b) => a + (Number(b) || 0), 0) / LOCK_SET_SIZE));
+          if (isLockSetPassed(scores.slice(k, k + LOCK_SET_SIZE))) { passed = true; break; } // v2.7.4
         }
         const inSet = passed ? LOCK_SET_SIZE : scores.length % LOCK_SET_SIZE;
         const curCorrect = passed ? sets[sets.length - 1] : scores.slice(scores.length - inSet).filter((x) => x === 100).length;
-        return { passed, sets, total: scores.length, inSet, curCorrect, setOffset };
+        return { passed, sets, setAvgs, total: scores.length, inSet, curCorrect, setOffset };
       });
       const firstOpen = tasks.findIndex((t) => !t.passed);
       return { tasks, currentIdx: firstOpen === -1 ? lock.tasks.length - 1 : firstOpen, allDone: firstOpen === -1, lastTs };
@@ -12709,7 +12719,7 @@ ${ruleText}
     // 一組裡答對（100 分）不到 5 題、平均也不到 83 分＝沒過關；依那組錯題的診斷找出最多的錯誤類型，
     // 自動鎖定指派對應單元的「稍難計算題」：加減法算錯→減法（加法題→加法）、九九乘法乘錯→乘法。
     // 只檢查啟用之後才做完的組別；每組只判斷一次；學生已經排有同一項（還沒過關）就不重複指派。
-    const AUTO_LOCK_PASS_AVG = 83;
+    const AUTO_LOCK_PASS_AVG = LOCK_PASS_AVG; // v2.7.4：和鎖定任務用同一個過關標準
     function isAutoLockEnabled() {
       return teacherSettings.autoLockEnabled !== false; // 預設啟用
     }
@@ -12934,7 +12944,7 @@ ${ruleText}
           const key = `${lock.lockId}|${prevIdx}|${setNo}`;
           if (!lockAckKeys.has(key)) {
             ackLockKey(key);
-            showLockSetSummary(lock, prevIdx, tp.setOffset + setNo, tp.sets[setNo - 1]); // v2.5.4：組別編號接著上次算
+            showLockSetSummary(lock, prevIdx, tp.setOffset + setNo, tp.sets[setNo - 1], (tp.setAvgs || [])[setNo - 1]); // v2.5.4：組別編號接著上次算；v2.7.4：帶平均分數
             return true;
           }
         }
@@ -12956,21 +12966,23 @@ ${ruleText}
       return true;
     }
 
-    function showLockSetSummary(lock, idx, setNo, correct) {
+    function showLockSetSummary(lock, idx, setNo, correct, avg) {
       const t = lock.tasks[idx];
       const nextT = lock.tasks[idx + 1];
-      const passed = correct >= LOCK_PASS_COUNT;
+      const hasAvg = typeof avg === 'number' && !isNaN(avg);
+      const passed = correct >= LOCK_PASS_COUNT || (hasAvg && avg >= LOCK_PASS_AVG); // v2.7.4：平均 83 分以上也過關
+      const avgText = hasAvg ? `（平均 ${avg} 分）` : '';
       const opName = OPERATION_LABELS[t.op] || '';
       if (passed) {
         try { playSuccessSound(); triggerFireworks(3); } catch (e) {}
-        showCenterAlert('🏆', `過關！${LOCK_SET_SIZE} 題答對 ${correct} 題`,
+        showCenterAlert('🏆', `過關！${LOCK_SET_SIZE} 題答對 ${correct} 題${avgText}`,
           nextT
             ? `「${opName}」任務完成了！接下來挑戰：${getLockTaskLabel(nextT)}`
             : '老師指定的任務全部完成了，太厲害了！接下來回到全班題目。',
           () => startLockNextQuestion());
       } else {
-        showCenterAlert('💪', `第 ${setNo} 組：${LOCK_SET_SIZE} 題答對 ${correct} 題`,
-          `答對 ${LOCK_PASS_COUNT} 題就過關！再來一組${opName}，你一定可以！`,
+        showCenterAlert('💪', `第 ${setNo} 組：${LOCK_SET_SIZE} 題答對 ${correct} 題${avgText}`,
+          `答對 ${LOCK_PASS_COUNT} 題、或平均 ${LOCK_PASS_AVG} 分以上就過關！再來一組${opName}，你一定可以！`,
           () => startLockNextQuestion());
       }
     }
