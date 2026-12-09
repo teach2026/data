@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1695,6 +1695,14 @@
             <span class="text-xs font-extrabold text-emerald-900 whitespace-nowrap">鎖定即時</span>
             <span class="relative inline-flex items-center">
               <input type="checkbox" id="board-stats-lock-toggle" onchange="toggleBoardStatsLock(this.checked)" class="sr-only peer" />
+              <span class="block w-10 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-emerald-500"></span>
+            </span>
+          </label>
+          <!-- v2.9.4：「單一個人」時才顯示：小字「首答平均」只算最近 10 題（預設打開） -->
+          <label id="teacher-board-recent10-wrap" class="hidden inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs" title="打開：卡片的「首答平均」只算最新作答的 10 題，看最近有沒有進步；關閉：算全部題目">
+            <span class="text-xs font-extrabold text-emerald-900 whitespace-nowrap">最近10題</span>
+            <span class="relative inline-flex items-center">
+              <input type="checkbox" id="board-recent10-toggle" onchange="toggleSingleRecent10(this.checked)" class="sr-only peer" checked />
               <span class="block w-10 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-emerald-500"></span>
             </span>
           </label>
@@ -14831,6 +14839,13 @@ ${ruleText}
     // 選一位學生：上方＝作答過的各單元（平均低的在前）→「已通過」（平均 83 分以上）→「鎖定指派」→「鎖定已通過」
     var teacherBoardSingleSeat = '';
     var singleBoardUnits = [], singleBoardUnitsSeat = ''; // v2.9.1
+    var singleRecent10 = (() => { try { return localStorage.getItem('div_quiz_single_recent10_v1') !== '0'; } catch (e) { return true; } })(); // v2.9.4：預設打開
+    window.toggleSingleRecent10 = function(on) {
+      singleRecent10 = !!on;
+      try { localStorage.setItem('div_quiz_single_recent10_v1', singleRecent10 ? '1' : '0'); } catch (e) {}
+      renderExtraPracticeSection();
+      showToast(singleRecent10 ? '已打開「最近10題」：首答平均只算最新作答的 10 題' : '已關閉「最近10題」：首答平均算全部題目');
+    };
     window.openSingleUnitDetailIdx = function(i) {
       const u = singleBoardUnits[i];
       if (u) openSingleUnitDetail(singleBoardUnitsSeat, u.cat, u.key, u.label);
@@ -14879,11 +14894,11 @@ ${ruleText}
         if (!units.has(info.key)) units.set(info.key, { ...info, scores: [], lastTs: 0, lastScore: null });
         const u = units.get(info.key);
         u.scores.push(Number(r.attempts[0].score) || 0);
-        (u.finals = u.finals || []).push(Number(r.attempts[r.attempts.length - 1].score) || 0); // v2.9.3：每題最後一次（訂正後）分數
+        (u.firstList = u.firstList || []).push({ s: Number(r.attempts[0].score) || 0, t: Number(r.attempts[0].timestamp) || 0 }); // v2.9.4：首答（含時間，算最近 10 題用）
         const la = r.attempts[r.attempts.length - 1];
         if ((la.timestamp || 0) >= u.lastTs) { u.lastTs = la.timestamp || 0; u.lastScore = la.score; }
       });
-      const unitList = Array.from(units.values()).map((u) => ({ ...u, avg: Math.round(u.scores.reduce((a, b) => a + b, 0) / u.scores.length), finalAvg: Math.round(u.finals.reduce((a, b) => a + b, 0) / u.finals.length) }))
+      const unitList = Array.from(units.values()).map((u) => ({ ...u, avg: Math.round(u.scores.reduce((a, b) => a + b, 0) / u.scores.length), recent: (() => { const l = u.firstList.slice().sort((a, b) => a.t - b.t); const use = singleRecent10 ? l.slice(-10) : l; return { avg: Math.round(use.reduce((a, b) => a + b.s, 0) / use.length), n: use.length, cut: use.length < l.length }; })() }))
         .sort((a, b) => (a.avg - b.avg) || (b.scores.length - a.scores.length));
       singleBoardUnits = unitList; singleBoardUnitsSeat = seat; // v2.9.1
       const weakUnits = unitList.filter((u) => u.avg < LOCK_PASS_AVG);
@@ -14903,9 +14918,9 @@ ${ruleText}
                 <span class="text-3xl sm:text-4xl font-black ${color}">${u.avg}</span>
                 <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
               </div>
-              <span class="text-[11px] font-bold text-slate-400 font-math" title="每一題最後一次作答（訂正後）的平均">訂正後平均 ${u.finalAvg} 分</span>
+              <span class="text-[11px] font-bold text-slate-500 font-math text-right leading-tight" title="${u.recent.cut ? '最新作答 10 題的首次作答平均' : '全部題目的首次作答平均'}">首答平均 <span class="${u.recent.avg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.recent.avg >= 70 ? 'text-blue-600' : 'text-rose-600'} font-black">${u.recent.avg}</span> 分${u.recent.cut ? '<br><span class="text-[10px] text-slate-400">（最近 10 題）</span>' : ''}</span>
             </div>
-            <p class="text-[11px] font-bold ${passed ? 'text-emerald-600' : 'text-slate-400'}">${passed ? '✅ 平均達 ' + LOCK_PASS_AVG + ' 分' : '平均（每題首次作答）'}</p>
+            <p class="text-[11px] font-bold ${passed ? 'text-emerald-600' : 'text-slate-400'}">${passed ? '✅ 全部題目首答平均達 ' + LOCK_PASS_AVG + ' 分' : '大字＝全部題目首答平均'}</p>
           </div>`;
       };
 
@@ -15079,6 +15094,10 @@ ${ruleText}
       // v2.8.5：單一個人
       const singleWrap = document.getElementById('teacher-board-single-seat-wrap');
       if (singleWrap) singleWrap.classList.toggle('hidden', teacherBoardSortBy !== 'single');
+      const r10Wrap = document.getElementById('teacher-board-recent10-wrap'); // v2.9.4
+      if (r10Wrap) r10Wrap.classList.toggle('hidden', teacherBoardSortBy !== 'single');
+      const r10El = document.getElementById('board-recent10-toggle');
+      if (r10El && r10El.checked !== singleRecent10) r10El.checked = singleRecent10;
       if (teacherBoardSortBy === 'single') {
         const sortSel = document.getElementById('teacher-board-sort-select');
         if (sortSel && sortSel.value !== 'single') sortSel.value = 'single';
