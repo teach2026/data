@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -13481,7 +13481,29 @@ ${ruleText}
       const instEl = document.getElementById('student-question-instruction');
       if (pillEl) pillEl.textContent = '🔒 老師指定任務';
       if (instEl) instEl.textContent = prog.allDone ? '老師指定的任務全部完成了！' : '請依序完成老師指定的練習';
-      const cards = lock.tasks.map((_, i) => buildStudentLockCardHtml(lock, prog, i)).join('');
+      // v2.8.1：比照閱讀練功坊：上列＝待完成（左右滑動），下列＝已過關（左右滑動，最近過關的排最前面，蓋章時看得到）
+      const pendingIdx = lock.tasks.map((_, i) => i).filter((i) => !prog.tasks[i].passed);
+      const doneIdx = lock.tasks.map((_, i) => i).filter((i) => prog.tasks[i].passed).reverse();
+      const pendingCards = pendingIdx.map((i) => buildStudentLockCardHtml(lock, prog, i)).join('')
+        || '<div class="w-full text-center text-sm font-bold text-slate-400 py-4">🎉 老師指定的任務都完成了！</div>';
+      const doneCards = doneIdx.map((i) => buildStudentLockCardHtml(lock, prog, i)).join('');
+      const cards = `<div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 class="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2">
+              <span>📚</span> 待完成的任務 <span class="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">${pendingIdx.length} 項</span>
+            </h3>
+            <span class="text-xs font-bold text-slate-500">依序完成，按「▶ 開始練習」</span>
+          </div>
+          <div class="flex gap-3 overflow-x-auto pb-3 pt-1 px-1">${pendingCards}</div>
+        </div>
+        ${doneIdx.length ? `<div class="mt-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 class="text-base sm:text-lg font-black text-slate-500 flex items-center gap-2">
+              <span>✅</span> 已過關的任務 <span class="text-xs font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">${doneIdx.length} 項</span>
+            </h3>
+          </div>
+          <div class="flex gap-3 overflow-x-auto pb-3 pt-1 px-1">${doneCards}</div>
+        </div>` : ''}`;
       const doneNote = prog.allDone
         ? `<div class="w-full mt-3 flex flex-col items-center gap-2">
             <p class="text-sm sm:text-base font-black text-emerald-700">🎉 老師指定的任務全部完成了，太厲害了！</p>
@@ -13489,7 +13511,7 @@ ${ruleText}
           </div>`
         : '';
       const html = `<p class="text-xs sm:text-sm font-bold text-slate-500 mb-3">最新作答的 ${LOCK_SET_SIZE} 題中答對 ${LOCK_PASS_COUNT} 題（或平均 ${LOCK_PASS_AVG} 分以上）就過關！</p>
-        <div class="flex flex-wrap gap-3">${cards}</div>${doneNote}`;
+        ${cards}${doneNote}`;
       if (html === studentLockBoardHtml) return; // 內容沒變就不重畫（印章動畫不會被打斷）
       studentLockBoardHtml = html;
       board.innerHTML = html;
