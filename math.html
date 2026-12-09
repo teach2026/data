@@ -577,7 +577,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -11995,6 +11995,56 @@ ${ruleText}
       const m = teacherSettings.lockTasks;
       return (m && typeof m === 'object') ? m : {};
     }
+
+    // ---------- v2.6.5：鎖定清單獨立保存 ----------
+    // 鎖定資料另外存一份小檔（本機）＋雲端一份，帶「最後修改時間」，不論更新程式、重新整理、
+    // 收到舊的同步訊息，都以最新的那份為準，不會被蓋掉或因為作答資料太大存不進去而消失。
+    function getLockStoreKey() {
+      return `div_quiz_lock_v5_${roomCode}`;
+    }
+    function getLockSnapshot(src) {
+      const s = src || teacherSettings || {};
+      return {
+        lockAssignments: (s.lockAssignments && typeof s.lockAssignments === 'object') ? s.lockAssignments : {},
+        lockTasks: (s.lockTasks && typeof s.lockTasks === 'object') ? s.lockTasks : {},
+        lockUpdatedAt: Number(s.lockUpdatedAt) || 0
+      };
+    }
+    function pickNewerLock(a, b) {
+      if (!a) return b;
+      if (!b) return a;
+      const ta = Number(a.lockUpdatedAt) || 0;
+      const tb = Number(b.lockUpdatedAt) || 0;
+      if (ta !== tb) return ta > tb ? a : b;
+      return Object.keys(a.lockAssignments || {}).length ? a : b;
+    }
+    function applyLockSnapshot(snap) {
+      if (!snap) return;
+      teacherSettings.lockAssignments = snap.lockAssignments || {};
+      teacherSettings.lockTasks = snap.lockTasks || {};
+      teacherSettings.lockUpdatedAt = Number(snap.lockUpdatedAt) || 0;
+    }
+    function saveLockStore() {
+      try { localStorage.setItem(getLockStoreKey(), JSON.stringify(getLockSnapshot())); } catch (e) {}
+    }
+    function loadLockStore() {
+      try {
+        const raw = localStorage.getItem(getLockStoreKey());
+        return raw ? getLockSnapshot(JSON.parse(raw)) : null;
+      } catch (e) { return null; }
+    }
+    // 套用雲端或其他裝置來的鎖定資料：比較新才採用；回傳是否有變
+    function mergeIncomingLockSnapshot(snap) {
+      if (!snap) return false;
+      const cur = getLockSnapshot();
+      const best = pickNewerLock(cur, getLockSnapshot(snap));
+      if (best === cur) return false;
+      applyLockSnapshot(best);
+      saveLockStore();
+      try { saveLocalState(); } catch (e) {}
+      try { if (currentMode === 'teacher') updateLockAssignCountBadge(); } catch (e) {}
+      return true;
+    }
     function normLockSeat(seat) {
       return String(parseInt(seat, 10) || seat || '');
     }
@@ -12292,6 +12342,11 @@ ${ruleText}
       Object.entries(getLockTasks()).forEach(([id, t]) => { if (used.has(id)) tasks[id] = t; });
       teacherSettings.lockAssignments = assignments;
       teacherSettings.lockTasks = tasks;
+      teacherSettings.lockUpdatedAt = Date.now(); // v2.6.5
+      saveLockStore(); // v2.6.5：鎖定資料另存一份
+      if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushLockData === 'function') {
+        cloudApi.pushLockData(getLockSnapshot());
+      }
       commitSettingsChange();
     }
 
@@ -14973,6 +15028,7 @@ ${ruleText}
         if (parsedBackup.teacherSettings && typeof parsedBackup.teacherSettings === 'object') {
           const currentRoster = normalizeStudentRoster(teacherSettings.studentRoster);
           const backupRoster = normalizeStudentRoster(parsedBackup.teacherSettings.studentRoster);
+          const prevLockSnap = getLockSnapshot(); // v2.6.5：匯入舊備份不會把目前的鎖定清單換成舊的
           teacherSettings = {
             ...teacherSettings,
             ...parsedBackup.teacherSettings,
@@ -14983,6 +15039,8 @@ ${ruleText}
             studentRoster: Object.keys(currentRoster).length > 0 ? currentRoster : backupRoster,
             updatedAt: Date.now()
           };
+          applyLockSnapshot(pickNewerLock(prevLockSnap, getLockSnapshot(parsedBackup.teacherSettings)));
+          saveLockStore();
         }
 
         const allSeats = new Set(Object.values(allSubmissionsMap).map((r) => String(r.seat)));
@@ -15343,6 +15401,7 @@ ${ruleText}
           const prevDisableHint = !!teacherSettings.disableMultHint;
           const preservedShareUrl = getSavedTeacherShareUrl() || state.teacherSettings.shareUrl || '';
           const preservedImportAnim = !!teacherSettings.enableImportAnimations;
+          const prevLockSnap = getLockSnapshot(); // v2.6.5：舊的同步訊息不能蓋掉比較新的鎖定清單
           teacherSettings = {
             ...teacherSettings,
             ...state.teacherSettings,
@@ -15356,6 +15415,8 @@ ${ruleText}
               ? normalizeStudentRoster(state.teacherSettings.studentRoster)
               : normalizeStudentRoster(teacherSettings.studentRoster)
           };
+          applyLockSnapshot(pickNewerLock(prevLockSnap, getLockSnapshot())); // v2.6.5
+          saveLockStore();
           if (state.teacherSettings.hiddenSeatsMap && typeof state.teacherSettings.hiddenSeatsMap === 'object') {
             Object.entries(state.teacherSettings.hiddenSeatsMap).forEach(([k, ts]) => {
               const s = String(parseInt(k, 10) || k);
@@ -16191,6 +16252,7 @@ ${ruleText}
         const db = getFirestore(app);
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'div-quiz-default';
         const roomStateRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', `room_${roomCode}`);
+        const lockDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', `locks_${roomCode}`); // v2.6.5
         const priorityConfigRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', `config_${roomCode}`);
         const shareUrlsColRef = collection(db, 'artifacts', appId, 'public', 'data', `share_urls_${roomCode}`);
         const subsColRef = collection(db, 'artifacts', appId, 'public', 'data', `subs_${roomCode}`);
@@ -16264,6 +16326,13 @@ ${ruleText}
                 settingsSeq: Number(settingsObj.settingsSeq) || 0,
                 updatedAt: Number(settingsObj.updatedAt) || Date.now()
               }, { merge: true });
+            } catch (e) {}
+          },
+          // v2.6.5：鎖定清單另存一份雲端文件（整份取代，用文字存，避免欄位格式問題）
+          async pushLockData(snap) {
+            try {
+              if (!snap) return;
+              await setDoc(lockDocRef, { json: JSON.stringify(snap), lockUpdatedAt: Number(snap.lockUpdatedAt) || 0 });
             } catch (e) {}
           },
           async pushStudentLiveStatus(payload) {
@@ -16430,6 +16499,21 @@ ${ruleText}
           cloudApi.pushShareUrl(preExistingUrl, `url_boot_${Date.now()}`, Number(teacherSettings.updatedAt) || Date.now());
         }
 
+        // v2.6.5：雲端的鎖定清單比本機新就採用；本機比較新（或雲端還沒有）就把本機的傳上去
+        onSnapshot(lockDocRef, (snap) => {
+          try {
+            const remote = snap.exists() && snap.data() && snap.data().json ? getLockSnapshot(JSON.parse(snap.data().json)) : null;
+            const local = getLockSnapshot();
+            if (remote && pickNewerLock(local, remote) === remote && remote !== local
+              && (Number(remote.lockUpdatedAt) || 0) > (Number(local.lockUpdatedAt) || 0)) {
+              mergeIncomingLockSnapshot(remote);
+            } else if (currentMode === 'teacher' && (Number(local.lockUpdatedAt) || 0) > (remote ? Number(remote.lockUpdatedAt) || 0 : -1)
+              && (local.lockUpdatedAt || Object.keys(local.lockAssignments).length)) {
+              cloudApi.pushLockData(local);
+            }
+          } catch (e) {}
+        }, () => {}); // v2.6.5：這份讀不到也不影響其他雲端同步
+
         onSnapshot(priorityConfigRef, (snap) => {
           if (!snap.exists()) return;
           const data = snap.data();
@@ -16592,6 +16676,14 @@ ${ruleText}
 
       loadPriorityTeacherConfigImmediately();
       const hasSaved = loadLocalState();
+      // v2.6.5：鎖定清單另存的那份比較新（例如作答資料太大、主存檔沒存進去），就用那份
+      try {
+        const storedLock = loadLockStore();
+        if (storedLock) applyLockSnapshot(pickNewerLock(getLockSnapshot(), storedLock));
+        saveLockStore();
+      } catch (e) {}
+      // v2.6.5：一打開就顯示鎖定人數（以前要等 5 秒才更新，會先看到「0 人」）
+      setTimeout(() => { try { updateLockAssignCountBadge(); } catch (e) {} }, 0);
       if (hasSaved) {
         Object.values(allSubmissionsMap).forEach((rec) => {
           if (rec && rec.attempts && rec.attempts.length > 0) {
