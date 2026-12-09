@@ -583,7 +583,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1920,10 +1920,20 @@
     <div class="bg-white rounded-3xl max-w-md w-full h-[540px] max-h-[88vh] p-5 sm:p-6 shadow-2xl border border-slate-200 flex flex-col">
       <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-3 shrink-0">
         <div class="flex items-center gap-3">
-          <span id="modal-seat" class="px-3 py-1 rounded-xl bg-blue-600 text-white font-black text-lg">5 號</span>
-          <span id="modal-score" class="text-lg sm:text-xl font-black text-slate-700 font-math">歷題成績紀錄</span>
+          <span id="modal-seat" class="px-3 py-1 rounded-xl bg-blue-600 text-white font-black text-lg whitespace-nowrap shrink-0">5 號</span>
+          <span id="modal-score" class="text-base sm:text-xl font-black text-slate-700 font-math min-w-0">歷題成績紀錄</span>
         </div>
-        <button type="button" onclick="closeDetailModal()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold">✕</button>
+        <div class="flex items-center gap-2">
+          <!-- v2.6.8：看這位學生被鎖定指派的單元 -->
+          <button type="button" id="detail-lock-btn" onclick="toggleDetailLockPanel()"
+            class="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 active:scale-95 text-amber-950 text-xs sm:text-sm font-black shadow-sm transition-all whitespace-nowrap">🔒 鎖定指派</button>
+          <button type="button" onclick="closeDetailModal()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold">✕</button>
+        </div>
+      </div>
+      <!-- v2.6.8：這位學生的鎖定指派清單（按上方按鈕展開／收起） -->
+      <div id="detail-lock-panel" class="hidden mb-3 shrink-0 rounded-2xl border-2 border-amber-300 bg-amber-50/70 p-2.5 max-h-48 overflow-y-auto">
+        <p class="text-xs font-black text-amber-900 mb-1.5">🔒 老師鎖定指派的練習（依序 ①②③ 完成）</p>
+        <div id="detail-lock-panel-body" class="flex flex-col gap-2"></div>
       </div>
       <!-- 加減乘除明細獨立切換頁籤 -->
       <div class="grid grid-cols-4 sm:grid-cols-8 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200 mb-3 shrink-0">
@@ -12320,12 +12330,12 @@ ${ruleText}
     }
 
     // v2.5.5：鎖定學生列表（鎖定指派視窗、主畫面「鎖定清單」共用）；fullLabel＝顯示完整的年段・單元・題型・難度
-    function buildLockListHtml(fullLabel) {
+    function buildLockListHtml(fullLabel, onlySeat) { // v2.6.8：onlySeat＝只列這位學生
       const assignments = getLockAssignments();
       {
-        const seats = Object.keys(assignments).sort((a, b) => Number(a) - Number(b));
+        const seats = Object.keys(assignments).filter((s) => !onlySeat || s === normLockSeat(onlySeat)).sort((a, b) => Number(a) - Number(b));
         if (!seats.length) {
-          return '<p class="text-sm font-bold text-slate-400 text-center py-3">目前沒有鎖定的學生</p>';
+          return onlySeat ? '<p class="text-sm font-bold text-slate-400 text-center py-3">這位學生目前沒有鎖定指派</p>' : '<p class="text-sm font-bold text-slate-400 text-center py-3">目前沒有鎖定的學生</p>';
         } else {
           return seats.map((s) => {
             const lock = getSeatLock(s);
@@ -12347,7 +12357,7 @@ ${ruleText}
               return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold">${seqNo(i)}${shortLabel}${xBtn(i)}</span>`;
             }).join('');
             return `<div class="rounded-xl border-2 ${prog.allDone ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-white'} px-3 py-2 flex flex-wrap items-center gap-2">
-              <span class="text-sm font-black text-slate-800 whitespace-nowrap">${escapeLockHtml(getSeatDisplayLabel(s))}</span>
+              ${onlySeat ? '' : `<span class="text-sm font-black text-slate-800 whitespace-nowrap">${escapeLockHtml(getSeatDisplayLabel(s))}</span>`}
               ${prog.allDone ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[11px] font-black">全部完成</span>' : ''}
               <div class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">${chips}</div>
               <button type="button" onclick="removeLockAssignment('${s}')" class="self-end px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-xs font-extrabold text-rose-700 hover:bg-rose-100 whitespace-nowrap">全部取消鎖定</button><!-- v2.6.6：移到底部、改名 -->
@@ -12379,6 +12389,7 @@ ${ruleText}
       badge.textContent = n ? `${n} 人` : '';
       badge.classList.toggle('hidden', !n);
       renderLockListPanel(); // v2.5.5：鎖定清單跟著更新（人數、進度）
+      if (typeof renderDetailLockPanel === "function") renderDetailLockPanel(); // v2.6.8
     }
 
     // 刪掉沒有學生在用的任務
@@ -14343,9 +14354,29 @@ ${ruleText}
       detailModalOperation = BOARD_OPS.includes(teacherBoardOperation)
         ? teacherBoardOperation
         : 'div';
+      detailLockPanelOpen = false; // v2.6.8：每次打開先收起
       renderStudentDetailModalContent();
+      renderDetailLockPanel();
       document.getElementById('detail-modal').classList.remove('hidden');
     };
+
+    // v2.6.8：學生成績視窗的「鎖定指派」：顯示這位學生被指派的單元與進度，可單項取消或全部取消
+    var detailLockPanelOpen = false;
+    window.toggleDetailLockPanel = function() {
+      detailLockPanelOpen = !detailLockPanelOpen;
+      renderDetailLockPanel();
+    };
+    function renderDetailLockPanel() {
+      const btn = document.getElementById('detail-lock-btn');
+      const panel = document.getElementById('detail-lock-panel');
+      const body = document.getElementById('detail-lock-panel-body');
+      if (!btn || !panel || !body) return;
+      const lock = detailModalSeat ? getSeatLock(detailModalSeat) : null;
+      const n = lock ? lock.tasks.length : 0;
+      btn.textContent = `🔒 鎖定指派${n ? `（${n} 項）` : ''} ${detailLockPanelOpen ? '▲' : '▼'}`;
+      panel.classList.toggle('hidden', !detailLockPanelOpen);
+      if (detailLockPanelOpen) body.innerHTML = buildLockListHtml(true, detailModalSeat);
+    }
 
     window.closeDetailModal = function() {
       document.getElementById('detail-modal').classList.add('hidden');
