@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -14830,6 +14830,11 @@ ${ruleText}
     // ==================== v2.8.5：看板「單一個人」 ====================
     // 選一位學生：上方＝作答過的各單元（平均低的在前）→「已通過」（平均 83 分以上）→「鎖定指派」→「鎖定已通過」
     var teacherBoardSingleSeat = '';
+    var singleBoardUnits = [], singleBoardUnitsSeat = ''; // v2.9.1
+    window.openSingleUnitDetailIdx = function(i) {
+      const u = singleBoardUnits[i];
+      if (u) openSingleUnitDetail(singleBoardUnitsSeat, u.cat, u.key, u.label);
+    };
     window.setTeacherBoardSingleSeat = function(seat) {
       teacherBoardSingleSeat = String(seat || '');
       renderExtraPracticeSection();
@@ -14879,13 +14884,14 @@ ${ruleText}
       });
       const unitList = Array.from(units.values()).map((u) => ({ ...u, avg: Math.round(u.scores.reduce((a, b) => a + b, 0) / u.scores.length) }))
         .sort((a, b) => (a.avg - b.avg) || (b.scores.length - a.scores.length));
+      singleBoardUnits = unitList; singleBoardUnitsSeat = seat; // v2.9.1
       const weakUnits = unitList.filter((u) => u.avg < LOCK_PASS_AVG);
       const passUnits = unitList.filter((u) => u.avg >= LOCK_PASS_AVG);
 
       const unitCard = (u, passed) => {
         const color = u.avg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.avg >= 70 ? 'text-blue-600' : 'text-rose-600';
         return `
-          <div class="text-left rounded-2xl p-3.5 ${passed ? 'bg-emerald-50/60' : 'bg-white'} border-2 border-emerald-300 shadow-sm flex flex-col justify-between gap-1.5">
+          <div role="button" tabindex="0" onclick="openSingleUnitDetailIdx(${unitList.indexOf(u)})" title="點此看這個單元每一題的作答與錯誤診斷" class="cursor-pointer text-left rounded-2xl p-3.5 ${passed ? 'bg-emerald-50/60 hover:bg-emerald-100/70' : 'bg-white hover:bg-emerald-50/70'} border-2 border-emerald-300 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col justify-between gap-1.5">
             <div class="flex items-center justify-between gap-1">
               <span class="px-2.5 py-0.5 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-black truncate max-w-[68%]">${escapeLockHtml(OPERATION_LABELS[u.cat] || (u.cat === 'ai' ? 'AI類題' : u.cat))}</span>
               <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold shrink-0">共 ${u.scores.length} 題</span>
@@ -15454,6 +15460,42 @@ ${ruleText}
       });
     }
 
+    // ==================== v2.9.1：學生成績視窗：單元篩選＋每題錯誤診斷 ====================
+    var detailUnitFilter = null; // { cat, key, label }
+    var detailExpandedRecs = new Set();
+    window.toggleDetailRecord = function(key) {
+      if (detailExpandedRecs.has(key)) detailExpandedRecs.delete(key); else detailExpandedRecs.add(key);
+      renderStudentDetailModalContent();
+    };
+    window.clearDetailUnitFilter = function() {
+      detailUnitFilter = null;
+      renderStudentDetailModalContent();
+    };
+    window.openSingleUnitDetail = function(seat, cat, key, label) {
+      openStudentDetailModal(seat);
+      detailModalOperation = BOARD_OPS.includes(cat) ? cat : detailModalOperation;
+      detailUnitFilter = { cat, key, label };
+      renderStudentDetailModalContent();
+    };
+    // 每一次作答的錯誤類型（與「錯題類型即時診斷」的分類相同）
+    function getAttemptDiagItems(rec, att) {
+      if (!att) return [];
+      if (Number(att.score) === 100) return [{ ok: true, title: '全部答對' }];
+      const err = att.errors || {};
+      const op = getRecordCategory(rec);
+      const pick = (cfg, cards) => cards.filter(Boolean).map((c) => ({ ok: false, title: cfg[c].title, desc: cfg[c].desc }));
+      let items = [];
+      if (err.capChoiceErr && DIAGNOSIS_CONFIG_BY_OP.capChoice) {
+        items = pick(DIAGNOSIS_CONFIG_BY_OP.capChoice, [{ unit: 'card1', amount: 'card2', both: 'card3', item: 'card4' }[err.capChoiceErr]]);
+      } else if (op === MIX_OP && err.pickedOp) {
+        items = pick(DIAGNOSIS_CONFIG_BY_OP.mix, [{ add: 'card1', sub: 'card2', mul: 'card3', div: 'card4' }[err.pickedOp]]);
+      } else {
+        const cfg = DIAGNOSIS_CONFIG_BY_OP[op] || DIAGNOSIS_CONFIG_BY_OP.div;
+        items = pick(cfg, [err.copyError && 'card1', err.quotientError && 'card2', err.multError && 'card3', err.subError && 'card4']);
+      }
+      return items.length ? items : [{ ok: false, title: '答錯', desc: '沒有判讀出特定的錯誤類型' }];
+    }
+
     function renderStudentDetailModalContent() {
       const seat = detailModalSeat;
       if (!seat) return;
@@ -15464,14 +15506,21 @@ ${ruleText}
       updateDetailModalOpTabsUI();
 
       const opStats = computeStudentStats(seat, op);
+      // v2.9.1：從「單一個人」的單元卡片點進來時，只列這個單元（年段・題型・難度）的題目
+      const unitFilter = (detailUnitFilter && detailUnitFilter.cat === op) ? detailUnitFilter : null;
       const records = Object.values(allSubmissionsMap)
         .filter((r) => String(r.seat) === String(seat) && r.attempts && r.attempts.length > 0 && getRecordCategory(r) === op)
+        .filter((r) => !unitFilter || (!r.lockId && getRecordUnitInfo(r).key === unitFilter.key))
         .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0));
 
       document.getElementById('modal-seat').textContent = getSeatDisplayLabel(seat);
       document.getElementById('modal-score').textContent = `${opName}平均 ${opStats.avg ?? '--'} 分`;
       { const ls = countLockStars(seat); const nLock = records.filter((r) => r.lockId).length; // v2.7.9：補強練習另外標示
-        document.getElementById('modal-question-info').textContent = `${opName}共作答 ${records.length} 題${nLock ? `（含補強練習 ${nLock} 題，不列入平均與徽章）` : ''}・${opName}徽章 ${opStats.unlockedMedals.length} / 6 枚${ls ? `・🌟 補強之星 ${ls} 顆` : ''}`; }
+        document.getElementById('modal-question-info').textContent = `${opName}共作答 ${records.length} 題${nLock ? `（含補強練習 ${nLock} 題，不列入平均與徽章）` : ''}・${opName}徽章 ${opStats.unlockedMedals.length} / 6 枚${ls ? `・🌟 補強之星 ${ls} 顆` : ''}`;
+        if (unitFilter) { // v2.9.1
+          const avg = records.length ? Math.round(records.reduce((s, r) => s + (Number(r.attempts[0].score) || 0), 0) / records.length) : '--';
+          document.getElementById('modal-question-info').innerHTML = `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-extrabold">${escapeLockHtml(unitFilter.label)}</span> 共 ${records.length} 題・平均 ${avg} 分・點題目可看錯誤診斷 <button type="button" onclick="clearDetailUnitFilter()" class="ml-1 underline text-blue-600 hover:text-blue-700">看全部${opName}</button>`;
+        } }
 
       const contentEl = document.getElementById('modal-content');
       if (records.length === 0) {
@@ -15494,8 +15543,23 @@ ${ruleText}
 
           const recTitle = rec.questionText ? rec.questionText : `${formatQuestionExpr(rec, opSym)}`;
 
+          // v2.9.1：點題目展開／收起每次作答的錯誤診斷
+          const recKey = `${rec.seat}_${rec.questionId}`;
+          const isOpen = detailExpandedRecs.has(recKey);
+          const diagHtml = isOpen ? `
+              <div class="mt-2 pt-2 border-t border-slate-200 space-y-1.5">
+                ${rec.attempts.map((att, aIdx) => {
+                  const items = getAttemptDiagItems(rec, att);
+                  const when = att.timestamp ? new Date(att.timestamp).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+                  return `<div class="rounded-xl bg-white border border-slate-200 px-2.5 py-1.5">
+                    <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500"><span>第 ${aIdx + 1} 次${aIdx === 0 ? '（首次）' : ''}・${att.score} 分</span><span>${when}</span></div>
+                    ${items.map((it) => `<p class="text-xs font-bold ${it.ok ? 'text-emerald-700' : 'text-rose-700'} mt-0.5">${it.ok ? '✅' : '❌'} ${escapeLockHtml(it.title)}${it.desc ? `<span class="font-semibold text-slate-500">：${escapeLockHtml(it.desc)}</span>` : ''}</p>`).join('')}
+                  </div>`;
+                }).join('')}
+              </div>` : '';
           return `
-            <div class="rounded-2xl p-3 bg-slate-50 border border-slate-200">
+            <div role="button" tabindex="0" onclick="toggleDetailRecord('${recKey}')" title="點一下看錯誤診斷"
+              class="cursor-pointer rounded-2xl p-3 ${isOpen ? 'bg-blue-50/60 border-blue-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'} border transition-all">
               <div class="flex items-center justify-between gap-2 mb-2">
                 <div class="flex items-center gap-2 min-w-0">
                   <span class="text-xs font-black text-slate-400 shrink-0">#${idx + 1}</span>
@@ -15504,7 +15568,7 @@ ${ruleText}
                 </div>
                 <span class="text-[11px] font-bold text-slate-400 shrink-0">共 ${rec.attempts.length} 次</span>
               </div>
-              <div class="flex flex-wrap items-center gap-1.5">${attemptChips}</div>
+              <div class="flex flex-wrap items-center gap-1.5">${attemptChips}</div>${diagHtml}
             </div>
           `;
         }).join('');
@@ -15514,6 +15578,7 @@ ${ruleText}
     window.switchStudentDetailOp = function(op) {
       if (!BOARD_OPS.includes(op)) return;
       detailModalOperation = op;
+      detailUnitFilter = null; // v2.9.1：換單元就顯示全部
       renderStudentDetailModalContent();
     };
 
@@ -15523,6 +15588,8 @@ ${ruleText}
         ? teacherBoardOperation
         : 'div';
       detailLockPanelOpen = false; // v2.6.8：每次打開先收起
+      detailUnitFilter = null; // v2.9.1
+      detailExpandedRecs = new Set();
       renderStudentDetailModalContent();
       renderDetailLockPanel();
       document.getElementById('detail-modal').classList.remove('hidden');
