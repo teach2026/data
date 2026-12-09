@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1690,8 +1690,8 @@
             <button type="button" id="btn-board-op-times" onclick="setTeacherBoardOperation('times')"
               class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">九九</button><!-- v2.7.8 -->
           </div>
-          <!-- v2.2.9：「鎖定即時」開關：打開後上方即時統計跟著這裡點選的單元；關閉則跟著全班目前作答的單元 -->
-          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs" title="打開：上方即時統計跟著這裡點選的單元；關閉：跟著全班目前作答的單元">
+          <!-- v2.2.9：「鎖定即時」開關：打開後上方即時統計跟著這裡點選的單元；關閉則跟著老師上方選擇的單元（v2.8.9） -->
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs" title="打開：上方即時統計跟著這裡點選的單元；關閉：跟著老師上方選擇的單元">
             <span class="text-xs font-extrabold text-emerald-900 whitespace-nowrap">鎖定即時</span>
             <span class="relative inline-flex items-center">
               <input type="checkbox" id="board-stats-lock-toggle" onchange="toggleBoardStatsLock(this.checked)" class="sr-only peer" />
@@ -14382,6 +14382,8 @@ ${ruleText}
     var boardStatsLocked = (() => { try { return localStorage.getItem('math_badge_board_stats_lock_v1') === '1'; } catch (e) { return false; } })();
     function getTeacherStatsCategory() {
       if (boardStatsLocked) return teacherBoardOperation;
+      // v2.8.9：沒鎖定時跟著老師上方選的單元（還沒派題也會切換），不再跟著已派出的題目
+      if (BOARD_OPS.includes(currentOperation)) return currentOperation;
       return classQuestion ? getRecordCategory(classQuestion) : teacherBoardOperation;
     }
     window.toggleBoardStatsLock = function(on) {
@@ -14390,7 +14392,7 @@ ${ruleText}
       renderTeacherDashboard();
       showToast(boardStatsLocked
         ? '🔒 已鎖定：上方即時統計跟著看板點選的單元'
-        : '🔓 已解除鎖定：上方即時統計跟著全班目前作答的單元');
+        : '🔓 已解除鎖定：上方即時統計跟著老師上方選擇的單元'); // v2.8.9
     };
 
     function updateBoardOpTabsUI() {
