@@ -583,7 +583,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1429,7 +1429,7 @@
           <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
         </div>
 
-        <button type="button" onclick="nextClassQuestion()"
+        <button type="button" onclick="askBeforeClassDispatch()"
           class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-xs sm:text-sm font-black shadow-sm transition-all whitespace-nowrap">
           » 指派題目
         </button>
@@ -2294,6 +2294,21 @@
         <button type="button" onclick="closeLockResume('')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
         <button type="button" onclick="closeLockResume('restart')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">重頭開始</button>
         <button type="button" onclick="closeLockResume('continue')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">接續作答</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- v2.7.2：按「指派題目」時，有學生正在鎖定指派，先問老師要不要取代 -->
+  <div id="dispatch-lock-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeDispatchLockAsk('')">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 text-center">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-3xl mb-3">🔒</div>
+      <h3 class="text-xl font-black text-slate-800">是否取代學生被鎖定指派的題目？</h3>
+      <p id="dispatch-lock-count" class="text-sm font-bold text-amber-700 mt-2"></p>
+      <p id="dispatch-lock-desc" class="text-sm text-slate-500 mt-2 whitespace-pre-line text-left max-h-[40vh] overflow-y-auto"></p>
+      <div class="mt-6 grid grid-cols-3 gap-3">
+        <button type="button" onclick="closeDispatchLockAsk('')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+        <button type="button" onclick="closeDispatchLockAsk('others')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">只派給其他學生</button>
+        <button type="button" onclick="closeDispatchLockAsk('replace')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">取代</button>
       </div>
     </div>
   </div>
@@ -12883,6 +12898,46 @@ ${ruleText}
         startLockNextQuestion();
       } catch (e) {}
     }
+
+    // v2.7.2：按「指派題目」前，看有沒有學生正在做鎖定指派（還沒全部完成）；有的話先問老師
+    //   取代＝解除這些學生的鎖定，跟全班一起做新題目；只派給其他學生＝鎖定的學生繼續做自己的任務；取消＝不派題
+    window.askBeforeClassDispatch = function() {
+      const seats = Object.keys(getLockAssignments()).filter((s) => {
+        const lock = getSeatLock(s);
+        return lock && !computeLockProgress(s, lock).allDone;
+      }).sort((a, b) => Number(a) - Number(b));
+      if (!seats.length) { window.nextClassQuestion(); return; }
+      const lines = seats.map((s) => {
+        const lock = getSeatLock(s);
+        const prog = computeLockProgress(s, lock);
+        const more = lock.tasks.length - 1 - prog.currentIdx;
+        return `${getSeatDisplayLabel(s)}：${getLockTaskLabel(lock.tasks[prog.currentIdx])}${more > 0 ? `（後面還有 ${more} 項）` : ''}`;
+      });
+      const countEl = document.getElementById('dispatch-lock-count');
+      if (countEl) countEl.textContent = `目前有 ${seats.length} 位學生正在做鎖定指派`;
+      const descEl = document.getElementById('dispatch-lock-desc');
+      if (descEl) descEl.textContent = `${lines.join('\n')}\n\n取代：解除這些學生的鎖定，跟全班一起做新題目。\n只派給其他學生：鎖定的學生繼續做自己的任務。`;
+      dispatchLockAskSeats = seats;
+      const m = document.getElementById('dispatch-lock-modal');
+      if (m) m.classList.remove('hidden');
+    };
+    var dispatchLockAskSeats = [];
+    window.closeDispatchLockAsk = function(choice) {
+      const m = document.getElementById('dispatch-lock-modal');
+      if (m) m.classList.add('hidden');
+      const seats = dispatchLockAskSeats;
+      dispatchLockAskSeats = [];
+      if (!choice) return;
+      if (choice === 'replace' && seats.length) {
+        const assignments = { ...getLockAssignments() };
+        seats.forEach((s) => { delete assignments[s]; });
+        saveLockData(assignments);
+        try { renderLockAssignModal(); } catch (e) {}
+      }
+      window.nextClassQuestion();
+      if (choice === 'replace') showToast(`🔓 已解除 ${seats.length} 位學生的鎖定，新題目派給全班`);
+      else showToast(`已派題給其他學生；${seats.length} 位鎖定的學生繼續做自己的任務`);
+    };
 
     window.nextClassQuestion = function() {
       // v2.1.7：派題時以畫面上選單看到的難度、題型為準（避免被同步回來的舊題目改掉）
