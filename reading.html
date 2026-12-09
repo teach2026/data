@@ -106,6 +106,10 @@
             box-shadow: inset 0 0 0 3px rgba(219, 234, 254, 0.1), inset 0 0 0 5px rgba(37, 99, 235, 0.2);
             text-shadow: 0 0 1px rgba(37, 99, 235, 0.25);
         }
+        /* v2.7.1：教師端作答中學生卡片：金幣、誘否標記、平均答對率、累計、勳章星星改為灰色系 */
+        .playing-gray .pg-gray, .playing-gray .q-type-mark { filter: grayscale(1); opacity: 0.45; animation: none !important; }
+        .playing-gray .pg-gray, .playing-gray .pg-gray *, .playing-gray .q-type-mark * { color: #64748b !important; }
+        .playing-gray .pg-gray * { animation: none !important; }
         .trap-avoid-stamp .stamp-icon { font-size: 15px; line-height: 1; margin-left: 1px; opacity: 0.6; }
         .trap-avoid-stamp.stamp-pending { opacity: 0; }
         .trap-avoid-stamp.stamp-go { animation: trapStampDown 0.5s cubic-bezier(0.3, 0, 0.6, 1) both; }
@@ -300,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.0</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.1</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1604,6 +1608,20 @@
                         <button type="button" onclick="openDailyChargeModal('lesson')" class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-xs shadow-xs transition active:scale-95 whitespace-nowrap">➕ 個別增加</button>
                     </div>
                 </div>
+
+                <!-- v2.7.1：測試專用帳號的電量與課文限制（預設不限制） -->
+                <div class="flex-1 bg-slate-50 rounded-2xl p-4 border border-slate-200 flex items-center justify-between gap-3">
+                    <div>
+                        <h4 class="text-sm font-black text-slate-800"><span class="mr-1">🧪</span>測試帳號的電量與課文限制</h4>
+                        <p class="text-xs text-slate-600 mt-0.5">教師測試用帳號預設不限制短文電量和課文篇數；改為「與同學相同」時，會套用上面的每日電量與課文上限（也會進入休眠）。</p>
+                    </div>
+                    <div class="shrink-0">
+                        <select id="settingTestAccountLimits" onchange="changeTestAccountLimits(this.value)" class="h-[38px] px-2.5 rounded-xl border border-slate-300 bg-white focus:border-slate-500 outline-none text-xs sm:text-sm font-bold text-slate-800 shadow-2xs transition cursor-pointer">
+                            <option value="none">不限制</option>
+                            <option value="same">與同學相同</option>
+                        </select>
+                    </div>
+                </div>
                 </div>
 
                 <!-- 右欄：場次管理（模擬／刪除紀錄／刪除文章） -->
@@ -2474,6 +2492,19 @@
         function isTestAccountSeat(seat, roster = CLASS_ROSTER) {
             return normalizeSeatKey(seat) === TEST_ACCOUNT_SEAT || isLegacyTestSeat(seat, roster);
         }
+
+        // v2.7.1：測試專用帳號的短文電量、課文篇數限制：預設不限制；老師可在派發設定改為「與同學相同」
+        function isTestAccountUnlimited(seat) {
+            return isTestAccountSeat(seat) && activeConfig?.testAccountLimits !== 'same';
+        }
+
+        async function changeTestAccountLimits(value) {
+            const v = value === 'same' ? 'same' : 'none';
+            activeConfig.testAccountLimits = v;
+            await persistConfig({ testAccountLimits: v });
+            showGlobalToast(v === 'same' ? '🧪 測試帳號：與同學相同的電量與課文限制' : '🧪 測試帳號：不限制電量與課文');
+        }
+        window.changeTestAccountLimits = changeTestAccountLimits;
 
         // 名單（含測試專用帳號；開啟時才加入，所有顯示都跟一般學生一樣只顯示座號）
         function getRosterWithTestAccount() {
@@ -3963,9 +3994,9 @@
             // 決定目前選取的文章：鎖定時只能是老師指定那篇；否則沿用學生選的，預設最新派發的
             let selId = state.boardSelectedStoryId;
             // v2.0.4：短文電量用完（課文仍可作答）
-            const batteryShortEmpty = !isTeacherFreeMode() && !isTestAccountSeat(stuInfo.seat) && getBatteryRemaining(stuInfo.key) <= 0;
+            const batteryShortEmpty = !isTeacherFreeMode() && !isTestAccountUnlimited(stuInfo.seat) && getBatteryRemaining(stuInfo.key) <= 0;
             // v2.4.5：今天課文已達上限
-            const lessonDailyFull = !isTeacherFreeMode() && !isTestAccountSeat(stuInfo.seat) && getLessonRemaining(stuInfo.key) <= 0;
+            const lessonDailyFull = !isTeacherFreeMode() && !isTestAccountUnlimited(stuInfo.seat) && getLessonRemaining(stuInfo.key) <= 0;
             const isSelectable = (p) => isLessonStoryObj(p.storyObj) ? !lessonDailyFull : !batteryShortEmpty;
             if (lockedId) selId = lockedId;
             else if (!pending.some(p => p.storyId === selId && isSelectable(p))) selId = (pending.find(isSelectable) || pending[0])?.storyId || null;
@@ -4321,12 +4352,12 @@
                 return;
             }
             // v2.0.4：短文電量用完時不能選短文
-            if (!isTeacherFreeMode() && !isTestAccountSeat(stuInfo.seat) && getBatteryRemaining(stuInfo.key) <= 0 && !isBatteryFreeStory(storyId)) {
+            if (!isTeacherFreeMode() && !isTestAccountUnlimited(stuInfo.seat) && getBatteryRemaining(stuInfo.key) <= 0 && !isBatteryFreeStory(storyId)) {
                 showGlobalToast('🔋 今天的短文電量用完了，可以先作答課文喔！');
                 return;
             }
             // v2.4.5：今天課文已達上限時不能選課文
-            if (!isTeacherFreeMode() && !isTestAccountSeat(stuInfo.seat) && getLessonRemaining(stuInfo.key) <= 0 && isBatteryFreeStory(storyId)) {
+            if (!isTeacherFreeMode() && !isTestAccountUnlimited(stuInfo.seat) && getLessonRemaining(stuInfo.key) <= 0 && isBatteryFreeStory(storyId)) {
                 showGlobalToast('📘 今天的課文已經做完了，休息一下，明天再繼續！');
                 return;
             }
@@ -7659,6 +7690,8 @@
             if (limitEl) limitEl.value = String(getDailyArticleLimit());
             const lessonLimitEl = document.getElementById('settingDailyLessonLimit');
             if (lessonLimitEl) lessonLimitEl.value = String(getDailyLessonLimit());
+            const testLimitEl = document.getElementById('settingTestAccountLimits'); // v2.7.1
+            if (testLimitEl) testLimitEl.value = activeConfig?.testAccountLimits === 'same' ? 'same' : 'none';
             document.getElementById('dispatchSettingsModal').classList.remove('hidden');
         }
 
@@ -10801,7 +10834,7 @@
                                 const marks = [];
                                 if (qTypeFlags.lure) marks.push('<span class="text-violet-600">誘</span>');
                                 if (qTypeFlags.negation) marks.push('<span class="text-red-600">否</span>');
-                                if (marks.length) typeMark = `<span class="absolute top-0 right-0.5 text-[8px] font-black leading-none flex gap-px pointer-events-none">${marks.join('')}</span>`;
+                                if (marks.length) typeMark = `<span class="q-type-mark absolute top-0 right-0.5 text-[8px] font-black leading-none flex gap-px pointer-events-none">${marks.join('')}</span>`;
                             }
                             if (ansItem || idx < (s.answeredCount || 0)) {
                                 // v1.8.9：誘／否不再加紫、紅框；v2.0.1：只有「誘答題或否定題」且答錯時才加紅框
@@ -10894,12 +10927,14 @@
 
                     // v1.9.0：勳章區下方顯示「作答中：文章名稱」（短文淺綠、課文淺藍；未作答時保留空白列維持卡片高度一致）
                     const playingStoryObj = (rawStudentObj.status !== 'done' && rawStudentObj.storyId) ? STORIES[rawStudentObj.storyId] : null;
+                    // v2.7.1：作答中的學生 → 金幣、誘否標記、平均答對率、累計、勳章星星、作答中列改為灰色系（尚未完成，沒有參考價值）
+                    const isPlayingCard = !s._unanswered && !s._storyLabel && !!playingStoryObj;
                     const playingRowHtml = playingStoryObj
                         ? (() => {
                             const isLessonPlaying = isLessonStoryObj(playingStoryObj);
                             const playingLabel = String(formatStoryDisplayLabel(playingStoryObj)).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
                             // v1.9.1：不用粗體；課文字色改為學生端課文卡片的藍色（blue-600）
-                            const rowCls = isLessonPlaying ? 'bg-sky-50 text-blue-600' : 'bg-emerald-50 text-emerald-700';
+                            const rowCls = isPlayingCard ? 'bg-slate-50 text-slate-400' : (isLessonPlaying ? 'bg-sky-50 text-blue-600' : 'bg-emerald-50 text-emerald-700');
                             return `<div class="border-t border-slate-200/70 py-1 px-2 min-h-[22px] flex items-center ${rowCls}" title="作答中：${playingLabel}">
                                 <span class="text-[10px] font-normal truncate">作答中：${playingLabel}</span>
                             </div>`;
@@ -10907,7 +10942,7 @@
                         : `<div class="border-t border-slate-200/70 py-1 px-2 min-h-[22px]"></div>`;
 
                     // v2.3.0：金幣不加黃底框，只顯示小圖與金額
-                    const coinBadgeHtml = `<span class="inline-flex items-center gap-1 text-xs font-black leading-none text-amber-700 shrink-0" title="目前累積金幣總數">
+                    const coinBadgeHtml = `<span class="pg-gray inline-flex items-center gap-1 text-xs font-black leading-none text-amber-700 shrink-0" title="目前累積金幣總數">
                                     <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                                         <circle cx="12" cy="12" r="10" fill="#FACC15" stroke="#CA8A04" stroke-width="1.8"/>
                                         <circle cx="12" cy="12" r="7" fill="#FDE047" stroke="#EAB308" stroke-width="1.2"/>
@@ -10916,7 +10951,7 @@
                                     <span>${studentTotalCoins.toLocaleString()}</span>
                                 </span>`;
                     cardGrid.innerHTML += `
-                        <div ${s.key ? `data-student-key="${safeAttrKey}" role="button" tabindex="0"` : ''} class="student-grid-card ${s.key ? 'cursor-pointer' : ''} select-none rounded-2xl ${isLowFinalScore ? 'border-2 border-rose-500' : 'border border-slate-200/90'} bg-slate-100/70 hover:bg-slate-100 p-3 flex flex-col justify-between space-y-2 shadow-2xs ${s._unanswered ? 'self-start unanswered-card' : ''}"><!-- v2.1.4：尚未作答卡片整體淡化（滑過時恢復） -->
+                        <div ${s.key ? `data-student-key="${safeAttrKey}" role="button" tabindex="0"` : ''} class="student-grid-card ${s.key ? 'cursor-pointer' : ''} select-none rounded-2xl ${isLowFinalScore ? 'border-2 border-rose-500' : 'border border-slate-200/90'} bg-slate-100/70 hover:bg-slate-100 p-3 flex flex-col justify-between space-y-2 shadow-2xs ${s._unanswered ? 'self-start unanswered-card' : ''} ${isPlayingCard ? 'playing-gray' : ''}"><!-- v2.1.4：尚未作答卡片整體淡化（滑過時恢復） -->
                             <!-- 頂部：座號姓名、作答進度（靠左）與目前獲得金幣數量（靠右） -->
                             <div class="flex items-center justify-between gap-1.5">
                                 <div class="flex items-center gap-1.5 min-w-0 flex-1"><!-- v2.3.1：完成篇數不加白底框、靠右對齊下方框框 -->
@@ -10958,18 +10993,18 @@
                                 <div class="grid grid-cols-3 gap-0.5 text-center py-1.5 px-1">
                                     <div>
                                         <p class="text-[9px] font-medium text-slate-500 leading-tight">平均答對率</p>
-                                        <p class="text-[11px] font-black ${avgAccColor} ${accTop3Cls} mt-0.5 leading-none">${metrics.avgAccuracy !== null ? metrics.avgAccuracy + '%' : '--'}</p>
+                                        <p class="pg-gray text-[11px] font-black ${avgAccColor} ${accTop3Cls} mt-0.5 leading-none">${metrics.avgAccuracy !== null ? metrics.avgAccuracy + '%' : '--'}</p>
                                     </div>
                                     <div class="border-x border-slate-200">
                                         <p class="text-[9px] font-medium text-slate-500 leading-tight">累計平均</p>
-                                        <p class="text-[11px] font-black text-slate-700 ${avgTop3Cls} mt-0.5 leading-none">${metrics.totalSessions > 0 ? metrics.cumulativeAvgScore.toLocaleString() : '--'}</p>
+                                        <p class="pg-gray text-[11px] font-black text-slate-700 ${avgTop3Cls} mt-0.5 leading-none">${metrics.totalSessions > 0 ? metrics.cumulativeAvgScore.toLocaleString() : '--'}</p>
                                     </div>
                                     <div>
                                         <p class="text-[9px] font-medium text-slate-500 leading-tight">累計總分</p>
-                                        <p class="text-[11px] font-black text-slate-700 ${totalTop3Cls} mt-0.5 leading-none">${metrics.cumulativeTotalScore.toLocaleString()}</p>
+                                        <p class="pg-gray text-[11px] font-black text-slate-700 ${totalTop3Cls} mt-0.5 leading-none">${metrics.cumulativeTotalScore.toLocaleString()}</p>
                                     </div>
                                 </div>
-                                ${badgeRowHtml}
+                                <div class="pg-gray">${badgeRowHtml}</div>
                                 ${playingRowHtml}
                             </div>
                         </div>
@@ -11784,7 +11819,8 @@
             return null;
         }
 
-        function renderStudentBattery(remaining, limit) {
+        function renderStudentBattery(remaining, limit, unlimited = false) {
+            if (unlimited) remaining = 5; // v2.7.1：測試帳號不限制 → 電池一律滿格
             const wrap = document.getElementById('studentBattery');
             const cellsEl = document.getElementById('studentBatteryCells');
             if (!wrap || !cellsEl) return;
@@ -11800,7 +11836,7 @@
                 html += `<span class="shrink-0 w-3 rounded-sm ${filled ? color : 'bg-slate-200'}"></span>`;
             }
             cellsEl.innerHTML = html;
-            wrap.title = `今日閱讀電量：剩 ${remaining} 格（每天最多 ${limit} 篇）`;
+            wrap.title = unlimited ? '測試帳號：短文電量與課文篇數不限制' : `今日閱讀電量：剩 ${remaining} 格（每天最多 ${limit} 篇）`;
             wrap.classList.remove('hidden');
             wrap.classList.add('flex');
         }
@@ -11846,8 +11882,8 @@
             }
             const limit = getDailyArticleLimit();
             const remaining = getBatteryRemaining(stuInfo.key);
-            renderStudentBattery(remaining, limit);
-            if (isTeacherFreeMode() || isTestAccountSeat(stuInfo.seat)) { hideBatterySleepOverlay(); return; } // v1.8.7：99 號不休眠
+            renderStudentBattery(remaining, limit, isTestAccountUnlimited(stuInfo.seat));
+            if (isTeacherFreeMode() || isTestAccountUnlimited(stuInfo.seat)) { hideBatterySleepOverlay(); return; } // v1.8.7：99 號不休眠（v2.7.1：老師可設定測試帳號比照學生限制）
             if (studentSeatSyncState === 'sync') return; // 同步中不判斷，避免用到舊資料
             if (remaining > 0) {
                 if (getLocalBatterySleep()) exitBatterySleep(); // 例如老師調高每日篇數
@@ -12981,7 +13017,7 @@
             errEl.classList.add('hidden');
 
             // v1.7.1：開始挑戰前再確認一次座號沒有被其他裝置使用
-            if (state.role !== 'teacher' && !isTeacherFreeMode() && !isTestAccountSeat(seat)) { // v1.8.7：99 號不檢查電量與座號佔用
+            if (state.role !== 'teacher' && !isTeacherFreeMode() && !isTestAccountUnlimited(seat)) { // v1.8.7：99 號不檢查電量與座號佔用（v2.7.1：老師可設定測試帳號比照學生限制）
                 // v1.7.5：今日電量用完就不能再開始新的文章（已作答到一半的這篇也算新的一篇）
                 //  v2.0.4：課文不消耗電量，電量用完也可以作答課文
                 if (!isBatteryFreeStory(targetStoryId) && getBatteryRemaining(`${seat}_${name}`) <= 0) {
@@ -13001,13 +13037,13 @@
                     }
                     return;
                 }
-                const claimStatus = await checkSeatClaim(seat);
+                const claimStatus = isTestAccountSeat(seat) ? '' : await checkSeatClaim(seat); // v2.7.1：測試帳號仍不檢查座號佔用
                 if (claimStatus === 'selected' || claimStatus === 'started') {
                     showSeatAlreadyLoggedInAlert();
                     return;
                 }
                 // v1.9.5：開始挑戰前再確認一次座號沒有綁定在其他裝置
-                if (await checkSeatLock(seat) === 'other') {
+                if (!isTestAccountSeat(seat) && await checkSeatLock(seat) === 'other') {
                     const sel = document.getElementById('quickRosterSelect');
                     if (sel) sel.value = '';
                     if (mySeatClaim) releaseMySeatClaim();
