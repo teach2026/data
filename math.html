@@ -577,7 +577,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10429,6 +10429,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           : o;
       });
 
+      // v2.6.0：動畫播完後，說明卡左下角出現「重播」按鈕（借位動畫比較長，等它播完）
+      const replayDelay = step.borrowFlow ? (step.borrowFlow.mid !== undefined ? 4.1 : 2.9) : 1.3;
       // 說明卡（數字用藍紫色，避免跟紅色箭頭混在一起）
       const card = document.createElement('div');
       card.className = 'div-hint-card fixed rounded-3xl p-4 sm:p-5 border-2 shadow-2xl bg-white border-indigo-200 text-slate-800 flex flex-col gap-3';
@@ -10441,6 +10443,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         <div class="text-base sm:text-lg font-bold leading-relaxed">${step.body}</div>
         ${step.tip ? `<div class="text-sm sm:text-base font-bold leading-relaxed rounded-xl px-3 py-2 bg-amber-50 border border-amber-200 text-amber-900">${step.tip}</div>` : ''}
         <div class="flex items-center justify-end gap-2.5 pt-1">
+          <button type="button" onclick="replayDivisionHint()" style="opacity: 0; animation: divHintFadeIn 0.3s ease-out ${replayDelay}s forwards;" class="mr-auto px-4 py-2.5 rounded-2xl bg-white hover:bg-indigo-50 active:scale-95 text-indigo-700 border-2 border-indigo-200 text-sm sm:text-base font-black shadow-sm transition-all">🔄 重播</button>
           ${isLast ? '' : `<button type="button" onclick="nextDivisionHint()" class="px-5 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-900 border-2 border-amber-300 text-sm sm:text-base font-black shadow-sm transition-all">下一個提示 ▶</button>`}
           ${isLast ? `<button type="button" onclick="finishDivisionHint()" class="px-6 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white text-sm sm:text-base font-black tracking-wide shadow-md transition-all">看正確答案 ▶</button>` : ""}
         </div>`;
@@ -10646,6 +10649,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const firstEl = firstKey ? document.getElementById(`cell-${firstKey}`) : null;
       if (firstEl && firstEl.scrollIntoView) firstEl.scrollIntoView({ block: 'center' });
       setTimeout(renderDivisionHintStep, 80);
+    };
+
+    // v2.6.0：重播這一步的教學動畫
+    window.replayDivisionHint = function() {
+      window.showDivisionHint(divisionHintIndex);
     };
 
     window.nextDivisionHint = function() {
