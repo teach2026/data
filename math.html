@@ -577,7 +577,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.6.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2559,7 +2559,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc, deleteDoc, deleteField, onSnapshot, collection, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, setDoc, deleteDoc, deleteField, onSnapshot, collection, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js"; // v2.6.2：加 writeBatch（匯入舊資料分批上傳）
 
     window.__firebaseSdk = {
       initializeApp,
@@ -14845,9 +14845,30 @@ ${ruleText}
       showToast('📤 已匯出學生完整紀錄與備份檔！');
     };
 
+    // v2.6.2：匯入舊資料期間（含上傳雲端、雲端回傳）先暫停逐筆重算與動畫，最後再一次更新畫面，避免卡住
+    var importQuietUntil = 0;
+    var importQuietRefreshTimer = null;
+    function isImportQuietTime() {
+      return Date.now() < importQuietUntil;
+    }
+    function scheduleImportQuietRefresh() {
+      if (importQuietRefreshTimer) clearTimeout(importQuietRefreshTimer);
+      const wait = Math.max(800, importQuietUntil - Date.now() + 200);
+      importQuietRefreshTimer = setTimeout(() => {
+        importQuietRefreshTimer = null;
+        if (isImportQuietTime()) { scheduleImportQuietRefresh(); return; }
+        Object.values(allSubmissionsMap).forEach((r) => {
+          if (r && r.attempts && r.attempts.length > 0) announcedBoosterKeys.add(`${r.seat}_${r.questionId}`);
+        });
+        saveLocalState();
+        if (currentMode === 'teacher') renderTeacherDashboard();
+      }, wait);
+    }
+
     window.handleImportBackupFile = async function(inputEl) {
       const file = inputEl && inputEl.files && inputEl.files[0];
       if (!file) return;
+      importQuietUntil = Date.now() + 10 * 60 * 1000; // v2.6.2：匯入完成前先安靜（最多 10 分鐘，完成後會提早結束）
 
       try {
         let parsedBackup = null;
@@ -14942,6 +14963,9 @@ ${ruleText}
         showToast('⚠️ 檔案讀取失敗，請確認格式是否正確');
       } finally {
         if (inputEl) inputEl.value = '';
+        // v2.6.2：上傳完成後再等 3 秒（讓雲端回傳的紀錄進來），然後一次更新畫面、恢復正常
+        importQuietUntil = Date.now() + 3000;
+        scheduleImportQuietRefresh();
       }
     };
 
@@ -16294,14 +16318,17 @@ ${ruleText}
             } catch (e) {}
           },
           async uploadImportedRecords(recordsList) {
+            // v2.6.2：匯入舊資料改成每 400 筆一批上傳（原本一筆一筆同時上傳，雲端回傳時老師端會一直重算、重畫而卡住）
             try {
-              const tasks = [];
-              recordsList.forEach((rec) => {
-                if (!rec || !rec.seat || !rec.questionId) return;
-                const recKey = `${rec.seat}_${rec.questionId}`;
-                tasks.push(setDoc(doc(subsColRef, recKey), { ...rec, sessionEpoch }, { merge: true }));
-              });
-              await Promise.all(tasks);
+              const list = recordsList.filter((rec) => rec && rec.seat && rec.questionId);
+              for (let i = 0; i < list.length; i += 400) {
+                const batch = writeBatch(db);
+                list.slice(i, i + 400).forEach((rec) => {
+                  const recKey = `${rec.seat}_${rec.questionId}`;
+                  batch.set(doc(subsColRef, recKey), { ...rec, sessionEpoch }, { merge: true });
+                });
+                await batch.commit();
+              }
             } catch (e) {}
           },
           async reassignSeatRecords(keysToDelete, updatedRecords) {
@@ -16392,6 +16419,21 @@ ${ruleText}
         onSnapshot(subsColRef, (snapshot) => {
           const isInitialBatch = isInitialSubsSnapshot;
           isInitialSubsSnapshot = false;
+          // v2.6.2：匯入舊資料期間，雲端傳回來的紀錄只存起來，不算徽章、不播動畫、不重畫；匯入完成後再一次更新畫面
+          if (isImportQuietTime()) {
+            snapshot.docChanges().forEach((change) => {
+              if (change.type === 'added' || change.type === 'modified') {
+                const rec = change.doc.data();
+                if (!rec || !rec.seat || !rec.questionId) return;
+                mergeRecordIntoMap({ ...rec, allAttempts: rec.attempts || [] });
+                announcedBoosterKeys.add(`${rec.seat}_${rec.questionId}`);
+              } else if (change.type === 'removed') {
+                delete allSubmissionsMap[change.doc.id];
+              }
+            });
+            scheduleImportQuietRefresh();
+            return;
+          }
 
           snapshot.docChanges().forEach((change) => {
             if (change.type === 'added' || change.type === 'modified') {
