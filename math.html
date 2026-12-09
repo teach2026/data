@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -15691,6 +15691,7 @@ ${ruleText}
         renderLockAssignModal();
       } catch (e) {}
       saveLocalState();
+      importedGuard = { until: 0, recs: {} }; // v2.8.6
       if (cloudSyncEnabled && cloudApi) {
         cloudApi.clearAllRoomSubmissions();
       }
@@ -15951,6 +15952,7 @@ ${ruleText}
       teacherSettings.updatedAt = Date.now();
 
       savePriorityTeacherConfig();
+      importedGuard = { until: 0, recs: {} }; // v2.8.6
       saveLocalState();
       if (cloudSyncEnabled && cloudApi) {
         cloudApi.clearAllRoomSubmissions();
@@ -16165,6 +16167,16 @@ ${ruleText}
     };
 
     // v2.6.2：匯入舊資料期間（含上傳雲端、雲端回傳）先暫停逐筆重算與動畫，最後再一次更新畫面，避免卡住
+    // v2.8.6：保護剛匯入的紀錄
+    var importedGuard = { until: 0, recs: {} };
+    function protectImportedRecord(key) {
+      if (!key || Date.now() > importedGuard.until) return false;
+      const rec = importedGuard.recs[key];
+      if (!rec) return false;
+      allSubmissionsMap[key] = rec;
+      if (cloudSyncEnabled && cloudApi && typeof cloudApi.reuploadRecord === 'function') cloudApi.reuploadRecord(rec);
+      return true;
+    }
     var importQuietUntil = 0;
     var importQuietRefreshTimer = null;
     function isImportQuietTime() {
@@ -16277,8 +16289,18 @@ ${ruleText}
         renderStudentMedalRack(0);
         showToast(`✅ 成功還原 ${importedRecordCount} 筆作答紀錄與學生徽章！`);
 
+        // v2.8.6：匯入後 3 分鐘內，雲端若刪掉這些紀錄（例如之前按的「清空所有記錄」還沒刪完），本機不跟著刪，並補傳回雲端
+        importedGuard = { until: Date.now() + 3 * 60 * 1000, recs: {} };
+        Object.values(allSubmissionsMap).forEach((r) => { if (r && r.seat && r.questionId) importedGuard.recs[`${r.seat}_${r.questionId}`] = r; });
         if (cloudSyncEnabled && cloudApi && typeof cloudApi.uploadImportedRecords === 'function') {
-          await cloudApi.uploadImportedRecords(Object.values(allSubmissionsMap));
+          const res = await cloudApi.uploadImportedRecords(Object.values(allSubmissionsMap));
+          if (res && !res.ok) {
+            showToast(`⚠️ 雲端上傳沒有完成（${res.uploaded}／${res.total} 筆），資料目前只在這台電腦；請確認網路後再匯入一次`);
+          } else if (res && res.ok) {
+            showToast(`✅ 已還原 ${importedRecordCount} 筆，並上傳雲端完成（${res.uploaded} 筆）`);
+          }
+        } else {
+          showToast(`⚠️ 已還原 ${importedRecordCount} 筆，但目前沒有連上雲端，資料只在這台電腦`);
         }
         broadcastTeacherState(false, false);
       } catch (err) {
@@ -17659,7 +17681,8 @@ ${ruleText}
               const liveSnaps = await getDocs(liveColRef);
               const switchSnaps = await getDocs(switchColRef);
               const tasks = [];
-              snaps.forEach((d) => tasks.push(deleteDoc(d.ref)));
+              // v2.8.6：只刪清空前的舊紀錄；之後匯入（已帶新場次代碼）的不刪，避免刪除比匯入晚完成時把匯入的資料刪掉
+              snaps.forEach((d) => { const x = d.data() || {}; if (x.sessionEpoch && x.sessionEpoch === sessionEpoch) return; tasks.push(deleteDoc(d.ref)); });
               liveSnaps.forEach((d) => tasks.push(deleteDoc(d.ref)));
               switchSnaps.forEach((d) => tasks.push(deleteDoc(d.ref)));
               await Promise.all(tasks);
@@ -17667,16 +17690,30 @@ ${ruleText}
           },
           async uploadImportedRecords(recordsList) {
             // v2.6.2：匯入舊資料改成每 400 筆一批上傳（原本一筆一筆同時上傳，雲端回傳時老師端會一直重算、重畫而卡住）
+            // v2.8.6：回傳上傳結果（成功筆數／失敗原因），失敗時老師端會看到提醒
+            const list = recordsList.filter((rec) => rec && rec.seat && rec.questionId);
+            let uploaded = 0;
             try {
-              const list = recordsList.filter((rec) => rec && rec.seat && rec.questionId);
               for (let i = 0; i < list.length; i += 400) {
                 const batch = writeBatch(db);
-                list.slice(i, i + 400).forEach((rec) => {
+                const part = list.slice(i, i + 400);
+                part.forEach((rec) => {
                   const recKey = `${rec.seat}_${rec.questionId}`;
                   batch.set(doc(subsColRef, recKey), { ...rec, sessionEpoch }, { merge: true });
                 });
                 await batch.commit();
+                uploaded += part.length;
               }
+              return { ok: true, uploaded, total: list.length };
+            } catch (e) {
+              return { ok: false, uploaded, total: list.length, error: String((e && (e.code || e.message)) || e) };
+            }
+          },
+          // v2.8.6：剛匯入的紀錄被雲端刪掉時，補傳回去
+          async reuploadRecord(rec) {
+            try {
+              if (!rec || !rec.seat || !rec.questionId) return;
+              await setDoc(doc(subsColRef, `${rec.seat}_${rec.questionId}`), { ...rec, sessionEpoch }, { merge: true });
             } catch (e) {}
           },
           async reassignSeatRecords(keysToDelete, updatedRecords) {
@@ -17791,7 +17828,7 @@ ${ruleText}
                 mergeRecordIntoMap({ ...rec, allAttempts: rec.attempts || [] });
                 announcedBoosterKeys.add(`${rec.seat}_${rec.questionId}`);
               } else if (change.type === 'removed') {
-                delete allSubmissionsMap[change.doc.id];
+                if (!protectImportedRecord(change.doc.id)) delete allSubmissionsMap[change.doc.id]; // v2.8.6
               }
             });
             scheduleImportQuietRefresh();
@@ -17829,7 +17866,7 @@ ${ruleText}
                 }
               });
             } else if (change.type === 'removed') {
-              delete allSubmissionsMap[change.doc.id];
+              if (!protectImportedRecord(change.doc.id)) delete allSubmissionsMap[change.doc.id]; // v2.8.6
             }
           });
           saveLocalState();
