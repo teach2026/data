@@ -456,6 +456,11 @@
       opacity: 0;
       animation: divHintFadeIn 0.35s ease-out 2.45s forwards;
     }
+    /* v2.5.9：先減後加的中間結果（例如 10 − 4 = 6），用箭頭的藍紫色，還沒打 ✓ */
+    .div-hint-mid-cell {
+      background: #eef2ff;
+      color: #4f46e5;
+    }
     .div-hint-fix-check {
       position: absolute;
       right: 3px;
@@ -572,7 +577,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.5.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9999,7 +10004,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
             cells: ['ar_c1'],
             // v2.3.6：十位劃一撇寫小一號的數，個位上方寫借來的數，箭頭帶出個位相減
             // v2.5.7：照課本教法，個位上方寫借來的「10」（不是合起來的數，例如 16）；v2.5.8：說明改成先減後加（10 − 9 = 1，1 + 6 = 7）
-            borrowFlow: { strike: 'ar_a10', strikeNote: String(a10 - 1), start: 'ar_a1', startNote: '10', sub: 'ar_b1', result: 'ar_c1', answer: String(a1 + 10 - b1), side: 'right' },
+            // v2.5.9：先減後加：答案格先出現 10 − 減數 的結果（mid），再從上方個位數字左邊畫箭頭加過去，最後變成答案
+            borrowFlow: { strike: 'ar_a10', strikeNote: String(a10 - 1), start: 'ar_a1', startNote: '10', sub: 'ar_b1', result: 'ar_c1', answer: String(a1 + 10 - b1), mid: a1 > 0 ? String(10 - b1) : undefined, side: 'right' },
             title: '個位不夠減，要向十位借 1',
             body: `個位是 ${hintNum(a1)} − ${hintNum(b1)}，${hintNum(a1)} 比 ${hintNum(b1)} 小，不夠減！${forgot ? `不能倒過來用 ${hintNum(b1)} − ${hintNum(a1)}。` : ''}<br>向十位借 1，十位的 ${hintNum(a10)} 劃掉、上面寫 ${hintNum(a10 - 1)}；借來的 1 就是 10，在個位上面寫 ${hintNum(10)}。<br>先減後加：${hintNum(10)} − ${hintNum(b1)} = ${hintNum(10 - b1)}，${hintNum(10 - b1)} + ${hintNum(a1)} = ${hintNum(a1 + 10 - b1)}，個位寫 ${hintNum(a1 + 10 - b1)}。`
           });
@@ -10324,10 +10330,51 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       addPath(`M ${b2x} ${by + br.height * 0.18} C ${outX2} ${by + br.height * 0.18}, ${outX2} ${ry}, ${rx} ${ry}`, 'div-hint-flow-path', 1.75);
       addHead(rx, ry, headAng, 2.3);
       ov.insertBefore(svg, card);
+      // v2.5.9：先減後加：箭頭到了答案格先寫「10 − 減數」的結果（例如 6），
+      //         再從上方個位數字（例如 3）的左邊畫箭頭指到 6，6 再變成答案（例如 9）
+      let fixDelay = null;
+      if (f.mid !== undefined && f.start) {
+        const valEl0 = resEl.querySelector('.cell-val') || resEl;
+        const mid = document.createElement('div');
+        mid.className = 'div-hint-fix-cell div-hint-mid-cell font-math';
+        mid.innerHTML = `<span>${f.mid}</span>`;
+        mid.style.left = `${rr.left}px`;
+        mid.style.top = `${rr.top}px`;
+        mid.style.width = `${rr.width}px`;
+        mid.style.height = `${rr.height}px`;
+        mid.style.fontSize = getComputedStyle(valEl0).fontSize;
+        mid.style.borderRadius = getComputedStyle(resEl).borderRadius;
+        ov.insertBefore(mid, card);
+        const svg2 = document.createElementNS(svgNS, 'svg');
+        svg2.setAttribute('class', 'fixed inset-0 pointer-events-none');
+        svg2.setAttribute('width', window.innerWidth);
+        svg2.setAttribute('height', window.innerHeight);
+        const sx = sr.left + sr.width * 0.16;
+        const sy = sr.top + sr.height / 2;
+        const ex = rr.left + rr.width * 0.16;
+        const outL = Math.min(sr.left, rr.left) - Math.max(10, sr.width * 0.16);
+        const p3 = document.createElementNS(svgNS, 'path');
+        p3.setAttribute('d', `M ${sx} ${sy} C ${outL} ${sy}, ${outL} ${ry}, ${ex} ${ry}`);
+        p3.setAttribute('class', 'div-hint-flow-path');
+        svg2.appendChild(p3);
+        const len3 = p3.getTotalLength ? p3.getTotalLength() : 200;
+        p3.style.strokeDasharray = `${len3}`;
+        p3.style.strokeDashoffset = `${len3}`;
+        p3.style.animationDelay = '2.95s';
+        const hs = 13;
+        const h3 = document.createElementNS(svgNS, 'polygon');
+        h3.setAttribute('points', `${ex},${ry} ${ex - hs * Math.cos(-0.5)},${ry - hs * Math.sin(-0.5)} ${ex - hs * Math.cos(0.5)},${ry - hs * Math.sin(0.5)}`);
+        h3.setAttribute('class', 'div-hint-flow-head');
+        h3.style.animationDelay = '3.5s';
+        svg2.appendChild(h3);
+        ov.insertBefore(svg2, card);
+        fixDelay = '3.7s';
+      }
       // 4. 箭頭到了答案格：錯的數字換成正確答案，✕ 換成 ✓
       if (f.answer !== undefined) { // 答案是空白（十位是 0 不用寫）時，只把錯的數字擦掉、標 ✓
         const valEl = resEl.querySelector('.cell-val') || resEl;
         const fix = document.createElement('div');
+        if (fixDelay) fix.style.animationDelay = fixDelay; // v2.5.9：等「+ 個位數字」的箭頭到了才變成答案
         fix.className = 'div-hint-fix-cell font-math';
         fix.innerHTML = `<span>${f.answer}</span><span class="div-hint-fix-check">✓</span>`;
         fix.style.left = `${rr.left}px`;
