@@ -624,7 +624,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -14923,8 +14923,11 @@ ${ruleText}
       const unitList = Array.from(units.values()).map((u) => ({ ...u, avg: Math.round(u.scores.reduce((a, b) => a + b, 0) / u.scores.length), finalAvg: Math.round(u.finals.reduce((a, b) => a + b, 0) / u.finals.length), recent: (() => { const l = u.firstList.slice().sort((a, b) => a.t - b.t); const use = singleRecent10 ? l.slice(-10) : l; return { avg: Math.round(use.reduce((a, b) => a + b.s, 0) / use.length), n: use.length, cut: use.length < l.length }; })() }))
         .sort((a, b) => (a.avg - b.avg) || (b.scores.length - a.scores.length));
       singleBoardUnits = unitList; singleBoardUnitsSeat = seat; // v2.9.1
-      const weakUnits = unitList.filter((u) => u.avg < LOCK_PASS_AVG);
-      const passUnits = unitList.filter((u) => u.avg >= LOCK_PASS_AVG);
+      // v2.9.8：蓋「滿分」章的單元（最近10題首答全對）移到「已通過」下方的「滿分區」
+      const isFullUnit = (u) => singleRecent10 && u.recent.avg === 100;
+      const fullUnits = unitList.filter(isFullUnit);
+      const weakUnits = unitList.filter((u) => !isFullUnit(u) && u.avg < LOCK_PASS_AVG);
+      const passUnits = unitList.filter((u) => !isFullUnit(u) && u.avg >= LOCK_PASS_AVG);
 
       const unitCard = (u, passed) => {
         const color = u.finalAvg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.finalAvg >= 70 ? 'text-blue-600' : 'text-rose-600'; // v2.9.5：大字＝訂正後平均
@@ -14988,7 +14991,9 @@ ${ruleText}
       grid.innerHTML = [
         weakUnits.length ? weakUnits.map((u) => unitCard(u, false)).join('') : empty(unitList.length ? '🎉 作答過的單元平均都達 ' + LOCK_PASS_AVG + ' 分以上' : '還沒有作答紀錄'),
         divider(`✅ 已通過（平均 ${LOCK_PASS_AVG} 分以上）`, 'emerald'),
-        passUnits.length ? passUnits.map((u) => unitCard(u, true)).join('') : empty('還沒有平均達 ' + LOCK_PASS_AVG + ' 分的單元'),
+        passUnits.length ? passUnits.map((u) => unitCard(u, true)).join('') : empty(fullUnits.length ? '已通過的單元都拿到滿分章了，在下方「滿分區」' : '還沒有平均達 ' + LOCK_PASS_AVG + ' 分的單元'),
+        divider('💯 滿分區（最近 10 題首答全對）', 'indigo'), // v2.9.8
+        fullUnits.length ? fullUnits.map((u) => unitCard(u, u.avg >= LOCK_PASS_AVG)).join('') : empty(singleRecent10 ? '還沒有最近 10 題首答全對的單元' : '打開「最近10題」才會判斷滿分'),
         divider('🔒 鎖定指派', 'blue'),
         lockPending.length ? lockPending.join('') : empty('目前沒有待完成的鎖定指派'),
         divider('🏅 鎖定已通過', 'slate'),
