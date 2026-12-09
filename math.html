@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -12845,12 +12845,22 @@ ${ruleText}
       Object.entries(getLockTasks()).forEach(([id, t]) => { if (used.has(id)) tasks[id] = t; });
       teacherSettings.lockAssignments = assignments;
       teacherSettings.lockTasks = tasks;
-      teacherSettings.lockUpdatedAt = Date.now(); // v2.6.5
+      // v2.6.5；v2.8.0：一定比上一版大（老師換另一台時鐘較慢的電腦修改時，才不會被當成舊資料）
+      teacherSettings.lockUpdatedAt = Math.max(Date.now(), (Number(teacherSettings.lockUpdatedAt) || 0) + 1);
       saveLockStore(); // v2.6.5：鎖定資料另存一份
       if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushLockData === 'function') {
         cloudApi.pushLockData(getLockSnapshot());
       }
+      publishLockSnapshotMqtt(); // v2.8.0
       commitSettingsChange();
+    }
+    // v2.8.0：鎖定清單另外用即時頻道（保留訊息）送出，學生一連線就能拿到最新的一份
+    var lastMqttLockTs = 0; // v2.8.0：頻道上最新一份鎖定清單的時間
+    function publishLockSnapshotMqtt() {
+      if (!mqttClient || !mqttConnected) return;
+      try {
+        mqttClient.publish(`tw_math_div_v5/${roomCode}/locks`, JSON.stringify(getLockSnapshot()), { retain: true, qos: 1 });
+      } catch (e) {}
     }
 
     window.addLockTaskToSelectedSeats = async function() {
@@ -16233,6 +16243,8 @@ ${ruleText}
 
     function applyRemoteTeacherState(state, force = false, meta = {}) {
       if (!state) return;
+      // v2.8.0：鎖定清單另外合併：學生端綁定別的老師分頁／裝置、或是舊場次的訊息時，整包狀態會被略過，鎖定清單卻不能跟著被略過
+      try { if (state.teacherSettings && state.teacherSettings.lockUpdatedAt) mergeIncomingLockSnapshot(getLockSnapshot(state.teacherSettings)); } catch (e) {}
       if (state.classQuestion && state.classQuestion.id) {
         state = { ...state, classQuestion: sanitizeMixedClassQuestion(state.classQuestion) };
       }
@@ -17045,9 +17057,12 @@ ${ruleText}
               `tw_math_div_v5/${roomCode}/share_url`,
               `tw_math_div_v5/${roomCode}/state`,
               `tw_math_div_v5/${roomCode}/submissions`,
-              `tw_math_div_v5/${roomCode}/events`
+              `tw_math_div_v5/${roomCode}/events`,
+              `tw_math_div_v5/${roomCode}/locks` // v2.8.0：鎖定清單專用頻道
             ]);
             syncAiGradeTopicSubscription(); // v19.2：老師端另外訂閱手寫批改頻道
+            // v2.8.0：老師端連線 3 秒後，如果本機的鎖定清單比頻道上的新（例如以前的版本建立的），補送一次
+            setTimeout(() => { try { if (currentMode === 'teacher' && (Number(teacherSettings.lockUpdatedAt) || 0) > lastMqttLockTs) publishLockSnapshotMqtt(); } catch (e) {} }, 3000);
 
             const existingLocalUrl = getSavedTeacherShareUrl();
             if (existingLocalUrl) {
@@ -17101,6 +17116,13 @@ ${ruleText}
                     savePriorityTeacherConfig();
                     saveLocalState();
                   }
+                }
+                return;
+              }
+              if (topic === `tw_math_div_v5/${roomCode}/locks`) { // v2.8.0
+                if (data && typeof data === 'object' && data.lockUpdatedAt) {
+                  lastMqttLockTs = Math.max(lastMqttLockTs, Number(data.lockUpdatedAt) || 0);
+                  mergeIncomingLockSnapshot(getLockSnapshot(data));
                 }
                 return;
               }
