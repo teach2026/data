@@ -570,6 +570,37 @@
     body.div-hint-active #student-workspace-grid.graded-blur { filter: none; opacity: 1; pointer-events: auto; user-select: auto; }
     /* v2.2.1：四則時數字鍵盤變灰（確認完成作答、同步不受影響） */
     #student-keypad-card.opchoice-lock .keypad-btn:not(#btn-submit) { background: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; box-shadow: none !important; pointer-events: none; cursor: not-allowed; }
+    /* v2.7.7：鎖定任務過關卡片的「恭喜闖關成功！」藍色半透明圓形印章（比照閱讀練功坊的蓋章） */
+    .lock-pass-stamp {
+      position: absolute; top: 50%; left: 50%; width: 112px; height: 112px; margin: -56px 0 0 -56px;
+      border: 4px double rgba(37, 99, 235, 0.55); border-radius: 50%;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+      transform: rotate(var(--stamp-rot, -16deg));
+      color: rgba(37, 99, 235, 0.55); background: rgba(219, 234, 254, 0.08);
+      font-size: 18px; font-weight: 900; line-height: 1.2; letter-spacing: 0.04em; white-space: nowrap; text-align: center;
+      pointer-events: none; z-index: 5;
+      box-shadow: inset 0 0 0 3px rgba(219, 234, 254, 0.1), inset 0 0 0 5px rgba(37, 99, 235, 0.2);
+      text-shadow: 0 0 1px rgba(37, 99, 235, 0.25);
+    }
+    .lock-pass-stamp .stamp-icon { font-size: 15px; line-height: 1; margin-left: 1px; opacity: 0.6; }
+    .lock-pass-stamp.stamp-pending { opacity: 0; }
+    .lock-pass-stamp.stamp-go { animation: lockStampDown 0.5s cubic-bezier(0.3, 0, 0.6, 1) both; }
+    @keyframes lockStampDown {
+      0%   { opacity: 0; transform: translateY(-140px) rotate(var(--stamp-rot, -16deg)) scale(2.4); }
+      55%  { opacity: 1; transform: translateY(0) rotate(var(--stamp-rot, -16deg)) scale(0.9); }
+      75%  { transform: rotate(var(--stamp-rot, -16deg)) scale(1.06); }
+      100% { opacity: 1; transform: rotate(var(--stamp-rot, -16deg)) scale(1); }
+    }
+    .stamp-shake { animation: lockStampShake 0.45s ease-in-out 0.27s both; }
+    @keyframes lockStampShake {
+      0%, 100% { transform: translate(0, 0) rotate(0); }
+      15% { transform: translate(-4px, 3px) rotate(-1.5deg); }
+      30% { transform: translate(4px, -2px) rotate(1.5deg); }
+      45% { transform: translate(-3px, 2px) rotate(-1deg); }
+      60% { transform: translate(3px, -1px) rotate(1deg); }
+      80% { transform: translate(-1px, 1px) rotate(0); }
+    }
+    @media (prefers-reduced-motion: reduce) { .lock-pass-stamp.stamp-go, .stamp-shake { animation: none; } }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
@@ -583,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -839,6 +870,9 @@
             請先在上方輸入你的兩位數座號，老師按下「指派題目」後，題目就會自動出現在這裡喔！
           </p>
         </div>
+
+        <!-- v2.7.7：鎖定指派的任務卡片（比照閱讀練功坊藍色課文卡片） -->
+        <div id="student-lock-board" class="hidden flex-1 min-h-[260px] sm:min-h-[320px] rounded-2xl border-2 border-blue-200 bg-blue-50/40 p-4 text-left"></div>
 
         <!-- ========== 一般加減乘除直式作答區 ========== -->
         <div id="standard-division-workspace" class="hidden">
@@ -2367,7 +2401,7 @@
         <button type="button" onclick="closeLockAssignModal()" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-black">✕</button>
       </div>
       <p class="text-xs sm:text-sm font-bold text-slate-500 leading-relaxed mb-3">
-        勾選的學生輸入座號後，會直接進入老師指定的任務，不跟全班題目。每 6 題一組，一組答對 5 題（或平均 83 分以上）就過關、換下一項任務；全部完成後自動回到全班題目。
+        勾選的學生輸入座號後，會看到老師指定的任務卡片（每加一項就多一張），點「開始練習」才出題，不跟全班題目。最新作答的 6 題中答對 5 題（或平均 83 分以上）就過關、卡片蓋上過關章；全部完成後自動回到全班題目。
       </p>
       <div class="rounded-2xl bg-amber-50 border-2 border-amber-200 p-3 sm:p-4 mb-3">
         <div class="flex flex-wrap items-center gap-2 mb-2.5">
@@ -7052,10 +7086,12 @@
         if (measureWorkspace) measureWorkspace.classList.add('hidden');
         if (pillEl) pillEl.textContent = needSeatFirst ? '請先輸入座號' : '等待老師派題';
         if (instEl) instEl.textContent = needSeatFirst ? '請先在上方輸入你的兩位數座號，題目就會出現。' : '等待老師指派中...';
+        try { renderStudentLockBoard(); } catch (e) {} // v2.7.7：有鎖定任務就顯示任務卡片
         return;
       }
 
       if (waitingWorkspace) waitingWorkspace.classList.add('hidden');
+      { const lb = document.getElementById('student-lock-board'); if (lb) lb.classList.add('hidden'); studentLockBoardShown = false; studentLockBoardHtml = ''; } // v2.7.7
 
       const isGeneralAi = isGeneralAiQuestion(activeQuestion);
       if (isGeneralAi) {
@@ -12121,6 +12157,16 @@ ${ruleText}
       const avg = arr.reduce((a, b) => a + b, 0) / arr.length;
       return correct >= LOCK_PASS_COUNT || avg >= LOCK_PASS_AVG;
     }
+    // v2.7.7：最新 6 題過關判斷：依作答順序，每答一題就看「最近 6 題」，第一次符合就過關（之後的作答不再計）
+    function evalLockSliding(scores) {
+      const arr = (scores || []).map((x) => Number(x) || 0);
+      let passAt = -1;
+      for (let i = LOCK_SET_SIZE - 1; i < arr.length; i++) {
+        if (isLockSetPassed(arr.slice(i - LOCK_SET_SIZE + 1, i + 1))) { passAt = i; break; }
+      }
+      const used = passAt >= 0 ? passAt + 1 : arr.length;
+      return { passed: passAt >= 0, used, recent: arr.slice(Math.max(0, used - LOCK_SET_SIZE), used) };
+    }
     const LOCK_STYLE_LABELS = { calc: '計算題', word: '應用題', choice: '選擇題' };
     const LOCK_ACK_STORAGE = 'math_badge_lock_ack_v1';
     const LOCK_AUTO_CLEAR_MS = 2 * 60 * 1000; // 全部完成 2 分鐘後，老師端自動解除
@@ -12266,10 +12312,10 @@ ${ruleText}
         lastTs = Math.max(lastTs, Number(r.attempts[0].timestamp) || 0);
         if (passed) return;
         scores.push(r.attempts[0].score);
-        if (scores.length === LOCK_SET_SIZE) {
-          if (isLockSetPassed(scores)) passed = true; // v2.7.4
-          else priorSets += 1;
-          scores = [];
+        // v2.7.7：最新 6 題過關制：滿 6 題就看最近 6 題；只留最近 5 題接續（下次再答 1 題就又能判斷）
+        if (scores.length >= LOCK_SET_SIZE) {
+          if (isLockSetPassed(scores.slice(-LOCK_SET_SIZE))) passed = true;
+          scores = scores.slice(-(LOCK_SET_SIZE - 1));
         }
       });
       return { lastTs, passed, priorSets, scores, correct: scores.filter((x) => x === 100).length };
@@ -12289,18 +12335,12 @@ ${ruleText}
         const scores = [...(carry ? carry.scores : []), ...list.map((r) => r.attempts[0].score)];
         const setOffset = carry ? carry.priorSets : 0;
         list.forEach((r) => { lastTs = Math.max(lastTs, Number(r.attempts[0].timestamp) || 0); });
-        const sets = [];
-        const setAvgs = []; // v2.7.4
-        let passed = false;
-        for (let k = 0; k + LOCK_SET_SIZE <= scores.length; k += LOCK_SET_SIZE) {
-          const correct = scores.slice(k, k + LOCK_SET_SIZE).filter((x) => x === 100).length;
-          sets.push(correct);
-          setAvgs.push(Math.round(scores.slice(k, k + LOCK_SET_SIZE).reduce((a, b) => a + (Number(b) || 0), 0) / LOCK_SET_SIZE));
-          if (isLockSetPassed(scores.slice(k, k + LOCK_SET_SIZE))) { passed = true; break; } // v2.7.4
-        }
-        const inSet = passed ? LOCK_SET_SIZE : scores.length % LOCK_SET_SIZE;
-        const curCorrect = passed ? sets[sets.length - 1] : scores.slice(scores.length - inSet).filter((x) => x === 100).length;
-        return { passed, sets, setAvgs, total: scores.length, inSet, curCorrect, setOffset };
+        // v2.7.7：改成「最新作答的 6 題」（類似均一）：每答一題就看最近 6 題，答對 5 題（或平均 83 分以上）就過關
+        const ev = evalLockSliding(scores);
+        const recent = ev.recent;
+        const curCorrect = recent.filter((x) => x === 100).length;
+        const recentAvg = recent.length ? Math.round(recent.reduce((a, b) => a + (Number(b) || 0), 0) / recent.length) : 0;
+        return { passed: ev.passed, sets: [], setAvgs: [], total: ev.used, inSet: recent.length, curCorrect, recentAvg, setOffset };
       });
       const firstOpen = tasks.findIndex((t) => !t.passed);
       return { tasks, currentIdx: firstOpen === -1 ? lock.tasks.length - 1 : firstOpen, allDone: firstOpen === -1, lastTs };
@@ -12560,7 +12600,7 @@ ${ruleText}
                 return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-black">${seqNo(i)}✅ ${shortLabel}${xBtn(i)}</span>`;
               }
               if (i === prog.currentIdx) {
-                return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-amber-100 border border-amber-400 text-amber-900 text-xs font-black">${seqNo(i)}▶ ${shortLabel}（第 ${tp.setOffset + tp.sets.length + 1} 組 ${tp.inSet}／${LOCK_SET_SIZE}・對 ${tp.curCorrect}）${xBtn(i)}</span>`;
+                return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-amber-100 border border-amber-400 text-amber-900 text-xs font-black">${seqNo(i)}▶ ${shortLabel}（最近 ${tp.inSet} 題・對 ${tp.curCorrect}）${xBtn(i)}</span>`;
               }
               return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold">${seqNo(i)}${shortLabel}${xBtn(i)}</span>`;
             });
@@ -13015,25 +13055,31 @@ ${ruleText}
       const prog = computeLockProgress(seat, lock);
       const prevQ = activeQuestion;
       const prevIdx = (prevQ && prevQ.lockId === lock.lockId) ? (Number(prevQ.lockTaskIdx) || 0) : -1;
-      if (prevIdx >= 0 && prog.tasks[prevIdx]) {
+      // v2.7.7：這項任務過關了 → 回到任務卡片，在卡片上蓋「恭喜闖關成功！」章
+      if (prevIdx >= 0 && prog.tasks[prevIdx] && prog.tasks[prevIdx].passed) {
         const tp = prog.tasks[prevIdx];
-        if (tp.sets.length && (tp.passed || tp.inSet === 0)) {
-          const setNo = tp.sets.length;
-          const key = `${lock.lockId}|${prevIdx}|${setNo}`;
-          if (!lockAckKeys.has(key)) {
-            ackLockKey(key);
-            showLockSetSummary(lock, prevIdx, tp.setOffset + setNo, tp.sets[setNo - 1], (tp.setAvgs || [])[setNo - 1]); // v2.5.4：組別編號接著上次算；v2.7.4：帶平均分數
-            return true;
-          }
+        const key = getLockStampKey(lock, prevIdx);
+        if (!lockAckKeys.has(key)) {
+          ackLockKey(key);
+          lockStampToPlay.add(key);
+          try { playSuccessSound(); triggerFireworks(3); } catch (e) {}
+          showToast(`🏆 過關！最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題${prog.allDone ? '，老師指定的任務全部完成了！' : '，接著挑戰下一張卡片！'}`);
         }
+        showStudentLockBoard();
+        return true;
+      }
+      if (prevIdx < 0) {
+        if (prog.allDone) return false; // 不在任務題目上：照一般流程
+        showStudentLockBoard(); // v2.7.7：先回到任務卡片，學生按「開始練習」才出題
+        return true;
       }
       if (prog.allDone) {
-        if (prevIdx < 0) return false; // 不在任務題目上：照一般流程
         finishStudentLock();
         return true;
       }
       const idx = prog.currentIdx;
       const t = lock.tasks[idx];
+      if (idx !== prevIdx) { showStudentLockBoard(); return true; }
       const q = makeLockQuestion(lock, idx, prevIdx === idx ? prevQ : null);
       if (!q) return false;
       loadQuestionForStudent(q, { autoStart: true });
@@ -13063,6 +13109,164 @@ ${ruleText}
           `答對 ${LOCK_PASS_COUNT} 題、或平均 ${LOCK_PASS_AVG} 分以上就過關！再來一組${opName}，你一定可以！`,
           () => startLockNextQuestion());
       }
+    }
+
+    // ---------- v2.7.7：學生端「老師指定任務」卡片（比照閱讀練功坊的藍色課文卡片） ----------
+    //   每加一項任務就多一張卡片；只有目前這一張可以「開始練習」，後面的排隊中；過關的卡片蓋「恭喜闖關成功！👍」章
+    var lockStampToPlay = new Set(); // var：避免載入初期就被呼叫時出錯
+    var studentLockBoardShown = false;
+    var studentLockBoardHtml = "";
+    function getLockStampKey(lock, idx) {
+      return `${lock.lockId}|${lock.taskIds[idx] || idx}|pass`;
+    }
+    function formatLockCardDate(ts) {
+      if (!ts) return '—';
+      const d = new Date(Number(ts));
+      return `${d.getMonth() + 1}/${d.getDate()}`;
+    }
+    function showStudentLockBoard() {
+      if (activeQuestion) loadQuestionForStudent(null);
+      renderStudentLockBoard();
+    }
+    window.startLockTaskFromBoard = function(idx) {
+      const seat = getStudentSeat();
+      const lock = getSeatLock(seat);
+      if (!lock) return;
+      const prog = computeLockProgress(seat, lock);
+      if (prog.allDone || idx !== prog.currentIdx) return;
+      const t = lock.tasks[idx];
+      const q = makeLockQuestion(lock, idx, null);
+      if (!q) { showToast('⚠️ 這項任務暫時出不了題目，請告訴老師'); return; }
+      loadQuestionForStudent(q, { autoStart: true });
+      renderStudentLockBoard();
+      renderStudentLockBanner();
+      showToast(`🔒 開始練習：${getLockTaskLabel(t)}`);
+    };
+    window.backToClassFromLockBoard = function() {
+      const seat = getStudentSeat();
+      const lock = getSeatLock(seat);
+      if (lock && !computeLockProgress(seat, lock).allDone) return;
+      if (classQuestion && classQuestion.id) {
+        loadQuestionForStudent(classQuestion, { autoStart: true });
+        showToast('📢 回到全班題目！');
+      }
+      renderStudentLockBoard();
+    };
+    function buildStudentLockCardHtml(lock, prog, i) {
+      const t = lock.tasks[i];
+      const tp = prog.tasks[i];
+      const opName = OPERATION_LABELS[t.op] || t.op;
+      const label = getLockTaskLabel(t);
+      const dateTxt = `指派日：${formatLockCardDate(t.createdAt || lock.createdAt)}`;
+      const isCur = !prog.allDone && i === prog.currentIdx;
+      if (tp.passed) {
+        const key = getLockStampKey(lock, i);
+        const pending = lockStampToPlay.has(key);
+        return `<div class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 border-slate-200 bg-slate-100 overflow-hidden flex flex-col">
+          <span class="lock-pass-stamp${pending ? ' stamp-pending' : ''}" data-stamp-key="${encodeURIComponent(key)}"><span>恭喜闖關</span><span>成功！<span class="stamp-icon">👍</span></span></span>
+          <div class="h-12 bg-slate-300 px-2.5 flex items-center justify-between">
+            <span class="inline-flex items-center gap-1 bg-slate-500/80 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">✓ 已過關</span>
+            <span class="text-xl grayscale">📗</span>
+          </div>
+          <div class="p-3 flex-1 flex flex-col gap-1.5">
+            <div class="text-sm font-black text-slate-500 leading-snug min-h-[2.5rem]">${escapeLockHtml(label)}</div>
+            <div class="text-[11px] font-bold text-slate-400">${dateTxt}</div>
+            <div class="mt-auto pt-1.5 flex items-baseline justify-center gap-2">
+              <span class="text-xs font-bold text-slate-400">最近 ${tp.inSet} 題答對</span>
+              <span class="text-lg font-black text-slate-600">${tp.curCorrect}</span>
+            </div>
+          </div>
+        </div>`;
+      }
+      if (isCur) {
+        const started = tp.total > 0;
+        const band = started ? 'bg-gradient-to-r from-amber-400 to-orange-500' : 'bg-gradient-to-r from-sky-500 to-blue-600';
+        const status = started ? `已練習 ${tp.total} 題・最近 ${tp.inSet} 題答對 ${tp.curCorrect}` : '尚未開始 0 題';
+        const pct = Math.min(100, Math.round((tp.curCorrect / LOCK_PASS_COUNT) * 100));
+        return `<div class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 bg-white border-blue-500 ring-2 ring-blue-200 overflow-hidden flex flex-col">
+          <div class="h-12 ${band} px-2.5 flex items-center justify-between gap-1">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="shrink-0 text-xl font-black leading-none tracking-wide text-white drop-shadow-sm">${escapeLockHtml(opName)}</span>
+              <span class="inline-flex items-center gap-1 bg-red-500 text-white text-[11px] font-black px-2 py-0.5 rounded-lg shadow-sm">📢 老師指定</span>
+            </div>
+            <span class="shrink-0 text-xl">✏️</span>
+          </div>
+          <div class="p-3 flex-1 flex flex-col gap-1.5">
+            <div class="text-sm font-black text-slate-800 leading-snug min-h-[2.5rem]">${escapeLockHtml(label)}</div>
+            <div class="text-[11px] font-bold text-slate-400">${dateTxt}</div>
+            <div class="text-xs font-black ${started ? 'text-amber-600' : 'text-slate-500'}">${status}</div>
+            <div class="h-1.5 rounded-full bg-slate-200 overflow-hidden"><div class="h-full bg-amber-400" style="width:${pct}%"></div></div>
+            <div class="mt-auto pt-1.5"><button type="button" onclick="startLockTaskFromBoard(${i})" class="w-full py-1.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white text-xs font-black shadow-sm transition active:scale-95">${started ? '▶ 繼續練習' : '▶ 開始練習'}</button></div>
+          </div>
+        </div>`;
+      }
+      return `<div class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 bg-slate-100 border-slate-200 cursor-not-allowed select-none overflow-hidden flex flex-col">
+        <div style="filter: blur(5px);" aria-hidden="true" class="flex-1 flex flex-col">
+          <div class="h-12 bg-slate-300 px-2.5 flex items-center justify-between gap-1">
+            <span class="shrink-0 text-xl font-black leading-none tracking-wide text-slate-500">${escapeLockHtml(opName)}</span>
+            <span class="shrink-0 text-xl">✏️</span>
+          </div>
+          <div class="p-3 flex-1 flex flex-col gap-1.5">
+            <div class="text-sm font-black text-slate-500 leading-snug min-h-[2.5rem]">${escapeLockHtml(label)}</div>
+            <div class="text-[11px] font-bold text-slate-400">${dateTxt}</div>
+            <div class="text-xs font-black text-slate-400">排隊中</div>
+            <div class="mt-auto pt-1.5"><div class="w-full py-1.5 rounded-full border-2 border-dashed border-slate-300 text-slate-400 text-xs font-black text-center">🔒 先完成前一張</div></div>
+          </div>
+        </div>
+        <div class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-white/30">
+          <span class="text-5xl leading-none drop-shadow">🔒</span>
+          <span class="px-3 py-1 rounded-full bg-slate-700/85 text-white text-sm font-black shadow-sm">先完成前一張</span>
+        </div>
+      </div>`;
+    }
+    function renderStudentLockBoard() {
+      const board = document.getElementById('student-lock-board');
+      const waiting = document.getElementById('waiting-teacher-workspace');
+      if (!board) return;
+      const seat = currentMode === 'student' ? getStudentSeat() : '';
+      const lock = seat ? getSeatLock(seat) : null;
+      const show = !!(lock && !activeQuestion);
+      studentLockBoardShown = show;
+      if (!show) {
+        board.classList.add('hidden');
+        studentLockBoardHtml = '';
+        return;
+      }
+      if (waiting) waiting.classList.add('hidden');
+      board.classList.remove('hidden');
+      const prog = computeLockProgress(seat, lock);
+      const pillEl = document.getElementById('grade-mode-pill');
+      const instEl = document.getElementById('student-question-instruction');
+      if (pillEl) pillEl.textContent = '🔒 老師指定任務';
+      if (instEl) instEl.textContent = prog.allDone ? '老師指定的任務全部完成了！' : '請依序完成老師指定的練習';
+      const cards = lock.tasks.map((_, i) => buildStudentLockCardHtml(lock, prog, i)).join('');
+      const doneNote = prog.allDone
+        ? `<div class="w-full mt-3 flex flex-col items-center gap-2">
+            <p class="text-sm sm:text-base font-black text-emerald-700">🎉 老師指定的任務全部完成了，太厲害了！</p>
+            ${(classQuestion && classQuestion.id) ? '<button type="button" onclick="backToClassFromLockBoard()" class="px-5 py-2 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white text-sm font-black shadow-sm transition active:scale-95">📢 回到全班題目</button>' : '<p class="text-xs font-bold text-slate-500">等老師派下一題喔！</p>'}
+          </div>`
+        : '';
+      const html = `<p class="text-xs sm:text-sm font-bold text-slate-500 mb-3">最新作答的 ${LOCK_SET_SIZE} 題中答對 ${LOCK_PASS_COUNT} 題（或平均 ${LOCK_PASS_AVG} 分以上）就過關！</p>
+        <div class="flex flex-wrap gap-3">${cards}</div>${doneNote}`;
+      if (html === studentLockBoardHtml) return; // 內容沒變就不重畫（印章動畫不會被打斷）
+      studentLockBoardHtml = html;
+      board.innerHTML = html;
+      const pendings = board.querySelectorAll('.lock-pass-stamp.stamp-pending');
+      pendings.forEach((el, n) => {
+        setTimeout(() => {
+          el.classList.remove('stamp-pending');
+          el.classList.add('stamp-go');
+          const card = el.parentElement;
+          if (card) {
+            card.classList.remove('stamp-shake');
+            void card.offsetWidth;
+            card.classList.add('stamp-shake');
+            setTimeout(() => card.classList.remove('stamp-shake'), 900);
+          }
+          const key = decodeURIComponent(el.dataset.stampKey || '');
+          setTimeout(() => { lockStampToPlay.delete(key); }, 800);
+        }, 350 + n * 400);
+      });
     }
 
     function finishStudentLock() {
@@ -13096,10 +13300,10 @@ ${ruleText}
       const progEl = document.getElementById('student-lock-banner-progress');
       if (taskEl) taskEl.textContent = `🔒 老師指定任務：${getLockTaskLabel(t)}（第 ${idx + 1} 項／共 ${lock.tasks.length} 項）`;
       if (progEl) {
-        const setJustDone = tp.passed || (isGraded && tp.inSet === 0 && tp.sets.length > 0);
-        progEl.textContent = setJustDone
-          ? `第 ${tp.setOffset + tp.sets.length} 組完成・答對 ${tp.sets[tp.sets.length - 1]}／${LOCK_SET_SIZE}`
-          : `第 ${tp.setOffset + tp.sets.length + 1} 組・第 ${tp.inSet + (isGraded ? 0 : 1)}／${LOCK_SET_SIZE} 題・已答對 ${tp.curCorrect}`;
+        // v2.7.7：最新 6 題過關制
+        progEl.textContent = tp.passed
+          ? `🏆 過關！最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題`
+          : `第 ${tp.total + (isGraded ? 0 : 1)} 題・最近 ${tp.inSet} 題答對 ${tp.curCorrect}（6 題對 5 題過關）`;
       }
       el.classList.remove('hidden');
     }
@@ -13123,12 +13327,17 @@ ${ruleText}
             } else {
               loadQuestionForStudent(null);
             }
+          } else if (!lock && !q && studentLockBoardShown && classQuestion && classQuestion.id) {
+            // v2.7.7：停在任務卡片時老師解除了鎖定 → 回到全班題目
+            loadQuestionForStudent(classQuestion, { autoStart: true });
+            showToast('🔓 老師解除了指定任務，回到全班題目！');
           }
+          renderStudentLockBoard();
           return;
         }
-        if (q && q.lockId === lock.lockId) return;
+        if (q && q.lockId === lock.lockId) { renderStudentLockBoard(); return; }
         if (q && (isGraded || hasStudentTypedAnswer())) return; // 正在作答或看成績：等按「挑戰下一題」再進任務
-        startLockNextQuestion();
+        showStudentLockBoard(); // v2.7.7：不再自動出題，先顯示任務卡片
       } catch (e) {}
     }
 
