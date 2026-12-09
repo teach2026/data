@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -745,6 +745,7 @@
             <span class="text-base sm:text-lg">🏅</span>
             <span id="medal-rack-title" class="text-xs sm:text-sm font-black text-slate-800 whitespace-nowrap">除法直式徽章區</span>
             <span id="medal-earned-count" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold font-math whitespace-nowrap">0 / 6 枚</span>
+            <span id="medal-lock-stars" title="鎖定指派（補強練習）每過關一張卡片得 1 顆" class="hidden px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[11px] font-bold font-math whitespace-nowrap"></span><!-- v2.7.9：補強之星 -->
           </div>
           <span id="medal-perfect-progress" class="text-[11px] font-bold text-slate-500 font-math whitespace-nowrap">已累積 0 題 100 分</span>
         </div>
@@ -2426,7 +2427,7 @@
         <button type="button" onclick="closeLockAssignModal()" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-black">✕</button>
       </div>
       <p class="text-xs sm:text-sm font-bold text-slate-500 leading-relaxed mb-3">
-        勾選的學生輸入座號後，會看到老師指定的任務卡片（每加一項就多一張），點「開始練習」才出題，不跟全班題目。最新作答的 6 題中答對 5 題（或平均 83 分以上）就過關、卡片蓋上過關章；全部完成後自動回到全班題目。
+        勾選的學生輸入座號後，會看到老師指定的任務卡片（每加一項就多一張），點「開始練習」才出題，不跟全班題目。最新作答的 6 題中答對 5 題（或平均 83 分以上）就過關、卡片蓋上過關章並得到 🌟 補強之星；全部完成後自動回到全班題目。補強練習不列入平均、徽章、錯題診斷與看板。
       </p>
       <div class="rounded-2xl bg-amber-50 border-2 border-amber-200 p-3 sm:p-4 mb-3">
         <div class="flex flex-wrap items-center gap-2 mb-2.5">
@@ -6693,6 +6694,7 @@
           if (String(r.seat) !== String(seat) || !Array.isArray(r.attempts) || r.attempts.length === 0) {
             return false;
           }
+          if (r.lockId) return false; // v2.7.9：鎖定指派（補強練習）不列入平均與徽章
           if (category === 'all') return true;
           return getRecordCategory(r) === category;
         });
@@ -6865,6 +6867,14 @@
       if (progressEl) {
         progressEl.textContent = `已累積 ${stats.perfectCount} 題 100 分` +
           (stats.currentPerfectStreak >= 2 ? `（連 ${stats.currentPerfectStreak} 題無失誤）` : '');
+        // v2.7.9：做鎖定指派（補強練習）時，提醒不列入徽章、過關可得補強之星
+        if (activeQuestion && activeQuestion.lockId) progressEl.textContent = '🔒 補強練習不列入徽章，過關得 🌟 補強之星';
+      }
+      const starEl = document.getElementById('medal-lock-stars'); // v2.7.9
+      if (starEl) {
+        const stars = countLockStars(seat);
+        starEl.textContent = `🌟 補強之星 ×${stars}`;
+        starEl.classList.toggle('hidden', !stars);
       }
 
       container.innerHTML = MEDAL_TIERS.map((m) => {
@@ -9690,7 +9700,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const grade = teacherGradeTrack;
       const groups = new Map();
       Object.values(allSubmissionsMap || {}).forEach((r) => {
-        if (!r || !Array.isArray(r.attempts) || !r.attempts.length || r.isAiSimilar) return;
+        if (!r || !Array.isArray(r.attempts) || !r.attempts.length || r.isAiSimilar || r.lockId) return; // v2.7.9：不含鎖定指派
         if ((r.gradeTrack || '3a') !== grade) return;
         const op = getRecordCategory(r);
         if (!BANK_OPS.includes(op) || op === 'ai') return;
@@ -12452,6 +12462,41 @@ ${ruleText}
       return { lastTs, passed, priorSets, scores, correct: scores.filter((x) => x === 100).length };
     }
 
+    // v2.7.9：「補強之星」＝這位學生鎖定指派（補強練習）過關的次數。從作答紀錄算（鎖定被解除後也不會不見）：
+    //   同一項任務依時間接起來（遇到「重頭開始」的鎖定就重算），最新 6 題答對 5 題（或平均 83 分以上）＝過關一次
+    //   回傳 [{ key, lockId, taskIdx, label, ts }]（每次過關一筆）
+    function getLockPassEvents(seat) {
+      const s = normLockSeat(seat);
+      const recs = Object.values(allSubmissionsMap || {}).filter((r) =>
+        r && normLockSeat(r.seat) === s && r.lockId && Array.isArray(r.attempts) && r.attempts.length)
+        .sort((a, b) => (Number(a.attempts[0].timestamp) || 0) - (Number(b.attempts[0].timestamp) || 0));
+      const st = new Map();
+      const out = [];
+      recs.forEach((r) => {
+        const idx = Number(r.lockTaskIdx) || 0;
+        const k = r.lockTaskKey || `${r.lockId}|${idx}`;
+        const g = `${r.lockId}|${idx}`;
+        let x = st.get(k);
+        if (!x) { x = { scores: [], passed: false, groups: new Set() }; st.set(k, x); }
+        if (!x.groups.has(g)) {
+          x.groups.add(g);
+          if (!r.lockCont) { x.scores = []; x.passed = false; }
+        }
+        if (x.passed) return;
+        x.scores.push(Number(r.attempts[0].score) || 0);
+        if (x.scores.length >= LOCK_SET_SIZE && isLockSetPassed(x.scores.slice(-LOCK_SET_SIZE))) {
+          x.passed = true;
+          const parts = String(r.lockTaskKey || '').split('|');
+          const t = parts.length >= 4 ? { grade: parts[0], op: parts[1], style: parts[2], difficulty: parts[3], table: parts[4] && parts[4] !== 'mix' ? Number(parts[4]) : parts[4] } : null;
+          out.push({ key: `${g}|${k}`, lockId: r.lockId, taskIdx: idx, label: t ? getLockTaskLabel(t) : '老師指定任務', ts: Number(r.attempts[0].timestamp) || 0 });
+        }
+      });
+      return out;
+    }
+    function countLockStars(seat) {
+      return seat ? getLockPassEvents(seat).length : 0;
+    }
+
     // 進度：每項任務依作答先後，每 6 題一組；一組第一次作答 100 分 ≥ 5 題 → 過關
     // v2.5.4：老師選「接續作答」時，先放入上次還沒做完那一組的成績（carry），組別編號也接著算
     function computeLockProgress(seat, lock) {
@@ -13108,10 +13153,38 @@ ${ruleText}
       showToast(enabled ? '🤖 已啟用自動鎖定指派' : '已關閉自動鎖定指派');
     };
 
+    // v2.7.9：教師端：學生鎖定指派（補強練習）過關時跳出通知，方便老師當眾表揚
+    function checkLockPassNotices() {
+      const storeKey = `div_quiz_lock_pass_notified_v1_${roomCode}`;
+      let stored = null;
+      try { stored = JSON.parse(localStorage.getItem(storeKey) || 'null'); } catch (e) {}
+      const firstRun = !Array.isArray(stored);
+      const seen = new Set(firstRun ? [] : stored);
+      const seats = new Set();
+      Object.values(allSubmissionsMap || {}).forEach((r) => { if (r && r.lockId && r.seat) seats.add(normLockSeat(r.seat)); });
+      const fresh = [];
+      seats.forEach((s) => {
+        getLockPassEvents(s).forEach((ev) => {
+          const k = `${s}|${ev.key}`;
+          if (seen.has(k)) return;
+          seen.add(k);
+          if (!firstRun && Date.now() - ev.ts < 10 * 60 * 1000) fresh.push({ seat: s, label: ev.label });
+        });
+      });
+      if (firstRun || fresh.length) {
+        try { localStorage.setItem(storeKey, JSON.stringify(Array.from(seen).slice(-1000))); } catch (e) {}
+      }
+      if (fresh.length) {
+        showToast(`🌟 ${fresh.map((f) => `${getSeatDisplayLabel(f.seat)}完成「${f.label}」補強`).join('；')}，得到補強之星！`);
+        try { if (teacherFxEnabled) playSuccessSound(); } catch (e) {}
+      }
+    }
+
     function tickTeacherLockAssignments() {
       try {
         if (currentMode !== 'teacher') return;
         try { checkAutoLockAssignments(); } catch (e) {} // v2.7.3
+        try { checkLockPassNotices(); } catch (e) {} // v2.7.9
         const assignments = getLockAssignments();
         const seats = Object.keys(assignments);
         updateLockAssignCountBadge();
@@ -13222,7 +13295,7 @@ ${ruleText}
           ackLockKey(key);
           lockStampToPlay.add(key);
           try { playSuccessSound(); triggerFireworks(3); } catch (e) {}
-          showToast(`🏆 過關！最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題${prog.allDone ? '，老師指定的任務全部完成了！' : '，接著挑戰下一張卡片！'}`);
+          showToast(`🏆 過關！最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題，得到 1 顆 🌟 補強之星${prog.allDone ? '，老師指定的任務全部完成了！' : '，接著挑戰下一張卡片！'}`); // v2.7.9
         }
         showStudentLockBoard();
         return true;
@@ -14308,7 +14381,7 @@ ${ruleText}
           bodyText = '請選擇題型後按「指派題目」';
         } else {
           const diffLabel = DIFFICULTY_LABELS[classQuestion.difficulty] || '簡單';
-          const opName = OPERATION_LABELS[getQuestionOperation(classQuestion)] || '除法';
+          const opName = classQuestion.nineTable ? getNineTableLabel(classQuestion.nineTableMode || classQuestion.nineTable) : (OPERATION_LABELS[getQuestionOperation(classQuestion)] || '除法'); // v2.7.9：九九乘法顯示幾的乘法
           const opSym = getQuestionOpSymbol(classQuestion);
           const aiPrefix = classQuestion.isAiSimilar ? '【AI類題】' : '';
           if (isGeneralAiQuestion(classQuestion)) {
@@ -14344,6 +14417,7 @@ ${ruleText}
 
       const allValidRecords = Object.values(allSubmissionsMap).filter((r) => {
         if (!r.attempts || r.attempts.length === 0) return false;
+        if (r.lockId) return false; // v2.7.9：鎖定指派不列入全班統計
         return getRecordCategory(r) === activeStatsCat;
       });
       const totalQuestionCount = allValidRecords.length;
@@ -14405,6 +14479,7 @@ ${ruleText}
 
       const targetRecords = Object.values(allSubmissionsMap).filter((r) => {
         if (!r.attempts || r.attempts.length === 0) return false;
+        if (r.lockId) return false; // v2.7.9：鎖定指派不列入全班錯題診斷
         if (getRecordCategory(r) !== activeDiagOp) return false;
         if (r.isExtra) return true;
         return classQuestion && r.questionId === classQuestion.id;
@@ -14712,7 +14787,7 @@ ${ruleText}
       const opSym = OPERATION_SYMBOLS[boardCat] || '÷';
 
       const allRecords = Object.values(allSubmissionsMap)
-        .filter((r) => r.attempts && r.attempts.length > 0 && getRecordCategory(r) === boardCat);
+        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && getRecordCategory(r) === boardCat); // v2.7.9：不含鎖定指派
 
       const bySeat = new Map();
       allRecords.forEach((rec) => {
@@ -14922,7 +14997,7 @@ ${ruleText}
 
     function updateAvgBoosterData() {
       const allFirst = Object.values(allSubmissionsMap)
-        .filter((r) => r.attempts && r.attempts.length > 0 && getRecordCategory(r) === getTeacherStatsCategory()) // v2.2.9：精彩瞬間和即時統計用同一個單元
+        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && getRecordCategory(r) === getTeacherStatsCategory()) // v2.2.9：精彩瞬間和即時統計用同一個單元
         .map((r) => ({
           key: `${r.seat}_${r.questionId}`,
           seat: r.seat,
@@ -15061,7 +15136,8 @@ ${ruleText}
 
       document.getElementById('modal-seat').textContent = getSeatDisplayLabel(seat);
       document.getElementById('modal-score').textContent = `${opName}平均 ${opStats.avg ?? '--'} 分`;
-      document.getElementById('modal-question-info').textContent = `${opName}共作答 ${records.length} 題・${opName}徽章 ${opStats.unlockedMedals.length} / 6 枚`;
+      { const ls = countLockStars(seat); const nLock = records.filter((r) => r.lockId).length; // v2.7.9：補強練習另外標示
+        document.getElementById('modal-question-info').textContent = `${opName}共作答 ${records.length} 題${nLock ? `（含補強練習 ${nLock} 題，不列入平均與徽章）` : ''}・${opName}徽章 ${opStats.unlockedMedals.length} / 6 枚${ls ? `・🌟 補強之星 ${ls} 顆` : ''}`; }
 
       const contentEl = document.getElementById('modal-content');
       if (records.length === 0) {
