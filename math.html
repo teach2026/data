@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -16167,6 +16167,16 @@ ${ruleText}
     };
 
     // v2.6.2：匯入舊資料期間（含上傳雲端、雲端回傳）先暫停逐筆重算與動畫，最後再一次更新畫面，避免卡住
+    // v2.8.7：雲端錯誤代碼轉成老師看得懂的原因
+    function describeCloudError(err) {
+      const s = String(err || '');
+      if (/resource-exhausted|quota/i.test(s)) return '雲端資料庫今天的免費寫入額度已用完（每天台灣時間下午 4 點左右重置）';
+      if (/permission-denied/i.test(s)) return '雲端資料庫拒絕寫入（權限設定）';
+      if (/unavailable|network|offline|deadline-exceeded/i.test(s)) return '網路連不上雲端';
+      if (/invalid-argument|too large|exceeds/i.test(s)) return '一次上傳的資料太大';
+      if (/unauthenticated/i.test(s)) return '雲端登入失效，請重新整理網頁';
+      return '原因不明';
+    }
     // v2.8.6：保護剛匯入的紀錄
     var importedGuard = { until: 0, recs: {} };
     function protectImportedRecord(key) {
@@ -16295,7 +16305,7 @@ ${ruleText}
         if (cloudSyncEnabled && cloudApi && typeof cloudApi.uploadImportedRecords === 'function') {
           const res = await cloudApi.uploadImportedRecords(Object.values(allSubmissionsMap));
           if (res && !res.ok) {
-            showToast(`⚠️ 雲端上傳沒有完成（${res.uploaded}／${res.total} 筆），資料目前只在這台電腦；請確認網路後再匯入一次`);
+            showToast(`⚠️ 雲端上傳沒有完成（${res.uploaded}／${res.total} 筆）：${describeCloudError(res.error)}［${res.error || ""}］。資料目前只在這台電腦`);
           } else if (res && res.ok) {
             showToast(`✅ 已還原 ${importedRecordCount} 筆，並上傳雲端完成（${res.uploaded} 筆）`);
           }
