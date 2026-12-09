@@ -614,7 +614,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1412,6 +1412,8 @@
         <div class="relative inline-flex items-center">
           <select id="teacher-grade-select" onchange="stopWeakestAutoPick(); setTeacherGradeTrack(this.value)" aria-label="選擇年段"
             class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            <option value="2a" class="bg-white text-slate-800 font-bold">二上</option><!-- v2.7.8 -->
+            <option value="2b" class="bg-white text-slate-800 font-bold">二下</option>
             <option value="3a" selected class="bg-white text-slate-800 font-bold">三上</option>
             <option value="3b" class="bg-white text-slate-800 font-bold">三下</option>
             <option value="4a" disabled class="bg-white text-slate-400">四上</option>
@@ -1428,6 +1430,7 @@
         <div class="relative inline-flex items-center">
           <select id="teacher-operation-select" onchange="stopWeakestAutoPick(); setOperation(this.value)" aria-label="選擇題型"
             class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap"><!-- v2.1.1：配色同年段選單 -->
+            <option value="times" class="bg-white text-slate-800 font-bold">九九乘法</option><!-- v2.7.8：二上、二下 -->
             <option value="add" class="bg-white text-slate-800 font-bold">加法</option>
             <option value="sub" class="bg-white text-slate-800 font-bold">減法</option>
             <option value="mul" class="bg-white text-slate-800 font-bold">乘法</option>
@@ -1437,6 +1440,24 @@
             <option value="area" class="bg-white text-slate-800 font-bold">面積</option>
             <option value="cap" class="bg-white text-slate-800 font-bold">容量</option>
             <option value="ai" class="bg-white text-slate-800 font-bold">AI類題</option>
+          </select>
+          <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
+        </div>
+
+        <!-- v2.7.8：九九乘法：選「幾的乘法」（只有單元選九九乘法時顯示） -->
+        <div id="teacher-nine-table-wrap" class="hidden relative inline-flex items-center">
+          <select id="teacher-nine-table-select" onchange="stopWeakestAutoPick(); setTeacherNineTable(this.value)" aria-label="選擇幾的乘法"
+            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            <option value="mix" class="bg-white text-slate-800 font-bold">混合</option>
+            <option value="2" class="bg-white text-slate-800 font-bold">2 的乘法</option>
+            <option value="3" class="bg-white text-slate-800 font-bold">3 的乘法</option>
+            <option value="4" class="bg-white text-slate-800 font-bold">4 的乘法</option>
+            <option value="5" class="bg-white text-slate-800 font-bold">5 的乘法</option>
+            <option value="6" class="bg-white text-slate-800 font-bold">6 的乘法</option>
+            <option value="7" class="bg-white text-slate-800 font-bold">7 的乘法</option>
+            <option value="8" class="bg-white text-slate-800 font-bold">8 的乘法</option>
+            <option value="9" class="bg-white text-slate-800 font-bold">9 的乘法</option>
+            <option value="1" class="bg-white text-slate-800 font-bold">1 的乘法</option>
           </select>
           <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
         </div>
@@ -1665,6 +1686,8 @@
               class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">面積</button>
             <button type="button" id="btn-board-op-cap" onclick="setTeacherBoardOperation('cap')"
               class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">容量</button>
+            <button type="button" id="btn-board-op-times" onclick="setTeacherBoardOperation('times')"
+              class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">九九</button><!-- v2.7.8 -->
           </div>
           <!-- v2.2.9：「鎖定即時」開關：打開後上方即時統計跟著這裡點選的單元；關閉則跟著全班目前作答的單元 -->
           <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs" title="打開：上方即時統計跟著這裡點選的單元；關閉：跟著全班目前作答的單元">
@@ -1984,7 +2007,7 @@
         <div id="detail-lock-panel-body" class="flex flex-col gap-2"></div>
       </div>
       <!-- 加減乘除明細獨立切換頁籤 -->
-      <div class="grid grid-cols-4 sm:grid-cols-8 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200 mb-3 shrink-0">
+      <div class="grid grid-cols-5 sm:grid-cols-9 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200 mb-3 shrink-0">
         <button type="button" id="btn-detail-op-add" onclick="switchStudentDetailOp('add')"
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">加法</button>
         <button type="button" id="btn-detail-op-sub" onclick="switchStudentDetailOp('sub')"
@@ -2001,6 +2024,8 @@
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">面積</button>
         <button type="button" id="btn-detail-op-cap" onclick="switchStudentDetailOp('cap')"
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">容量</button>
+        <button type="button" id="btn-detail-op-times" onclick="switchStudentDetailOp('times')"
+          class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">九九</button><!-- v2.7.8 -->
       </div>
       <p id="modal-question-info" class="text-xs font-bold text-slate-500 mb-3 shrink-0">共作答過 0 題</p>
       <div id="modal-content" class="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1"></div>
@@ -2359,7 +2384,7 @@
         <input type="checkbox" id="auto-lock-enabled-chk" onchange="toggleAutoLockEnabled(this.checked)" class="mt-1 w-5 h-5 accent-amber-500 shrink-0" />
         <span>
           <span class="block text-base font-black text-slate-800">🤖 啟用自動鎖定指派</span>
-          <span class="block text-xs font-bold text-slate-500 mt-1 leading-relaxed">學生在同一個單元每做完 6 題，若沒有答對 5 題、平均也未達 83 分，系統依「錯題類型即時診斷」找出主要錯誤，自動鎖定指派對應的練習（稍難）：<br>・加減法算錯 → 減法（加法題錯就練加法）<br>・九九乘法乘錯 → 乘法<br>抄寫錯誤、估商等沒有對應單元的錯誤不會自動指派；四則、容量選擇題與 AI 類題不列入。</span>
+          <span class="block text-xs font-bold text-slate-500 mt-1 leading-relaxed">學生在同一個單元每做完 6 題，若沒有答對 5 題、平均也未達 83 分，系統依「錯題類型即時診斷」找出主要錯誤，自動鎖定指派對應的練習（稍難）：<br>・加減法算錯 → 減法（加法題錯就練加法）<br>・九九乘法乘錯 → 乘法；除法題乘錯會立刻鎖定「除數那個數字的九九乘法」（例如除以 7 時乘錯 → 7 的乘法）<br>抄寫錯誤、估商等沒有對應單元的錯誤不會自動指派；四則、容量選擇題與 AI 類題不列入。</span>
         </span>
       </label>
     </div>
@@ -2750,6 +2775,7 @@
     const OPERATION_LABELS = {
       add: '加法',
       sub: '減法',
+      times: '九九乘法', // v2.7.8：二上、二下
       mul: '乘法',
       div: '除法',
       mix: '四則',
@@ -2761,6 +2787,7 @@
     const OPERATION_SYMBOLS = {
       add: '＋',
       sub: '−',
+      times: '×',
       mul: '×',
       div: '÷',
       mix: '',
@@ -2771,7 +2798,8 @@
 
     // 長度、面積、容量（單位量）題型
     const MEASURE_OPS = ['len', 'area', 'cap'];
-    const ALL_OPS = ['add', 'sub', 'mul', 'div', ...MEASURE_OPS];
+    const TIMES_OP = 'times'; // v2.7.8：九九乘法（二上、二下）；題目本身用乘法直式作答，紀錄歸到「九九乘法」
+    const ALL_OPS = ['add', 'sub', 'mul', 'div', ...MEASURE_OPS, TIMES_OP];
     // v2.1.8：「四則」（三上）：只出應用題，學生判斷這題要用加、減、乘、除哪一種（選擇題、不計算）
     // v2.2.6：★ 注意：目前程式中所有「四則」的規則、介面與看板／診斷安排，都是【三上四則】專用：
     //   只出應用題、計算題選項變灰、學生四選一（加減乘除）不計算、按「開始作答」後數字鍵盤變灰、
@@ -2780,7 +2808,7 @@
     const MIX_OP = 'mix';
     const MIX_CHOICES = ['add', 'sub', 'mul', 'div'];
     const BANK_OPS = [...ALL_OPS, MIX_OP]; // 教師端單元選單與題庫可用的單元
-    const BOARD_OPS = ['add', 'sub', 'mul', 'div', MIX_OP, ...MEASURE_OPS]; // v2.1.9：看板／明細／徽章的分類（含四則）
+    const BOARD_OPS = ['add', 'sub', 'mul', 'div', MIX_OP, ...MEASURE_OPS, TIMES_OP]; // v2.1.9：看板／明細／徽章的分類（含四則）
     // v2.3.9：【三上容量】也改成選擇題（跟三上四則一樣：只出應用題、學生選答案、不跳解析視窗、不能換題）。
     //   題庫每題有 2～4 個選項（選項1～選項4），「答案」欄填第幾個選項。
     //   題目物件：isOpChoice = true（沿用四則的作答規則）、choiceOptions = 選項文字、choiceAnswer = '1'～'4'、choiceOp = 'cap'。
@@ -2845,6 +2873,15 @@
         card4: { title: '基本減法算錯', desc: '個位或十位基本數字相減計算錯誤' },
         card5: { title: '更換題目', desc: '減法計算題不能更換題目' }, // v2.3.0：這格變灰
         card5Disabled: true
+      },
+      times: { // v2.7.8：九九乘法（沿用乘法的診斷卡片）
+        badgeText: '九九乘法診斷',
+        badgeCls: 'px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-extrabold',
+        card1: { title: '抄寫錯誤', desc: '題目數字或答案抄寫錯誤' },
+        card2: { title: '九九乘法口訣錯', desc: '乘法口訣背錯' },
+        card3: { title: '乘法進位錯誤', desc: '乘積滿十進位後忘記加上進位數' },
+        card4: { title: '位值偏移錯誤', desc: '乘積的數位對齊位置錯誤' },
+        card5: { title: '更換題目', desc: '因為題目太難而選擇換題' }
       },
       mul: {
         badgeText: '乘法診斷',
@@ -2921,6 +2958,7 @@
     function getQuestionOperation(q = activeQuestion) {
       if (!q) return 'div';
       if (isAiModeRecord(q)) return 'ai';
+      if (q.operation === TIMES_OP || q.nineTable) return 'mul'; // v2.7.8：九九乘法用乘法直式作答
       return ALL_OPS.includes(q.operation) ? q.operation : 'div';
     }
 
@@ -3107,6 +3145,7 @@
       if (recOrQuestion.choiceOp && BOARD_OPS.includes(recOrQuestion.choiceOp)) return recOrQuestion.choiceOp; // v2.3.9：三上容量選擇題歸到「容量」
       if (recOrQuestion.isOpChoice || recOrQuestion.wordOp === MIX_OP || recOrQuestion.operation === MIX_OP) return MIX_OP;
       if (isAiModeRecord(recOrQuestion)) return 'ai';
+      if (recOrQuestion.nineTable || recOrQuestion.operation === TIMES_OP) return TIMES_OP; // v2.7.8
       const op = recOrQuestion.operation;
       if (ALL_OPS.includes(op)) return op;
       return 'div';
@@ -4921,7 +4960,51 @@
       };
     }
 
+    // ---------- v2.7.8：九九乘法（二上、二下） ----------
+    //   二上：2、5、4、8、3、6 的乘法；二下：7、9、1 的乘法＋全部複習
+    //   難度：簡單＝×1～×5；中等＝×1～×9；稍難＝×1～×9，前後順序也會交換（例如 8 × 7）
+    //   題目用乘法直式作答（dividend × divisor = quotient），nineTable 記下是「幾的乘法」，nineTableMode＝老師選的（數字或 'mix'）
+    const NINE_TABLES_BY_GRADE = { '2a': [2, 5, 4, 8, 3, 6], '2b': [7, 9, 1, 2, 3, 4, 5, 6, 8] };
+    function getNineTableGrade(n) {
+      return [2, 5, 4, 8, 3, 6].includes(Number(n)) ? '2a' : '2b';
+    }
+    function generateTimesQuestion(difficulty, index, options) {
+      const mode = options.nineTable === 'mix' || !options.nineTable ? 'mix' : Number(options.nineTable);
+      const unitGrade = ['2a', '2b'].includes(options.gradeTrack) ? options.gradeTrack : (mode === 'mix' ? '2b' : getNineTableGrade(mode));
+      const tables = mode === 'mix' ? (NINE_TABLES_BY_GRADE[unitGrade] || NINE_TABLES_BY_GRADE['2b']) : [mode];
+      const maxK = difficulty === 'easy' ? 5 : 9;
+      const cands = [];
+      tables.forEach((n) => {
+        for (let k = 1; k <= maxK; k++) {
+          cands.push({ table: n, a: n, b: k });
+          if (difficulty === 'hard' && k !== n) cands.push({ table: n, a: k, b: n });
+        }
+      });
+      let pool = cands.filter((c) => !(c.a === options.avoidDividend && c.b === options.avoidDivisor));
+      if (!pool.length) pool = cands;
+      const pick = pool[Math.floor(Math.random() * pool.length)] || { table: 2, a: 2, b: 3 };
+      const isExtra = !!options.isExtra;
+      return {
+        id: `${isExtra ? 'extra' : 'class'}_times_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        operation: 'mul',
+        gradeTrack: 'arith',
+        unitGrade,
+        nineTable: pick.table,
+        nineTableMode: mode,
+        index,
+        difficulty,
+        adaptiveProfile: difficulty,
+        dividend: pick.a,
+        divisor: pick.b,
+        quotient: pick.a * pick.b,
+        remainder: 0,
+        isExtra,
+        createdAt: Date.now()
+      };
+    }
+
     function generateQuestion(difficulty = 'easy', index = 1, options = {}) {
+      if (options.operation === TIMES_OP) return generateTimesQuestion(difficulty, index, options); // v2.7.8
       const operation = ALL_OPS.includes(options.operation)
         ? options.operation
         : 'div';
@@ -5322,6 +5405,10 @@
         };
         delete nq.confirmCode; delete nq.dispatchSeq; delete nq.dispatchedAt; delete nq.teacherOwnerId;
         return nq;
+      }
+      if (prevQ && prevQ.nineTable) { // v2.7.8：九九乘法換題：同一個幾的乘法、簡單
+        extraQuestionCounter += 1;
+        return generateQuestion('easy', extraQuestionCounter, { operation: TIMES_OP, gradeTrack: prevQ.unitGrade, nineTable: prevQ.nineTableMode || prevQ.nineTable, isExtra: true, avoidDividend: prevQ.dividend, avoidDivisor: prevQ.divisor });
       }
       if (isArithmeticQuestion(prevQ) || isMeasureQuestion(prevQ)) {
         extraQuestionCounter += 1;
@@ -8796,7 +8883,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         questionText: activeQuestion.questionText || '',
         isExtra: !!activeQuestion.isExtra,
         isAiSimilar: isAiModeRecord(activeQuestion),
-        gradeTrack: activeQuestion.gradeTrack || activeGradeTrack || '3a',
+        gradeTrack: activeQuestion.unitGrade || activeQuestion.gradeTrack || activeGradeTrack || '3a', // v2.7.8：九九乘法記二上／二下
+        nineTable: Number(activeQuestion.nineTable) || 0, // v2.7.8
         questionStyle: activeQuestion.isOpChoice ? 'choice' : (activeQuestion.isWordProblem ? 'word' : 'calc'), // v2.7.1：記下題型（計算／應用／選擇）
         attempt: attemptObj,
         sessionEpoch
@@ -9133,6 +9221,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         return;
       }
 
+      if (prevQ.nineTable) { // v2.7.8：九九乘法：下一題維持老師派的幾的乘法與難度
+        extraQuestionCounter += 1;
+        const nq = generateQuestion(prevQ.difficulty || 'medium', extraQuestionCounter, { operation: TIMES_OP, gradeTrack: prevQ.unitGrade, nineTable: prevQ.nineTableMode || prevQ.nineTable, isExtra: true, avoidDividend: prevQ.dividend, avoidDivisor: prevQ.divisor });
+        loadQuestionForStudent(nq, { autoStart: true });
+        showToast('✨ 繼續挑戰九九乘法新題目！');
+        return;
+      }
       const op = getQuestionOperation(prevQ);
       if (isArithmeticQuestion(prevQ) || isMeasureQuestion(prevQ)) {
         extraQuestionCounter += 1;
@@ -9756,6 +9851,25 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         currentQuestionStyle = styleBeforeChoiceUnit === 'word' ? 'word' : 'calc';
         styleBeforeChoiceUnit = null;
       }
+      // v2.7.8：二上、二下只有「九九乘法」（只有計算題）；三上、三下沒有九九乘法
+      const nineGrade = isNineGrade(teacherGradeTrack);
+      if (opSelect) {
+        Array.from(opSelect.options).forEach((o) => {
+          if (o.value === 'ai') return;
+          const enabled = nineGrade ? o.value === TIMES_OP : o.value !== TIMES_OP;
+          o.disabled = !enabled;
+          o.className = enabled ? 'bg-white text-slate-800 font-bold' : 'bg-white text-slate-400';
+        });
+      }
+      const isTimes = opValue === TIMES_OP;
+      if (isTimes) {
+        setOptState(wordOpt, false);
+        currentQuestionStyle = 'calc';
+      }
+      const nineWrap = document.getElementById('teacher-nine-table-wrap');
+      if (nineWrap) nineWrap.classList.toggle('hidden', !isTimes);
+      const nineSel = document.getElementById('teacher-nine-table-select');
+      if (nineSel && nineSel.value !== String(teacherNineTable)) nineSel.value = String(teacherNineTable);
       const styleSel = document.getElementById('teacher-style-select');
       if (styleSel) {
         const shown = isMix ? 'choice' : currentQuestionStyle;
@@ -9765,16 +9879,30 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
     // v18.9：教師端年段選單（三上：2位數÷1位數；三下：3位數÷1位數），影響之後指派的除法計算題
     let teacherGradeTrack = '3a';
+    var teacherNineTable = 'mix'; // v2.7.8：九九乘法選的「幾的乘法」（'mix'＝混合）
+    function isNineGrade(g) { return g === '2a' || g === '2b'; }
+    window.setTeacherNineTable = function(v) {
+      teacherNineTable = v === 'mix' ? 'mix' : (Number(v) || 'mix');
+      const sel = document.getElementById('teacher-nine-table-select');
+      if (sel) sel.value = String(teacherNineTable);
+      showToast(`已切換為「${teacherNineTable === 'mix' ? '九九乘法（混合）' : `${teacherNineTable} 的乘法`}」，請按「指派題目」派出`);
+    };
     window.setTeacherGradeTrack = function(track) {
       const sel = document.getElementById('teacher-grade-select');
-      if (!['3a', '3b'].includes(track)) {
+      if (!['2a', '2b', '3a', '3b'].includes(track)) {
         if (sel) sel.value = teacherGradeTrack;
         return;
       }
       teacherGradeTrack = track;
       if (sel) sel.value = track;
+      // v2.7.8：二上、二下只有九九乘法；三上、三下沒有九九乘法
+      if (isNineGrade(track) && currentOperation !== TIMES_OP) { currentOperation = TIMES_OP; teacherBoardOperation = TIMES_OP; }
+      if (!isNineGrade(track) && currentOperation === TIMES_OP) { currentOperation = 'mul'; teacherBoardOperation = 'mul'; }
       updateDifficultyButtonsUI(); // v2.3.9：三上容量只出選擇題，換年段時更新「計算題」選項
-      showToast(track === '3b' ? '📘 已切換為「三下：3位數 ÷ 1位數」，下一題指派時生效' : '📗 已切換為「三上：2位數 ÷ 1位數」，下一題指派時生效');
+      try { renderTeacherDashboard(); } catch (e) {}
+      showToast(isNineGrade(track)
+        ? `📙 已切換為「${track === '2a' ? '二上' : '二下'}：九九乘法」，可以選幾的乘法，下一題指派時生效`
+        : (track === '3b' ? '📘 已切換為「三下：3位數 ÷ 1位數」，下一題指派時生效' : '📗 已切換為「三上：2位數 ÷ 1位數」，下一題指派時生效'));
     };
 
     window.setDifficulty = function(diff) {
@@ -11145,7 +11273,8 @@ ${ruleText}
     const WORD_BANK_STORAGE = 'math_badge_word_bank_v1';
     const WORD_BANK_USED_STORAGE = 'math_badge_word_bank_used_v1';
     const WORD_BANK_DIFF_LABEL = { easy: '易', medium: '中', hard: '難' };
-    const WORD_BANK_GRADE_LABEL = { '3a': '三上', '3b': '三下' };
+    const WORD_BANK_GRADE_LABEL = { '2a': '二上', '2b': '二下', '3a': '三上', '3b': '三下' }; // v2.7.8：加二上、二下
+    function getNineTableLabel(table) { return (!table || table === 'mix') ? '九九乘法（混合）' : `${table} 的乘法`; }
 
     // v2.0.9：老師派題進度（每個「單元|年段|難度」記錄最後派到的題號與已派過的專屬編號）
     const WORD_BANK_PROGRESS_STORAGE = 'math_badge_word_bank_progress_v1';
@@ -12251,6 +12380,7 @@ ${ruleText}
     }
     function getLockTaskLabel(t) {
       if (!t) return '';
+      if (t.op === TIMES_OP) return `${WORD_BANK_GRADE_LABEL[t.grade] || t.grade}・${getNineTableLabel(t.table)}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`; // v2.7.8
       return `${WORD_BANK_GRADE_LABEL[t.grade] || t.grade}・${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`;
     }
     function copyLockTag(fromQ, toQ) {
@@ -12264,6 +12394,7 @@ ${ruleText}
 
     // ---------- v2.5.4：找學生以前做過同一項任務（年段＋單元＋題型＋難度）的進度，讓老師選重頭開始或接續 ----------
     function getLockTaskKey(t) {
+      if (t && t.op === TIMES_OP) return [t.grade, t.op, t.style, t.difficulty, t.table || 'mix'].join('|'); // v2.7.8
       return t ? [t.grade, t.op, t.style, t.difficulty].join('|') : '';
     }
     // Firebase 可能把陣列存成物件，讀回來時一律轉成陣列
@@ -12365,6 +12496,7 @@ ${ruleText}
       const op = (opSel && BANK_OPS.includes(opSel.value)) ? opSel.value : currentOperation;
       const grade = teacherGradeTrack;
       const style = isChoiceOnlyUnit(op, grade) ? 'choice' : (currentQuestionStyle === 'word' ? 'word' : 'calc');
+      if (op === TIMES_OP) return { op, grade, style: 'calc', difficulty, table: teacherNineTable }; // v2.7.8：九九乘法記下幾的乘法
       return { op, grade, style, difficulty };
     }
 
@@ -12595,7 +12727,7 @@ ${ruleText}
             const seqNo = (i) => `<span class="mr-1">${i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`}</span>`;
             const chipList = lock.tasks.map((t, i) => {
               const tp = prog.tasks[i];
-              const shortLabel = fullLabel ? getLockTaskLabel(t) : `${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || ''}`;
+              const shortLabel = fullLabel ? getLockTaskLabel(t) : t.op === TIMES_OP ? `${getNineTableLabel(t.table)}・${DIFFICULTY_LABELS[t.difficulty] || ''}` : `${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || ''}`;
               if (tp.passed) {
                 return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-black">${seqNo(i)}✅ ${shortLabel}${xBtn(i)}</span>`;
               }
@@ -12866,7 +12998,7 @@ ${ruleText}
       const err = (r.attempts[0] && r.attempts[0].errors) || {};
       const out = [];
       if (err.subError) out.push(getRecordCategory(r) === 'add' ? 'add' : 'sub');
-      if (err.multError) out.push('mul');
+      if (err.multError && getRecordCategory(r) !== 'div') out.push('mul'); // v2.7.8：除法的乘錯改成直接鎖定該數字的九九乘法
       return out;
     }
     function checkAutoLockAssignments() {
@@ -12879,13 +13011,39 @@ ${ruleText}
         if (r.lockId || r.isAiSimilar || r.isOpChoice) return;
         const op = getRecordCategory(r);
         const grade = r.gradeTrack || '3a';
-        if (!BOARD_OPS.includes(op) || op === MIX_OP || isChoiceOnlyUnit(op, grade)) return;
+        if (!BOARD_OPS.includes(op) || op === MIX_OP || op === TIMES_OP || isChoiceOnlyUnit(op, grade)) return;
         const k = `${normLockSeat(r.seat)}|${grade}|${op}`;
         if (!groups.has(k)) groups.set(k, []);
         groups.get(k).push(r);
       });
       let handledChanged = false;
       const notes = [];
+      // v2.7.8：除法被診斷為「九九乘法乘錯」→ 直接鎖定指派「除數那個數字的九九乘法」（稍難＝×1～×9、前後順序交換）
+      Object.values(allSubmissionsMap || {}).forEach((r) => {
+        if (!r || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length || r.isAiSimilar || r.isOpChoice) return;
+        if (getRecordCategory(r) !== 'div') return;
+        const first = r.attempts[0];
+        if (!first || !first.errors || !first.errors.multError || Number(first.score) === 100) return;
+        if ((Number(first.timestamp) || 0) <= since) return;
+        const n = Number(r.divisor);
+        if (!(n >= 2 && n <= 9)) return;
+        const seat = normLockSeat(r.seat);
+        const hk = `nine|${seat}|${r.questionId}`;
+        if (handled.has(hk)) return;
+        handled.add(hk);
+        handledChanged = true;
+        const sel = { op: TIMES_OP, grade: getNineTableGrade(n), style: 'calc', difficulty: 'hard', table: n };
+        const cur = getSeatLock(seat);
+        if (cur) {
+          const prog = computeLockProgress(seat, cur);
+          if (cur.tasks.some((t, idx) => getLockTaskKey(t) === getLockTaskKey(sel) && !prog.tasks[idx].passed)) return;
+        }
+        const keepSel = new Set(lockAssignSelectedSeats);
+        applyLockTaskToSeats(sel, null, [seat], {}, false);
+        lockAssignSelectedSeats = keepSel;
+        try { renderLockAssignModal(); } catch (e) {}
+        notes.push(`${getSeatDisplayLabel(seat)}除法乘錯 ${n} 的乘法 → ${getLockTaskLabel(sel)}`);
+      });
       groups.forEach((list, k) => {
         list.sort((a, b) => (Number(a.attempts[0].timestamp) || 0) - (Number(b.attempts[0].timestamp) || 0));
         for (let i = 0; i + LOCK_SET_SIZE <= list.length; i += LOCK_SET_SIZE) {
@@ -12907,7 +13065,7 @@ ${ruleText}
           const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
           if (!best) continue; // 錯誤類型沒有對應的單元
           const [seat, grade, srcOp] = k.split('|');
-          const sel = { op: best[0], grade, style: 'calc', difficulty: 'hard' };
+          const sel = { op: best[0], grade: ['3a', '3b'].includes(grade) ? grade : '3a', style: 'calc', difficulty: 'hard' }; // v2.7.8：加減乘紀錄的年段是 arith，改用三上
           const cur = getSeatLock(seat);
           if (cur) {
             const prog = computeLockProgress(seat, cur);
@@ -12988,6 +13146,7 @@ ${ruleText}
         q = generateQuestion(t.difficulty, extraQuestionCounter, {
           operation: t.op,
           gradeTrack: t.grade,
+          nineTable: t.table, // v2.7.8
           isExtra: true,
           avoidDividend: sameTask ? prevQ.dividend : 0,
           avoidDivisor: sameTask ? prevQ.divisor : 0
@@ -13405,6 +13564,7 @@ ${ruleText}
       const newQ = generateQuestion(currentDifficulty, nextIdx, {
         operation: currentOperation,
         gradeTrack: teacherGradeTrack, // v18.9：依教師端年段選單出題
+        nineTable: teacherNineTable, // v2.7.8：九九乘法選的「幾的乘法」
         isExtra: false,
         avoidDividend: classQuestion ? classQuestion.dividend : 0,
         avoidDivisor: classQuestion ? classQuestion.divisor : 0
