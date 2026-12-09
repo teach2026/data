@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.4</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -14616,10 +14616,11 @@
                 try {
                     const aq = activeConfig.activeQuestion;
                     const stu = (aq && !aq.released) ? getBoardStudentFromRoster() : null;
-                    if (stu && aq.groupId && aq.qid && (getStudentQuestionAnswer(classStudentsMap[stu.key], aq.groupId, aq.qid)
-                        || (state.sqSubmittedQids && state.sqSubmittedQids[aq.qid] === stu.key))) {
-                        openStudentQuestionView();
-                    }
+                    const answered = !!(stu && aq.groupId && aq.qid && (getStudentQuestionAnswer(classStudentsMap[stu.key], aq.groupId, aq.qid)
+                        || (state.sqSubmittedQids && state.sqSubmittedQids[aq.qid] === stu.key)));
+                    // v2.7.4：已選好座號、停在首頁（不是在做文章）時，老師一派題就自動打開作答畫面
+                    const newOpen = !!(stu && aq.status === 'open' && !state.isQuizActive && getActiveQuestionInfo());
+                    if (answered || newOpen) openStudentQuestionView();
                 } catch (e) {}
                 return;
             }
@@ -14630,10 +14631,11 @@
                 closeStudentQuestionView();
                 return;
             }
+            // v2.7.4：老師派下一題 → 不論這一題是作答中、已送出或已結束，都自動換到新題目（選項數量、文字跟著新題）
+            if (info && info.status === 'open' && info.qid !== sqState.qid) { openStudentQuestionView(); return; }
             if (!sqState.submitted && !sqState.ended) {
                 if (!info || info.qid !== sqState.qid || info.status !== 'open') {
-                    // 老師換下一題 → 直接換成新題目；老師結束本題 → 顯示已結束
-                    if (info && info.status === 'open' && info.qid !== sqState.qid) { openStudentQuestionView(); return; }
+                    // 老師結束本題 → 顯示已結束
                     sqState.ended = true;
                     renderStudentQuestionView();
                 }
@@ -14861,7 +14863,7 @@
                 }
                 const qs = [...getQuestionGroupQuestions(group.id), q];
                 await saveQuestionGroup({ ...group, customTiers: { ...(group.customTiers || {}), tier1: qs } });
-                await persistConfig({ activeQuestion: { groupId: group.id, qid: q.qid, status: 'open', openedAt: Date.now() }, updatedAt: Date.now() });
+                await persistConfig({ activeQuestion: { groupId: group.id, qid: q.qid, status: 'open', openedAt: Date.now() }, teacherAppVersion: getOwnAppVersion(), updatedAt: Date.now() }); // v2.7.4：附上教師端版本，舊版學生端會自動更新
                 try { localStorage.setItem(LAST_QUESTION_SUBJECT_KEY, tqState.subject); } catch (e) {}
                 rebuildStorySelectOptions(state.teacherViewStoryId || ALL_ANSWERED_STORY_ID);
                 openTeacherQuestionPanel();
@@ -15141,6 +15143,31 @@
                 btn.classList.remove('assigned-frame-blink');
             }
         }
+        // v2.7.4：版本自動更新。教師端派提問時寫入自己的版本；學生端發現自己比較舊、而且停在首頁（沒在做文章、沒在提問畫面）時自動重新整理
+        function getOwnAppVersion() {
+            return String(document.getElementById('appVersionLabel')?.textContent || '').replace(/^v/i, '').trim();
+        }
+        function compareAppVersion(a, b) {
+            const pa = String(a || '').split('.').map(n => parseInt(n, 10) || 0);
+            const pb = String(b || '').split('.').map(n => parseInt(n, 10) || 0);
+            for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+                if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1;
+            }
+            return 0;
+        }
+        function checkStudentAppUpdate() {
+            const want = String(activeConfig.teacherAppVersion || '').trim();
+            const mine = getOwnAppVersion();
+            if (!want || !mine || compareAppVersion(want, mine) <= 0) return false;
+            if (state.isQuizActive || sqState) return false; // 作答中不重整
+            try {
+                if (sessionStorage.getItem('reading_auto_update_to') === want) return false; // 同一版只試一次，避免快取沒更新時一直重整
+                sessionStorage.setItem('reading_auto_update_to', want);
+            } catch (e) { return false; }
+            showGlobalLoading(`發現新版本 v${want}，正在更新…`);
+            setTimeout(() => location.reload(), 800);
+            return true;
+        }
         function refreshQuestionUi() {
             try {
                 if (state.role === 'teacher') {
@@ -15148,6 +15175,7 @@
                     if (!tqpState.keyFormOpen) renderTeacherQuestionPanel(); // 正在輸入答案時不重畫
                     checkStudentRecordCapacity();
                 } else {
+                    if (checkStudentAppUpdate()) return;
                     refreshStudentQuestionView();
                 }
             } catch (e) { console.warn('Question UI refresh failed:', e); }
