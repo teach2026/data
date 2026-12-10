@@ -660,7 +660,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -13552,6 +13552,30 @@ ${ruleText}
       });
     }
     // 存一份（保留訊息）並讀回確認；check(讀回來的資料) 回傳 true＝確實是這次存的。回傳有幾台伺服器確認存好
+    // v3.6.4：好幾份一起存時，每台伺服器只開一條連線（以前每份各開一條，同時連太多條容易被伺服器擋）
+    //   items：[{ topic, str, check }]；回傳每份各有幾台伺服器確認存好
+    async function durablePublishBatch(items) {
+      const perBroker = await Promise.all(DURABLE_BROKER_URLS.map((url) => withBrokerSession(url, (client) => new Promise((resolve) => {
+        const ok = items.map(() => false);
+        const finish = () => resolve(ok);
+        client.on('message', (t, buf) => {
+          items.forEach((it, i) => {
+            if (ok[i] || t !== it.topic) return;
+            try { if (it.check(JSON.parse(buf.toString()))) ok[i] = true; } catch (e) {}
+          });
+          if (ok.every(Boolean)) finish();
+        });
+        let pending = items.length;
+        items.forEach((it) => client.publish(it.topic, it.str, { retain: true, qos: 1 }, () => {
+          pending -= 1;
+          if (pending === 0) {
+            client.subscribe(items.map((x) => x.topic), { qos: 1 });
+            setTimeout(finish, 4500);
+          }
+        }));
+      }), 16000)));
+      return items.map((_, i) => perBroker.filter((r) => Array.isArray(r) && r[i]).length);
+    }
     async function durablePublishVerified(topic, str, check) {
       const results = await Promise.all(DURABLE_BROKER_URLS.map((url) => withBrokerSession(url, (client) => new Promise((resolve) => {
         client.publish(topic, str, { retain: true, qos: 1 }, (err) => {
@@ -13652,25 +13676,50 @@ ${ruleText}
       if (!names.length) return;
       durableDirty.clear();
       const loud = durableLoudPending; durableLoudPending = false;
-      const failed = [];
-      await Promise.all(names.map(async (name) => { // 幾份同時存，比較快
+      // v3.6.4：除了兩台同步伺服器，鎖定清單、座號設定也存在雲端資料庫（Firebase）；任一處確認存好就算存好。
+      //   （2026-12 實測：EMQX 公用伺服器已不再保存新的保留訊息，只剩 HiveMQ 一台能確認，忙碌時就會誤報存不到）
+      const jobs = names.map((name) => {
         const def = DURABLE_SNAPSHOTS[name];
         const snap = def.get();
         const ts = Number(snap && snap[def.tsKey]) || 0;
-        if (!ts) return; // 從來沒設定過的不用存
-        const n = await durablePublishVerified(`tw_math_div_v5/${roomCode}/${name}`, JSON.stringify(snap), (d) => (Number(d && d[def.tsKey]) || 0) >= ts);
-        if (n > 0) { if (name === 'locks') lastMqttLockTs = Math.max(lastMqttLockTs, ts); }
-        else failed.push(name);
-      }));
+        return { name, def, snap, ts, topic: `tw_math_div_v5/${roomCode}/${name}`, str: JSON.stringify(snap), check: (d) => (Number(d && d[def.tsKey]) || 0) >= ts };
+      }).filter((j) => j.ts); // 從來沒設定過的不用存
+      if (!jobs.length) return;
+      const cloudDb = (j) => {
+        if (!cloudSyncEnabled || !cloudApi) return Promise.resolve(false);
+        if (j.name === 'locks' && typeof cloudApi.pushLockData === 'function') return cloudApi.pushLockData(j.snap).then((v) => v === true, () => false);
+        if (j.name === 'seatsetup' && typeof cloudApi.pushSeatSetup === 'function') return cloudApi.pushSeatSetup(j.snap).then((v) => v === true, () => false);
+        return Promise.resolve(false);
+      };
+      const dbOk = await (async () => {
+        const [counts, dbs] = await Promise.all([durablePublishBatch(jobs), Promise.all(jobs.map(cloudDb))]);
+        let okList = jobs.map((j, i) => counts[i] > 0 || dbs[i]);
+        if (okList.some((v) => !v)) { // 沒存好的，3 秒後再試一次才算失敗
+          await new Promise((r) => setTimeout(r, 3000));
+          const retry = jobs.filter((_, i) => !okList[i]);
+          const [c2, d2] = await Promise.all([durablePublishBatch(retry), Promise.all(retry.map(cloudDb))]);
+          retry.forEach((j, k) => { if (c2[k] > 0 || d2[k]) okList[jobs.indexOf(j)] = true; });
+          counts.forEach((c, i) => { const k = retry.indexOf(jobs[i]); if (k >= 0 && c2[k] > 0) counts[i] = c2[k]; });
+        }
+        jobs.forEach((j, i) => { if (j.name === 'locks' && counts[i] > 0) lastMqttLockTs = Math.max(lastMqttLockTs, j.ts); });
+        return okList;
+      })();
+      const failed = jobs.filter((_, i) => !dbOk[i]).map((j) => j.name);
+      const saved = jobs.filter((_, i) => dbOk[i]).map((j) => j.name);
       const labels = (list) => list.map((n) => DURABLE_SNAPSHOTS[n].label).join('、');
+      const recovered = saved.filter((n) => durableWarnedNames.has(n)); // 之前提示過存不到、這次補存好了
+      saved.forEach((n) => durableWarnedNames.delete(n));
       if (failed.length) {
-        failed.forEach((n) => durableDirty.add(n));
+        failed.forEach((n) => { durableDirty.add(n); durableWarnedNames.add(n); });
         if (!durableRetryTimer) durableRetryTimer = setTimeout(() => { durableRetryTimer = null; flushDurableSnapshots(); }, 45000);
         showToast(`⚠️ ${labels(failed)}已存在這台電腦，但暫時存不到雲端（網路斷線或同步伺服器忙碌），稍後會自動補存`);
+      } else if (recovered.length) {
+        showToast(`☁️ ${labels(recovered)}已補存到雲端，換電腦登入、更新版本都讀得到`);
       } else if (loud) {
-        showToast(`☁️ ${labels(names)}已存到雲端，換電腦登入、更新版本都讀得到`);
+        showToast(`☁️ ${labels(saved)}已存到雲端，換電腦登入、更新版本都讀得到`);
       }
     }
+    var durableWarnedNames = new Set(); // v3.6.4：提示過「存不到雲端」的項目，補存好時再告訴老師
     // 老師端打開時讀到的雲端那幾份：比這台電腦新的就用；這台電腦比較新（或有一台伺服器沒有）就補存
     function applyDurableSnapshots(res) {
       const base = `tw_math_div_v5/${roomCode}`;
@@ -20999,15 +21048,24 @@ ${ruleText}
             } catch (e) { console.warn('標記存到雲端失敗', e); return false; }
           },
           // v3.2.8：調整座號：整份（文字）＋時間
-          async pushSeatSetup(snap) {
-            try { if (snap) await setDoc(seatSetupDocRef, { json: JSON.stringify(snap), seatSetupUpdatedAt: Number(snap.seatSetupUpdatedAt) || 0 }); } catch (e) {}
+          async pushSeatSetup(snap) { // v3.6.4：回傳是否確實存進雲端（10 秒內沒回覆＝還沒存好）
+            try {
+              if (!snap) return false;
+              return await Promise.race([
+                setDoc(seatSetupDocRef, { json: JSON.stringify(snap), seatSetupUpdatedAt: Number(snap.seatSetupUpdatedAt) || 0 }).then(() => true),
+                new Promise((resolve) => setTimeout(() => resolve(false), 10000))
+              ]);
+            } catch (e) { return false; }
           },
           // v2.6.5：鎖定清單另存一份雲端文件（整份取代，用文字存，避免欄位格式問題）
-          async pushLockData(snap) {
+          async pushLockData(snap) { // v3.6.4：回傳是否確實存進雲端
             try {
-              if (!snap) return;
-              await setDoc(lockDocRef, { json: JSON.stringify(snap), lockUpdatedAt: Number(snap.lockUpdatedAt) || 0 });
-            } catch (e) {}
+              if (!snap) return false;
+              return await Promise.race([
+                setDoc(lockDocRef, { json: JSON.stringify(snap), lockUpdatedAt: Number(snap.lockUpdatedAt) || 0 }).then(() => true),
+                new Promise((resolve) => setTimeout(() => resolve(false), 10000))
+              ]);
+            } catch (e) { return false; }
           },
           async pushStudentLiveStatus(payload) {
             try {
