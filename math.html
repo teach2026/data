@@ -584,6 +584,19 @@
     }
     .lock-pass-stamp .stamp-icon { font-size: 15px; line-height: 1; margin-left: 1px; opacity: 0.6; }
     /* v3.1.4：鎖定指派座號格的淡淡印章（滿分＝紅、通過＝藍），提醒老師不要誤派 */
+    /* v3.1.7：教師端標題區六個按鈕同樣大小（以「指派題目」為準） */
+    .hdr-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem;
+      width: 7.5rem; padding: 0.375rem 0.5rem; border-radius: 0.75rem; border: 1px solid transparent;
+      font-size: 0.75rem; line-height: 1rem; font-weight: 900; white-space: nowrap;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.08); transition: all 0.15s;
+    }
+    @media (min-width: 640px) { .hdr-btn { width: 8.5rem; font-size: 0.875rem; line-height: 1.25rem; } }
+    .hdr-btn:active { transform: scale(0.98); }
+    .hdr-toggle { background: rgba(255,255,255,0.25); color: #fff; border: 1px solid rgba(255,255,255,0.55); }
+    .hdr-toggle:hover { background: rgba(255,255,255,0.4); }
+    .hdr-toggle.is-on { background: #fff; color: rgb(30, 41, 59); border-color: #fff; }
+    .hdr-toggle.is-on::after { content: '✓'; color: rgb(16, 185, 129); margin-left: 0.15rem; }
     /* v3.1.5：改成半透明直接蓋在座號正中間（滿分＝紅、鎖定通過＝藍、一般作答就通過＝綠） */
     .seat-hint-stamp {
       position: absolute; top: 50%; left: 50%; padding: 0 4px;
@@ -637,7 +650,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1510,12 +1523,13 @@
 
         <!-- v2.7.3：「指派題目」下方加「指派設定」（和右邊「鎖定清單」同樣掛在按鈕下方） -->
         <div class="relative inline-flex">
+          <!-- v3.1.7：此區六個按鈕同樣大小（hdr-btn），不顯示人數 -->
           <button type="button" onclick="askBeforeClassDispatch()"
-            class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-xs sm:text-sm font-black shadow-sm transition-all whitespace-nowrap">
+            class="hdr-btn bg-emerald-600 hover:bg-emerald-500 text-white">
             » 指派題目
           </button>
           <button type="button" onclick="openAssignSettingsModal()"
-            class="absolute top-full right-0 min-w-full mt-1 z-20 px-2.5 py-1 rounded-lg bg-white/90 hover:bg-white active:scale-[0.98] text-emerald-800 text-[11px] sm:text-xs font-extrabold shadow-sm transition-all whitespace-nowrap">
+            class="hdr-btn absolute top-full right-0 mt-1.5 z-20 bg-white/90 hover:bg-white text-emerald-800">
             ⚙️ 指派設定
           </button>
         </div>
@@ -1523,14 +1537,14 @@
         <!-- v2.5.6：「鎖定指派」和左邊「指派題目」對齊；「鎖定清單」按鈕與清單掛在它下方，不撐高這一列 -->
         <div class="relative inline-flex">
           <button type="button" onclick="openLockAssignModal()"
-            class="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-amber-950 text-xs sm:text-sm font-black shadow-sm transition-all whitespace-nowrap">
-            🔒 鎖定指派<span id="lock-assign-count-badge" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-white/80 text-amber-900 text-[10px] font-black"></span>
+            class="hdr-btn bg-amber-400 hover:bg-amber-300 text-amber-950">
+            🔒 鎖定指派<span id="lock-assign-count-badge" style="display:none !important"></span>
           </button>
           <button type="button" id="lock-list-toggle" onclick="toggleLockListPanel()"
-            class="absolute top-full right-0 min-w-full mt-1 z-20 px-2.5 py-1 rounded-lg bg-white/90 hover:bg-white active:scale-[0.98] text-amber-900 text-[11px] sm:text-xs font-extrabold shadow-sm transition-all whitespace-nowrap">
-            📋 鎖定清單（0 人）▼
+            class="hdr-btn absolute top-full right-0 mt-1.5 z-20 bg-white/90 hover:bg-white text-amber-900">
+            📋 鎖定清單 ▼
           </button>
-          <div id="lock-list-panel" style="top: calc(100% + 2.6rem);" class="hidden absolute right-0 z-30 w-[min(92vw,32rem)] max-h-[60vh] overflow-y-auto bg-white rounded-2xl border-4 border-amber-400 shadow-2xl p-3 sm:p-4 text-left">
+          <div id="lock-list-panel" style="top: calc(100% + 3.2rem);" class="hidden absolute right-0 z-30 w-[min(92vw,32rem)] max-h-[60vh] overflow-y-auto bg-white rounded-2xl border-4 border-amber-400 shadow-2xl p-3 sm:p-4 text-left">
             <div class="flex items-center justify-between gap-2 mb-2">
               <span class="text-sm sm:text-base font-black text-slate-800">🔒 目前鎖定中的學生</span>
               <div class="flex items-center gap-2">
@@ -1556,21 +1570,12 @@
         請選擇題型後按「指派題目」
       </span>
       <!-- v3.1.6：兩個開關，顯示／隱藏下方「即時統計」與「錯題類型即時診斷」；每次打開網頁都預設隱藏 -->
-      <div class="flex flex-wrap items-center justify-end gap-2">
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 shadow-xs" title="顯示／隱藏：即時統計、精彩瞬間、累計平均">
-          <span class="text-xs font-extrabold text-slate-700 whitespace-nowrap">📊 即時統計</span>
-          <span class="relative inline-flex items-center">
-            <input type="checkbox" id="teacher-stats-section-toggle" autocomplete="off" onchange="toggleTeacherTopSection('stats', this.checked)" class="sr-only peer" />
-            <span class="block w-10 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-emerald-500"></span>
-          </span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 shadow-xs" title="顯示／隱藏：錯題類型即時診斷">
-          <span class="text-xs font-extrabold text-slate-700 whitespace-nowrap">🔍 錯題診斷</span>
-          <span class="relative inline-flex items-center">
-            <input type="checkbox" id="teacher-diag-section-toggle" autocomplete="off" onchange="toggleTeacherTopSection('diag', this.checked)" class="sr-only peer" />
-            <span class="block w-10 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-emerald-500"></span>
-          </span>
-        </label>
+      <!-- v3.1.7：改成一般按鈕（不顯示開關圖），按一下打開、再按一下隱藏；打開時按鈕變白底並加 ✓ -->
+      <div class="flex flex-wrap items-center justify-end gap-3">
+        <button type="button" id="teacher-stats-section-toggle" aria-pressed="false" onclick="toggleTeacherTopSection('stats')" title="顯示／隱藏：即時統計、精彩瞬間、累計平均"
+          class="hdr-btn hdr-toggle">📊 即時統計</button>
+        <button type="button" id="teacher-diag-section-toggle" aria-pressed="false" onclick="toggleTeacherTopSection('diag')" title="顯示／隱藏：錯題類型即時診斷"
+          class="hdr-btn hdr-toggle">🔍 錯題診斷</button>
       </div>
     </section>
 
@@ -13216,7 +13221,7 @@ ${ruleText}
     function renderLockListPanel() {
       const n = Object.keys(getLockAssignments()).filter((s) => getSeatLock(s)).length;
       const toggleEl = document.getElementById('lock-list-toggle');
-      if (toggleEl) toggleEl.textContent = `📋 鎖定清單（${n} 人）${lockListPanelOpen ? '▲' : '▼'}`;
+      if (toggleEl) toggleEl.textContent = `📋 鎖定清單 ${lockListPanelOpen ? '▲' : '▼'}`; // v3.1.7：不顯示人數
       const panel = document.getElementById('lock-list-panel');
       if (panel) panel.classList.toggle('hidden', !lockListPanelOpen);
       const body = document.getElementById('lock-list-panel-body');
@@ -15609,9 +15614,13 @@ ${ruleText}
 
     // v3.1.3：「歷史通過紀錄」：已解除鎖定的過關卡片顯示幾天內的（1／2／3／7／30 天或全部；預設 1 天＝今天）
     // v3.1.6：上方兩個開關：顯示／隱藏「即時統計」與「錯題類型即時診斷」（不記住，每次打開都隱藏）
-    window.toggleTeacherTopSection = function(which, on) {
+    window.toggleTeacherTopSection = function(which) { // v3.1.7：按鈕切換
       const el = document.getElementById(which === 'diag' ? 'teacher-diag-section' : 'teacher-stats-section');
-      if (el) el.classList.toggle('hidden', !on);
+      const btn = document.getElementById(which === 'diag' ? 'teacher-diag-section-toggle' : 'teacher-stats-section-toggle');
+      if (!el) return;
+      const on = el.classList.contains('hidden');
+      el.classList.toggle('hidden', !on);
+      if (btn) { btn.setAttribute('aria-pressed', on ? 'true' : 'false'); btn.classList.toggle('is-on', on); }
     };
     var lockHistoryRange = '1'; // 每次打開都預設今天，不記住，畫面才不會雜亂
     window.setLockHistoryRange = function(v) {
