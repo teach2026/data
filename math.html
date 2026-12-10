@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1514,9 +1514,10 @@
 
         <!-- v17.6：計算題（數字鍵盤作答）／應用題（手寫作答、AI 批改）；v18.9：移到難易度左側 -->
         <div class="relative inline-flex items-center">
-          <select id="teacher-style-select" onchange="stopWeakestAutoPick(); setQuestionStyle(this.value)" aria-label="選擇選擇題、計算題或應用題"
+          <select id="teacher-style-select" onchange="stopWeakestAutoPick(); setQuestionStyle(this.value)" aria-label="選擇選擇題、填充題、計算題或應用題"
             class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
             <option value="choice" id="teacher-style-choice-option" disabled class="bg-white text-slate-400">選擇題</option><!-- v2.4.0：三上四則、三上容量專用（其他單元變灰） -->
+            <option value="fill" id="teacher-style-fill-option" disabled class="bg-white text-slate-400">填充題</option><!-- v3.4.7：二上、二下九九乘法專用（其他單元變灰） -->
             <option value="calc" id="teacher-style-calc-option" selected class="bg-white text-slate-800 font-bold">計算題</option>
             <option value="word" id="teacher-style-word-option" class="bg-white text-slate-800 font-bold">應用題</option>
           </select>
@@ -10623,10 +10624,10 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       }
       updateDifficultyButtonsUI();
       const styleSel = document.getElementById('teacher-style-select');
-      if (styleSel) styleSel.value = isChoiceOnlyUnit(t.op, teacherGradeTrack) ? 'choice' : currentQuestionStyle;
+      if (styleSel) styleSel.value = getStyleSelValue(t.op); // v3.4.7
       renderTeacherDashboard();
       if (showMsg) {
-        const label = `${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[isChoiceOnlyUnit(t.op, teacherGradeTrack) ? 'choice' : currentQuestionStyle] || ''}・${DIFFICULTY_LABELS[t.diff] || ''}`;
+        const label = `${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[getStyleSelValue(t.op)] || ''}・${DIFFICULTY_LABELS[t.diff] || ''}`;
         showToast(`📉 已選到全班平均最低：${label}（平均 ${t.avg} 分，${t.n} 題）`);
       }
     }
@@ -10734,6 +10735,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const calcOpt = document.getElementById('teacher-style-calc-option');
       const wordOpt = document.getElementById('teacher-style-word-option');
       const choiceOpt = document.getElementById('teacher-style-choice-option');
+      const fillOpt = document.getElementById('teacher-style-fill-option'); // v3.4.7
       const isMix = isChoiceOnlyUnit(opValue, teacherGradeTrack); // v2.3.9：三上容量也只出選擇題
       // v2.4.0：三上四則、三上容量＝「選擇題」，計算題、應用題變灰不能點；其他單元「選擇題」變灰
       const setOptState = (opt, enabled) => {
@@ -10763,8 +10765,10 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         });
       }
       const isTimes = opValue === TIMES_OP;
+      setOptState(fillOpt, isTimes); // v3.4.7：只有九九乘法可選填充題
       if (isTimes) {
         setOptState(wordOpt, false);
+        setOptState(calcOpt, false); // v3.4.7：九九乘法＝填充題，計算題變灰
         currentQuestionStyle = 'calc';
       }
       const nineWrap = document.getElementById('teacher-nine-table-wrap');
@@ -10773,7 +10777,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (nineSel && nineSel.value !== String(teacherNineTable)) nineSel.value = String(teacherNineTable);
       const styleSel = document.getElementById('teacher-style-select');
       if (styleSel) {
-        const shown = isMix ? 'choice' : currentQuestionStyle;
+        const shown = isMix ? 'choice' : isTimes ? 'fill' : currentQuestionStyle; // v3.4.7
         if (styleSel.value !== shown) styleSel.value = shown;
       }
     }
@@ -12035,7 +12039,26 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     let styleBeforeChoiceUnit = null; // v2.4.0：進入三上四則／容量（選擇題）前，老師原本選的題型
     try { if (localStorage.getItem(QUESTION_STYLE_STORAGE) === 'word') currentQuestionStyle = 'word'; } catch (e) {}
 
+    // v3.4.7：題型選單要顯示的值（三上四則／容量＝選擇題；九九乘法＝填充題；其他＝老師選的計算題／應用題）
+    function getStyleSelValue(op) {
+      if (isChoiceOnlyUnit(op, teacherGradeTrack)) return 'choice';
+      if (op === TIMES_OP) return 'fill';
+      return currentQuestionStyle;
+    }
     window.setQuestionStyle = function(style) {
+      // v3.4.7：「填充題」＝九九乘法專用（內部沿用計算題流程，舊紀錄、鎖定任務都不受影響）
+      if (currentOperation === TIMES_OP || style === 'fill') {
+        const sel1 = document.getElementById('teacher-style-select');
+        if (currentOperation === TIMES_OP) {
+          currentQuestionStyle = 'calc';
+          if (sel1) sel1.value = 'fill';
+          showToast(style === 'fill' ? '已切換為「填充題」：學生直接填答案，請按「指派題目」派出' : '「九九乘法」只能出填充題喔！');
+        } else {
+          if (sel1) sel1.value = getStyleSelValue(currentOperation);
+          showToast('只有「九九乘法」可以出填充題喔！');
+        }
+        return;
+      }
       // v2.1.8：「四則」只能出應用題
       // v2.4.0：三上四則、三上容量只能出「選擇題」；其他單元不能選「選擇題」
       const choiceOnly = isChoiceOnlyUnit(currentOperation, teacherGradeTrack);
@@ -13652,7 +13675,7 @@ ${ruleText}
       const used = passAt >= 0 ? passAt + 1 : arr.length;
       return { passed: passAt >= 0, used, recent: arr.slice(Math.max(0, used - LOCK_SET_SIZE), used) };
     }
-    const LOCK_STYLE_LABELS = { calc: '計算題', word: '應用題', choice: '選擇題' };
+    const LOCK_STYLE_LABELS = { calc: '計算題', word: '應用題', choice: '選擇題', fill: '填充題' }; // v3.4.7：fill＝九九乘法（內部仍記 calc）
     const LOCK_ACK_STORAGE = 'math_badge_lock_ack_v1';
     const LOCK_AUTO_CLEAR_MS = 2 * 60 * 1000; // 全部完成 2 分鐘後，老師端自動解除
     let lockAssignSelectedSeats = new Set();
@@ -20144,7 +20167,7 @@ ${ruleText}
     // ==========================================
     window.addEventListener('DOMContentLoaded', () => {
       initAiFloatingSubmit();
-      { const styleSel = document.getElementById('teacher-style-select'); if (styleSel) styleSel.value = isChoiceOnlyUnit(currentOperation, teacherGradeTrack) ? 'choice' : currentQuestionStyle; }
+      { const styleSel = document.getElementById('teacher-style-select'); if (styleSel) styleSel.value = getStyleSelValue(currentOperation); }
       try {
         isTeacherSession = sessionStorage.getItem(SESSION_TEACHER_KEY) === '1';
       } catch (e) {}
