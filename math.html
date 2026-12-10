@@ -626,7 +626,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -13203,6 +13203,8 @@ ${ruleText}
     };
 
     function applyLockTaskToSeats(sel, seed, seats, priors, resume) {
+      seats = (seats || []).filter((s) => !isSeatTransferred(s)); // v3.1.0：轉學生一律不指派
+      if (!seats.length) return;
       const nowTs = Date.now();
       const taskId = `lt_${nowTs}_${Math.random().toString(36).slice(2, 7)}`;
       teacherSettings.lockTasks = { ...getLockTasks(), [taskId]: { ...sel, seed, createdAt: nowTs } };
@@ -13230,6 +13232,8 @@ ${ruleText}
       saveLockData(assignments);
       lockAssignSelectedSeats = new Set();
       renderLockAssignModal();
+      // v3.1.0：指派完成後，下方看板自動切到「鎖定指派」＋單元「全部」
+      try { teacherBoardWeakAll = true; setTeacherBoardSort('lock'); } catch (e) {}
       const notes = [];
       if (appended) notes.push(`其中 ${appended} 位排在原本任務之後`);
       if (resumed) notes.push(`${resumed} 位接續上次進度`);
@@ -15481,23 +15485,25 @@ ${ruleText}
     }
 
     // ==================== v3.0.9：看板「鎖定指派」排序 ====================
-    // 第一列：已指派、尚未作答；第二列：作答中（未滿 6 題）→ 已完成（滿 6 題但還沒過關）；第三列：已通過（含已解除的鎖定的過關紀錄）
+    // 第一列：已指派、尚未作答；第二列：作答中（未滿 6 題）→ 已完成（滿 6 題但還沒過關）；第三列：已通過（v3.1.0：只列當下的鎖定指派）
     function renderLockStatusBoard(grid, opFilter) {
       const notStarted = [], doing = [], done = [], passed = [];
       const seatNum = (s) => parseInt(s, 10) || 0;
       const opLabel = (op) => op === TIMES_OP ? '九九乘法' : (OPERATION_LABELS[op] || op);
       const card = (o) => {
-        const tone = o.kind === 'passed' ? { box: 'bg-slate-50 border-slate-300', chip: 'bg-slate-400 hover:bg-slate-500', st: 'bg-emerald-100 text-emerald-700' }
-          : o.kind === 'done' ? { box: 'bg-white border-amber-300', chip: 'bg-amber-500 hover:bg-amber-600', st: 'bg-amber-100 text-amber-800' }
-          : o.kind === 'doing' ? { box: 'bg-white border-blue-300', chip: 'bg-blue-600 hover:bg-blue-700', st: 'bg-blue-100 text-blue-700' }
-          : { box: 'bg-white border-rose-300', chip: 'bg-rose-500 hover:bg-rose-600', st: 'bg-rose-100 text-rose-700' };
+        // v3.1.0：未作答＝藍、作答中＝橘、已完成＝灰、已通過＝灰＋過關印章
+        const tone = o.kind === 'passed' ? { box: 'bg-slate-100 border-slate-300', chip: 'bg-slate-400 hover:bg-slate-500', st: 'bg-emerald-100 text-emerald-700' }
+          : o.kind === 'done' ? { box: 'bg-slate-100 border-slate-300', chip: 'bg-slate-500 hover:bg-slate-600', st: 'bg-slate-200 text-slate-600' }
+          : o.kind === 'doing' ? { box: 'bg-white border-orange-300', chip: 'bg-orange-500 hover:bg-orange-600', st: 'bg-orange-100 text-orange-700' }
+          : { box: 'bg-white border-blue-300', chip: 'bg-blue-600 hover:bg-blue-700', st: 'bg-blue-100 text-blue-700' };
         const scoreCls = o.score === null ? 'text-slate-400' : (o.score >= LOCK_PASS_AVG ? 'text-emerald-600' : o.score >= 70 ? 'text-blue-600' : 'text-rose-600');
         const chipInner = `🔒 ${escapeLockHtml(getSeatDisplayLabel(o.seat))}`; // 單元寫在下一行的任務名稱裡
         const chip = o.idx !== null
           ? `<button type="button" onclick="openLockCardModal('${o.seat}', ${o.idx})" title="點此可刪除這張鎖定卡片或清空作答紀錄" class="px-2.5 py-0.5 rounded-xl ${tone.chip} active:scale-95 text-white text-xs sm:text-sm font-black truncate max-w-[70%] inline-flex items-center gap-1 shadow-xs transition-all cursor-pointer">${chipInner}<span class="text-[10px] opacity-85 shrink-0">✎</span></button>`
           : `<span class="px-2.5 py-0.5 rounded-xl ${tone.chip} text-white text-xs sm:text-sm font-black truncate max-w-[70%] inline-flex items-center gap-1">${chipInner}</span>`;
         return `
-            <div class="text-left rounded-2xl p-3.5 ${tone.box} border-2 shadow-sm flex flex-col justify-between gap-1.5">
+            <div class="relative overflow-hidden text-left rounded-2xl p-3.5 ${tone.box} border-2 shadow-sm flex flex-col justify-between gap-1.5">
+              ${o.kind === 'passed' ? '<span class="lock-pass-stamp"><span>恭喜闖關</span><span>成功！<span class="stamp-icon">👍</span></span></span>' : ''}
               <div class="flex items-center justify-between gap-1">
                 ${chip}
                 <span class="px-2 py-0.5 rounded-full ${tone.st} text-[11px] font-bold shrink-0">${o.status}</span>
@@ -15528,20 +15534,10 @@ ${ruleText}
           if (tp.passed) { o.kind = 'passed'; o.status = '已過關'; passed.push(o); }
           else if (!tp.total) { o.kind = 'todo'; o.status = i === prog.currentIdx ? '尚未作答' : '排隊中'; notStarted.push(o); }
           else if (tp.inSet < LOCK_SET_SIZE) { o.kind = 'doing'; o.status = '作答中'; o.note = `已作答 ${tp.inSet} 題（滿 ${LOCK_SET_SIZE} 題才判斷），答對 ${tp.curCorrect} 題`; doing.push(o); }
-          else { o.kind = 'done'; o.status = '已完成・未過關'; o.note = `最近 ${LOCK_SET_SIZE} 題答對 ${tp.curCorrect} 題，繼續練習`; done.push(o); }
+          else { o.kind = 'done'; o.status = '已完成'; o.note = `最近 ${LOCK_SET_SIZE} 題答對 ${tp.curCorrect} 題，繼續練習`; done.push(o); }
         });
       });
-      // 已解除的鎖定的過關紀錄
-      const lockSeats = new Set();
-      Object.values(allSubmissionsMap || {}).forEach((r) => { if (r && r.lockId && r.seat && !isSeatTransferred(r.seat)) lockSeats.add(normLockSeat(r.seat)); });
-      lockSeats.forEach((s) => {
-        getLockPassEvents(s).forEach((ev) => {
-          if (curLockIds.has(`${s}|${ev.lockId}`)) return;
-          if (opFilter && ev.op !== opFilter) return;
-          const d = new Date(ev.ts);
-          passed.push({ seat: s, op: ev.op, idx: null, label: ev.label, total: ev.total, score: ev.setAvg, kind: 'passed', status: `已過關 ${d.getMonth() + 1}/${d.getDate()}`, note: `過關時最近 ${LOCK_SET_SIZE} 題答對 ${ev.setCorrect} 題`, ts: ev.ts });
-        });
-      });
+      // v3.1.0：只列「當下」的鎖定指派（已解除的舊鎖定過關紀錄看「單一個人」）
       const bySeat = (a, b) => (seatNum(a.seat) - seatNum(b.seat)) || ((a.idx === null ? 99 : a.idx) - (b.idx === null ? 99 : b.idx));
       notStarted.sort(bySeat); doing.sort(bySeat); done.sort(bySeat); passed.sort(bySeat);
       const divider = (label, tone) => `
@@ -15553,11 +15549,11 @@ ${ruleText}
       const empty = (text) => `<p class="col-span-full text-center text-xs font-bold text-slate-400 py-2">${text}</p>`;
       const scope = opFilter ? `「${opLabel(opFilter)}」` : '';
       grid.innerHTML = [
-        divider(`⏳ 已指派、尚未作答（${notStarted.length}）`, 'rose'),
+        divider(`⏳ 已指派、尚未作答（${notStarted.length}）`, 'blue'),
         notStarted.length ? notStarted.map(card).join('') : empty(`目前沒有${scope}尚未作答的鎖定指派`),
-        divider(`✏️ 作答中（${doing.length}）・已完成未過關（${done.length}）`, 'blue'),
+        divider(`✏️ 作答中（${doing.length}）・已完成（${done.length}）`, 'orange'),
         (doing.length || done.length) ? doing.map(card).join('') + done.map(card).join('') : empty(`目前沒有${scope}作答中的鎖定指派`),
-        divider(`🏅 已通過（${passed.length}）`, 'emerald'),
+        divider(`🏅 已通過（${passed.length}）`, 'slate'),
         passed.length ? passed.map(card).join('') : empty(`還沒有${scope}通過的鎖定指派`)
       ].join('');
     }
