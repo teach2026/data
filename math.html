@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10614,7 +10614,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     window.setTeacherBoardSort = function(sortBy) {
       const allowed = ['seat', 'avg', 'medal', 'count', 'retry', 'switch', 'single', 'weak', 'lock', 'marked']; // v3.2.5：標記 // v3.0.9：鎖定指派 // v2.8.3：待加強；v2.8.5：單一個人
       if (!allowed.includes(sortBy)) return;
-      if ((sortBy === 'weak' || sortBy === 'single' || sortBy === 'lock') && teacherBoardSortBy !== sortBy) teacherBoardWeakAll = true; // v3.0.0；v3.0.4：單一個人也預設「全部」
+      if ((sortBy === 'weak' || sortBy === 'single' || sortBy === 'lock' || sortBy === 'marked') && teacherBoardSortBy !== sortBy) teacherBoardWeakAll = true; // v3.0.0；v3.0.4：單一個人也預設「全部」
       teacherBoardSortBy = sortBy;
       updateBoardOpTabsUI(); // v3.0.0：顯示／隱藏「全部」頁籤
       renderExtraPracticeSection();
@@ -15487,7 +15487,7 @@ ${ruleText}
       const lockEl = document.getElementById('board-stats-lock-toggle'); // v2.2.9
       if (lockEl && lockEl.checked !== boardStatsLocked) lockEl.checked = boardStatsLocked;
       // v3.0.0：「待加強」時多一個「全部」頁籤
-      const allMode = teacherBoardSortBy === 'weak' || teacherBoardSortBy === 'single' || teacherBoardSortBy === 'lock'; // v3.0.9：鎖定指派也有「全部」 // v3.0.4：單一個人也有「全部」
+      const allMode = teacherBoardSortBy === 'weak' || teacherBoardSortBy === 'single' || teacherBoardSortBy === 'lock' || teacherBoardSortBy === 'marked'; // v3.4.1：標記排序＝鎖定指派＋只看標記 // v3.0.9：鎖定指派也有「全部」 // v3.0.4：單一個人也有「全部」
       const weakAllOn = allMode && teacherBoardWeakAll;
       // v3.0.4：單元下拉選單；「全部」只在「待加強」「單一個人」出現
       const opSel = document.getElementById('teacher-board-op-select');
@@ -16426,6 +16426,7 @@ ${ruleText}
     }
 
     function renderLockStatusBoard(grid, opFilter) {
+      const markOnly = lockBoardMarkFirst || teacherBoardSortBy === 'marked'; // v3.4.1
       const notStarted = [], doing = [], done = [], passed = [];
       const stampRecent = []; // v3.1.9：記錄前兩張印章的姿勢，避免相鄰相同
       const seatNum = (s) => parseInt(s, 10) || 0;
@@ -16510,16 +16511,16 @@ ${ruleText}
       const scope = opFilter ? `「${opLabel(opFilter)}」` : '';
       // v3.2.5：按了「🚩 標記」→ 只顯示被標記學生的鎖定指派卡片（其他學生一律隱藏，方便老師單獨看被標記同學的進度）
       const markedN = getMarkedSeatCount(); // v3.2.7
-      if (lockBoardMarkFirst) {
+      if (markOnly) {
         [notStarted, doing, done, passed].forEach((arr) => { const keep = arr.filter((o) => isMarkedSeat(o.seat)); arr.length = 0; keep.forEach((o) => arr.push(o)); });
         if (!markedN) {
           grid.innerHTML = '<div class="col-span-full py-8 text-center"><div class="text-3xl mb-1.5">🚩</div><p class="text-sm font-black text-slate-500">目前沒有被標記的學生</p><p class="text-xs font-bold text-slate-400 mt-1">點卡片上的座號，在跳出的視窗點「🚩 標記這位學生」，或再按一次「🚩 標記」按鈕顯示全部學生。</p></div>';
           return;
         }
       }
-      const who = lockBoardMarkFirst ? '被標記學生' : '';
-      grid.innerHTML = (lockBoardMarkFirst ? [
-        `<p class="col-span-full text-center text-xs font-black text-rose-600">🚩 只顯示被標記的學生（${markedN} 人），其他學生已隱藏；再按一次「🚩 標記」顯示全部</p>`
+      const who = markOnly ? '被標記學生' : '';
+      grid.innerHTML = (markOnly ? [
+        `<p class="col-span-full text-center text-xs font-black text-rose-600">🚩 只顯示被標記的學生（${markedN} 人），其他學生已隱藏；${teacherBoardSortBy === 'marked' ? '排序改選其他項目即可顯示全部' : '再按一次「🚩 標記」顯示全部'}</p>`
       ] : []).concat([
         divider(`⏳ 已指派、尚未作答（${notStarted.length}）`, 'blue'),
         notStarted.length ? notStarted.map(card).join('') : empty(`目前沒有${who}${scope}尚未作答的鎖定指派`),
@@ -16545,7 +16546,7 @@ ${ruleText}
       const r10Wrap = document.getElementById('teacher-board-recent10-wrap'); // v2.9.4
       if (r10Wrap) r10Wrap.classList.toggle('hidden', teacherBoardSortBy !== 'single');
       const lhWrap = document.getElementById('teacher-board-lock-history-wrap'); // v3.1.3
-      if (lhWrap) lhWrap.classList.toggle('hidden', teacherBoardSortBy !== 'lock');
+      if (lhWrap) lhWrap.classList.toggle('hidden', teacherBoardSortBy !== 'lock' && teacherBoardSortBy !== 'marked');
       const mfBtn = document.getElementById('teacher-board-mark-first-btn'); // v3.2.5
       if (mfBtn) {
         mfBtn.className = `${teacherBoardSortBy !== 'lock' ? 'hidden ' : ''}mr-1 px-2.5 py-1.5 rounded-xl border text-xs sm:text-sm font-extrabold shadow-xs transition-all whitespace-nowrap `
@@ -16570,9 +16571,9 @@ ${ruleText}
         return;
       }
       // v3.0.9：鎖定指派＝未作答 → 作答中／已完成 → 已通過
-      if (teacherBoardSortBy === 'lock') {
+      if (teacherBoardSortBy === 'lock' || teacherBoardSortBy === 'marked') { // v3.4.1：「標記」排序也用鎖定指派的卡片，只顯示被標記學生
         const sortSel = document.getElementById('teacher-board-sort-select');
-        if (sortSel && sortSel.value !== 'lock') sortSel.value = 'lock';
+        if (sortSel && sortSel.value !== teacherBoardSortBy) sortSel.value = teacherBoardSortBy;
         renderLockStatusBoard(grid, teacherBoardWeakAll ? '' : teacherBoardOperation);
         return;
       }
