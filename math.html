@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -5700,6 +5700,94 @@
       return '';
     }
 
+    // v3.4.8：二上二位數直式減法依「二位數直式減法_三階難度分級規則1.0」出題（標準版：結構陷阱制）
+    //   簡單（不退位）：E1 二減二核心 55%／E2 二減一核心（a0 > b0）30%／送分型（減數整十、個位同、十位同、疊字）15%
+    //   中等（一般退位）：M1 二減二一般退位 65%／M2 二減一空位借 1 25%／M3a 十幾減一位數 10%（排除 10 − 一位數）
+    //   困難（高陷阱退位）：H1 二減二整十 30%／H2 十位歸零 30%／H3 整十減一位數 20%／H4 雙重魔王 20%
+    //   防呆：近 6 題不重複同算式；不與前一題同被減數或同差；中等／困難不連出同個位組合；二減一不連續超過 2 題
+    function classifySub2(A, B) {
+      const a1 = Math.floor(A / 10), a0 = A % 10, b1 = Math.floor(B / 10), b0 = B % 10;
+      const is1D = b1 === 0;
+      if (a0 >= b0) {
+        const trivial = (b0 === 0) || (a0 === b0) || (a1 === b1) || (a1 === a0 && b1 === b0);
+        return { tier: 'easy', subtype: is1D ? (a0 === b0 ? 'E2_TRIVIAL' : 'E2') : (trivial ? 'E1_TRIVIAL' : 'E1'), is1D };
+      }
+      if (is1D) {
+        if (a1 === 1) return { tier: 'medium', subtype: a0 === 0 ? 'M3b' : 'M3a', is1D };
+        if (a0 === 0) return { tier: 'hard', subtype: 'H3', is1D };
+        return { tier: 'medium', subtype: 'M2', is1D };
+      }
+      if (a0 === 0 && a1 - b1 === 1) return { tier: 'hard', subtype: 'H4', is1D };
+      if (a0 === 0) return { tier: 'hard', subtype: 'H1', is1D };
+      if (a1 - b1 === 1) return { tier: 'hard', subtype: 'H2', is1D };
+      return { tier: 'medium', subtype: 'M1', is1D };
+    }
+    var sub2PoolCache = null;
+    var sub2History = []; // 最近出過的二位數減法 { A, B }
+    function getSub2Pools() {
+      if (sub2PoolCache) return sub2PoolCache;
+      const pools = {};
+      for (let A = 10; A <= 99; A++) {
+        for (let B = 1; B < A; B++) {
+          let st = classifySub2(A, B).subtype;
+          if (st === 'E1_TRIVIAL' || st === 'E2_TRIVIAL') st = 'TRIVIAL';
+          (pools[st] = pools[st] || []).push({ A, B });
+        }
+      }
+      sub2PoolCache = pools;
+      return pools;
+    }
+    const SUB2_TIER_WEIGHTS = {
+      easy: [['E1', 55], ['E2', 30], ['TRIVIAL', 15]],
+      medium: [['M1', 65], ['M2', 25], ['M3a', 10]],
+      hard: [['H1', 30], ['H2', 30], ['H3', 20], ['H4', 20]]
+    };
+    function passesSub2Cooldown(A, B, tier, history) {
+      if (!history.length) return true;
+      const prev = history[history.length - 1];
+      if (history.slice(-6).some((q) => q.A === A && q.B === B)) return false;
+      if (prev.A === A || (prev.A - prev.B) === (A - B)) return false;
+      if (tier !== 'easy' && prev.A % 10 === A % 10 && prev.B % 10 === B % 10) return false;
+      if (B < 10 && history.length >= 2 && history.slice(-2).every((q) => q.B < 10)) return false;
+      return true;
+    }
+    function pickSub2ByRule(tier, avoidA, avoidB) {
+      const pools = getSub2Pools();
+      const weights = SUB2_TIER_WEIGHTS[tier] || SUB2_TIER_WEIGHTS.medium;
+      const total = weights.reduce((s, w) => s + w[1], 0);
+      let r = Math.random() * total;
+      let order = weights.map((w) => w[0]);
+      for (const [st, w] of weights) { if (r < w) { order = [st, ...order.filter((x) => x !== st)]; break; } r -= w; }
+      const history = avoidA && avoidB && !sub2History.some((q) => q.A === avoidA && q.B === avoidB)
+        ? [...sub2History, { A: avoidA, B: avoidB }] : sub2History;
+      let pick = null;
+      for (const st of order) { // 先抽權重抽到的子題型；過不了防呆再換下一個子題型
+        const pool = pools[st] || [];
+        for (let i = 0; i < 60 && !pick; i++) {
+          const c = pool[Math.floor(Math.random() * pool.length)];
+          if (c && passesSub2Cooldown(c.A, c.B, tier, history)) pick = c;
+        }
+        if (pick) break;
+      }
+      if (!pick) { const pool = pools[order[0]] || [{ A: 63, B: 28 }]; pick = pool[Math.floor(Math.random() * pool.length)]; }
+      sub2History.push({ A: pick.A, B: pick.B });
+      if (sub2History.length > 20) sub2History = sub2History.slice(-20);
+      return { dividend: pick.A, divisor: pick.B, quotient: pick.A - pick.B, remainder: 0, sub2Type: classifySub2(pick.A, pick.B).subtype };
+    }
+    // v3.4.8：二位數減法答錯原因（規則 4.2 錯因自動診斷）
+    function diagnoseSub2Error(A, B, userAns, rawStr) {
+      const ans = A - B;
+      const a1 = Math.floor(A / 10), a0 = A % 10, b1 = Math.floor(B / 10), b0 = B % 10;
+      if (!Number.isFinite(userAns)) return '';
+      if (userAns === ans) return (ans < 10 && String(rawStr || '') === '0' + ans) ? '答案對了！最高位是 0 不用寫喔。' : '';
+      if (userAns === A + B) return '這是把兩個數「加起來」了，請先圈出減號「−」，減完的答案要比被減數小。';
+      if (b1 === 0 && a1 >= b0 && userAns === (a1 - b0) * 10 + a0) return `一位數 ${B} 要和個位對齊（靠右寫），不是寫在十位下面喔！`;
+      if (a0 < b0 && (b0 - a0) !== (10 + a0 - b0) && userAns === (a1 - b1) * 10 + (b0 - a0)) return `個位 ${a0} 不夠減 ${b0}，不能倒過來用 ${b0} − ${a0}，要先向十位借 1。`;
+      if (a0 < b0 && userAns === ans + 10) return '個位借了 1 之後，十位忘記減 1 了，借位時先把十位劃掉、寫少 1。';
+      if (a0 === 0 && b0 > 0 && userAns % 10 === 0) return `個位是 0，0 不夠減 ${b0}，要向十位借 1 變成 10 再減，不是寫 0。`;
+      if (a0 < b0 && Math.abs(userAns - ans) <= 2 && Math.floor(userAns / 10) === Math.floor(ans / 10)) return `借位的步驟對了，但 ${10 + a0} − ${b0} 算錯了，再算一次個位。`;
+      return '';
+    }
     function generateQuestion(difficulty = 'easy', index = 1, options = {}) {
       if (options.operation === TIMES_OP) return generateTimesQuestion(difficulty, index, options); // v2.7.8
       const operation = ALL_OPS.includes(options.operation)
@@ -5798,8 +5886,13 @@
             createdAt: Date.now()
           };
         }
+        // v3.4.8：二上直式計算題依分級規則 1.0 出題；四則、應用題（legacySub2）維持原本的數字範圍
+        const sub2Tier = (difficulty === 'easy' || adaptiveProfile.includes('easy')) ? 'easy' : difficulty === 'medium' ? 'medium' : 'hard';
+        const ruleSub2 = options.legacySub2 ? null : pickSub2ByRule(sub2Tier, avoidDividend, avoidDivisor);
         const candidates = [];
-        if (difficulty === 'easy' || adaptiveProfile.includes('easy')) {
+        if (ruleSub2) {
+          candidates.push(ruleSub2);
+        } else if (difficulty === 'easy' || adaptiveProfile.includes('easy')) {
           for (let a = 15; a <= 98; a++) {
             for (let b = 2; b <= 8; b++) {
               if ((a % 10) < b) continue;
@@ -5830,6 +5923,7 @@
           operation: 'sub',
           gradeTrack: 'arith',
           unitGrade: '2a', // v3.4.2：二位數減法＝二上
+          ...(ruleSub2 ? { sub2Rule: 1, sub2Type: ruleSub2.sub2Type } : {}), // v3.4.8：依分級規則出題的子題型（E1～H4）
           index,
           difficulty,
           adaptiveProfile: adaptiveProfile || difficulty,
@@ -9950,6 +10044,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           diagLines.length = 0;
           pendingDivisionHintSteps.forEach((s) => diagLines.push(`${s.title}。`));
         }
+        if (arithOp === 'sub' && (Number(activeQuestion.dividend) || 0) < 100) { // v3.4.8：二位數減法依答案判斷錯因（規則 4.2）
+          const rawEq = ['ar_eq100', 'ar_eq10', 'ar_eq1'].map((k) => String(studentAnswers[k] || '').trim()).join('');
+          const why = rawEq ? diagnoseSub2Error(Number(activeQuestion.dividend), Number(activeQuestion.divisor), Number(rawEq), rawEq) : '';
+          if (why && !diagLines.includes(why)) diagLines.unshift(why);
+        }
         divisionHintIndex = 0;
         if (pendingDivisionHintSteps.length) diagLines.push('按「確定」後，會用箭頭告訴你錯在哪裡、該怎麼算喔！');
         const btnHintReplay = document.getElementById('btn-div-hint-replay');
@@ -12241,7 +12340,7 @@ ${ruleText}
       const pool = [];
       const seen = new Set();
       for (let i = 0; i < count * 4 && pool.length < count; i++) {
-        const nq = generateQuestion(difficulty, i + 1, { operation: op, gradeTrack: grade, isExtra: true });
+        const nq = generateQuestion(difficulty, i + 1, { operation: op, gradeTrack: grade, isExtra: true, legacySub2: true }); // v3.4.8：應用題數字維持原樣
         const key = `${nq.dividend}_${nq.divisor}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -13521,7 +13620,7 @@ ${ruleText}
           // v2.1.8：「四則」沒有題庫時：隨機選加減乘除其中一種，請 Gemini（或內建範本）寫成應用題
           // v2.4.8：依前兩題（老師上一次派的四則題）避開違規的算法
           const rndOp = pickMixOp(mixPrevHistory);
-          const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: rndOp === 'sub' ? '2a' : teacherGradeTrack, isExtra: false }); // v3.4.2：四則的數字維持原樣
+          const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: rndOp === 'sub' ? '2a' : teacherGradeTrack, isExtra: false, legacySub2: true }); // v3.4.2：四則的數字維持原樣
           if (hasGemini) {
             showToast('🤖 Gemini 正在出四則應用題…');
             made = await generateWordProblemWithGemini(rndOp, baseQ.dividend, baseQ.divisor);
@@ -13947,7 +14046,7 @@ ${ruleText}
         return { error: `長度、面積、容量的應用題要有題庫才能鎖定指派（題庫裡沒有「${WORD_BANK_GRADE_LABEL[grade] || grade}・${OPERATION_LABELS[op]}・${DIFFICULTY_LABELS[difficulty]}」），可以改用「計算題」。` };
       } else if (op === MIX_OP) {
         const rndOp = pickMixOp([]);
-        const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: rndOp === 'sub' ? '2a' : grade, isExtra: true }); // v3.4.2
+        const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: rndOp === 'sub' ? '2a' : grade, isExtra: true, legacySub2: true }); // v3.4.2
         made = buildTemplateWordProblem(rndOp, baseQ.dividend, baseQ.divisor);
         made.choice = rndOp;
       } else {
