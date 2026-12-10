@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -950,8 +950,8 @@
               </button>
               <span class="font-normal text-slate-700">)</span>
             </span>
-            <span>＝</span>
-            <div class="inline-flex items-center">
+            <span id="q-eq-sign">＝</span>
+            <div id="q-eq-answer-wrap" class="inline-flex items-center">
               <span class="font-normal text-slate-700">(</span>
               <!-- 三上除法橫式商（1格） -->
               <button type="button" id="cell-eq_q" data-cell="eq_q" onclick="selectCell('eq_q')"
@@ -997,6 +997,8 @@
               </div>
               <span class="font-normal text-slate-700">)</span>
             </div>
+            <!-- v3.4.6：九九乘法逆向缺項時，積寫在等號右邊 -->
+            <span id="q-nine-product" class="hidden"></span>
             <!-- 餘數區塊（僅除法顯示） -->
             <div id="eq-remainder-group" class="inline-flex items-center gap-1.5 sm:gap-2">
               <span class="text-slate-500 tracking-widest text-xl sm:text-2xl">⋯</span>
@@ -3224,6 +3226,7 @@
     }
 
     function getArithActiveEqKeys(q = activeQuestion) {
+      if (isNineTableQ(q)) { const v = getNineFillAnswer(q); return v >= 10 ? ['ar_eq10', 'ar_eq1'] : ['ar_eq1']; } // v3.4.6：九九乘法依這題要填的答案位數給格子
       // v2.3.1：橫式（ ）的格數改看「答案」和「被減數（第一個數）」較多的位數，
       // 例如 68－59＝9 也有 2 格，學生算成 19 時能照自己的想法填，批改後再看解析；前面多的格子空白或 0 都算對
       const ans = q ? Number(q.quotient) : 0;
@@ -5308,6 +5311,7 @@
         const a = Number(q.dividend) || 0;
         const b = Number(q.divisor) || 0;
         const ans = Number(q.quotient) || 0;
+        const eqAns = isNineTableQ(q) ? getNineFillAnswer(q) : ans; // v3.4.6：九九乘法逆向缺項填缺的數
         return {
           ar_a100: a >= 100 ? String(Math.floor(a / 100)) : '',
           ar_a10: a >= 10 ? String(Math.floor((a % 100) / 10)) : '',
@@ -5318,9 +5322,9 @@
           ar_c100: ans >= 100 ? String(Math.floor(ans / 100)) : '',
           ar_c10: ans >= 10 ? String(Math.floor((ans % 100) / 10)) : '',
           ar_c1: String(ans % 10),
-          ar_eq100: ans >= 100 ? String(Math.floor(ans / 100)) : '',
-          ar_eq10: ans >= 10 ? String(Math.floor((ans % 100) / 10)) : '',
-          ar_eq1: String(ans % 10)
+          ar_eq100: eqAns >= 100 ? String(Math.floor(eqAns / 100)) : '',
+          ar_eq10: eqAns >= 10 ? String(Math.floor((eqAns % 100) / 10)) : '',
+          ar_eq1: String(eqAns % 10)
         };
       }
 
@@ -5579,27 +5583,82 @@
 
     // ---------- v2.7.8：九九乘法（二上、二下） ----------
     //   二上：2、5、4、8、3、6 的乘法；二下：7、9、1 的乘法＋全部複習
-    //   難度：簡單＝×1～×5；中等＝×1～×9；稍難＝×1～×9，前後順序也會交換（例如 8 × 7）
+    //   （v3.4.6 起難度改依分級規則 1.0，見下方 generateTimesQuestion）
     //   題目用乘法直式作答（dividend × divisor = quotient），nineTable 記下是「幾的乘法」，nineTableMode＝老師選的（數字或 'mix'）
     const NINE_TABLES_BY_GRADE = { '2a': [2, 5, 4, 8, 3, 6], '2b': [7, 9, 1, 2, 3, 4, 5, 6, 8] };
     function getNineTableGrade(n) {
       return [2, 5, 4, 8, 3, 6].includes(Number(n)) ? '2a' : '2b';
     }
+    // v3.4.6：九九乘法依「九九乘法_三階難度分級規則1.0」出題（填充題型）
+    //   全範圍（混合）：簡單＝任一數為 2 或 5、或兩數都 ≤ 4；困難＝兩數都在 6～9 且不相等（6789 魔鬼區）；其餘＝中等（3、4 的大數與 6～9 平方數）
+    //   單一數字專練（N 的乘法）：簡單 k＝1、2、5（N 在前）；中等 k＝3、4 與 k＝N（N ≤ 4 補 6），50% 前後交換；困難 k＝6～9 且 k ≠ N，隨機交換、50% 逆向缺項
+    //   挖空：簡單 100% 求積；中等 20% 逆向缺項（限含 2～5 的算式）；困難 40% 逆向缺項；每題只挖 1 格、唯一解
+    //   防連加順推：中等、困難下一題不出 a×(b±1)、(a±1)×b 或交換律同組；冷卻：同一算式間隔 簡單 6／中等 8／困難 6 題
+    //   × 1：只在含 1 的乘法時出現，抽中機率不超過 15%
+    var timesRecentKeys = [];
+    var timesLastPair = null;
+    function getTimesLevel(a, b) {
+      if (a === 1 || b === 1) return 'easy';
+      if (a === 2 || b === 2 || a === 5 || b === 5 || (a <= 4 && b <= 4)) return 'easy';
+      if (a >= 6 && b >= 6 && a !== b) return 'hard';
+      return 'medium';
+    }
+    function isTimesTooClose(p, a, b) {
+      if (!p) return false;
+      if (a === p.a && Math.abs(b - p.b) <= 1) return true;
+      if (b === p.b && Math.abs(a - p.a) <= 1) return true;
+      if (a === p.b && b === p.a) return true;
+      return false;
+    }
     function generateTimesQuestion(difficulty, index, options) {
       const mode = options.nineTable === 'mix' || !options.nineTable ? 'mix' : Number(options.nineTable);
       const unitGrade = ['2a', '2b'].includes(options.gradeTrack) ? options.gradeTrack : (mode === 'mix' ? '2b' : getNineTableGrade(mode));
-      const tables = mode === 'mix' ? (NINE_TABLES_BY_GRADE[unitGrade] || NINE_TABLES_BY_GRADE['2b']) : [mode];
-      const maxK = difficulty === 'easy' ? 5 : 9;
-      const cands = [];
-      tables.forEach((n) => {
-        for (let k = 1; k <= maxK; k++) {
-          cands.push({ table: n, a: n, b: k });
-          if (difficulty === 'hard' && k !== n) cands.push({ table: n, a: k, b: n });
+      const level = ['easy', 'medium', 'hard'].includes(difficulty) ? difficulty : 'medium';
+      const rnd = () => Math.random();
+      let cands = []; // { table, a, b }（a × b，已決定前後順序）
+      let ones = [];
+      if (mode === 'mix') {
+        const tables = NINE_TABLES_BY_GRADE[unitGrade] || NINE_TABLES_BY_GRADE['2b'];
+        tables.forEach((n) => {
+          for (let k = 2; k <= 9; k++) {
+            if (n === 1) { ones.push({ table: 1, a: 1, b: k }); continue; }
+            if (getTimesLevel(n, k) !== level) continue;
+            const swap = level !== 'easy' && k !== n && rnd() < 0.5;
+            cands.push(swap ? { table: n, a: k, b: n } : { table: n, a: n, b: k });
+          }
+        });
+        if (!cands.length) { // 這個年段沒有這個難度的算式 → 往簡單的難度找
+          tables.forEach((n) => { if (n !== 1) for (let k = 2; k <= 9; k++) cands.push({ table: n, a: n, b: k }); });
         }
-      });
-      let pool = cands.filter((c) => !(c.a === options.avoidDividend && c.b === options.avoidDivisor));
-      if (!pool.length) pool = cands;
-      const pick = pool[Math.floor(Math.random() * pool.length)] || { table: 2, a: 2, b: 3 };
+        if (level === 'easy' && ones.length && rnd() < 0.15) cands = ones;
+      } else {
+        const n = mode;
+        let ks;
+        if (level === 'easy') ks = [1, 2, 5];
+        else if (level === 'medium') ks = Array.from(new Set([3, 4, n <= 4 ? 6 : n]));
+        else ks = [6, 7, 8, 9].filter((k) => k !== n);
+        ks.forEach((k) => {
+          const swap = level !== 'easy' && k !== n && rnd() < 0.5;
+          cands.push(swap ? { table: n, a: k, b: n } : { table: n, a: n, b: k });
+        });
+      }
+      const prev = (options.avoidDividend && options.avoidDivisor)
+        ? { a: Number(options.avoidDividend), b: Number(options.avoidDivisor) }
+        : timesLastPair;
+      const pairKey = (c) => `${Math.min(c.a, c.b)}x${Math.max(c.a, c.b)}`;
+      let pool = cands.filter((c) => !(prev && c.a === prev.a && c.b === prev.b));
+      if (level !== 'easy') { const p2 = pool.filter((c) => !isTimesTooClose(prev, c.a, c.b)); if (p2.length) pool = p2; }
+      const cool = Math.min({ easy: 6, medium: 8, hard: 6 }[level], Math.max(0, new Set(pool.map(pairKey)).size - 1));
+      if (cool > 0) { const recent = new Set(timesRecentKeys.slice(-cool)); const p3 = pool.filter((c) => !recent.has(pairKey(c))); if (p3.length) pool = p3; }
+      if (!pool.length) pool = cands.length ? cands : [{ table: 2, a: 2, b: 3 }];
+      const pick = pool[Math.floor(rnd() * pool.length)];
+      timesRecentKeys.push(pairKey(pick));
+      if (timesRecentKeys.length > 30) timesRecentKeys = timesRecentKeys.slice(-30);
+      timesLastPair = { a: pick.a, b: pick.b };
+      // 挖空位置
+      let fillBlank = 'product';
+      const reverseRate = level === 'hard' ? (mode === 'mix' ? 0.4 : 0.5) : (level === 'medium' && mode === 'mix' && (pick.a <= 5 || pick.b <= 5)) ? 0.2 : 0;
+      if (reverseRate && pick.a !== 1 && pick.b !== 1 && rnd() < reverseRate) fillBlank = rnd() < 0.5 ? 'left' : 'right';
       const isExtra = !!options.isExtra;
       return {
         id: `${isExtra ? 'extra' : 'class'}_times_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -5608,6 +5667,8 @@
         unitGrade,
         nineTable: pick.table,
         nineTableMode: mode,
+        nineRule: 1, // v3.4.6：依分級規則 1.0 出題
+        fillBlank, // product＝a×b＝（ ）；right＝a×（ ）＝積；left＝（ ）×b＝積
         index,
         difficulty,
         adaptiveProfile: difficulty,
@@ -5618,6 +5679,24 @@
         isExtra,
         createdAt: Date.now()
       };
+    }
+    // v3.4.6：九九乘法填充題這題要填的答案（求積＝積；逆向缺項＝缺的那個數）
+    function getNineFillAnswer(q) {
+      if (!q) return 0;
+      if (q.fillBlank === 'right') return Number(q.divisor) || 0;
+      if (q.fillBlank === 'left') return Number(q.dividend) || 0;
+      return Number(q.quotient) || 0;
+    }
+    function isNineReverseQ(q = activeQuestion) { return !!(isNineTableQ(q) && (q.fillBlank === 'left' || q.fillBlank === 'right')); }
+    // v3.4.6：九九乘法答錯原因（填充題錯因自動診斷，只看正向求積）
+    function diagnoseNineAnswer(q, user) {
+      const a = Number(q.dividend) || 0, b = Number(q.divisor) || 0, ans = a * b;
+      if (!Number.isFinite(user) || user === ans) return '';
+      if (ans >= 10 && ans % 10 !== Math.floor(ans / 10) && user === (ans % 10) * 10 + Math.floor(ans / 10)) return '十位和個位寫反了，口訣背對了，下次按鍵時注意順序喔！';
+      if ([a * (b - 1), a * (b + 1), (a - 1) * b, (a + 1) * b].includes(user)) return '差了一段（相鄰的乘法），可能是多加或少加了一次，請把這一句口訣再背清楚。';
+      if (user === a + b) return '這是把兩個數「加起來」了，請先看清楚是乘號 ×。';
+      if ([42, 48, 54, 56, 63, 72].includes(user)) return '和 6、7、8、9 的乘法記混了，這幾句要多練習。';
+      return '';
     }
 
     function generateQuestion(difficulty = 'easy', index = 1, options = {}) {
@@ -7817,7 +7896,29 @@
       }
     }
 
+    // v3.4.6：九九乘法逆向缺項：a ×（ ）＝ 積、（ ）× b ＝ 積（用 CSS order 調整橫式順序；其他題目還原）
+    function syncNineFillLayout() {
+      const q = activeQuestion;
+      const rev = isNineReverseQ(q);
+      const side = rev ? q.fillBlank : '';
+      const ord = side === 'right'
+        ? { 'q-number': 0, 'q-dividend': 1, 'q-op-symbol': 2, 'q-eq-answer-wrap': 3, 'q-eq-sign': 4, 'q-nine-product': 5 }
+        : side === 'left'
+          ? { 'q-number': 0, 'q-eq-answer-wrap': 1, 'q-op-symbol': 2, 'q-divisor': 3, 'q-eq-sign': 4, 'q-nine-product': 5 }
+          : null;
+      ['q-number', 'q-dividend', 'q-op-symbol', 'q-divisor', 'q-eq-sign', 'q-eq-answer-wrap', 'q-nine-product'].forEach((id) => {
+        const e = document.getElementById(id);
+        if (e) e.style.order = ord ? String(ord[id] !== undefined ? ord[id] : 0) : '';
+      });
+      const dEl = document.getElementById('q-dividend');
+      const vEl = document.getElementById('q-divisor');
+      if (dEl) dEl.style.display = side === 'left' ? 'none' : '';
+      if (vEl) vEl.style.display = side === 'right' ? 'none' : '';
+      const pEl = document.getElementById('q-nine-product');
+      if (pEl) { pEl.classList.toggle('hidden', !rev); pEl.textContent = rev ? String(q.quotient) : ''; }
+    }
     function syncGradeTrackUI() {
+      try { syncNineFillLayout(); } catch (e) {}
       const waitingWorkspace = document.getElementById('waiting-teacher-workspace');
       const stdWorkspace = document.getElementById('standard-division-workspace');
       const aiWorkspace = document.getElementById('ai-general-workspace');
@@ -7933,7 +8034,7 @@
         if (b100Cell) b100Cell.classList.toggle('hidden', !b3);
         if (opOut) { opOut.classList.toggle('hidden', !b3); opOut.textContent = opSym; }
         const nine = isNineTableQ(activeQuestion); // v3.4.5：九九乘法不顯示直式
-        if (instEl) instEl.textContent = nine ? '背出九九乘法，直接填答案。' : `用${opName}直式算算看。`;
+        if (instEl) instEl.textContent = nine ? (isNineReverseQ(activeQuestion) ? '想一想九九乘法，（　）裡要填多少？' : '背出九九乘法，直接填答案。') : `用${opName}直式算算看。`;
         if (pillEl) pillEl.textContent = nine ? '九九乘法' : `${opName}直式練習`;
         if (grid3a) grid3a.classList.add('hidden');
         if (grid3b) grid3b.classList.add('hidden');
@@ -9663,6 +9764,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         isAiSimilar: isAiModeRecord(activeQuestion),
         gradeTrack: activeQuestion.unitGrade || activeQuestion.gradeTrack || activeGradeTrack || '3a', // v2.7.8：九九乘法記二上／二下
         nineTable: Number(activeQuestion.nineTable) || 0, // v2.7.8
+        fillBlank: activeQuestion.fillBlank || undefined, // v3.4.6：九九乘法挖空位置
         questionStyle: activeQuestion.isOpChoice ? 'choice' : (activeQuestion.isWordProblem ? 'word' : 'calc'), // v2.7.1：記下題型（計算／應用／選擇）
         attempt: attemptObj,
         sessionEpoch
@@ -9831,7 +9933,17 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
               : buildDivisionHintSteps(activeQuestion, studentAnswers);
         if (isNineTableQ(activeQuestion)) { // v3.4.5：九九乘法是背誦題，直接說正確答案
           diagLines.length = 0;
-          diagLines.push(`正確答案是 ${activeQuestion.dividend} × ${activeQuestion.divisor} ＝ ${activeQuestion.quotient}，再把 ${activeQuestion.nineTable} 的乘法背熟喔！`);
+          { // v3.4.6：逆向缺項直接說（ ）要填多少；求積題依填錯的數字判斷錯因
+            const nq = activeQuestion;
+            const userVal = Number(['ar_eq100', 'ar_eq10', 'ar_eq1'].map((k) => studentAnswers[k] || '').join(''));
+            if (isNineReverseQ(nq)) {
+              diagLines.push(`正確答案是 ${nq.dividend} × ${nq.divisor} ＝ ${nq.quotient}，（　）裡要填 ${getNineFillAnswer(nq)}，再把 ${nq.nineTable} 的乘法背熟喔！`);
+            } else {
+              diagLines.push(`正確答案是 ${nq.dividend} × ${nq.divisor} ＝ ${nq.quotient}，再把 ${nq.nineTable} 的乘法背熟喔！`);
+              const why = diagnoseNineAnswer(nq, userVal);
+              if (why) diagLines.push(why);
+            }
+          }
         }
         if (isSubHintQ && pendingDivisionHintSteps.length) {
           diagLines.length = 0;
