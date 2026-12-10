@@ -626,7 +626,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2454,6 +2454,43 @@
   </div>
 
   <!-- v2.5.2：鎖定指派（老師指定學生依序完成任務，每 6 題一組，答對 5 題過關） -->
+  <!-- v3.0.6：調整座號（全班最後一號、學生狀態） -->
+  <div id="seat-setup-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeSeatSetupModal()">
+    <div class="bg-white rounded-3xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border-4 border-amber-400">
+      <div class="flex items-center justify-between gap-3 mb-3">
+        <h3 class="text-xl sm:text-2xl font-black text-slate-800">🪑 調整座號</h3>
+        <button type="button" onclick="closeSeatSetupModal()" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-black">✕</button>
+      </div>
+      <div class="rounded-2xl bg-amber-50 border-2 border-amber-200 p-3 sm:p-4 mb-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <label for="seat-setup-last" class="text-sm font-black text-amber-900">全班最後一號：</label>
+          <input type="number" id="seat-setup-last" min="1" max="99" oninput="renderSeatSetupStatusList()"
+            class="w-20 px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-sm font-black text-slate-800 text-center outline-none focus:ring-2 focus:ring-amber-300" />
+          <span class="text-[11px] font-bold text-amber-800/80">號（座號依這裡顯示 1 號～最後一號）</span>
+        </div>
+      </div>
+      <div class="rounded-2xl bg-slate-50 border-2 border-slate-200 p-3 sm:p-4 mb-3">
+        <p class="text-sm font-black text-slate-700 mb-1">學生狀態</p>
+        <p class="text-[11px] font-bold text-rose-600 mb-2 leading-relaxed">設定為「已轉學」：座號變灰色不能點選，不會收到任何指派，該座號所有作答與統計資料會全部刪除且不再儲存，無法復原。</p>
+        <div id="seat-setup-status-list" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5"></div>
+      </div>
+      <div class="flex gap-2">
+        <button type="button" onclick="closeSeatSetupModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm">取消</button>
+        <button type="button" onclick="saveSeatSetup()" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black text-sm shadow-sm">儲存設定</button>
+      </div>
+    </div>
+  </div>
+  <!-- v3.0.6：調整座號用的確認視窗 -->
+  <div id="seat-confirm-modal" class="hidden fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-4 border-amber-400 text-center">
+      <h3 id="seat-confirm-title" class="text-lg sm:text-xl font-black text-slate-800 mb-2"></h3>
+      <p id="seat-confirm-desc" class="text-sm font-bold text-slate-500 leading-relaxed mb-4"></p>
+      <div class="flex gap-2">
+        <button type="button" onclick="answerSeatConfirm(false)" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm">取消</button>
+        <button type="button" id="seat-confirm-ok" onclick="answerSeatConfirm(true)" class="flex-1 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-black text-sm shadow-sm">確定</button>
+      </div>
+    </div>
+  </div>
   <div id="lock-assign-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeLockAssignModal()">
     <div class="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border-4 border-amber-400">
       <div class="flex items-center justify-between gap-3 mb-3">
@@ -2467,6 +2504,7 @@
         <div class="flex flex-wrap items-center gap-2 mb-2.5">
           <span class="text-sm font-black text-amber-900">要加入的任務：</span>
           <span id="lock-assign-task-label" class="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-sm font-black text-slate-800">—</span>
+          <button type="button" onclick="openSeatSetupModal()" title="設定全班最後一號、學生狀態（已轉學）" class="ml-auto px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-extrabold text-amber-900 hover:bg-amber-100 active:scale-95 transition-all">🪑 調整座號</button><!-- v3.0.6 -->
         </div>
         <p class="text-[11px] font-bold text-amber-800/80 mb-2">（任務＝上方選單目前選的年段、單元、題型、難度；要加第二項任務，請先關掉視窗改選單，再回來勾同一批學生加入）</p>
         <div class="flex items-center justify-between gap-2 mb-1.5">
@@ -4690,8 +4728,161 @@
       Object.values(easySwitchEventsMap).forEach((ev) => {
         if (ev && ev.seat) addSeat(ev.seat);
       });
-      return Array.from(seatSet).sort((a, b) => a - b);
+      // v3.0.6：老師設定了「全班最後一號」就只顯示 1 號～最後一號；轉學生點「隱藏」後不顯示
+      const lastSeat = getClassLastSeat();
+      let list = Array.from(seatSet);
+      if (lastSeat) {
+        list = [];
+        for (let s = 1; s <= lastSeat; s++) list.push(s);
+      }
+      return list.filter((n) => !isSeatGridHidden(n)).sort((a, b) => a - b);
     }
+
+    // ==================== v3.0.6：調整座號（全班最後一號、學生狀態：已轉學） ====================
+    function getClassLastSeat() {
+      const n = parseInt(teacherSettings.classLastSeat, 10);
+      return (n >= 1 && n <= 99) ? n : 0;
+    }
+    function getSeatStatusMap() {
+      const m = teacherSettings.seatStatusMap;
+      return (m && typeof m === 'object') ? m : {};
+    }
+    function isSeatTransferred(seat) {
+      const s = String(parseInt(seat, 10) || seat || '');
+      return !!s && getSeatStatusMap()[s] === 'transferred';
+    }
+    function isSeatGridHidden(seat) {
+      const m = teacherSettings.seatGridHiddenMap;
+      return !!(m && typeof m === 'object' && m[String(parseInt(seat, 10) || seat)]);
+    }
+    // 把轉學生的作答、換題、即時狀態、鎖定指派全部刪掉（本機＋雲端），之後也不再收他的資料
+    function purgeTransferredSeat(seat) {
+      const s = String(parseInt(seat, 10) || seat);
+      const { keysToDelete, switchIdsToDelete } = clearSeatRecordsLocally(s);
+      if (cloudSyncEnabled && cloudApi) {
+        if (typeof cloudApi.reassignSeatRecords === 'function' && keysToDelete.length) cloudApi.reassignSeatRecords(keysToDelete, []);
+        if (typeof cloudApi.clearSeatSwitchEvents === 'function') cloudApi.clearSeatSwitchEvents(s, switchIdsToDelete);
+        if (typeof cloudApi.clearStudentLiveStatus === 'function') cloudApi.clearStudentLiveStatus(s);
+      }
+      try { broadcastSeatDelete(s); } catch (e) {}
+      const la = getLockAssignments();
+      if (la[s]) {
+        const next = { ...la };
+        delete next[s];
+        saveLockData(next);
+      }
+      teacherSettings.multHelperSeats = normalizeHelperSeatList(teacherSettings.multHelperSeats).filter((x) => String(x) !== s);
+      lockAssignSelectedSeats.delete(s);
+      return keysToDelete.length;
+    }
+    // 從雲端／備份載入資料後，把轉學生的紀錄濾掉（只刪本機畫面上的，不動雲端）
+    function dropTransferredRecordsLocally() {
+      const map = getSeatStatusMap();
+      if (!Object.keys(map).length) return;
+      Object.keys(allSubmissionsMap).forEach((k) => {
+        const r = allSubmissionsMap[k];
+        if (r && isSeatTransferred(r.seat)) delete allSubmissionsMap[k];
+      });
+    }
+
+    var seatSetupDraft = {}; // 座號 → 'active' | 'transferred'
+    window.openSeatSetupModal = function() {
+      seatSetupDraft = { ...getSeatStatusMap() };
+      const last = getClassLastSeat() || Math.max(0, ...getVisibleMultHelperSeatNumbers(), ...Object.keys(seatSetupDraft).map((x) => parseInt(x, 10) || 0)) || 20;
+      const inp = document.getElementById('seat-setup-last');
+      if (inp) inp.value = String(last);
+      renderSeatSetupStatusList();
+      document.getElementById('seat-setup-modal').classList.remove('hidden');
+    };
+    window.closeSeatSetupModal = function() {
+      document.getElementById('seat-setup-modal').classList.add('hidden');
+    };
+    window.setSeatSetupDraft = function(seat, val) {
+      if (val === 'transferred') seatSetupDraft[String(seat)] = 'transferred';
+      else delete seatSetupDraft[String(seat)];
+      renderSeatSetupStatusList();
+    };
+    function renderSeatSetupStatusList() {
+      const box = document.getElementById('seat-setup-status-list');
+      const inp = document.getElementById('seat-setup-last');
+      if (!box || !inp) return;
+      const last = Math.min(99, Math.max(1, parseInt(inp.value, 10) || 1));
+      let html = '';
+      for (let n = 1; n <= last; n++) {
+        const s = String(n);
+        const tr = seatSetupDraft[s] === 'transferred';
+        const name = getStudentNameBySeat(s);
+        html += `<label class="flex items-center justify-between gap-1 px-2 py-1 rounded-xl border-2 ${tr ? 'bg-slate-200 border-slate-300' : 'bg-white border-slate-200'}">
+            <span class="text-xs font-black ${tr ? 'text-slate-400 line-through' : 'text-slate-700'} truncate">${String(n).padStart(2, '0')}${name ? ` ${escapeLockHtml(name)}` : ''}</span>
+            <select onchange="setSeatSetupDraft('${s}', this.value)" class="text-[11px] font-bold rounded-lg border border-slate-300 bg-white px-1 py-0.5 ${tr ? 'text-rose-600' : 'text-slate-600'}">
+              <option value="active" ${tr ? '' : 'selected'}>在班</option>
+              <option value="transferred" ${tr ? 'selected' : ''}>已轉學</option>
+            </select>
+          </label>`;
+      }
+      box.innerHTML = html;
+    }
+    window.renderSeatSetupStatusList = renderSeatSetupStatusList;
+
+    var seatConfirmResolver = null;
+    function askSeatConfirm(title, desc, okText) {
+      document.getElementById('seat-confirm-title').textContent = title;
+      document.getElementById('seat-confirm-desc').innerHTML = desc;
+      document.getElementById('seat-confirm-ok').textContent = okText || '確定';
+      document.getElementById('seat-confirm-modal').classList.remove('hidden');
+      return new Promise((resolve) => { seatConfirmResolver = resolve; });
+    }
+    window.answerSeatConfirm = function(ok) {
+      document.getElementById('seat-confirm-modal').classList.add('hidden');
+      const r = seatConfirmResolver;
+      seatConfirmResolver = null;
+      if (r) r(!!ok);
+    };
+
+    window.saveSeatSetup = async function() {
+      const inp = document.getElementById('seat-setup-last');
+      const last = parseInt(inp && inp.value, 10);
+      if (!(last >= 1 && last <= 99)) { showToast('⚠️ 全班最後一號請輸入 1 ～ 99'); return; }
+      const prev = getSeatStatusMap();
+      const nextMap = {};
+      Object.keys(seatSetupDraft).forEach((s) => { if (seatSetupDraft[s] === 'transferred' && parseInt(s, 10) <= last) nextMap[s] = 'transferred'; });
+      const newly = Object.keys(nextMap).filter((s) => prev[s] !== 'transferred').sort((a, b) => a - b);
+      if (newly.length) {
+        const who = newly.map((s) => getSeatDisplayLabel(s)).join('、');
+        const nRec = Object.values(allSubmissionsMap).filter((r) => r && newly.includes(String(parseInt(r.seat, 10) || r.seat))).length;
+        const ok = await askSeatConfirm('確定設定為「已轉學」嗎？',
+          `${escapeLockHtml(who)}將設定為已轉學：<span class="font-bold text-rose-600">所有作答與統計資料（${nRec} 題）會全部刪除</span>，之後也不會收到任何指派、不再儲存作答，<span class="font-bold text-rose-600">無法復原</span>。`, '確定刪除並設定');
+        if (!ok) return;
+      }
+      teacherSettings.classLastSeat = last;
+      teacherSettings.seatStatusMap = nextMap;
+      // 改回「在班」的座號，取消隱藏
+      const hid = { ...(teacherSettings.seatGridHiddenMap || {}) };
+      Object.keys(hid).forEach((s) => { if (!nextMap[s]) delete hid[s]; });
+      teacherSettings.seatGridHiddenMap = hid;
+      let removed = 0;
+      newly.forEach((s) => { removed += purgeTransferredSeat(s); });
+      teacherSettings.updatedAt = Date.now();
+      saveLocalState();
+      broadcastSettingsOnly();
+      closeSeatSetupModal();
+      try { renderLockAssignModal(); } catch (e) {}
+      try { renderTeacherDashboard(); } catch (e) {}
+      showToast(newly.length ? `🪑 已更新座號設定，刪除 ${newly.length} 位轉學生的 ${removed} 題作答紀錄` : '🪑 已更新座號設定');
+    };
+
+    // 鎖定指派視窗裡點灰色的轉學生座號 → 問要不要隱藏
+    window.askHideTransferredSeat = async function(seat) {
+      const s = String(parseInt(seat, 10) || seat);
+      const ok = await askSeatConfirm('是否隱藏不顯示？', `${escapeLockHtml(getSeatDisplayLabel(s))}已設定為轉學，隱藏後座號不再出現在這裡（之後可在「調整座號」改回在班）。`, '隱藏');
+      if (!ok) return;
+      teacherSettings.seatGridHiddenMap = { ...(teacherSettings.seatGridHiddenMap || {}), [s]: Date.now() };
+      teacherSettings.updatedAt = Date.now();
+      saveLocalState();
+      broadcastSettingsOnly();
+      renderLockAssignModal();
+      showToast(`🙈 已隱藏 ${getSeatDisplayLabel(s)}`);
+    };
 
     function toHalfWidthDigits(str) {
       return String(str || '')
@@ -6531,7 +6722,13 @@
       if (raw.length !== 2) return '';
       const num = parseInt(raw, 10);
       if (isNaN(num) || num < 1 || num > 99) return '';
+      if (isSeatTransferred(num)) return ''; // v3.0.6：已轉學的座號不能作答、不收任何指派
       return String(num);
+    }
+    function isTypedSeatTransferred() { // v3.0.6
+      const input = document.getElementById('student-seat-input');
+      const raw = input ? toHalfWidthDigits(input.value).slice(0, 2) : '';
+      return raw.length === 2 && isSeatTransferred(parseInt(raw, 10));
     }
 
     function updateSeatVisualCaret() {
@@ -7232,6 +7429,11 @@
         if (measureWorkspace) measureWorkspace.classList.add('hidden');
         if (pillEl) pillEl.textContent = needSeatFirst ? '請先輸入座號' : '等待老師派題';
         if (instEl) instEl.textContent = needSeatFirst ? '請先在上方輸入你的兩位數座號，題目就會出現。' : '等待老師指派中...';
+        if (needSeatFirst && isTypedSeatTransferred()) { // v3.0.6
+          if (waitingTitleEl) waitingTitleEl.textContent = '這個座號已設定為轉學';
+          if (pillEl) pillEl.textContent = '座號已停用';
+          if (instEl) instEl.textContent = '這個座號已被老師設定為「已轉學」，不能作答，請確認座號或找老師。';
+        }
         try { renderStudentLockBoard(); } catch (e) {} // v2.7.7：有鎖定任務就顯示任務卡片
         return;
       }
@@ -12669,12 +12871,13 @@ ${ruleText}
     };
     window.toggleLockAssignSeat = function(n) {
       const s = String(n);
+      if (isSeatTransferred(s)) { askHideTransferredSeat(s); return; } // v3.0.6
       if (lockAssignSelectedSeats.has(s)) lockAssignSelectedSeats.delete(s);
       else lockAssignSelectedSeats.add(s);
       renderLockAssignModal();
     };
     window.lockAssignSelectAll = function(all) {
-      lockAssignSelectedSeats = new Set(all ? getVisibleMultHelperSeatNumbers().map(String) : []);
+      lockAssignSelectedSeats = new Set(all ? getVisibleMultHelperSeatNumbers().map(String).filter((s) => !isSeatTransferred(s)) : []); // v3.0.6：不含轉學生
       renderLockAssignModal();
     };
 
@@ -12712,6 +12915,12 @@ ${ruleText}
             ? 'bg-amber-400 border-amber-500 text-amber-950 shadow-sm'
             : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50';
           const warnTitle = wi ? `（加減法算錯 ${wi.err}／${wi.n} 題，錯誤率 ${Math.round(wi.rate * 100)}%，平均 ${Math.round(wi.avg)} 分）` : '';
+          if (isSeatTransferred(s)) { // v3.0.6：轉學生＝灰色，點了問要不要隱藏
+            return `<button type="button" onclick="askHideTransferredSeat('${s}')" title="${getSeatDisplayLabel(s)}（已轉學，點此可隱藏）"
+              class="relative py-1.5 px-1 rounded-xl border-2 text-xs sm:text-sm font-extrabold bg-slate-200 border-slate-300 text-slate-400 cursor-not-allowed">
+              <span class="line-through">${String(n).padStart(2, '0')}</span><span class="block text-[10px] font-bold">已轉學</span>
+            </button>`;
+          }
           return `<button type="button" onclick="toggleLockAssignSeat(${n})" title="${getSeatDisplayLabel(s)}${warnTitle}"
             class="relative py-1.5 px-1 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 ${cls} ${warnBorder} ${warnBlink}">
             ${String(n).padStart(2, '0')}${name ? `<span class="block text-[10px] font-bold opacity-75 truncate">${escapeLockHtml(name)}</span>` : ''}
@@ -12933,6 +13142,7 @@ ${ruleText}
     }
 
     window.addLockTaskToSelectedSeats = async function() {
+      Array.from(lockAssignSelectedSeats).forEach((s) => { if (isSeatTransferred(s)) lockAssignSelectedSeats.delete(s); }); // v3.0.6
       if (!lockAssignSelectedSeats.size) {
         showToast('請先勾選要鎖定的學生座號');
         return;
@@ -13133,6 +13343,7 @@ ${ruleText}
       Object.values(allSubmissionsMap || {}).forEach((r) => {
         if (!r || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
         if (r.lockId || r.isAiSimilar || r.isOpChoice) return;
+        if (isSeatTransferred(r.seat)) return; // v3.0.6
         const op = getRecordCategory(r);
         const grade = r.gradeTrack || '3a';
         if (!BOARD_OPS.includes(op) || op === MIX_OP || op === TIMES_OP || isChoiceOnlyUnit(op, grade)) return;
@@ -14917,7 +15128,7 @@ ${ruleText}
       Object.values(allSubmissionsMap).forEach((r) => { if (r && r.seat !== undefined && r.attempts && r.attempts.length) set.add(String(parseInt(r.seat, 10) || r.seat)); });
       Object.keys(getLockAssignments()).forEach((s) => { if (getSeatLock(s)) set.add(String(parseInt(s, 10) || s)); });
       Object.keys(normalizeStudentRoster(teacherSettings.studentRoster)).forEach((s) => set.add(String(parseInt(s, 10) || s)));
-      return Array.from(set).sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
+      return Array.from(set).filter((s) => !isSeatTransferred(s)).sort(/* v3.0.6：不列轉學生 */(a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
     }
     function getRecordUnitInfo(r) {
       const cat = getRecordCategory(r);
@@ -16648,6 +16859,7 @@ ${ruleText}
         let importedRecordCount = 0;
         Object.entries(parsedBackup.allSubmissionsMap).forEach(([key, rec]) => {
           if (!rec || !rec.seat || !rec.questionId || !Array.isArray(rec.attempts)) return;
+          if (isSeatTransferred(rec.seat)) return; // v3.0.6：匯入備份也不收轉學生
           const normalizedKey = `${rec.seat}_${rec.questionId}`;
           allSubmissionsMap[normalizedKey] = rec;
           importedRecordCount += 1;
@@ -16852,6 +17064,7 @@ ${ruleText}
         }
         if (data.allSubmissionsMap && typeof data.allSubmissionsMap === 'object') {
           allSubmissionsMap = data.allSubmissionsMap;
+          try { dropTransferredRecordsLocally(); } catch (e) {} // v3.0.6
         }
         if (data.easySwitchEventsMap && typeof data.easySwitchEventsMap === 'object') {
           easySwitchEventsMap = data.easySwitchEventsMap;
@@ -16889,6 +17102,7 @@ ${ruleText}
 
     function mergeRecordIntoMap(payload) {
       if (!payload || !payload.seat || !payload.questionId) return;
+      if (isSeatTransferred(payload.seat)) return; // v3.0.6：轉學生的作答不再儲存
       const key = `${payload.seat}_${payload.questionId}`;
       if (!allSubmissionsMap[key]) {
         allSubmissionsMap[key] = {
