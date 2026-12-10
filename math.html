@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1268,7 +1268,9 @@
 
           <!-- ==================== 加法、減法、乘法直式格子區（3×3 百十個） ==================== -->
           <div id="grid-container-arith" class="hidden flex justify-center">
-            <div class="w-full max-w-[236px] sm:max-w-[268px]">
+            <div class="relative w-full max-w-[236px] sm:max-w-[268px]">
+              <!-- v3.4.2：三位數減法時，減數的百位要填數字，減號移到格子左邊 -->
+              <span id="arith-grid-op-outside" class="hidden absolute -left-8 sm:-left-9 top-[80px] sm:top-[92px] h-[56px] sm:h-[64px] flex items-center text-2xl sm:text-3xl font-black text-slate-700 font-math select-none">－</span>
               <div class="grid grid-cols-3 text-center text-slate-400 font-bold text-sm sm:text-base mb-1 select-none">
                 <div>百</div>
                 <div>十</div>
@@ -1295,9 +1297,14 @@
                 </button>
 
                 <!-- 第 2 列：運算符號 + 加數 / 減數 / 乘數 -->
-                <div class="h-[56px] sm:h-[64px] border-r border-b border-slate-300 bg-slate-50/50 flex items-center justify-center text-2xl sm:text-3xl font-black text-slate-700 font-math select-none">
+                <div id="arith-grid-op-cell" class="h-[56px] sm:h-[64px] border-r border-b border-slate-300 bg-slate-50/50 flex items-center justify-center text-2xl sm:text-3xl font-black text-slate-700 font-math select-none">
                   <span id="arith-grid-op-symbol">＋</span>
                 </div>
+                <button type="button" id="cell-ar_b100" data-cell="ar_b100" onclick="selectCell('ar_b100')"
+                  class="hidden answer-cell relative h-[56px] sm:h-[64px] border-r border-b border-slate-300 bg-white text-pink-600 font-math text-3xl sm:text-4xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
+                  <span class="cell-val"></span>
+                  <span class="cell-hint hidden absolute top-0.5 right-0.5 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
+                </button>
                 <button type="button" id="cell-ar_b10" data-cell="ar_b10" onclick="selectCell('ar_b10')"
                   class="answer-cell relative h-[56px] sm:h-[64px] border-r border-b border-slate-300 bg-white text-pink-600 font-math text-3xl sm:text-4xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
                   <span class="cell-val"></span>
@@ -2912,7 +2919,7 @@
 
     const CELL_KEYS_ARITH = [
       'ar_a100', 'ar_a10', 'ar_a1',
-      'ar_b10', 'ar_b1',
+      'ar_b100', 'ar_b10', 'ar_b1', // v3.4.2：ar_b100＝三位數減數的百位
       'ar_c100', 'ar_c10', 'ar_c1',
       'ar_eq100', 'ar_eq10', 'ar_eq1'
     ];
@@ -2964,6 +2971,39 @@
     }
     // v3.0.2：舊紀錄（v2.7.1 前）沒記年段／題型，題庫題目可從 bankScope（如 cap|3a）補回年段，
     // 「三上容量」這類只有選擇題的單元就判為選擇題，不再誤判成「應用題」
+    // ===== v3.4.2：減法分年段 =====
+    //   二上減法＝二位數（以前「三上減法」的題目、題庫、作答紀錄、鎖定指派全部移到二上）；三上減法＝三位數。
+    //   以前的減法資料沒有記年段（或記成三上），一律當作二上；新的資料會記 subGrade（二上 '2a'／三上 '3a'），
+    //   有 subGrade 的就不再轉換（只換一次），所以之後老師新增的三上減法不會被誤轉。
+    function getSubGradeOf(grade) { return grade === '3a' ? '3a' : '2a'; }
+    function hasArithB100(q) { return !!(q && isArithmeticQuestion(q) && (Number(q.divisor) || 0) >= 100); } // v3.4.2：減數三位數
+    function getQuestionSubGrade(q) { return getSubGradeOf((q && (q.unitGrade || q.wordGrade)) || ((Number(q && q.dividend) || 0) >= 100 ? '3a' : '2a')); }
+    function toSubGrade2aKey(key) { return String(key || '').replace(/^3a\|sub\|/, '2a|sub|'); }
+    function migrateSubRecord(r) {
+      if (!r || r.subGrade || getRecordCategory(r) !== 'sub') return false;
+      r.subGrade = '2a';
+      r.gradeTrack = '2a';
+      if (r.lockTaskKey) r.lockTaskKey = toSubGrade2aKey(r.lockTaskKey);
+      if (r.bankScope === 'sub|3a') r.bankScope = 'sub|2a';
+      return true;
+    }
+    function migrateAllSubRecords() {
+      let n = 0;
+      try { Object.values(allSubmissionsMap || {}).forEach((r) => { if (migrateSubRecord(r)) n += 1; }); } catch (e) {}
+      return n;
+    }
+    // 鎖定任務：以前的「三上・減法」任務（沒有 subV 記號）改成二上；之後新增的減法任務會記 subV: 2
+    function migrateSubLockTasks(tasks) {
+      let n = 0;
+      Object.values(tasks || {}).forEach((t) => {
+        if (t && t.op === 'sub' && !t.subV) {
+          if (t.grade === '3a') { t.grade = '2a'; n += 1; }
+          if (t.seed && typeof t.seed === 'object') { if (t.seed.wordGrade === '3a') t.seed.wordGrade = '2a'; if (t.seed.bankScope === 'sub|3a') t.seed.bankScope = 'sub|2a'; }
+          t.subV = 2;
+        }
+      });
+      return n;
+    }
     function getRecordGradeTrack(r) {
       const g = (r && r.gradeTrack) || '';
       if (WORD_BANK_GRADE_LABEL[g]) return g;
@@ -3193,7 +3233,7 @@
         const eqKeys = getArithActiveEqKeys(q);
         return [
           'ar_a100', 'ar_a10', 'ar_a1',
-          'ar_b10', 'ar_b1',
+          ...(hasArithB100(q) ? ['ar_b100'] : []), 'ar_b10', 'ar_b1', // v3.4.2
           'ar_c100', 'ar_c10', 'ar_c1',
           ...eqKeys
         ];
@@ -3207,7 +3247,7 @@
         const eqKeys = getArithActiveEqKeys(q);
         return [
           'ar_a100', 'ar_a10', 'ar_a1',
-          'ar_b10', 'ar_b1',
+          ...(hasArithB100(q) ? ['ar_b100'] : []), 'ar_b10', 'ar_b1', // v3.4.2
           'ar_c1', 'ar_c10', 'ar_c100',
           ...eqKeys
         ];
@@ -3231,6 +3271,7 @@
         const ans = Number(q.quotient) || 0;
         if (key === 'ar_a100' && a < 100) return true;
         if (key === 'ar_a10' && a < 10) return true;
+        if (key === 'ar_b100' && b < 100) return true; // v3.4.2
         if (key === 'ar_b10' && b < 10) return true;
         if (key === 'ar_c100' && ans < 100) return true;
         if (key === 'ar_c10' && ans < 10) return true;
@@ -5249,6 +5290,7 @@
           ar_a100: a >= 100 ? String(Math.floor(a / 100)) : '',
           ar_a10: a >= 10 ? String(Math.floor((a % 100) / 10)) : '',
           ar_a1: String(a % 10),
+          ar_b100: b >= 100 ? String(Math.floor(b / 100)) : '', // v3.4.2
           ar_b10: b >= 10 ? String(Math.floor((b % 100) / 10)) : '',
           ar_b1: String(b % 10),
           ar_c100: ans >= 100 ? String(Math.floor(ans / 100)) : '',
@@ -5618,6 +5660,42 @@
       }
 
       if (operation === 'sub') {
+        // v3.4.2：減法分年段：二上＝二位數減法（原本的題目）；三上＝三位數減法（含連續借位、十位是 0 的借位）
+        const subGrade = getSubGradeOf(options.gradeTrack);
+        if (subGrade === '3a') {
+          const cands3 = [];
+          for (let i = 0; i < 4000 && cands3.length < 400; i++) {
+            const a = 200 + Math.floor(Math.random() * 799); // 200～998
+            const b = 101 + Math.floor(Math.random() * (a - 110)); // 三位數，比 a 小
+            if (b < 100 || b >= a - 9) continue;
+            const a1 = a % 10, a10 = Math.floor(a / 10) % 10, b1 = b % 10, b10 = Math.floor(b / 10) % 10;
+            const borrow1 = a1 < b1;
+            const tensTop = borrow1 ? a10 - 1 : a10;
+            const borrow10 = tensTop < b10;
+            const nBorrow = (borrow1 ? 1 : 0) + (borrow10 ? 1 : 0);
+            if (difficulty === 'easy' || adaptiveProfile.includes('easy')) { if (nBorrow !== 0) continue; }
+            else if (difficulty === 'medium') { if (nBorrow !== 1) continue; }
+            else if (nBorrow !== 2 && !(borrow1 && a10 === 0)) continue; // 稍難：連續借位，或十位是 0 要向百位借
+            if (a === avoidDividend && b === avoidDivisor) continue;
+            cands3.push({ dividend: a, divisor: b, quotient: a - b, remainder: 0 });
+          }
+          const pick3 = cands3[Math.floor(Math.random() * cands3.length)] || { dividend: 532, divisor: 278, quotient: 254, remainder: 0 };
+          return {
+            id: `${isExtra ? 'extra_sub' : 'class_sub'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            operation: 'sub',
+            gradeTrack: 'arith',
+            unitGrade: '3a', // v3.4.2：作答紀錄記成三上
+            index,
+            difficulty,
+            adaptiveProfile: adaptiveProfile || difficulty,
+            dividend: pick3.dividend,
+            divisor: pick3.divisor,
+            quotient: pick3.quotient,
+            remainder: 0,
+            isExtra,
+            createdAt: Date.now()
+          };
+        }
         const candidates = [];
         if (difficulty === 'easy' || adaptiveProfile.includes('easy')) {
           for (let a = 15; a <= 98; a++) {
@@ -5649,6 +5727,7 @@
           id: `${idPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           operation: 'sub',
           gradeTrack: 'arith',
+          unitGrade: '2a', // v3.4.2：二位數減法＝二上
           index,
           difficulty,
           adaptiveProfile: adaptiveProfile || difficulty,
@@ -5967,6 +6046,7 @@
         extraQuestionCounter += 1;
         return generateQuestion('easy', extraQuestionCounter, {
           operation: (prevQ && prevQ.isOpChoice) ? getChoiceCategory(prevQ) : getQuestionOperation(prevQ), // v2.1.9；v2.3.9 容量選擇題
+          gradeTrack: getQuestionOperation(prevQ) === 'sub' ? getQuestionSubGrade(prevQ) : undefined, // v3.4.2
           isExtra: true,
           avoidDividend: prevQ ? prevQ.dividend : 0,
           avoidDivisor: prevQ ? prevQ.divisor : 0
@@ -6082,6 +6162,7 @@
           !isCellAnswerCorrect(q, 'ar_a100', ans.ar_a100, correct) ||
           !isCellAnswerCorrect(q, 'ar_a10', ans.ar_a10, correct) ||
           !isCellAnswerCorrect(q, 'ar_a1', ans.ar_a1, correct) ||
+          !isCellAnswerCorrect(q, 'ar_b100', ans.ar_b100, correct) || // v3.4.2
           !isCellAnswerCorrect(q, 'ar_b10', ans.ar_b10, correct) ||
           !isCellAnswerCorrect(q, 'ar_b1', ans.ar_b1, correct)
         );
@@ -7821,6 +7902,14 @@
         });
         const arithGridOp = document.getElementById('arith-grid-op-symbol');
         if (arithGridOp) arithGridOp.textContent = opSym;
+        // v3.4.2：減數是三位數（三上減法）時，第 2 列百位改成填數字的格子，減號移到格子左邊
+        const b3 = hasArithB100(activeQuestion);
+        const opCell = document.getElementById('arith-grid-op-cell');
+        const b100Cell = document.getElementById('cell-ar_b100');
+        const opOut = document.getElementById('arith-grid-op-outside');
+        if (opCell) opCell.classList.toggle('hidden', b3);
+        if (b100Cell) b100Cell.classList.toggle('hidden', !b3);
+        if (opOut) { opOut.classList.toggle('hidden', !b3); opOut.textContent = opSym; }
         if (instEl) instEl.textContent = `用${opName}直式算算看。`;
         if (pillEl) pillEl.textContent = `${opName}直式練習`;
         if (grid3a) grid3a.classList.add('hidden');
@@ -9555,6 +9644,12 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         attempt: attemptObj,
         sessionEpoch
       };
+      // v3.4.2：減法記下年段（二上＝二位數、三上＝三位數）；舊題目沒記年段時，依數字判斷
+      if (getRecordCategory(submissionPayload) === 'sub') {
+        const g0 = activeQuestion.unitGrade || activeQuestion.wordGrade || '';
+        submissionPayload.subGrade = ['2a', '3a'].includes(g0) ? g0 : ((Number(activeQuestion.dividend) || 0) >= 100 ? '3a' : '2a');
+        submissionPayload.gradeTrack = submissionPayload.subGrade;
+      }
       // v2.0.9：題庫題目記下專屬編號、題號與題庫範圍，用來接續每個學生在各難度的作答進度
       if (activeQuestion.wordBankUid) {
         submissionPayload.bankUid = activeQuestion.wordBankUid;
@@ -9907,6 +10002,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         }
         const nextArithQ = generateQuestion(nextDiff, extraQuestionCounter, {
           operation: op,
+          gradeTrack: op === 'sub' ? getQuestionSubGrade(prevQ) : undefined, // v3.4.2：減法下一題維持同年段（二上二位數／三上三位數）
           isExtra: true,
           avoidDividend: prevQ.dividend,
           avoidDivisor: prevQ.divisor
@@ -10521,7 +10617,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (opSelect) {
         Array.from(opSelect.options).forEach((o) => {
           if (o.value === 'ai') return;
-          const enabled = nineGrade ? o.value === TIMES_OP : o.value !== TIMES_OP;
+          const enabled = nineGrade ? (o.value === TIMES_OP || (teacherGradeTrack === '2a' && o.value === 'sub')) : o.value !== TIMES_OP; // v3.4.2：二上也有減法（二位數）
           o.disabled = !enabled;
           o.className = enabled ? 'bg-white text-slate-800 font-bold' : 'bg-white text-slate-400';
         });
@@ -10561,10 +10657,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       teacherGradeTrack = track;
       if (sel) sel.value = track;
       // v2.7.8：二上、二下只有九九乘法；三上、三下沒有九九乘法
-      if (isNineGrade(track) && currentOperation !== TIMES_OP) { currentOperation = TIMES_OP; teacherBoardOperation = TIMES_OP; }
+      if (isNineGrade(track) && currentOperation !== TIMES_OP && !(track === '2a' && currentOperation === 'sub')) { currentOperation = TIMES_OP; teacherBoardOperation = TIMES_OP; } // v3.4.2：二上減法保留
       if (!isNineGrade(track) && currentOperation === TIMES_OP) { currentOperation = 'mul'; teacherBoardOperation = 'mul'; }
       updateDifficultyButtonsUI(); // v2.3.9：三上容量只出選擇題，換年段時更新「計算題」選項
       try { renderTeacherDashboard(); } catch (e) {}
+      if (currentOperation === 'sub' && (track === '2a' || track === '3a')) { showToast(track === '2a' ? '📙 已切換為「二上：二位數減法」，下一題指派時生效' : '📗 已切換為「三上：三位數減法」，下一題指派時生效'); return; } // v3.4.2
       showToast(isNineGrade(track)
         ? `📙 已切換為「${track === '2a' ? '二上' : '二下'}：九九乘法」，可以選幾的乘法，下一題指派時生效`
         : (track === '3b' ? '📘 已切換為「三下：3位數 ÷ 1位數」，下一題指派時生效' : '📗 已切換為「三上：2位數 ÷ 1位數」，下一題指派時生效'));
@@ -10954,7 +11051,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (!q || isAiModeRecord(q) || q.operation !== 'sub') return [];
       const a = Number(q.dividend) || 0;
       const b = Number(q.divisor) || 0;
-      if (a >= 100) return [];
+      if (a >= 100) return buildSubtraction3HintSteps(q, ans); // v3.4.2：三上三位數減法
       const r = a - b;
       const correct = getCorrectAnswerMap(q);
       const isWrong = (k) => !isCellAnswerCorrect(q, k, ans[k] || '', correct);
@@ -11021,6 +11118,105 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (!onesWrong && !tensWrong && eqWrong.length) {
         steps.push({ cells: eqWrong, title: '橫式答案要跟直式一樣', body: `直式算出來是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
       } // v2.3.6：直式有錯時不再另外提示橫式，直式改對了學生自己會填
+      return steps.slice(0, 3);
+    }
+
+    // v3.4.2：三上三位數減法的箭頭教學（照課本：被借的數字劃掉、上方寫小一號；借過來的寫 10，說明用先減後加）
+    //   個位不夠減向十位借；十位是 0 時先向百位借（百位、十位都劃掉：例如 5→4、0→9）；十位不夠減向百位借；最後百位要記得被借走 1
+    function buildSubtraction3HintSteps(q, ans) {
+      const a = Number(q.dividend) || 0;
+      const b = Number(q.divisor) || 0;
+      const r = a - b;
+      const correct = getCorrectAnswerMap(q);
+      const isWrong = (k) => !isCellAnswerCorrect(q, k, ans[k] || '', correct);
+      const has = (k) => { const el = document.getElementById(`cell-${k}`); return !!el && !el.classList.contains('hidden'); };
+      const a1 = a % 10, a10 = Math.floor(a / 10) % 10, a100 = Math.floor(a / 100);
+      const b1 = b % 10, b10 = Math.floor(b / 10) % 10, b100 = Math.floor(b / 100);
+      const borrow1 = a1 < b1;
+      const zeroTens = borrow1 && a10 === 0; // 十位是 0，個位要借時得先向百位借
+      const tensTop = borrow1 ? (zeroTens ? 9 : a10 - 1) : a10; // 十位借完剩下的數
+      const borrow10 = tensTop < b10;
+      const hundredLent = zeroTens || borrow10;
+      const hTop = a100 - (hundredLent ? 1 : 0);
+      const c1 = (borrow1 ? a1 + 10 : a1) - b1;
+      const c10 = (borrow10 ? tensTop + 10 : tensTop) - b10;
+      const c100 = hTop - b100;
+      const check = `✔ 算完可以驗算：${hintNum(r)} + ${hintNum(b)} = ${hintNum(a)}，加回去等於被減數就對了！`;
+      const steps = [];
+
+      const copyKeys = ['ar_a100', 'ar_a10', 'ar_a1', 'ar_b100', 'ar_b10', 'ar_b1'].filter((k) => has(k) && isWrong(k));
+      if (copyKeys.length) {
+        steps.push({ cells: copyKeys, title: '先檢查題目有沒有抄對', body: `題目是 ${hintNum(a)} − ${hintNum(b)}：被減數 ${hintNum(a)} 寫在上面，減數 ${hintNum(b)} 寫在下面，百位、十位、個位要對齊。` });
+      }
+      const onesWrong = isWrong('ar_c1');
+      const tensWrong = has('ar_c10') && isWrong('ar_c10');
+      const hundWrong = has('ar_c100') && isWrong('ar_c100');
+
+      if (onesWrong) {
+        if (zeroTens) {
+          steps.push({
+            cells: ['ar_c1'],
+            borrowFlow: { strike: 'ar_a100', strikeNote: String(a100 - 1), extraStrikes: [{ cell: 'ar_a10', note: '9' }], start: 'ar_a1', startNote: '10', sub: 'ar_b1', result: 'ar_c1', answer: String(c1), mid: a1 > 0 ? String(10 - b1) : undefined, side: 'right' },
+            title: '十位是 0，要先向百位借 1',
+            body: `個位 ${hintNum(a1)} 不夠減 ${hintNum(b1)}，十位是 ${hintNum(0)} 沒辦法借，要先向百位借 1：百位 ${hintNum(a100)} 剩 ${hintNum(a100 - 1)}，十位變成 ${hintNum(10)}；十位再借 1 給個位，十位剩 ${hintNum(9)}，個位上方寫 ${hintNum(10)}。<br>先減後加：${hintNum(10)} − ${hintNum(b1)} = ${hintNum(10 - b1)}${a1 > 0 ? `，${hintNum(10 - b1)} + ${hintNum(a1)} = ${hintNum(c1)}` : ''}，個位寫 ${hintNum(c1)}。`
+          });
+        } else if (borrow1) {
+          steps.push({
+            cells: ['ar_c1'],
+            borrowFlow: { strike: 'ar_a10', strikeNote: String(a10 - 1), start: 'ar_a1', startNote: '10', sub: 'ar_b1', result: 'ar_c1', answer: String(c1), mid: a1 > 0 ? String(10 - b1) : undefined, side: 'right' },
+            title: '個位不夠減，要向十位借 1',
+            body: `個位是 ${hintNum(a1)} − ${hintNum(b1)}，${hintNum(a1)} 比 ${hintNum(b1)} 小，不夠減！<br>向十位借 1，十位的 ${hintNum(a10)} 劃掉寫 ${hintNum(a10 - 1)}，個位上方寫 ${hintNum(10)}。先減後加：${hintNum(10)} − ${hintNum(b1)} = ${hintNum(10 - b1)}${a1 > 0 ? `，${hintNum(10 - b1)} + ${hintNum(a1)} = ${hintNum(c1)}` : ''}，個位寫 ${hintNum(c1)}。`
+          });
+        } else {
+          steps.push({ cells: ['ar_c1'], title: '個位算錯了', body: `個位是 ${hintNum(a1)} − ${hintNum(b1)} = ${hintNum(c1)}，個位寫 ${hintNum(c1)}。` });
+        }
+      }
+
+      if (tensWrong) {
+        const tensAns = (r < 10) ? '' : String(c10);
+        if (borrow10) {
+          const midOk = !borrow1 && tensTop > 0; // 十位沒被個位借過時，才從上方十位數字畫「再加回去」的箭頭
+          steps.push({
+            cells: ['ar_c10'],
+            borrowFlow: { strike: 'ar_a100', strikeNote: String(a100 - 1), start: 'ar_a10', startNote: '10', sub: 'ar_b10', result: 'ar_c10', answer: tensAns, mid: midOk ? String(10 - b10) : undefined, side: 'left' },
+            title: '十位不夠減，要向百位借 1',
+            body: `${borrow1 ? `十位已經被個位借走 1，只剩 ${hintNum(tensTop)}，` : `十位是 ${hintNum(tensTop)}，`}比 ${hintNum(b10)} 小，不夠減！<br>向百位借 1，百位的 ${hintNum(a100)} 劃掉寫 ${hintNum(a100 - 1)}，十位上方寫 ${hintNum(10)}。先減後加：${hintNum(10)} − ${hintNum(b10)} = ${hintNum(10 - b10)}${tensTop > 0 ? `，${hintNum(10 - b10)} + ${hintNum(tensTop)} = ${hintNum(c10)}` : ''}，十位寫 ${hintNum(c10)}。`
+          });
+        } else if (borrow1) {
+          steps.push({
+            cells: ['ar_c10'],
+            borrowFlow: { strike: 'ar_a10', strikeNote: String(tensTop), extraStrikes: zeroTens ? [{ cell: 'ar_a100', note: String(a100 - 1) }] : [], sub: 'ar_b10', result: 'ar_c10', answer: tensAns, side: 'left' },
+            title: '十位被借走 1 了',
+            body: zeroTens
+              ? `十位的 ${hintNum(0)} 向百位借來 ${hintNum(10)}，又借 1 給個位，剩下 ${hintNum(9)}。十位是 ${hintNum(9)} − ${hintNum(b10)} = ${hintNum(c10)}。`
+              : `剛才個位向十位借了 1，十位的 ${hintNum(a10)} 只剩下 ${hintNum(tensTop)}。十位是 ${hintNum(tensTop)} − ${hintNum(b10)} = ${hintNum(c10)}。`
+          });
+        } else {
+          steps.push({ cells: ['ar_c10'], title: '十位算錯了', body: `十位是 ${hintNum(a10)} − ${hintNum(b10)} = ${hintNum(c10)}，十位寫 ${hintNum(c10)}。` });
+        }
+      }
+
+      if (hundWrong) {
+        const hAns = c100 === 0 ? '' : String(c100);
+        const zeroNote = c100 === 0 ? `百位是 ${hintNum(0)}，最前面的 0 不用寫，答案是 ${hintNum(r)}。` : `百位寫 ${hintNum(c100)}，答案是 ${hintNum(r)}。`;
+        if (hundredLent) {
+          steps.push({
+            cells: ['ar_c100'],
+            borrowFlow: { strike: 'ar_a100', strikeNote: String(hTop), sub: 'ar_b100', result: 'ar_c100', answer: hAns, side: 'left' },
+            title: '百位被借走 1 了',
+            body: `剛才向百位借了 1，百位的 ${hintNum(a100)} 只剩下 ${hintNum(hTop)}。百位是 ${hintNum(hTop)} − ${hintNum(b100)} = ${hintNum(c100)}。${zeroNote}`,
+            tip: check
+          });
+        } else {
+          steps.push({ cells: ['ar_c100'], title: '百位算錯了', body: `百位是 ${hintNum(a100)} − ${hintNum(b100)} = ${hintNum(c100)}。${zeroNote}`, tip: check });
+        }
+      }
+
+      const eqWrong = getArithActiveEqKeys(q).filter(isWrong);
+      if (!onesWrong && !tensWrong && !hundWrong && eqWrong.length) {
+        steps.push({ cells: eqWrong, title: '橫式答案要跟直式一樣', body: `直式算出來是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
+      }
+      if (steps.length && !steps[steps.length - 1].tip) steps[steps.length - 1].tip = check;
       return steps.slice(0, 3);
     }
 
@@ -11291,6 +11487,19 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const sw = Math.min(kr.width, kr.height) * 0.3;
       addPath(`M ${cx - sw} ${cy + sw} L ${cx + sw} ${cy - sw}`, 'div-hint-strike-path');
       const strikeNote = addNote(kr, f.strikeNote);
+      // v3.4.2：三位數減法連續借位（例如十位是 0）：另外再劃掉一個數字、上方寫小數字（例如百位 5→4、十位 0→9）
+      (Array.isArray(f.extraStrikes) ? f.extraStrikes : []).forEach((x) => {
+        const el = document.getElementById(`cell-${x.cell}`);
+        if (!el) return;
+        const xr = el.getBoundingClientRect();
+        if (xr.width < 2) return;
+        el.classList.add('div-hint-focus');
+        const xcx = xr.left + xr.width / 2;
+        const xcy = xr.top + xr.height / 2;
+        const xsw = Math.min(xr.width, xr.height) * 0.3;
+        addPath(`M ${xcx - xsw} ${xcy + xsw} L ${xcx + xsw} ${xcy - xsw}`, 'div-hint-strike-path');
+        addNote(xr, x.note);
+      });
       // 2. 箭頭的起點：被借數字上方的小數字，或個位上方借來後的數（例如 12）
       const startNote = f.start ? addNote(sr, f.startNote) : strikeNote;
       // 3. 箭頭：起點小數字 → 減數 → 答案格；十位從左側彎，個位從右側彎（不穿過其他數字）
@@ -11865,11 +12074,11 @@ ${ruleText}
     }
 
     // 學生按「下一題」用的應用題（加減乘除：同難度的新數字＋內建模板，答案一定正確）
-    function buildWordProblemPool(op, difficulty, count = 6) {
+    function buildWordProblemPool(op, difficulty, count = 6, grade = teacherGradeTrack) { // v3.4.2：可指定年段
       const pool = [];
       const seen = new Set();
       for (let i = 0; i < count * 4 && pool.length < count; i++) {
-        const nq = generateQuestion(difficulty, i + 1, { operation: op, gradeTrack: teacherGradeTrack, isExtra: true });
+        const nq = generateQuestion(difficulty, i + 1, { operation: op, gradeTrack: grade, isExtra: true });
         const key = `${nq.dividend}_${nq.divisor}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -11921,7 +12130,7 @@ ${ruleText}
     function buildMixWordProblemPool(difficulty, history = []) {
       const byOp = {};
       MIX_CHOICES.forEach((o) => {
-        byOp[o] = buildWordProblemPool(o, difficulty, 3).map((it) => ({ ...it, answer: OPERATION_LABELS[o], unit: '', solution: '', choice: o }));
+        byOp[o] = buildWordProblemPool(o, difficulty, 3, o === 'sub' ? '2a' : teacherGradeTrack).map((it) => ({ ...it, answer: OPERATION_LABELS[o], unit: '', solution: '', choice: o }));
       });
       const total = MIX_CHOICES.reduce((s, o) => s + byOp[o].length, 0);
       for (let tries = 0; tries < 300; tries++) {
@@ -11976,12 +12185,32 @@ ${ruleText}
     function loadWordBank() {
       let list = []; try { list = JSON.parse(durableGetItem(WORD_BANK_STORAGE) || '[]'); } catch (e) {} // v3.2.7：雙重保存
       if (!Array.isArray(list)) return [];
+      const seenUid = new Set();
       return list.filter((it) => it && it.question && it.answer).map((it, idx) => {
         const no = Number(it.no) > 0 ? Number(it.no) : (parseInt(String(it.no || '').replace(/\D/g, ''), 10) || idx + 1);
         const out = { ...it, no };
         if (!out.uid) out.uid = makeBankUid(out);
+        // v3.4.2：以前匯入的「三上減法」題庫（二位數，沒有 subV 記號）＝二上減法；專屬編號不變（作答紀錄對得上）
+        if (out.op === 'sub' && out.grade === '3a' && !out.subV) out.grade = '2a';
+        if (out.op === 'sub') out.subV = 2;
         return out;
-      });
+      }).filter((it) => { if (seenUid.has(it.uid)) return false; seenUid.add(it.uid); return true; }); // v3.4.2：同一題不重複
+    }
+    // v3.4.2：老師端打開時把舊的三上減法題庫真的存成二上，並把「二上減法」「三上減法」兩份都存到雲端（只做一次）
+    function migrateSubBankStorage() {
+      let raw = []; try { raw = JSON.parse(durableGetItem(WORD_BANK_STORAGE) || '[]'); } catch (e) {}
+      if (!Array.isArray(raw) || !raw.some((it) => it && it.op === 'sub' && it.grade === '3a' && !it.subV)) return false;
+      saveWordBank(loadWordBank());
+      const tsMap = loadBankGroupTs();
+      const now = Date.now();
+      tsMap['2a|sub'] = now;
+      tsMap['3a|sub'] = now; // 雲端上舊的「三上減法」那份（二位數）換成空的，其他電腦不會再讀成三上
+      saveBankGroupTs(tsMap);
+      const prog = loadBankProgress(); // 老師派題進度也一起移到二上（三上減法從第 1 題開始）
+      Object.keys(prog).forEach((k) => { if (/^sub\|3a\|/.test(k)) { const nk = k.replace(/^sub\|3a\|/, 'sub|2a|'); if (!prog[nk]) prog[nk] = prog[k]; delete prog[k]; } });
+      saveBankProgress(prog);
+      try { pushBankToCloud(['2a|sub', '3a|sub'], false, '題庫'); } catch (e) {}
+      return true;
     }
 
     function loadBankProgress() {
@@ -12110,6 +12339,7 @@ ${ruleText}
           try { sendSeatMarkEntries({}); } catch (e) {}
         }
         applyDurableSnapshots(res); // v3.3.6
+        try { migrateSubBankStorage(); } catch (e) {} // v3.4.2：舊的三上減法題庫移到二上
         bankRemoteReady = true;
         pushBankIfNewer();
       })();
@@ -12723,7 +12953,8 @@ ${ruleText}
               difficulty,
               plusOne: cT >= 0 && /加\s*1|\+\s*1|＋\s*1/.test(String(r[cT] ?? '')),
               grade,
-              op
+              op,
+              subV: 2 // v3.4.2：新匯入的減法題庫（三上＝三位數），不再當成舊的三上減法轉換
             };
             // v2.3.9：有選項欄時記下選項；「答案」可以填第幾個（1～4）、A～D，或直接填選項文字
             const options = optCols.map((c) => String(r[c] ?? '').trim()).filter(Boolean);
@@ -13127,7 +13358,7 @@ ${ruleText}
           // v2.1.8：「四則」沒有題庫時：隨機選加減乘除其中一種，請 Gemini（或內建範本）寫成應用題
           // v2.4.8：依前兩題（老師上一次派的四則題）避開違規的算法
           const rndOp = pickMixOp(mixPrevHistory);
-          const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: teacherGradeTrack, isExtra: false });
+          const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: rndOp === 'sub' ? '2a' : teacherGradeTrack, isExtra: false }); // v3.4.2：四則的數字維持原樣
           if (hasGemini) {
             showToast('🤖 Gemini 正在出四則應用題…');
             made = await generateWordProblemWithGemini(rndOp, baseQ.dividend, baseQ.divisor);
@@ -13299,6 +13530,7 @@ ${ruleText}
     }
     function getLockTasks() {
       const m = teacherSettings.lockTasks;
+      if (m && typeof m === 'object') migrateSubLockTasks(m); // v3.4.2：舊的三上減法任務＝二上
       return (m && typeof m === 'object') ? m : {};
     }
 
@@ -13527,6 +13759,7 @@ ${ruleText}
       const grade = teacherGradeTrack;
       const style = isChoiceOnlyUnit(op, grade) ? 'choice' : (currentQuestionStyle === 'word' ? 'word' : 'calc');
       if (op === TIMES_OP) return { op, grade, style: 'calc', difficulty, table: teacherNineTable }; // v2.7.8：九九乘法記下幾的乘法
+      if (op === 'sub') return { op, grade, style, difficulty, subV: 2 }; // v3.4.2：新的減法任務（之後不再當成舊的三上減法轉換）
       return { op, grade, style, difficulty };
     }
 
@@ -13551,7 +13784,7 @@ ${ruleText}
         return { error: `長度、面積、容量的應用題要有題庫才能鎖定指派（題庫裡沒有「${WORD_BANK_GRADE_LABEL[grade] || grade}・${OPERATION_LABELS[op]}・${DIFFICULTY_LABELS[difficulty]}」），可以改用「計算題」。` };
       } else if (op === MIX_OP) {
         const rndOp = pickMixOp([]);
-        const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: grade, isExtra: true });
+        const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: rndOp === 'sub' ? '2a' : grade, isExtra: true }); // v3.4.2
         made = buildTemplateWordProblem(rndOp, baseQ.dividend, baseQ.divisor);
         made.choice = rndOp;
       } else {
@@ -13568,6 +13801,7 @@ ${ruleText}
     }
 
     window.openLockAssignModal = function() {
+      migrateAllSubRecords(); // v3.4.2：舊的減法紀錄（沒記年段）＝二上
       lockAssignSelectedSeats = new Set();
       renderLockAssignModal();
       const m = document.getElementById('lock-assign-modal');
@@ -15500,6 +15734,7 @@ ${ruleText}
     }
 
     function renderTeacherDashboard() {
+      migrateAllSubRecords(); // v3.4.2：舊的減法紀錄（沒記年段）＝二上
       updateDifficultyButtonsUI();
       updateBoardOpTabsUI();
 
@@ -16533,6 +16768,7 @@ ${ruleText}
     }
 
     function renderExtraPracticeSection() {
+      migrateAllSubRecords(); // v3.4.2：舊的減法紀錄（沒記年段）＝二上
       const section = document.getElementById('teacher-extra-section');
       const emptyEl = document.getElementById('teacher-extra-empty');
       const grid = document.getElementById('teacher-extra-grid');
@@ -17701,6 +17937,7 @@ ${ruleText}
     };
 
     window.exportExcelReport = function() {
+      migrateAllSubRecords(); // v3.4.2：舊的減法紀錄（沒記年段）＝二上
       if (typeof XLSX === 'undefined') {
         showToast('⚠️ Excel 元件尚未載入完成，請稍後再試');
         return;
@@ -18010,6 +18247,7 @@ ${ruleText}
           saveLockStore();
           keepNewerSeatSetup(prevSeatSetupImp); // v3.1.5
         }
+        migrateAllSubRecords(); // v3.4.2：備份裡舊的減法紀錄＝二上
         const bankRestored = restoreBankFromBackup(parsedBackup); // v3.3.5：備份裡的題庫／素材補回來（這台電腦沒有或比較舊的）
         if (bankRestored) { try { renderWordBankSettings(`✅ 已從備份檔補回題庫 ${bankRestored} 題`); } catch (e) {} }
         // v3.3.7：還原的座號設定、鎖定清單、老師設定、標記也存到雲端（換電腦、更新版本都讀得到）
@@ -18221,6 +18459,7 @@ ${ruleText}
           });
         }
         savePersistentHiddenSeats();
+        migrateAllSubRecords(); // v3.4.2：舊的減法紀錄＝二上
         return true;
       } catch (e) {
         return false;
@@ -18250,6 +18489,10 @@ ${ruleText}
           attempts: []
         };
       }
+      if (payload.subGrade && !allSubmissionsMap[key].subGrade) { // v3.4.2：減法年段
+        allSubmissionsMap[key].subGrade = String(payload.subGrade);
+        allSubmissionsMap[key].gradeTrack = String(payload.subGrade);
+      }
       if (payload.questionStyle && !allSubmissionsMap[key].questionStyle) { // v2.7.1
         allSubmissionsMap[key].questionStyle = String(payload.questionStyle);
       }
@@ -18264,6 +18507,7 @@ ${ruleText}
         if (payload.lockTaskKey) allSubmissionsMap[key].lockTaskKey = String(payload.lockTaskKey); // v2.5.4
         if (payload.lockCont) allSubmissionsMap[key].lockCont = true; // v2.5.4
       }
+      migrateSubRecord(allSubmissionsMap[key]); // v3.4.2：舊版送來的減法紀錄（沒記年段）＝二上
 
       const incomingAttempts = Array.isArray(payload.allAttempts)
         ? payload.allAttempts
