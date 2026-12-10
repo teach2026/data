@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.5.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.5.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2979,7 +2979,7 @@
     //   二上減法＝二位數（以前「三上減法」的題目、題庫、作答紀錄、鎖定指派全部移到二上）；三上減法＝三位數。
     //   以前的減法資料沒有記年段（或記成三上），一律當作二上；新的資料會記 subGrade（二上 '2a'／三上 '3a'），
     //   有 subGrade 的就不再轉換（只換一次），所以之後老師新增的三上減法不會被誤轉。
-    function getSubGradeOf(grade) { return grade === '3a' ? '3a' : '2a'; }
+    function getSubGradeOf(grade) { return (grade === '3a' || grade === '2b') ? grade : '2a'; } // v3.5.6：二下＝三位數減法（不連續退位）
     function hasArithB100(q) { return !!(q && isArithmeticQuestion(q) && (Number(q.divisor) || 0) >= 100); } // v3.4.2：減數三位數
     function getQuestionSubGrade(q) { return getSubGradeOf((q && (q.unitGrade || q.wordGrade)) || ((Number(q && q.dividend) || 0) >= 100 ? '3a' : '2a')); }
     function toSubGrade2aKey(key) { return String(key || '').replace(/^3a\|sub\|/, '2a|sub|'); }
@@ -5902,6 +5902,104 @@
       if (sub3History.length > 20) sub3History = sub3History.slice(-20);
       return { dividend: pick.A, divisor: pick.B, quotient: pick.A - pick.B, remainder: 0, sub3Type: meta.subtype };
     }
+    // v3.5.6：二下三位數直式減法依「二年級_三位數直式減法_三階難度分級規則1.0」出題（對齊二下 2-2，嚴格不出連續退位與跨零）
+    //   有效題池 382,275 題（排除 a0 < b0 且 a1 ≤ b1 的 111,375 題連續退位）
+    //   簡單（0 次退位）：G2E1 三減三核心 50%／G2E2 三減二核心 25%／G2E3 三減一核心 10%／送分型（減整百、減整十、某位相同）15%
+    //   中等（1 次一般退位，無 0、差 ≥ 100）：G2M1 僅個位退位 50%／G2M2 僅十位退位 50%
+    //   困難（1 次高陷阱退位）：G2H1 個位是 0 25%／G2H2 十位是 0 25%／G2H3 個位退位且百位歸零 20%／G2H4 十位退位且百位歸零 20%／G2H5 含 0＋歸零 10%
+    //   各子題型再依「三減三／三減二／三減一」配比抽減數位數
+    //   防呆：近 8 題不重複；不與前一題同被減數或同差；中等／困難「個位退／十位退」不連續超過 2 題同方向、
+    //         相鄰兩題不重複同個位或同十位組合；三減二、三減一合計不連續超過 2 題；最後再檢查一次絕不出連續退位
+    function classifySubG2(A, B) {
+      const a2 = Math.floor(A / 100), a1 = Math.floor(A / 10) % 10, a0 = A % 10;
+      const b2 = Math.floor(B / 100), b1 = Math.floor(B / 10) % 10, b0 = B % 10;
+      const bType = b2 >= 1 ? '3' : (b1 >= 1 ? '2' : '1');
+      const bOnes = a0 < b0;
+      const bTens = (a1 - (bOnes ? 1 : 0)) < b1;
+      if (bOnes && bTens) return null; // 連續退位＝三年級範圍，二年級不出
+      const hundVanish = (a2 - (bTens ? 1 : 0)) === b2;
+      if (!bOnes && !bTens) {
+        const trivial = (b0 === 0) || (b1 === 0 && b2 >= 1) || (a0 === b0) || (a1 === b1) || (a2 === b2);
+        return { tier: 'easy', subtype: trivial ? 'G2ET' : (bType === '3' ? 'G2E1' : bType === '2' ? 'G2E2' : 'G2E3'), bType, borrowDir: 'none' };
+      }
+      const zeroTrap = bOnes ? a0 === 0 : a1 === 0;
+      let subtype;
+      if (zeroTrap && hundVanish) subtype = 'G2H5';
+      else if (bOnes) subtype = zeroTrap ? 'G2H1' : hundVanish ? 'G2H3' : 'G2M1';
+      else subtype = zeroTrap ? 'G2H2' : hundVanish ? 'G2H4' : 'G2M2';
+      return { tier: subtype.startsWith('G2M') ? 'medium' : 'hard', subtype, bType, borrowDir: bOnes ? 'ones' : 'tens' };
+    }
+    const SUBG2_TIER_WEIGHTS = {
+      easy: [['G2E1', 50], ['G2E2', 25], ['G2E3', 10], ['G2ET', 15]],
+      medium: [['G2M1', 50], ['G2M2', 50]],
+      hard: [['G2H1', 25], ['G2H2', 25], ['G2H3', 20], ['G2H4', 20], ['G2H5', 10]]
+    };
+    const SUBG2_BTYPE_WEIGHTS = {
+      G2E1: [['3', 100]], G2E2: [['2', 100]], G2E3: [['1', 100]], G2ET: [['3', 80], ['2', 15], ['1', 5]],
+      G2M1: [['3', 55], ['2', 30], ['1', 15]], G2M2: [['3', 65], ['2', 35]],
+      G2H1: [['3', 60], ['2', 25], ['1', 15]], G2H2: [['3', 70], ['2', 30]],
+      G2H3: [['3', 100]], G2H4: [['3', 80], ['2', 20]], G2H5: [['3', 85], ['2', 15]]
+    };
+    var subG2History = []; // 最近出過的二下三位數減法 { A, B, tier, subtype, borrowDir }
+    function randomSubG2Of(subtype) { // 依子題型隨機產生一題（先固定該子題型一定要有的數字，再隨機補其他位）
+      const d = () => Math.floor(Math.random() * 10);
+      for (let i = 0; i < 4000; i++) {
+        const bType = pickWeightedKey(SUBG2_BTYPE_WEIGHTS[subtype] || [['3', 100]]);
+        let a2 = 1 + Math.floor(Math.random() * 9);
+        let a1 = d(), a0 = d();
+        let b2 = bType === '3' ? 1 + Math.floor(Math.random() * 9) : 0;
+        const b1 = bType === '1' ? 0 : (bType === '2' ? 1 + Math.floor(Math.random() * 9) : d());
+        const b0 = d();
+        if (subtype === 'G2H1') a0 = 0;
+        if (subtype === 'G2H2') a1 = 0;
+        if (subtype === 'G2H3') b2 = a2;
+        if (subtype === 'G2H4' || subtype === 'G2H5') {
+          if (bType === '3') b2 = (subtype === 'G2H5' && Math.random() < 0.5) ? a2 : a2 - 1; else a2 = 1;
+          if (subtype === 'G2H5') { if (Math.random() < 0.5) a0 = 0; else a1 = 0; }
+        }
+        const A = a2 * 100 + a1 * 10 + a0, B = b2 * 100 + b1 * 10 + b0;
+        if (B < 1 || B >= A) continue;
+        const c = classifySubG2(A, B);
+        if (!c || c.subtype !== subtype || c.bType !== bType) continue;
+        return { A, B };
+      }
+      return null;
+    }
+    function passesSubG2Cooldown(A, B, meta, history) {
+      if (!meta) return false; // 二次守門：絕不放行連續退位
+      if (!history.length) return true;
+      const prev = history[history.length - 1];
+      if (history.slice(-8).some((q) => q.A === A && q.B === B)) return false;
+      if (prev.A === A || (prev.A - prev.B) === (A - B)) return false;
+      if (meta.tier !== 'easy') {
+        if (history.length >= 2 && history.slice(-2).every((q) => q.borrowDir === meta.borrowDir)) return false;
+        if ((prev.A % 10 === A % 10 && prev.B % 10 === B % 10)
+          || (Math.floor(prev.A / 10) % 10 === Math.floor(A / 10) % 10 && Math.floor(prev.B / 10) % 10 === Math.floor(B / 10) % 10)) return false;
+      }
+      if (B < 100 && history.length >= 2 && history.slice(-2).every((q) => q.B < 100)) return false;
+      return true;
+    }
+    function pickSubG2ByRule(tier, avoidA, avoidB) {
+      const weights = SUBG2_TIER_WEIGHTS[tier] || SUBG2_TIER_WEIGHTS.medium;
+      const first = pickWeightedKey(weights);
+      const order = [first, ...weights.map((w) => w[0]).filter((x) => x !== first)];
+      const avoidMeta = avoidA && avoidB ? classifySubG2(avoidA, avoidB) : null;
+      const history = avoidMeta && !subG2History.some((q) => q.A === avoidA && q.B === avoidB)
+        ? [...subG2History, { A: avoidA, B: avoidB, ...avoidMeta }] : subG2History;
+      let pick = null;
+      for (const st of order) { // 先抽權重抽到的子題型；過不了防呆再換下一個子題型
+        for (let i = 0; i < 60 && !pick; i++) {
+          const c = randomSubG2Of(st);
+          if (c && passesSubG2Cooldown(c.A, c.B, classifySubG2(c.A, c.B), history)) pick = c;
+        }
+        if (pick) break;
+      }
+      if (!pick) pick = randomSubG2Of(first) || { A: 758, B: 72 };
+      const meta = classifySubG2(pick.A, pick.B) || { tier, subtype: first, borrowDir: 'none' };
+      subG2History.push({ A: pick.A, B: pick.B, tier: meta.tier, subtype: meta.subtype, borrowDir: meta.borrowDir });
+      if (subG2History.length > 20) subG2History = subG2History.slice(-20);
+      return { dividend: pick.A, divisor: pick.B, quotient: pick.A - pick.B, remainder: 0, subG2Type: meta.subtype };
+    }
     // v3.5.5：三位數減法答錯原因（三年級規範 4.2 九大錯因自動診斷）
     function diagnoseSub3Error(A, B, userAns, rawStr) {
       const ans = A - B;
@@ -5919,7 +6017,6 @@
       if (bOnes !== bTens && (userAns === ans - 100 || userAns === ans - 10)) return bOnes
         ? `這題只有個位要借 1，十位借完還夠減 ${b1}，不用再向百位借喔！每一位都先比比看夠不夠減，再決定要不要借。`
         : `這題只有十位要借 1，個位 ${a0} 夠減 ${b0}，不用借喔！每一位都先比比看夠不夠減，再決定要不要借。`;
-      if (userAns === Math.abs(a2 - b2) * 100 + Math.abs(a1 - b1) * 10 + Math.abs(a0 - b0)) return '每一位都用大的減小的了！上面的數字不夠減時，不能倒過來減，要向前一位借 1 再減。'; // 個位、十位都大減小
       if (bOnes && (b0 - a0) !== (10 + a0 - b0)) {
         const flip1 = (a1 >= b1) ? (a2 - b2) * 100 + (a1 - b1) * 10 + (b0 - a0) : (a2 - 1 - b2) * 100 + (10 + a1 - b1) * 10 + (b0 - a0);
         if (userAns === flip1) return `個位 ${a0} 不夠減 ${b0}，不能倒過來用 ${b0} − ${a0}，要先借 1 再減。`;
@@ -5930,6 +6027,7 @@
       }
       if (bOnes && userAns === ans + 10) return '個位借了 1 之後，十位忘記減 1 了，借位時先把十位劃掉、寫少 1。';
       if (bTens && (userAns === ans + 100 || (bOnes && userAns === ans + 110))) return `十位向百位借了 1，百位忘記減 1 了，百位的 ${a2} 要劃掉寫 ${a2 - 1}。`;
+      if (userAns === Math.abs(a2 - b2) * 100 + Math.abs(a1 - b1) * 10 + Math.abs(a0 - b0)) return '每一位都用大的減小的了！上面的數字不夠減時，不能倒過來減，要向前一位借 1 再減。'; // 個位、十位都大減小
       if (a0 === 0 && b0 > 0 && userAns % 10 === 0) return `個位是 0，0 不夠減 ${b0}，要借 1 變成 10 再減，不是直接寫 0。`;
       if (a1 === 0 && bTens && Math.floor(userAns / 10) % 10 === 0) return '十位是 0，不夠減要向百位借 1 變成 10 再減，不是直接寫 0。';
       if ((bOnes || bTens) && [1, 2, 10, 20].includes(Math.abs(userAns - ans))) return '借位的步驟對了，但有一位減錯了，每一位再算一次。';
@@ -5999,6 +6097,27 @@
       if (operation === 'sub') {
         // v3.4.2：減法分年段：二上＝二位數減法（原本的題目）；三上＝三位數減法（含連續借位、十位是 0 的借位）
         const subGrade = getSubGradeOf(options.gradeTrack);
+        if (subGrade === '2b') { // v3.5.6：二下三位數直式減法依「二年級_三位數直式減法」分級規則 1.0（不出連續退位）
+          const sub2bTier = (difficulty === 'easy' || adaptiveProfile.includes('easy')) ? 'easy' : difficulty === 'medium' ? 'medium' : 'hard';
+          const p2b = pickSubG2ByRule(sub2bTier, avoidDividend, avoidDivisor);
+          return {
+            id: `${isExtra ? 'extra_sub' : 'class_sub'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            operation: 'sub',
+            gradeTrack: 'arith',
+            unitGrade: '2b',
+            subG2Rule: 1,
+            subG2Type: p2b.subG2Type,
+            index,
+            difficulty,
+            adaptiveProfile: adaptiveProfile || difficulty,
+            dividend: p2b.dividend,
+            divisor: p2b.divisor,
+            quotient: p2b.quotient,
+            remainder: 0,
+            isExtra,
+            createdAt: Date.now()
+          };
+        }
         if (subGrade === '3a') {
           // v3.5.5：三上直式計算題依「三年級_三位數直式減法」分級規則 1.0 出題（略過不退位）；應用題、四則（legacySub2）維持原本的數字範圍
           const sub3Tier = (difficulty === 'easy' || adaptiveProfile.includes('easy')) ? 'easy' : difficulty === 'medium' ? 'medium' : 'hard';
@@ -10018,7 +10137,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       // v3.4.2：減法記下年段（二上＝二位數、三上＝三位數）；舊題目沒記年段時，依數字判斷
       if (getRecordCategory(submissionPayload) === 'sub') {
         const g0 = activeQuestion.unitGrade || activeQuestion.wordGrade || '';
-        submissionPayload.subGrade = ['2a', '3a'].includes(g0) ? g0 : ((Number(activeQuestion.dividend) || 0) >= 100 ? '3a' : '2a');
+        submissionPayload.subGrade = ['2a', '2b', '3a'].includes(g0) ? g0 : ((Number(activeQuestion.dividend) || 0) >= 100 ? '3a' : '2a');
         submissionPayload.gradeTrack = submissionPayload.subGrade;
       }
       // v2.0.9：題庫題目記下專屬編號、題號與題庫範圍，用來接續每個學生在各難度的作答進度
@@ -11018,7 +11137,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (opSelect) {
         Array.from(opSelect.options).forEach((o) => {
           if (o.value === 'ai') return;
-          const enabled = nineGrade ? (o.value === TIMES_OP || (teacherGradeTrack === '2a' && o.value === 'sub')) : o.value !== TIMES_OP; // v3.4.2：二上也有減法（二位數）
+          const enabled = nineGrade ? (o.value === TIMES_OP || o.value === 'sub') : o.value !== TIMES_OP; // v3.5.6：二下也有減法（三位數） // v3.4.2：二上也有減法（二位數）
           o.disabled = !enabled;
           o.className = enabled ? 'bg-white text-slate-800 font-bold' : 'bg-white text-slate-400';
         });
@@ -11028,6 +11147,10 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (isTimes) {
         setOptState(wordOpt, false);
         setOptState(calcOpt, false); // v3.4.7：九九乘法＝填充題，計算題變灰
+        currentQuestionStyle = 'calc';
+      }
+      if (opValue === 'sub' && teacherGradeTrack === '2b') { // v3.5.6：二下減法目前只有內建「計算題」（三位數直式）
+        setOptState(wordOpt, false);
         currentQuestionStyle = 'calc';
       }
       const nineWrap = document.getElementById('teacher-nine-table-wrap');
@@ -11060,11 +11183,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       teacherGradeTrack = track;
       if (sel) sel.value = track;
       // v2.7.8：二上、二下只有九九乘法；三上、三下沒有九九乘法
-      if (isNineGrade(track) && currentOperation !== TIMES_OP && !(track === '2a' && currentOperation === 'sub')) { currentOperation = TIMES_OP; teacherBoardOperation = TIMES_OP; } // v3.4.2：二上減法保留
+      if (isNineGrade(track) && currentOperation !== TIMES_OP && currentOperation !== 'sub') { currentOperation = TIMES_OP; teacherBoardOperation = TIMES_OP; } // v3.4.2：二上減法保留
       if (!isNineGrade(track) && currentOperation === TIMES_OP) { currentOperation = 'mul'; teacherBoardOperation = 'mul'; }
       updateDifficultyButtonsUI(); // v2.3.9：三上容量只出選擇題，換年段時更新「計算題」選項
       try { renderTeacherDashboard(); } catch (e) {}
-      if (currentOperation === 'sub' && (track === '2a' || track === '3a')) { showToast(track === '2a' ? '📙 已切換為「二上：二位數減法」，下一題指派時生效' : '📗 已切換為「三上：三位數減法」，下一題指派時生效'); return; } // v3.4.2
+      if (currentOperation === 'sub' && (track === '2a' || track === '2b' || track === '3a')) { showToast(track === '2a' ? '📙 已切換為「二上：二位數減法」，下一題指派時生效' : track === '2b' ? '📙 已切換為「二下：三位數減法」，下一題指派時生效' : '📗 已切換為「三上：三位數減法」，下一題指派時生效'); return; } // v3.4.2；v3.5.6 二下
       showToast(isNineGrade(track)
         ? `📙 已切換為「${track === '2a' ? '二上' : '二下'}：九九乘法」，可以選幾的乘法，下一題指派時生效`
         : (track === '3b' ? '📘 已切換為「三下：3位數 ÷ 1位數」，下一題指派時生效' : '📗 已切換為「三上：2位數 ÷ 1位數」，下一題指派時生效'));
@@ -14425,7 +14548,7 @@ ${ruleText}
     const ADDSUB_WARN = { minRate: 0.10, highAvg: 90, highAvgMinRate: 0.20, redRate: 0.25, redMinErr: 2 };
     // v3.4.5：減法的提醒分年段：二上（二位數）＝除法、乘法等直式裡的減法算錯＋二位數減法；三上（三位數）＝只看三上三位數減法本身
     function getAddSubErrorWarnings(sel) {
-      const subGradeSel = (sel && sel.op === 'sub') ? (sel.grade === '3a' ? '3a' : '2a') : '';
+      const subGradeSel = (sel && sel.op === 'sub') ? getSubGradeOf(sel.grade) : ''; // v3.5.6：含二下
       const stat = new Map(); // 座號 → { err, n, sum }
       Object.values(allSubmissionsMap || {}).forEach((r) => {
         if (!r || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
@@ -14435,7 +14558,7 @@ ${ruleText}
         if (!first) return;
         const err = first.errors || {};
         if (err.capChoiceErr) return;
-        if (subGradeSel) { const is3aSub = cat === 'sub' && getRecordGradeTrack(r) === '3a'; if ((subGradeSel === '3a') !== is3aSub) return; }
+        if (subGradeSel) { const recSubG = cat === 'sub' ? getRecordGradeTrack(r) : ''; const ownSub = (recSubG === '3a' || recSubG === '2b') ? recSubG : ''; if (subGradeSel === '2a' ? !!ownSub : ownSub !== subGradeSel) return; } // v3.5.6：二下、三上只看自己年段的減法
         const s = normLockSeat(r.seat);
         const st = stat.get(s) || { err: 0, n: 0, sum: 0 };
         st.n += 1;
@@ -14904,7 +15027,7 @@ ${ruleText}
           const [seat, grade, srcOp] = k.split('|');
           const sel = { op: best[0], grade: ['3a', '3b'].includes(grade) ? grade : '3a', style: 'calc', difficulty: 'hard' }; // v2.7.8：加減乘紀錄的年段是 arith，改用三上
           // v3.4.3：減法補救沿用以前的二位數減法（二上）；只有三上三位數減法本身沒過關，才補三上三位數減法
-          if (best[0] === 'sub') { sel.grade = (srcOp === 'sub' && grade === '3a') ? '3a' : '2a'; sel.subV = 2; }
+          if (best[0] === 'sub') { sel.grade = (srcOp === 'sub' && (grade === '3a' || grade === '2b')) ? grade : '2a'; sel.subV = 2; } // v3.5.6：含二下
           const cur = getSeatLock(seat);
           if (cur) {
             const prog = computeLockProgress(seat, cur);
