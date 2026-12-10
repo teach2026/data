@@ -660,7 +660,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9164,6 +9164,78 @@
       }
     };
 
+    // ---------- v3.6.8：學生做到哪一題 ----------
+    //   記住「這個座號、老師派的這一題」之後做到第幾題（存在這台平板）。不論什麼原因（重新整理、斷線重連、
+    //   按同步、鎖定任務結束…）畫面回到老師派的第一題時，直接接回原本做到的那題；已經答對的就接著出下一題，不用重做。
+    var studentResumeMap = null;
+    var studentResumeTriedKey = '';
+    var studentBlankTicks = 0;
+    function getStudentResumeKey() { return `div_quiz_student_resume_v1_${roomCode}`; }
+    function loadStudentResume() {
+      if (!studentResumeMap) {
+        try { studentResumeMap = JSON.parse(localStorage.getItem(getStudentResumeKey()) || '{}'); } catch (e) {}
+        if (!studentResumeMap || typeof studentResumeMap !== 'object') studentResumeMap = {};
+      }
+      return studentResumeMap;
+    }
+    function saveStudentResume() { try { localStorage.setItem(getStudentResumeKey(), JSON.stringify(studentResumeMap || {})); } catch (e) {} }
+    function clearStudentResume() { studentResumeMap = {}; studentResumeTriedKey = ''; saveStudentResume(); }
+    function rememberStudentQuestion(q) {
+      try {
+        if (currentMode !== 'student' || !q || !q.id || q.lockId || !classQuestion || !classQuestion.id || q.id === classQuestion.id) return;
+        const seat = getStudentSeat();
+        if (!seat) return;
+        const map = loadStudentResume();
+        Object.keys(map).forEach((s) => { if (!map[s] || map[s].classId !== classQuestion.id) delete map[s]; }); // 老師派了新題目，舊的不用留
+        const lite = { ...q };
+        const hadBank = Array.isArray(lite.bankPool), hadExtra = Array.isArray(lite.extraPool); // 題庫很大，不存，接回時用老師派的那份
+        delete lite.bankPool; delete lite.extraPool;
+        map[String(seat)] = { classId: classQuestion.id, q: lite, hadBank, hadExtra };
+        saveStudentResume();
+      } catch (e) {}
+    }
+    function isStudentQuestionSolved(seat, qid) {
+      const rec = allSubmissionsMap[`${seat}_${qid}`];
+      return !!(rec && Array.isArray(rec.attempts) && rec.attempts.some((a) => a && a.score === 100));
+    }
+    function tryRestoreStudentQuestion() {
+      try {
+        if (currentMode !== 'student' || isGraded) return false;
+        const seat = getStudentSeat();
+        const cq = classQuestion;
+        if (!seat || !cq || !cq.id || isStudentLockActive()) { studentBlankTicks = 0; return false; }
+        if (!activeQuestion) { // 題目不見了（老師有派題、也不在鎖定任務卡片畫面）→ 自動補回來
+          if (studentLockBoardShown) { studentBlankTicks = 0; return false; }
+          studentBlankTicks += 1;
+          if (studentBlankTicks < 2) return false;
+          studentBlankTicks = 0;
+          loadQuestionForStudent(cq, { autoStart: true });
+          return true;
+        }
+        studentBlankTicks = 0;
+        if (activeQuestion.id !== cq.id || hasStudentTypedAnswer()) return false;
+        const r = loadStudentResume()[String(seat)];
+        const saved = r && r.classId === cq.id && r.q && r.q.id ? r : null;
+        const tryKey = `${seat}|${cq.id}|${currentQuestionLoadedAt}`;
+        if (studentResumeTriedKey === tryKey) return false;
+        if (!saved && !isStudentQuestionSolved(seat, cq.id)) return false; // 第一題還沒做完：照常做第一題
+        const rec = allSubmissionsMap[`${seat}_${cq.id}`]; // 這次畫面上剛作答的：照原本流程，不打斷
+        if (rec && Array.isArray(rec.attempts) && rec.attempts.some((a) => (Number(a.timestamp) || 0) >= currentQuestionLoadedAt)) { studentResumeTriedKey = tryKey; return false; }
+        studentResumeTriedKey = tryKey;
+        if (saved) {
+          const q = { ...saved.q };
+          if (saved.hadBank && Array.isArray(cq.bankPool)) q.bankPool = cq.bankPool;
+          if (saved.hadExtra && Array.isArray(cq.extraPool)) q.extraPool = cq.extraPool;
+          extraQuestionCounter = Math.max(extraQuestionCounter, Number(q.index) || 0);
+          loadQuestionForStudent(q, { autoStart: true });
+          if (isTrack3b(q)) classQuestion3b = q;
+          if (!isStudentQuestionSolved(seat, q.id)) { showToast('📌 已接回你剛才做到的題目，繼續加油！'); return true; }
+        }
+        window.startExtraQuestion(); // 這題已經答對了 → 接著出下一題
+        return true;
+      } catch (e) { return false; }
+    }
+
     var questionShownAt = 0; // v3.6.6
     function loadQuestionForStudent(q, options = {}) {
       pendingTooHardSwitch = null; // v18.3
@@ -9209,6 +9281,8 @@
       }
       if (!activeQuestion || activeQuestion.id !== q.id) questionShownAt = Date.now(); // v3.6.6：記下題目出現的時間（亂答偵測用）
       activeQuestion = q;
+      rememberStudentQuestion(q); // v3.6.8
+      if (currentMode === 'student' && classQuestion && q.id === classQuestion.id) setTimeout(tryRestoreStudentQuestion, 0); // v3.6.8
       syncGradeTrackUI();
 
       const hasValidSeat = !!getStudentSeat();
@@ -9755,7 +9829,8 @@
       const cat = getRecordCategory(prevQ);
       const stats = computeStudentStats(seat, cat);
       const avgNow = stats.avg !== null ? stats.avg : 50;
-      const easierQ = generateEasierQuestionFrom(prevQ, avgNow, true); copyLockTag(prevQ, easierQ); if (easierQ.lockId) easierQ.lockEasier = true; else delete easierQ.lockEasier; if (prevQ && prevQ.id) easierQ.switchedFrom = prevQ.id; // v3.6.6 // v3.6.5：鎖定中換的簡單題不算進過關進度 // v2.5.2 easierQ.teacherDifficulty = getTeacherDifficultyOf(prevQ); // v3.5.4：記住老師派的難度
+      const easierQ = generateEasierQuestionFrom(prevQ, avgNow, true); copyLockTag(prevQ, easierQ); if (easierQ.lockId) easierQ.lockEasier = true; else delete easierQ.lockEasier; if (prevQ && prevQ.id) easierQ.switchedFrom = prevQ.id; // v3.6.6 // v3.6.5：鎖定中換的簡單題不算進過關進度 // v2.5.2
+      easierQ.teacherDifficulty = getTeacherDifficultyOf(prevQ); // v3.5.4：記住老師派的難度；v3.6.8：原本黏在上一行的註解裡沒有執行
       if (isTrack3b(easierQ)) classQuestion3b = easierQ;
       loadQuestionForStudent(easierQ, { keepTempMultHelper: tempMultHelperActive, autoStart: true });
       const opSym = getQuestionOpSymbol(easierQ);
@@ -11150,7 +11225,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
             '這題是否太難了呢？換一題簡單的吧！',
             '沒關係，我們先從比較簡單的題目開始暖身，你一定可以的！',
             () => {
-              const easierQ = generateEasierQuestionFrom(prevQ, avgNow, isSlow); copyLockTag(prevQ, easierQ); // v2.5.2 easierQ.teacherDifficulty = getTeacherDifficultyOf(prevQ); // v3.5.4
+              const easierQ = generateEasierQuestionFrom(prevQ, avgNow, isSlow); copyLockTag(prevQ, easierQ); // v2.5.2
+              easierQ.teacherDifficulty = getTeacherDifficultyOf(prevQ); // v3.5.4；v3.6.8：原本黏在上一行的註解裡沒有執行
               if (isTrack3b(easierQ)) classQuestion3b = easierQ;
               loadQuestionForStudent(easierQ, { keepTempMultHelper: tempMultHelperActive, autoStart: true });
               const opSym = getQuestionOpSymbol(easierQ);
@@ -13778,7 +13854,7 @@ ${ruleText}
     // ===== v3.3.6：鎖定清單、座號設定（最後一號／轉學／隱藏）、老師設定，也同樣「兩台都存＋讀回確認」 =====
     //   改了之後 2 秒內合併成一次存檔（連續改很多項只存一次），存好顯示一則提示；沒存好提示並每 45 秒自動補存。
     //   各自記時間，老師端打開時兩台都讀，比這台電腦新的才用（舊資料不會蓋掉新的）。
-    const SETTINGS_EXCLUDE_KEYS = ['lockAssignments', 'lockTasks', 'lockUpdatedAt', 'lockChargeSince', 'chargeSuggest', 'seatMarkLog', 'seatMarkedMap',
+    const SETTINGS_EXCLUDE_KEYS = ['lockAssignments', 'lockTasks', 'lockSeatTs', 'lockUpdatedAt', 'lockChargeSince', 'chargeSuggest', 'seatMarkLog', 'seatMarkedMap',
       'seatStatusMap', 'seatGridHiddenMap', 'classLastSeat', 'seatSetupUpdatedAt', 'teacherSessionId', 'enableImportAnimations'];
     function getDurableSettingsSnapshot() { // 老師設定（鎖定、標記、座號設定各有自己的一份，這裡不放）
       const out = {};
@@ -13861,7 +13937,8 @@ ${ruleText}
           try {
             if (name === 'locks' && rts) {
               lastMqttLockTs = Math.max(lastMqttLockTs, rts);
-              mergeIncomingLockSnapshot(getLockSnapshot(newest));
+              copies.forEach((c) => { mergeIncomingLockSnapshot(getLockSnapshot(c)); }); // v3.6.8：每一份都逐人合併
+              republishLockIfDiffers(getLockSnapshot(newest));
             } else if (name === 'seatsetup') {
               applyRemoteSeatSetup(newest);
             } else if (name === 'settings' && rts > (Number(teacherSettings.updatedAt) || 0)) {
@@ -15089,23 +15166,68 @@ ${ruleText}
       return {
         lockAssignments: (s.lockAssignments && typeof s.lockAssignments === 'object') ? s.lockAssignments : {},
         lockTasks: (s.lockTasks && typeof s.lockTasks === 'object') ? s.lockTasks : {},
+        lockSeatTs: (s.lockSeatTs && typeof s.lockSeatTs === 'object') ? s.lockSeatTs : {}, // v3.6.8：每位學生的鎖定各自記時間
         lockUpdatedAt: Number(s.lockUpdatedAt) || 0,
         lockChargeSince: Number(s.lockChargeSince) || 0, // v3.6.6：一般作答分段判斷從這個時間開始算
         chargeSuggest: Array.isArray(s.chargeSuggest) ? s.chargeSuggest : toLockArray(s.chargeSuggest) // v3.6.6：自動補底關閉時的建議
       };
     }
+    // v3.6.8：鎖定清單改成「每位學生各自合併」，各取比較新的；某份清單沒有這位學生不算刪除，
+    //   只有老師真的解除（lockSeatTs 有記時間、但沒有指派）才移除，不會再被別台電腦不完整的清單整份蓋掉。
+    function getLockSeatTime(snap, s) {
+      const t = snap.lockSeatTs[s];
+      if (t !== undefined && t !== null) return Number(t) || 0;
+      return snap.lockAssignments[s] ? (Number(snap.lockUpdatedAt) || 0) : -1; // -1＝這份不知道這位學生
+    }
     function pickNewerLock(a, b) {
       if (!a) return b;
       if (!b) return a;
+      a = getLockSnapshot(a); b = getLockSnapshot(b);
       const ta = Number(a.lockUpdatedAt) || 0;
       const tb = Number(b.lockUpdatedAt) || 0;
-      if (ta !== tb) return ta > tb ? a : b;
-      return Object.keys(a.lockAssignments || {}).length ? a : b;
+      const newer = ta !== tb ? (ta > tb ? a : b) : (Object.keys(a.lockAssignments).length ? a : b);
+      const older = newer === a ? b : a;
+      // 比較舊、又是舊版本（沒有逐人時間）的清單：分不出「已解除」還是「不知道」，照以前的規則不採用
+      if (!Object.keys(older.lockSeatTs).length) return newer;
+      const lockAssignments = {}, lockTasks = {}, lockSeatTs = {};
+      new Set([a, b].flatMap((x) => [...Object.keys(x.lockAssignments), ...Object.keys(x.lockSeatTs)])).forEach((s) => {
+        const sa = getLockSeatTime(a, s), sb = getLockSeatTime(b, s);
+        let from;
+        if (sa !== sb) from = sa > sb ? a : b;
+        else from = JSON.stringify(a.lockAssignments[s] || null) >= JSON.stringify(b.lockAssignments[s] || null) ? a : b; // 時間一樣：固定規則，兩台結果才一致
+        lockSeatTs[s] = Math.max(sa, sb);
+        const asg = from.lockAssignments[s];
+        if (!asg) return;
+        lockAssignments[s] = asg;
+        const other = from === a ? b : a;
+        toLockArray(asg.taskIds).forEach((id) => { const t = from.lockTasks[id] || other.lockTasks[id]; if (t) lockTasks[id] = t; });
+      });
+      return { ...newer, lockAssignments, lockTasks, lockSeatTs };
+    }
+    function sameLockContent(a, b) {
+      a = getLockSnapshot(a); b = getLockSnapshot(b);
+      return JSON.stringify(a.lockAssignments) === JSON.stringify(b.lockAssignments) && JSON.stringify(a.lockSeatTs) === JSON.stringify(b.lockSeatTs);
+    }
+    // 教師端：合併後跟雲端那份不一樣（這台有別台沒有的學生）→ 稍後把完整的一份送上去
+    var lockRepublishTimer = null;
+    function republishLockIfDiffers(incoming) {
+      if (currentMode !== 'teacher' || sameLockContent(getLockSnapshot(), incoming)) return;
+      const its = Number(incoming && incoming.lockUpdatedAt) || 0;
+      if (its >= (Number(teacherSettings.lockUpdatedAt) || 0)) { // 內容變了，時間也要比較新，其他裝置才會採用
+        teacherSettings.lockUpdatedAt = Math.max(Date.now(), its + 1);
+        saveLockStore();
+      }
+      if (lockRepublishTimer) return;
+      lockRepublishTimer = setTimeout(() => {
+        lockRepublishTimer = null;
+        try { publishLockSnapshotMqtt(); markDurableDirty('locks', false); } catch (e) {}
+      }, 1500);
     }
     function applyLockSnapshot(snap) {
       if (!snap) return;
       teacherSettings.lockAssignments = snap.lockAssignments || {};
       teacherSettings.lockTasks = snap.lockTasks || {};
+      teacherSettings.lockSeatTs = snap.lockSeatTs || {}; // v3.6.8
       teacherSettings.lockUpdatedAt = Number(snap.lockUpdatedAt) || 0;
       if (Number(snap.lockChargeSince)) teacherSettings.lockChargeSince = Number(snap.lockChargeSince); // v3.6.6
       teacherSettings.chargeSuggest = toLockArray(snap.chargeSuggest);
@@ -15124,7 +15246,7 @@ ${ruleText}
       if (!snap) return false;
       const cur = getLockSnapshot();
       const best = pickNewerLock(cur, getLockSnapshot(snap));
-      if (best === cur) return false;
+      if (JSON.stringify(getLockSnapshot(best)) === JSON.stringify(cur)) return false; // v3.6.8：逐人合併，看內容有沒有變
       applyLockSnapshot(best);
       saveLockStore();
       try { saveLocalState(); } catch (e) {}
@@ -15750,7 +15872,21 @@ ${ruleText}
     }
 
     // 刪掉沒有學生在用的任務
-    function saveLockData(assignments) {
+    function saveLockData(assignments, clearAll) {
+      const newTs = Math.max(Date.now(), (Number(teacherSettings.lockUpdatedAt) || 0) + 1);
+      { // v3.6.8：有變動（新增、修改、解除）的學生記下這次的時間
+        const stored = loadLockStore();
+        const oldMem = getLockAssignments(), oldSaved = (stored && stored.lockAssignments) || {};
+        const oldTs = Number(teacherSettings.lockUpdatedAt) || 0;
+        const seatTs = { ...getLockSnapshot().lockSeatTs };
+        new Set([...Object.keys(oldMem), ...Object.keys(oldSaved), ...Object.keys(assignments)]).forEach((s) => {
+          const now = JSON.stringify(assignments[s] || null);
+          if (now !== JSON.stringify(oldMem[s] || null) || now !== JSON.stringify(oldSaved[s] || null)) seatTs[s] = newTs;
+          else if (seatTs[s] === undefined && assignments[s]) seatTs[s] = oldTs;
+        });
+        if (clearAll) for (let i = 1; i <= 60; i++) seatTs[i] = newTs; // 全部解除：別台電腦有、這台不知道的學生也一起解除
+        teacherSettings.lockSeatTs = seatTs;
+      }
       const used = new Set();
       Object.values(assignments).forEach((a) => (a && Array.isArray(a.taskIds) ? a.taskIds : []).forEach((id) => used.add(id)));
       const tasks = {};
@@ -15758,7 +15894,7 @@ ${ruleText}
       teacherSettings.lockAssignments = assignments;
       teacherSettings.lockTasks = tasks;
       // v2.6.5；v2.8.0：一定比上一版大（老師換另一台時鐘較慢的電腦修改時，才不會被當成舊資料）
-      teacherSettings.lockUpdatedAt = Math.max(Date.now(), (Number(teacherSettings.lockUpdatedAt) || 0) + 1);
+      teacherSettings.lockUpdatedAt = newTs;
       saveLockStore(); // v2.6.5：鎖定資料另存一份
       if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushLockData === 'function') {
         cloudApi.pushLockData(getLockSnapshot());
@@ -15992,7 +16128,7 @@ ${ruleText}
 
     window.clearAllLockAssignments = function() {
       if (!Object.keys(getLockAssignments()).length) return;
-      saveLockData({});
+      saveLockData({}, true);
       renderLockAssignModal();
       showToast('🔓 已解除全部學生的鎖定');
     };
@@ -19811,7 +19947,7 @@ ${ruleText}
         localStorage.setItem(`div_quiz_lock_pass_notified_v1_${roomCode}`, '[]');
         lockAssignSelectedSeats = new Set();
         lockListExpandedSeats.clear();
-        saveLockData({});
+        saveLockData({}, true);
         renderLockAssignModal();
       } catch (e) {}
       saveLocalState();
@@ -20745,6 +20881,16 @@ ${ruleText}
       return clean;
     }
 
+    function getClassQuestionTime() { // v3.6.8：手上這一題是什麼時候派的（清空之後才派的題目，不會因為那次清空而消失）
+      const q = classQuestion;
+      if (currentMode !== 'student' || !q) return 0;
+      const m = /_(\d{12,14})(_|$)/.exec(String(q.id || ''));
+      return Math.max(Number(q.dispatchedAt) || 0, Number(q.createdAt) || 0, m ? Number(m[1]) : 0);
+    }
+    function getEpochTime(ep) { // v3.6.8
+      const m = /^epoch_(\d{10,})_/.exec(String(ep || ''));
+      return m ? Number(m[1]) : 0;
+    }
     function applyRemoteTeacherState(state, force = false, meta = {}) {
       if (!state) return;
       // v2.8.0：鎖定清單另外合併：學生端綁定別的老師分頁／裝置、或是舊場次的訊息時，整包狀態會被略過，鎖定清單卻不能跟著被略過
@@ -20781,11 +20927,14 @@ ${ruleText}
         return;
       }
 
-      if (state.sessionEpoch && state.sessionEpoch !== sessionEpoch) {
+      // v3.6.8：場次編號帶有建立時間，只有「比較新」的場次（老師真的按了全部清空）才清掉學生的題目與紀錄。
+      //   以前只要不一樣就清：另一台教師端（場次較舊、沒有派題）一連上來，學生作答到一半題目就消失，之後又跳回第一題。
+      if (state.sessionEpoch && state.sessionEpoch !== sessionEpoch && getEpochTime(state.sessionEpoch) > Math.max(getEpochTime(sessionEpoch), getClassQuestionTime())) {
         if (meta.isRetained && !force && !forceAcceptNextTeacherQuestion) {
           return;
         }
         sessionEpoch = state.sessionEpoch;
+        clearStudentResume(); // v3.6.8
         allSubmissionsMap = {};
         easySwitchEventsMap = {};
         studentLiveStatusMap = {};
@@ -20847,7 +20996,7 @@ ${ruleText}
               ? normalizeStudentRoster(state.teacherSettings.studentRoster)
               : normalizeStudentRoster(teacherSettings.studentRoster)
           };
-          applyLockSnapshot(pickNewerLock(prevLockSnap, getLockSnapshot())); // v2.6.5
+          applyLockSnapshot(prevLockSnap); // v2.6.5；v3.6.8：這包裡的鎖定清單在最前面已經逐人合併過，這裡放回合併後的那份
           saveLockStore();
           keepNewerSeatSetup(prevSeatSetup); // v3.1.5：舊的同步訊息不能把剛調好的座號設定蓋回去
           if (state.teacherSettings.hiddenSeatsMap && typeof state.teacherSettings.hiddenSeatsMap === 'object') {
@@ -20907,7 +21056,8 @@ ${ruleText}
           excludeSeats: mergedExcludeSeats,
           excludeClientIds: mergedExcludeClients
         });
-      } else if (state.classQuestion === null && (force || forceAcceptNextTeacherQuestion)) {
+      } else if (state.classQuestion === null && (force || forceAcceptNextTeacherQuestion)
+        && !(currentMode === 'student' && activeQuestion && classQuestion)) { // v3.6.8：另一台沒派題的教師端回覆，不能把學生手上的題目清掉
         forceAcceptNextTeacherQuestion = false;
         classQuestion = null;
         if (currentMode === 'student') {
@@ -21654,6 +21804,7 @@ ${ruleText}
                 if (data && typeof data === 'object' && data.lockUpdatedAt) {
                   lastMqttLockTs = Math.max(lastMqttLockTs, Number(data.lockUpdatedAt) || 0);
                   mergeIncomingLockSnapshot(getLockSnapshot(data));
+                  republishLockIfDiffers(getLockSnapshot(data)); // v3.6.8
                 }
                 return;
               }
@@ -21897,6 +22048,13 @@ ${ruleText}
           async pushSubmission(subPayload) {
             try {
               const recKey = `${subPayload.seat}_${subPayload.questionId}`;
+              if (!allSubmissionsMap[recKey]) return;
+              // v3.6.8：雲端已有這一題以前的作答時，先合併再寫，不會把以前的作答紀錄蓋掉
+              try {
+                const old = await Promise.race([getDoc(doc(subsColRef, recKey)), new Promise((r) => setTimeout(() => r(null), 2500))]);
+                const od = old && old.exists() ? old.data() : null;
+                if (od && Array.isArray(od.attempts) && od.attempts.length) mergeRecordIntoMap({ ...od, allAttempts: od.attempts });
+              } catch (e) {}
               const rec = allSubmissionsMap[recKey];
               if (!rec) return;
               await setDoc(doc(subsColRef, recKey), { ...rec, sessionEpoch }, { merge: true });
@@ -22012,12 +22170,12 @@ ${ruleText}
           try {
             const remote = snap.exists() && snap.data() && snap.data().json ? getLockSnapshot(JSON.parse(snap.data().json)) : null;
             const local = getLockSnapshot();
-            if (remote && pickNewerLock(local, remote) === remote && remote !== local
-              && (Number(remote.lockUpdatedAt) || 0) > (Number(local.lockUpdatedAt) || 0)) {
-              mergeIncomingLockSnapshot(remote);
-            } else if (currentMode === 'teacher' && (Number(local.lockUpdatedAt) || 0) > (remote ? Number(remote.lockUpdatedAt) || 0 : -1)
-              && (local.lockUpdatedAt || Object.keys(local.lockAssignments).length)) {
-              cloudApi.pushLockData(local);
+            if (remote) mergeIncomingLockSnapshot(remote); // v3.6.8：逐一學生合併
+            if (remote) republishLockIfDiffers(remote);
+            const merged = getLockSnapshot();
+            if (currentMode === 'teacher' && (Number(merged.lockUpdatedAt) || 0) > (remote ? Number(remote.lockUpdatedAt) || 0 : -1)
+              && (merged.lockUpdatedAt || Object.keys(local.lockAssignments).length)) {
+              cloudApi.pushLockData(merged);
             }
           } catch (e) {}
         }, () => {}); // v2.6.5：這份讀不到也不影響其他雲端同步
@@ -22233,7 +22391,7 @@ ${ruleText}
       renderSettingsModal();
       loadQuestionForStudent(classQuestion || null);
       // v2.4.5：每 1.5 秒檢查一次是否要接續題庫進度（座號輸入完成、雲端作答紀錄同步到、收到老師題目時都會接上）
-      setInterval(tryResumeStudentBankProgress, 1500);
+      setInterval(() => { if (!tryRestoreStudentQuestion()) tryResumeStudentBankProgress(); }, 1500); // v3.6.8
       setInterval(checkStudentLockTask, 1500); // v2.5.2：鎖定指派（學生端）
       setInterval(tickTeacherLockAssignments, 5000); // v2.5.2：鎖定指派（教師端進度、完成後自動解除）
       updateMultHelperVisibility();
