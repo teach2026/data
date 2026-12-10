@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4865,48 +4865,25 @@
     // v3.2.8：換電腦也看得到標記：標記另外走即時同步專用頻道（MQTT「/marks」，保留最後一份；有 Firestore 時另存 marks_班級代碼），每個座號各自記時間、逐一合併，
     //   不再跟著「整包老師設定」走（新打開的電腦設定時間比較新，以前會把雲端的標記當成舊的而不讀，還會用空的蓋回去）
     var lastRemoteSeatMarkLog = null; // 雲端目前的標記（收到過才有）
-    // v3.3.1：沒連線、或還沒收到頻道上原本那份時不送，回傳 false（之後連上會由 pushSeatMarksDiff 補送）；
-    //   以前沒連線時也當成「已送出」，重新連上後不會補送，別台電腦就一直看不到這幾個標記
     function publishSeatMarksMqtt() { // v3.2.8：整份標記（保留訊息），換電腦一連上就收得到
-      if (!mqttClient || !mqttConnected || !lastRemoteSeatMarkLog) return false;
-      // 送出「這台＋頻道上原本的」合併結果，不會把別台電腦的標記從頻道上拿掉
-      const log = mergeSeatMarkLogs(lastRemoteSeatMarkLog, teacherSettings.seatMarkLog || {});
-      try { mqttClient.publish(`tw_math_div_v5/${roomCode}/marks`, JSON.stringify({ log, sentAt: Date.now() }), { retain: true, qos: 1 }); } catch (e) { return false; }
-      return true;
+      if (!mqttClient || !mqttConnected) return;
+      try { mqttClient.publish(`tw_math_div_v5/${roomCode}/marks`, JSON.stringify({ log: teacherSettings.seatMarkLog || {}, sentAt: Date.now() }), { retain: true, qos: 1 }); } catch (e) {}
     }
     function sendSeatMarkEntries(up) {
-      const ok = publishSeatMarksMqtt();
+      publishSeatMarksMqtt();
       if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushSeatMarks === 'function') cloudApi.pushSeatMarks(up);
-      return ok;
     }
     function pushSeatMarksDiff() {
       if (!lastRemoteSeatMarkLog) return; // 還沒收到頻道上的那份，先不傳（免得用不完整的蓋掉）
       if (currentMode !== 'teacher') return;
-      if (!mqttClient || !mqttConnected) return; // v3.3.1：沒連線時先不算送出，連上後再補
       const up = {};
       Object.entries(teacherSettings.seatMarkLog || {}).forEach(([s, v]) => {
         const r = lastRemoteSeatMarkLog[s];
         if (!r || (Number(v.ts) || 0) > (Number(r.ts) || 0)) up[`s_${s}`] = { on: !!v.on, ts: Number(v.ts) || 0 };
       });
       if (!Object.keys(up).length) return;
-      if (!sendSeatMarkEntries(up)) return; // v3.3.1：真的送出去才記成「頻道上已經有」
       Object.entries(up).forEach(([k, v]) => { lastRemoteSeatMarkLog[k.slice(2)] = v; });
-    }
-    // v3.3.2：別台電腦送來的「整包老師設定」裡也帶著標記（含 v3.2.5～v3.2.6 的舊格式）。
-    //   以前教師端只有整包比較新時才讀，標記會跟著被略過；改成不管新舊，標記一律逐人合併（跟鎖定指派一樣）
-    function mergeMarksFromRemoteSettings(ts) {
-      try {
-        if (!ts || typeof ts !== 'object' || !(ts.seatMarkLog || ts.seatMarkedMap)) return;
-        const before = JSON.stringify(teacherSettings.seatMarkLog || {});
-        syncSeatMarks({ seatMarkLog: ts.seatMarkLog, seatMarkedMap: ts.seatMarkedMap });
-        if (JSON.stringify(teacherSettings.seatMarkLog || {}) === before) return;
-        saveLocalState();
-        if (currentMode === 'teacher') {
-          try { renderExtraPracticeSection(); } catch (e) {}
-          try { renderEditSeatMarkBtn(); } catch (e) {}
-          pushSeatMarksDiff(); // 這台新收到的，也送上標記頻道，其他電腦一起收到
-        }
-      } catch (e) {}
+      sendSeatMarkEntries(up);
     }
     function applyRemoteSeatMarks(data) { // data：Firestore 的 { s_座號: {...} } 或 MQTT 的 { log: { 座號: {...} } }
       const raw = {};
@@ -4932,9 +4909,10 @@
       if (currentMode !== 'teacher') return;
       const snap = snapshotSeatSetup(teacherSettings);
       if (!snap.seatSetupUpdatedAt || snap.seatSetupUpdatedAt <= lastRemoteSeatSetupTs) return;
-      if (!mqttClient || !mqttConnected) return; // v3.3.1：沒連線時不算送出，連上後再補
-      try { mqttClient.publish(`tw_math_div_v5/${roomCode}/seatsetup`, JSON.stringify(snap), { retain: true, qos: 1 }); } catch (e) { return; } // v3.2.8：MQTT「/seatsetup」保留訊息
       lastRemoteSeatSetupTs = snap.seatSetupUpdatedAt;
+      if (mqttClient && mqttConnected) { // v3.2.8：MQTT「/seatsetup」保留訊息
+        try { mqttClient.publish(`tw_math_div_v5/${roomCode}/seatsetup`, JSON.stringify(snap), { retain: true, qos: 1 }); } catch (e) {}
+      }
       if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushSeatSetup === 'function') cloudApi.pushSeatSetup(snap);
     }
     function applyRemoteSeatSetup(remote) {
@@ -4969,8 +4947,8 @@
       syncSeatMarks();
       { // v3.2.8：馬上送到同步頻道（MQTT 保留訊息；有 Firestore 時也存）
         const v = teacherSettings.seatMarkLog[s];
-        // v3.3.1：送成功才記成「頻道上已經有」；沒連線時先留著，連上後自動補送
-        if (sendSeatMarkEntries({ [`s_${s}`]: { on: !!v.on, ts: Number(v.ts) || 0 } }) && lastRemoteSeatMarkLog) lastRemoteSeatMarkLog[s] = { on: !!v.on, ts: Number(v.ts) || 0 };
+        if (lastRemoteSeatMarkLog) lastRemoteSeatMarkLog[s] = { on: !!v.on, ts: Number(v.ts) || 0 };
+        sendSeatMarkEntries({ [`s_${s}`]: { on: !!v.on, ts: Number(v.ts) || 0 } });
       }
       teacherSettings.updatedAt = Date.now();
       saveLocalState();
@@ -8551,7 +8529,7 @@
       durableIdbWrite(key, null);
     }
     function getDurableKeys() {
-      return [WORD_BANK_STORAGE, WORD_BANK_TS_STORAGE, WORD_MATERIAL_STORAGE, WORD_BANK_PROGRESS_STORAGE, WORD_BANK_USED_STORAGE,
+      return [WORD_BANK_STORAGE, WORD_MATERIAL_STORAGE, WORD_BANK_PROGRESS_STORAGE, WORD_BANK_USED_STORAGE,
         getSeatMarkStoreKey(), getSeatSetupStoreKey(), getLockStoreKey()];
     }
     // 打開網頁後：localStorage 有的 → 同步一份到 IndexedDB（舊版本存的題庫也會被備份）；localStorage 沒有的 → 從 IndexedDB 補回來
@@ -10371,7 +10349,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (mode === 'teacher') {
         isTeacherSession = true;
         try { sessionStorage.setItem(SESSION_TEACHER_KEY, '1'); } catch (e) {}
-        setTimeout(() => { try { pushSeatMarksDiff(); pushSeatSetupIfNewer(); ensureBankSubscription(); } catch (e) {} }, 0); // v3.2.8；v3.3.0 題庫
+        setTimeout(() => { try { pushSeatMarksDiff(); pushSeatSetupIfNewer(); } catch (e) {} }, 0); // v3.2.8
         loadPriorityTeacherConfigImmediately();
         if (!currentTeacherOwnerToken) {
           currentTeacherOwnerToken = `tch_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -11948,116 +11926,11 @@ ${ruleText}
       durableSetItem(WORD_BANK_PROGRESS_STORAGE, JSON.stringify(p)); // v3.2.7
     }
 
-    function saveWordBank(list, fromRemote) {
-      // v3.3.0：每個「年段＋單元」各自記下最後修改時間，有變動的那幾個單元馬上送到同步頻道
-      const changed = [];
-      if (!fromRemote) {
-        try {
-          const before = groupBankItems(loadWordBank()), after = groupBankItems(list), ts = loadBankTsMap();
-          new Set([...Object.keys(before), ...Object.keys(after)]).forEach((g) => {
-            if (bankGroupSig(before[g]) !== bankGroupSig(after[g])) { ts[g] = Math.max(Date.now(), (Number(ts[g]) || 0) + 1); changed.push(g); }
-          });
-          if (changed.length) saveBankTsMap(ts);
-        } catch (e) {}
-      }
+    function saveWordBank(list) {
       // v3.2.7：localStorage 存不下時，IndexedDB 那份照樣保存（容量大很多），所以仍算儲存成功
       const str = JSON.stringify(list);
-      const ok = durableSetItem(WORD_BANK_STORAGE, str) || typeof indexedDB !== 'undefined';
-      changed.forEach((g) => publishBankGroup(g));
-      return ok;
-    }
-
-    // v3.3.0：題庫跨電腦同步（MQTT 保留訊息，頻道 bank/年段_單元/段號）
-    //   以「年段＋單元」為單位，各自比時間、取比較新的；一個單元太大時分成好幾段送。
-    //   只有教師端會收、會送（學生端不需要題庫，也不會多下載）。
-    const WORD_BANK_TS_STORAGE = 'math_badge_word_bank_ts_v1';
-    const BANK_PART_BYTES = 100000;
-    var bankSubscribed = false;
-    var lastRemoteBankTs = null; // null＝還沒開始收頻道上的題庫
-    var bankPartsBuf = {};
-    var bankRemoteParts = {};
-    function bankGroupKeyOf(it) { return `${(it && it.grade) || ''}|${(it && it.op) || ''}`; }
-    function groupBankItems(list) {
-      const g = {};
-      (Array.isArray(list) ? list : []).forEach((it) => { const k = bankGroupKeyOf(it); (g[k] = g[k] || []).push(it); });
-      return g;
-    }
-    function bankGroupSig(items) {
-      return JSON.stringify((items || []).map((it) => JSON.stringify([it.uid || '', it.question, it.answer, it.difficulty, it.no, it.options || null, !!it.plusOne])).sort());
-    }
-    function loadBankTsMap() {
-      let m = {}; try { m = JSON.parse(durableGetItem(WORD_BANK_TS_STORAGE) || '{}'); } catch (e) {}
-      return (m && typeof m === 'object') ? m : {};
-    }
-    function saveBankTsMap(m) { try { durableSetItem(WORD_BANK_TS_STORAGE, JSON.stringify(m)); } catch (e) {} }
-    // 舊版本匯入、沒有記時間的單元算 1（比「沒有」新，但比之後任何一次修改都舊）
-    function getLocalBankTs(g, tsMap, groups) {
-      const m = tsMap || loadBankTsMap();
-      if (m[g] !== undefined && m[g] !== null) return Number(m[g]) || 0;
-      return (groups || groupBankItems(loadWordBank()))[g] ? 1 : 0;
-    }
-    function getBankTopicBase(g) { return `tw_math_div_v5/${roomCode}/bank/${String(g).replace(/[^0-9A-Za-z]/g, '_')}`; }
-    function publishBankGroup(g) {
-      if (currentMode !== 'teacher' || !mqttClient || !mqttConnected) return;
-      const groups = groupBankItems(loadWordBank());
-      const items = groups[g] || [];
-      const ts = getLocalBankTs(g, null, groups);
-      const parts = []; let cur = [], size = 0;
-      items.forEach((it) => {
-        const s = JSON.stringify(it).length * 3;
-        if (cur.length && size + s > BANK_PART_BYTES) { parts.push(cur); cur = []; size = 0; }
-        cur.push(it); size += s;
-      });
-      parts.push(cur);
-      const base = getBankTopicBase(g);
-      parts.forEach((p, i) => {
-        try { mqttClient.publish(`${base}/${i}`, JSON.stringify({ group: g, ts, part: i, parts: parts.length, items: p }), { retain: true, qos: 1 }); } catch (e) {}
-      });
-      for (let i = parts.length; i < (bankRemoteParts[g] || 0); i++) { // 以前分比較多段：多出來的舊段清掉
-        try { mqttClient.publish(`${base}/${i}`, '', { retain: true, qos: 1 }); } catch (e) {}
-      }
-      bankRemoteParts[g] = parts.length;
-      if (lastRemoteBankTs) lastRemoteBankTs[g] = ts;
-    }
-    function pushBankIfNewer() {
-      if (currentMode !== 'teacher' || !mqttClient || !mqttConnected || !bankSubscribed) return;
-      if (!lastRemoteBankTs) lastRemoteBankTs = {};
-      const groups = groupBankItems(loadWordBank()), tsMap = loadBankTsMap();
-      new Set([...Object.keys(groups), ...Object.keys(tsMap)]).forEach((g) => {
-        const r = lastRemoteBankTs[g];
-        if (getLocalBankTs(g, tsMap, groups) > (r === undefined ? -1 : r)) publishBankGroup(g);
-      });
-    }
-    function ensureBankSubscription() {
-      if (bankSubscribed || currentMode !== 'teacher' || !mqttClient || !mqttConnected) return;
-      bankSubscribed = true;
-      try { mqttClient.subscribe(`tw_math_div_v5/${roomCode}/bank/#`); } catch (e) { bankSubscribed = false; return; }
-      setTimeout(() => { try { pushBankIfNewer(); } catch (e) {} }, 3000); // 頻道上保留的那份收完後，這台比較新的補送
-    }
-    function applyRemoteBankPart(data) {
-      if (currentMode !== 'teacher' || !data || typeof data !== 'object' || !data.group) return;
-      const g = String(data.group), ts = Number(data.ts) || 0;
-      const n = Math.max(1, Number(data.parts) || 1), i = Number(data.part) || 0;
-      if (!lastRemoteBankTs) lastRemoteBankTs = {};
-      bankRemoteParts[g] = Math.max(bankRemoteParts[g] || 0, n);
-      let buf = bankPartsBuf[g];
-      if (!buf || buf.ts !== ts) {
-        if (buf && buf.ts > ts) return; // 舊的段，不用
-        buf = bankPartsBuf[g] = { ts, n, got: {} };
-      }
-      buf.got[i] = Array.isArray(data.items) ? data.items : [];
-      if (Object.keys(buf.got).length < buf.n) return; // 還沒收齊
-      delete bankPartsBuf[g];
-      lastRemoteBankTs[g] = Math.max(lastRemoteBankTs[g] || 0, ts);
-      const localTs = getLocalBankTs(g);
-      if (ts <= localTs) { if (ts < localTs) publishBankGroup(g); return; } // 這台比較新：送出去
-      // 頻道上比較新：這個年段＋單元換成頻道上的題目
-      const items = [];
-      for (let k = 0; k < buf.n; k++) items.push(...(buf.got[k] || []));
-      const rest = loadWordBank().filter((it) => bankGroupKeyOf(it) !== g);
-      saveWordBank(rest.concat(items.filter((it) => it && it.question && it.answer)), true);
-      const m = loadBankTsMap(); m[g] = ts; saveBankTsMap(m);
-      try { renderWordBankSettings(); } catch (e) {}
+      if (durableSetItem(WORD_BANK_STORAGE, str)) return true;
+      return typeof indexedDB !== 'undefined';
     }
 
     function normalizeBankDifficulty(v) {
@@ -12766,19 +12639,11 @@ ${ruleText}
     };
 
     window.clearWordBank = function() {
-      let clearedGroups = [];
-      try { // v3.3.0：清除也記時間並同步，別台電腦的題庫跟著清掉
-        clearedGroups = Object.keys(groupBankItems(loadWordBank()));
-        const ts = loadBankTsMap();
-        clearedGroups.forEach((g) => { ts[g] = Math.max(Date.now(), (Number(ts[g]) || 0) + 1); });
-        saveBankTsMap(ts);
-      } catch (e) {}
       try {
         durableRemoveItem(WORD_BANK_STORAGE); // v3.2.7：兩份都清
         durableRemoveItem(WORD_BANK_USED_STORAGE);
         durableRemoveItem(WORD_BANK_PROGRESS_STORAGE);
       } catch (e) {}
-      clearedGroups.forEach((g) => publishBankGroup(g)); // v3.3.0
       renderWordBankSettings('已清除題庫，之後指派應用題會改用 AI 出題。');
     };
 
@@ -13077,52 +12942,21 @@ ${ruleText}
       return {
         lockAssignments: (s.lockAssignments && typeof s.lockAssignments === 'object') ? s.lockAssignments : {},
         lockTasks: (s.lockTasks && typeof s.lockTasks === 'object') ? s.lockTasks : {},
-        lockSeatTs: (s.lockSeatTs && typeof s.lockSeatTs === 'object') ? s.lockSeatTs : {}, // v3.2.9：每位學生的鎖定各自記時間
         lockUpdatedAt: Number(s.lockUpdatedAt) || 0
       };
     }
-    // v3.2.9：鎖定清單改成「每位學生各自合併」：兩份資料逐一座號比較，各取比較新的那份；
-    //   某份資料「沒有這位學生」不算刪除（換電腦、沒收到完整清單、舊版本時，不會再把其他學生的鎖定指派洗掉）；
-    //   只有真的被老師解除／刪除（有記時間）才會移除。舊格式沒有逐人時間的，用整份的時間代替。
-    function getLockSeatTime(snap, s) {
-      const t = snap.lockSeatTs && snap.lockSeatTs[s];
-      if (t !== undefined && t !== null) return Number(t) || 0;
-      return (snap.lockAssignments && snap.lockAssignments[s]) ? (Number(snap.lockUpdatedAt) || 0) : -1; // -1＝這份不知道這位學生
-    }
-    function mergeLockSnapshots(a, b) {
+    function pickNewerLock(a, b) {
       if (!a) return b;
       if (!b) return a;
-      a = getLockSnapshot(a); b = getLockSnapshot(b);
-      const seats = new Set([...Object.keys(a.lockAssignments), ...Object.keys(b.lockAssignments), ...Object.keys(a.lockSeatTs), ...Object.keys(b.lockSeatTs)]);
-      const lockAssignments = {}, lockSeatTs = {};
-      seats.forEach((s) => {
-        const ta = getLockSeatTime(a, s), tb = getLockSeatTime(b, s);
-        let src;
-        if (ta !== tb) src = ta > tb ? a : b;
-        else { // 時間一樣：固定規則選一份（兩台電腦選的結果才會一樣，不會來回覆蓋）
-          const ja = JSON.stringify(a.lockAssignments[s] || null), jb = JSON.stringify(b.lockAssignments[s] || null);
-          src = ja >= jb ? a : b;
-        }
-        const t = Math.max(ta, tb);
-        if (t >= 0) lockSeatTs[s] = t;
-        if (src.lockAssignments[s]) lockAssignments[s] = src.lockAssignments[s];
-      });
-      const used = new Set();
-      Object.values(lockAssignments).forEach((x) => (x && Array.isArray(x.taskIds) ? x.taskIds : []).forEach((id) => used.add(id)));
-      const lockTasks = {};
-      [a.lockTasks, b.lockTasks].forEach((tk) => Object.entries(tk || {}).forEach(([id, t]) => { if (used.has(id) && !lockTasks[id]) lockTasks[id] = t; }));
-      return { lockAssignments, lockTasks, lockSeatTs, lockUpdatedAt: Math.max(Number(a.lockUpdatedAt) || 0, Number(b.lockUpdatedAt) || 0) };
-    }
-    function pickNewerLock(a, b) { return mergeLockSnapshots(a, b); } // v3.2.9：以前是整份取比較新的，改成逐一合併
-    function sameLockSnapshot(a, b) {
-      return JSON.stringify(getLockSnapshot(a).lockAssignments) === JSON.stringify(getLockSnapshot(b).lockAssignments)
-        && JSON.stringify(getLockSnapshot(a).lockSeatTs) === JSON.stringify(getLockSnapshot(b).lockSeatTs);
+      const ta = Number(a.lockUpdatedAt) || 0;
+      const tb = Number(b.lockUpdatedAt) || 0;
+      if (ta !== tb) return ta > tb ? a : b;
+      return Object.keys(a.lockAssignments || {}).length ? a : b;
     }
     function applyLockSnapshot(snap) {
       if (!snap) return;
       teacherSettings.lockAssignments = snap.lockAssignments || {};
       teacherSettings.lockTasks = snap.lockTasks || {};
-      teacherSettings.lockSeatTs = snap.lockSeatTs || {}; // v3.2.9
       teacherSettings.lockUpdatedAt = Number(snap.lockUpdatedAt) || 0;
     }
     function saveLockStore() {
@@ -13138,8 +12972,8 @@ ${ruleText}
     function mergeIncomingLockSnapshot(snap) {
       if (!snap) return false;
       const cur = getLockSnapshot();
-      const best = mergeLockSnapshots(cur, getLockSnapshot(snap)); // v3.2.9：逐一學生合併
-      if (sameLockSnapshot(best, cur)) return false;
+      const best = pickNewerLock(cur, getLockSnapshot(snap));
+      if (best === cur) return false;
       applyLockSnapshot(best);
       saveLockStore();
       try { saveLocalState(); } catch (e) {}
@@ -13687,20 +13521,10 @@ ${ruleText}
       Object.values(assignments).forEach((a) => (a && Array.isArray(a.taskIds) ? a.taskIds : []).forEach((id) => used.add(id)));
       const tasks = {};
       Object.entries(getLockTasks()).forEach(([id, t]) => { if (used.has(id)) tasks[id] = t; });
-      // v2.6.5；v2.8.0：一定比上一版大（老師換另一台時鐘較慢的電腦修改時，才不會被當成舊資料）
-      const newTs = Math.max(Date.now(), (Number(teacherSettings.lockUpdatedAt) || 0) + 1);
-      { // v3.2.9：有變動（新增、修改、解除）的學生記下這次的時間
-        const prev = getLockAssignments();
-        const seatTs = { ...((teacherSettings.lockSeatTs && typeof teacherSettings.lockSeatTs === 'object') ? teacherSettings.lockSeatTs : {}) };
-        new Set([...Object.keys(prev), ...Object.keys(assignments)]).forEach((s) => {
-          if (JSON.stringify(prev[s] || null) !== JSON.stringify(assignments[s] || null)) seatTs[s] = newTs;
-          else if (seatTs[s] === undefined && assignments[s]) seatTs[s] = Number(teacherSettings.lockUpdatedAt) || 0;
-        });
-        teacherSettings.lockSeatTs = seatTs;
-      }
       teacherSettings.lockAssignments = assignments;
       teacherSettings.lockTasks = tasks;
-      teacherSettings.lockUpdatedAt = newTs;
+      // v2.6.5；v2.8.0：一定比上一版大（老師換另一台時鐘較慢的電腦修改時，才不會被當成舊資料）
+      teacherSettings.lockUpdatedAt = Math.max(Date.now(), (Number(teacherSettings.lockUpdatedAt) || 0) + 1);
       saveLockStore(); // v2.6.5：鎖定資料另存一份
       if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushLockData === 'function') {
         cloudApi.pushLockData(getLockSnapshot());
@@ -18035,7 +17859,6 @@ ${ruleText}
       if (!state) return;
       // v2.8.0：鎖定清單另外合併：學生端綁定別的老師分頁／裝置、或是舊場次的訊息時，整包狀態會被略過，鎖定清單卻不能跟著被略過
       try { if (state.teacherSettings && state.teacherSettings.lockUpdatedAt) mergeIncomingLockSnapshot(getLockSnapshot(state.teacherSettings)); } catch (e) {}
-      if (state.teacherSettings) mergeMarksFromRemoteSettings(state.teacherSettings); // v3.3.2
       if (state.classQuestion && state.classQuestion.id) {
         state = { ...state, classQuestion: sanitizeMixedClassQuestion(state.classQuestion) };
       }
@@ -18578,7 +18401,6 @@ ${ruleText}
             manualSync: !!(forceAcceptNextTeacherQuestion || isTargetedForce)
           });
         } else if (data.teacherSettings) {
-          mergeMarksFromRemoteSettings(data.teacherSettings); // v3.3.2：不管新舊，標記先合併
           const incomingUpdatedAt = Number(data.teacherSettings.updatedAt) || 0;
           const currentUpdatedAt = Number(teacherSettings.updatedAt) || 0;
           if (incomingUpdatedAt > currentUpdatedAt) {
@@ -18856,9 +18678,6 @@ ${ruleText}
               `tw_math_div_v5/${roomCode}/marks`, // v3.2.8：標記學生專用頻道
               `tw_math_div_v5/${roomCode}/seatsetup` // v3.2.8：調整座號專用頻道
             ]);
-            // v3.3.1：每次（重新）連線都重新以頻道上的那份為基準，斷線期間做的標記、座號設定 3 秒後補送
-            lastRemoteSeatMarkLog = null; lastRemoteSeatSetupTs = -1;
-            bankSubscribed = false; ensureBankSubscription(); // v3.3.0：教師端訂閱題庫頻道
             // v3.2.8：連線 3 秒後（頻道上保留的那份應該已經收到），這台電腦有比較新的標記／座號設定就補送
             setTimeout(() => {
               try {
@@ -18931,10 +18750,6 @@ ${ruleText}
                 if (data && typeof data === 'object') applyRemoteSeatMarks(data);
                 return;
               }
-              if (topic.startsWith(`tw_math_div_v5/${roomCode}/bank/`)) { // v3.3.0
-                applyRemoteBankPart(data);
-                return;
-              }
               if (topic === `tw_math_div_v5/${roomCode}/seatsetup`) { // v3.2.8
                 if (data && typeof data === 'object') applyRemoteSeatSetup(data);
                 return;
@@ -18943,14 +18758,11 @@ ${ruleText}
                 if (data && typeof data === 'object' && data.lockUpdatedAt) {
                   lastMqttLockTs = Math.max(lastMqttLockTs, Number(data.lockUpdatedAt) || 0);
                   mergeIncomingLockSnapshot(getLockSnapshot(data));
-                  // v3.2.9：合併後跟頻道上的不一樣（這台有頻道上沒有的學生、或比較新），老師端補送合併後的完整清單
-                  if (currentMode === 'teacher' && !sameLockSnapshot(getLockSnapshot(), getLockSnapshot(data))) publishLockSnapshotMqtt();
                 }
                 return;
               }
               if (topic === `tw_math_div_v5/${roomCode}/config`) {
                 if (data && typeof data === 'object') {
-                  mergeMarksFromRemoteSettings(data); // v3.3.2
                   const remoteTs = Number(data.updatedAt) || 0;
                   const localTs = Number(teacherSettings.updatedAt) || 0;
                   if (data.shareUrl && !getSavedTeacherShareUrl()) {
@@ -19289,11 +19101,12 @@ ${ruleText}
           try {
             const remote = snap.exists() && snap.data() && snap.data().json ? getLockSnapshot(JSON.parse(snap.data().json)) : null;
             const local = getLockSnapshot();
-            if (remote) mergeIncomingLockSnapshot(remote); // v3.2.9：逐一學生合併
-            const merged = getLockSnapshot();
-            if (currentMode === 'teacher' && (!remote || !sameLockSnapshot(merged, remote))
-              && (merged.lockUpdatedAt || Object.keys(merged.lockAssignments).length)) {
-              cloudApi.pushLockData(merged);
+            if (remote && pickNewerLock(local, remote) === remote && remote !== local
+              && (Number(remote.lockUpdatedAt) || 0) > (Number(local.lockUpdatedAt) || 0)) {
+              mergeIncomingLockSnapshot(remote);
+            } else if (currentMode === 'teacher' && (Number(local.lockUpdatedAt) || 0) > (remote ? Number(remote.lockUpdatedAt) || 0 : -1)
+              && (local.lockUpdatedAt || Object.keys(local.lockAssignments).length)) {
+              cloudApi.pushLockData(local);
             }
           } catch (e) {}
         }, () => {}); // v2.6.5：這份讀不到也不影響其他雲端同步
@@ -19339,7 +19152,6 @@ ${ruleText}
           if (currentMode === 'student' && data.updatedBy !== tabClientId) {
             applyRemoteTeacherState(data, forceAcceptNextTeacherQuestion);
           } else if (currentMode === 'teacher' && data.teacherSettings) {
-            mergeMarksFromRemoteSettings(data.teacherSettings); // v3.3.2
             const incomingTs = Number(data.teacherSettings.updatedAt) || 0;
             const localTs = Number(teacherSettings.updatedAt) || 0;
             if (incomingTs > localTs) {
