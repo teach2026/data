@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2446,7 +2446,7 @@
   </div>
 
   <!-- v2.0.9：匯入題庫時已經有題庫，詢問要覆蓋或新增 -->
-  <div id="bank-import-mode-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="bank-import-mode-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-amber-200 text-center">
       <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-3xl mb-3">📚</div>
       <h3 class="text-xl font-black text-slate-800">要覆蓋已存在的題庫，或新增題庫？</h3>
@@ -2507,7 +2507,7 @@
   </div>
 
   <!-- ==================== 畫面中央大型提醒彈窗 ==================== -->
-  <div id="center-alert-modal" class="hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeCenterAlert()">
+  <div id="center-alert-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeCenterAlert()">
     <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border-4 border-amber-400 text-center">
       <div id="center-alert-icon" class="w-20 h-20 mx-auto rounded-3xl bg-amber-100 flex items-center justify-center text-5xl mb-3 shadow-inner">✏️</div>
       <h3 id="center-alert-title" class="text-2xl sm:text-3xl font-black text-rose-600">提醒</h3>
@@ -2573,7 +2573,12 @@
           <button type="button" onclick="openSeatSetupModal()" title="設定全班最後一號、學生狀態（已轉學）" class="ml-auto px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-extrabold text-amber-900 hover:bg-amber-100 active:scale-95 transition-all">🪑 調整座號</button><!-- v3.0.6 -->
         </div>
         <!-- v3.3.5：這項任務沒有題庫時，直接在這裡閃爍提醒（不用等按下加入才跳警示） -->
-        <div id="lock-assign-nobank-warn" class="hidden lock-warn-blink mb-2 px-3 py-2 rounded-xl bg-rose-50 border-2 border-rose-400 text-rose-700 text-xs sm:text-sm font-black leading-snug"></div>
+        <div id="lock-assign-nobank-warn" class="hidden lock-warn-blink mb-2 px-3 py-2 rounded-xl bg-rose-50 border-2 border-rose-400 flex flex-wrap items-center justify-between gap-2">
+          <span id="lock-assign-nobank-text" class="text-rose-700 text-sm font-black leading-snug">⚠️ 此部分沒有題庫</span>
+          <!-- v3.3.6：直接在這裡匯入題庫，不用關掉視窗去設定 -->
+          <button type="button" id="lock-assign-nobank-import" onclick="document.getElementById('lock-assign-bank-file').click()" class="shrink-0 px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-600 active:scale-95 text-white text-xs sm:text-sm font-black shadow-sm transition-all">📥 匯入題庫</button>
+          <input type="file" id="lock-assign-bank-file" accept=".xlsx,.xls" class="hidden" onchange="importWordBankFile(this)" />
+        </div>
         <p class="text-[11px] font-bold text-amber-800/80 mb-2">（任務＝上方選單目前選的年段、單元、題型、難度；要加第二項任務，請先關掉視窗改選單，再回來勾同一批學生加入）</p>
         <div class="flex items-center justify-between gap-2 mb-1.5">
           <span class="text-sm font-black text-slate-700">勾選學生座號</span>
@@ -4942,6 +4947,7 @@
       const snap = snapshotSeatSetup(teacherSettings);
       if (!snap.seatSetupUpdatedAt || snap.seatSetupUpdatedAt <= lastRemoteSeatSetupTs) return;
       lastRemoteSeatSetupTs = snap.seatSetupUpdatedAt;
+      markDurableDirty('seatsetup'); // v3.3.6
       if (mqttClient && mqttConnected) { // v3.2.8：MQTT「/seatsetup」保留訊息
         try { mqttClient.publish(`tw_math_div_v5/${roomCode}/seatsetup`, JSON.stringify(snap), { retain: true, qos: 1 }); } catch (e) {}
       }
@@ -12047,7 +12053,7 @@ ${ruleText}
       if (durableLoadPromise) return durableLoadPromise;
       durableLoadPromise = (async () => {
         const base = `tw_math_div_v5/${roomCode}`;
-        const res = await durableFetchAll([`${base}/bank/+`, `${base}/materials`, `${base}/marks`]);
+        const res = await durableFetchAll([`${base}/bank/+`, `${base}/materials`, `${base}/marks`, `${base}/locks`, `${base}/seatsetup`, `${base}/settings`]); // v3.3.6：加鎖定清單、座號設定、老師設定
         if (!res.reached) { durableLoadPromise = null; return; } // 兩台都連不上：下次再試
         // 每份資料只採「每台伺服器都有」的最舊時間當作雲端時間（有一台沒有，就補存上去）
         const bankByKey = {};
@@ -12075,10 +12081,85 @@ ${ruleText}
         if (marks.length < res.reached && Object.keys(teacherSettings.seatMarkLog || {}).length) {
           try { sendSeatMarkEntries({}); } catch (e) {}
         }
+        applyDurableSnapshots(res); // v3.3.6
         bankRemoteReady = true;
         pushBankIfNewer();
       })();
       return durableLoadPromise;
+    }
+    // ===== v3.3.6：鎖定清單、座號設定（最後一號／轉學／隱藏）、老師設定，也同樣「兩台都存＋讀回確認」 =====
+    //   改了之後 2 秒內合併成一次存檔（連續改很多項只存一次），存好顯示一則提示；沒存好提示並每 45 秒自動補存。
+    //   各自記時間，老師端打開時兩台都讀，比這台電腦新的才用（舊資料不會蓋掉新的）。
+    const SETTINGS_EXCLUDE_KEYS = ['lockAssignments', 'lockTasks', 'lockUpdatedAt', 'seatMarkLog', 'seatMarkedMap',
+      'seatStatusMap', 'seatGridHiddenMap', 'classLastSeat', 'seatSetupUpdatedAt', 'teacherSessionId', 'enableImportAnimations'];
+    function getDurableSettingsSnapshot() { // 老師設定（鎖定、標記、座號設定各有自己的一份，這裡不放）
+      const out = {};
+      Object.entries(teacherSettings || {}).forEach(([k, v]) => { if (!SETTINGS_EXCLUDE_KEYS.includes(k)) out[k] = v; });
+      out.updatedAt = Number(teacherSettings.updatedAt) || 0;
+      return out;
+    }
+    const DURABLE_SNAPSHOTS = {
+      locks: { label: '鎖定清單', tsKey: 'lockUpdatedAt', get: () => getLockSnapshot() },
+      seatsetup: { label: '座號設定', tsKey: 'seatSetupUpdatedAt', get: () => snapshotSeatSetup(teacherSettings) },
+      settings: { label: '老師設定', tsKey: 'updatedAt', get: () => getDurableSettingsSnapshot() }
+    };
+    var durableDirty = new Set(), durableFlushTimer = null, durableRetryTimer = null, durableLoudPending = false;
+    function markDurableDirty(name, loud) {
+      if (!DURABLE_SNAPSHOTS[name]) return;
+      if (currentMode !== 'teacher') return; // 只有老師端存
+      durableDirty.add(name);
+      if (loud !== false) durableLoudPending = true;
+      if (durableFlushTimer) clearTimeout(durableFlushTimer);
+      durableFlushTimer = setTimeout(flushDurableSnapshots, 2000);
+    }
+    async function flushDurableSnapshots() {
+      durableFlushTimer = null;
+      const names = Array.from(durableDirty);
+      if (!names.length) return;
+      durableDirty.clear();
+      const loud = durableLoudPending; durableLoudPending = false;
+      const failed = [];
+      await Promise.all(names.map(async (name) => { // 幾份同時存，比較快
+        const def = DURABLE_SNAPSHOTS[name];
+        const snap = def.get();
+        const ts = Number(snap && snap[def.tsKey]) || 0;
+        if (!ts) return; // 從來沒設定過的不用存
+        const n = await durablePublishVerified(`tw_math_div_v5/${roomCode}/${name}`, JSON.stringify(snap), (d) => (Number(d && d[def.tsKey]) || 0) >= ts);
+        if (n > 0) { if (name === 'locks') lastMqttLockTs = Math.max(lastMqttLockTs, ts); }
+        else failed.push(name);
+      }));
+      const labels = (list) => list.map((n) => DURABLE_SNAPSHOTS[n].label).join('、');
+      if (failed.length) {
+        failed.forEach((n) => durableDirty.add(n));
+        if (!durableRetryTimer) durableRetryTimer = setTimeout(() => { durableRetryTimer = null; flushDurableSnapshots(); }, 45000);
+        showToast(`⚠️ ${labels(failed)}已存在這台電腦，但暫時存不到雲端（網路斷線或同步伺服器忙碌），稍後會自動補存`);
+      } else if (loud) {
+        showToast(`☁️ ${labels(names)}已存到雲端，換電腦登入、更新版本都讀得到`);
+      }
+    }
+    // 老師端打開時讀到的雲端那幾份：比這台電腦新的就用；這台電腦比較新（或有一台伺服器沒有）就補存
+    function applyDurableSnapshots(res) {
+      const base = `tw_math_div_v5/${roomCode}`;
+      Object.entries(DURABLE_SNAPSHOTS).forEach(([name, def]) => {
+        const copies = res.items.filter((x) => x.topic === `${base}/${name}` && x.data && typeof x.data === 'object').map((x) => x.data);
+        if (copies.length) {
+          const newest = copies.reduce((a, b) => ((Number(b[def.tsKey]) || 0) > (Number(a[def.tsKey]) || 0) ? b : a));
+          const rts = Number(newest[def.tsKey]) || 0;
+          try {
+            if (name === 'locks' && rts) {
+              lastMqttLockTs = Math.max(lastMqttLockTs, rts);
+              mergeIncomingLockSnapshot(getLockSnapshot(newest));
+            } else if (name === 'seatsetup') {
+              applyRemoteSeatSetup(newest);
+            } else if (name === 'settings' && rts > (Number(teacherSettings.updatedAt) || 0)) {
+              applyRemoteTeacherState({ teacherSettings: newest }, false, { isRetained: true });
+            }
+          } catch (e) {}
+        }
+        const minTs = copies.length < res.reached ? 0 : Math.min(...copies.map((c) => Number(c[def.tsKey]) || 0));
+        const localTs = Number((def.get() || {})[def.tsKey]) || 0;
+        if (localTs > minTs) markDurableDirty(name, false);
+      });
     }
     async function publishRetained(topic, str) { // v3.3.5：題庫／素材用：兩台都存並讀回確認，至少一台確認才算存好
       const ts = (() => { try { return Number(JSON.parse(str).ts) || 0; } catch (e) { return 0; } })();
@@ -13516,24 +13597,30 @@ ${ruleText}
     }
 
     // v3.3.5：目前選的任務不能鎖定（例如沒有題庫）→ 視窗裡「要加入的任務」下方直接閃爍提醒，加入按鈕變灰
-    function getLockTaskBlockReason(sel) {
+    // v3.3.6：提示簡化成一句，沒有題庫時旁邊直接放「📥 匯入題庫」按鈕（不用關掉視窗去設定）
+    function getLockTaskBlockReason(sel) { // 回傳 '' ＝可以鎖定；否則回傳 { text, needBank }
       const { op, grade, style, difficulty } = sel;
-      if (!BANK_OPS.includes(op) || op === 'ai') return 'AI類題不能鎖定指派，請改選加、減、乘、除等單元。';
+      if (!BANK_OPS.includes(op) || op === 'ai') return { text: 'AI類題不能鎖定指派，請改選加、減、乘、除等單元', needBank: false };
       if (style === 'calc') return '';
       if (getWordBankMatches(op, grade, difficulty).length) return '';
-      if (isChoiceOnlyUnit(op, grade) && op !== MIX_OP) return `此部分沒有題庫：題庫裡沒有「三上・容量・${DIFFICULTY_LABELS[difficulty] || difficulty}」的選擇題，請先到「設定」匯入題庫。`;
-      if (MEASURE_OPS.includes(op)) return `此部分沒有題庫：題庫裡沒有「${WORD_BANK_GRADE_LABEL[grade] || grade}・${OPERATION_LABELS[op]}・${DIFFICULTY_LABELS[difficulty]}」的應用題，請先到「設定」匯入題庫。`;
+      if ((isChoiceOnlyUnit(op, grade) && op !== MIX_OP) || MEASURE_OPS.includes(op)) return { text: '此部分沒有題庫', needBank: true };
       return '';
     }
-    function renderLockAssignNoBankWarn(flash) {
+    function showLockAssignBlock(reason, flash) {
       const box = document.getElementById('lock-assign-nobank-warn');
-      if (!box) return '';
-      const reason = getLockTaskBlockReason(getTeacherLockTaskSelection());
+      if (!box) return;
       box.classList.toggle('hidden', !reason);
-      box.textContent = reason ? `⚠️ ${reason}` : '';
+      const tx = document.getElementById('lock-assign-nobank-text');
+      if (tx) tx.textContent = reason ? `⚠️ ${reason.text}` : '';
+      const imp = document.getElementById('lock-assign-nobank-import');
+      if (imp) imp.classList.toggle('hidden', !(reason && reason.needBank));
       const addBtn = document.querySelector('#lock-assign-modal [onclick="addLockTaskToSelectedSeats()"]');
       if (addBtn) addBtn.classList.toggle('opacity-50', !!reason);
       if (reason && flash) { box.classList.remove('lock-warn-blink'); void box.offsetWidth; box.classList.add('lock-warn-blink'); box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    }
+    function renderLockAssignNoBankWarn(flash) {
+      const reason = getLockTaskBlockReason(getTeacherLockTaskSelection());
+      showLockAssignBlock(reason, flash);
       return reason;
     }
     function renderLockAssignModal() {
@@ -13814,6 +13901,7 @@ ${ruleText}
         cloudApi.pushLockData(getLockSnapshot());
       }
       publishLockSnapshotMqtt(); // v2.8.0
+      markDurableDirty('locks'); // v3.3.6：兩台伺服器都存並確認
       commitSettingsChange();
     }
     // v2.8.0：鎖定清單另外用即時頻道（保留訊息）送出，學生一連線就能拿到最新的一份
@@ -13837,9 +13925,10 @@ ${ruleText}
         // v3.3.5：視窗開著時，直接在視窗裡閃爍提醒（以前的置中警示被視窗擋住，要關掉視窗才看得到）
         const modalOpen = (() => { const m = document.getElementById('lock-assign-modal'); return m && !m.classList.contains('hidden'); })();
         if (modalOpen) {
-          const box = document.getElementById('lock-assign-nobank-warn');
-          if (box) { box.classList.remove('hidden'); box.textContent = `⚠️ ${res.error}`; box.classList.remove('lock-warn-blink'); void box.offsetWidth; box.classList.add('lock-warn-blink'); box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-          showToast('⚠️ 這項任務不能鎖定指派，請看視窗上方的紅色提醒');
+          // v3.3.6：沒有題庫 → 閃爍「此部分沒有題庫」＋匯入按鈕；其他原因照原本的說明
+          const reason = getLockTaskBlockReason(sel) || { text: res.error, needBank: /題庫/.test(res.error) };
+          showLockAssignBlock(reason, true);
+          showToast(reason.needBank ? '⚠️ 此部分沒有題庫，可直接按「📥 匯入題庫」' : `⚠️ ${reason.text}`);
         } else {
           showCenterAlert('⚠️', '這項任務不能鎖定指派', res.error);
         }
@@ -17157,6 +17246,7 @@ ${ruleText}
     }
 
     function commitSettingsChange() {
+      markDurableDirty('settings'); // v3.3.6：老師設定兩台伺服器都存並確認（2 秒內合併）
       teacherSettings.teacherSessionId = tabClientId;
       const nextSeq = Math.max(Number(teacherSettings.settingsSeq) || 0, lastAppliedSettingsSeq) + 1;
       teacherSettings.settingsSeq = nextSeq;
