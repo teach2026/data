@@ -572,7 +572,10 @@
     #student-keypad-card.opchoice-lock .keypad-btn:not(#btn-submit) { background: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; box-shadow: none !important; pointer-events: none; cursor: not-allowed; }
     /* v2.7.7：鎖定任務過關卡片的「恭喜闖關成功！」藍色半透明圓形印章（比照閱讀練功坊的蓋章） */
     .lock-pass-stamp {
-      position: absolute; top: 50%; left: 50%; width: 112px; height: 112px; margin: -56px 0 0 -56px;
+      position: absolute; width: 112px; height: 112px; margin: -56px 0 0 -56px;
+      /* v3.1.9：比照閱讀練功坊：位置可落在整張卡片任何地方（--stamp-px／--stamp-py：0～1，預設正中間），四周保留 6px，不會凸出卡片 */
+      top: calc(62px + var(--stamp-py, 0.5) * (100% - 124px));
+      left: calc(62px + var(--stamp-px, 0.5) * (100% - 124px));
       border: 4px double rgba(37, 99, 235, 0.55); border-radius: 50%;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
       transform: rotate(var(--stamp-rot, -16deg));
@@ -650,7 +653,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -15629,8 +15632,86 @@ ${ruleText}
     };
     // ==================== v3.0.9：看板「鎖定指派」排序 ====================
     // 第一列：已指派、尚未作答；第二列：作答中（未滿 6 題）→ 已完成（滿 6 題但還沒過關）；第三列：已通過（v3.1.0：只列當下的鎖定指派）
+    // v3.1.9：過關印章比照閱讀練功坊「像人工隨手蓋的」：依「座號＋任務」算出固定的角度與位置（每張不同，重新整理不會跳動），
+    //   8 種彼此明顯不同的姿勢，與前兩張太像就換一種；卡片捲進畫面時才由上往下蓋下去、卡片抖一下（同一次開啟中蓋過的不重播）
+    const LOCK_STAMP_POSES = [
+      [-33, 0.05, 0.08],
+      [-26, 0.95, 0.80],
+      [-19, 0.15, 0.95],
+      [-12, 0.90, 0.10],
+      [ -5, 0.00, 0.50],
+      [  2, 0.55, 0.30],
+      [  9, 1.00, 0.45],
+      [ 16, 0.45, 0.75]
+    ];
+    function getLockStampPoseStyle(stampKey, recentIdxs) {
+      let h = 2166136261;
+      const s = String(stampKey || '');
+      for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+      const rnd = (n) => { // mulberry32（以字串雜湊為種子）
+        h = (h + 0x6D2B79F5) | 0;
+        let t = Math.imul(h ^ (h >>> 15), 1 | h);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return (((t ^ (t >>> 14)) >>> 0) / 4294967296) * n;
+      };
+      const P = LOCK_STAMP_POSES;
+      let idx = Math.floor(rnd(P.length));
+      const avoid = Array.isArray(recentIdxs) ? recentIdxs : [];
+      const tooClose = (i) => avoid.some((j) => j === i
+        || Math.abs(P[j][0] - P[i][0]) < 10
+        || (Math.abs(P[j][1] - P[i][1]) + Math.abs(P[j][2] - P[i][2])) < 0.45);
+      for (let k = 0; k < P.length && tooClose(idx); k++) idx = (idx + 3) % P.length;
+      if (Array.isArray(recentIdxs)) { recentIdxs.push(idx); if (recentIdxs.length > 2) recentIdxs.shift(); }
+      const [rot, px, py] = P[idx];
+      const clamp01 = (v) => Math.min(1, Math.max(0, v));
+      const jr = Math.round(rnd(2) - 1);
+      const fx = clamp01(px + rnd(0.12) - 0.06).toFixed(2), fy = clamp01(py + rnd(0.12) - 0.06).toFixed(2);
+      return `--stamp-rot:${rot + jr}deg;--stamp-px:${fx};--stamp-py:${fy};`;
+    }
+    const lockBoardStampPlayed = new Set();
+    let lockBoardStampObserver = null;
+    let lockBoardStampNextAt = 0;
+    function playLockBoardStamp(el) {
+      if (!el || !el.classList.contains('stamp-pending')) return;
+      const key = decodeURIComponent(el.dataset.stampKey || '');
+      if (key) lockBoardStampPlayed.add(key);
+      el.classList.remove('stamp-pending');
+      el.classList.add('stamp-go');
+      const card = el.parentElement;
+      if (card) {
+        card.classList.remove('stamp-shake');
+        void card.offsetWidth;
+        card.classList.add('stamp-shake');
+        setTimeout(() => card.classList.remove('stamp-shake'), 900);
+      }
+    }
+    function setupLockBoardStampObserver(container) {
+      if (lockBoardStampObserver) lockBoardStampObserver.disconnect();
+      if (!container) return;
+      const pendings = container.querySelectorAll('.lock-pass-stamp.stamp-pending');
+      if (!pendings.length) return;
+      if (typeof IntersectionObserver === 'undefined') { pendings.forEach(playLockBoardStamp); return; }
+      lockBoardStampObserver = new IntersectionObserver((entries) => {
+        const ready = entries.filter((en) => en.isIntersecting && en.intersectionRatio >= 0.6);
+        ready.sort((a, b) => Math.abs(a.boundingClientRect.top - b.boundingClientRect.top) > 20
+          ? a.boundingClientRect.top - b.boundingClientRect.top
+          : a.boundingClientRect.left - b.boundingClientRect.left);
+        ready.forEach((en) => { // 同時進入畫面的印章由左到右依序蓋，每個間隔 0.4 秒
+          lockBoardStampObserver.unobserve(en.target);
+          const el = en.target.querySelector('.lock-pass-stamp.stamp-pending');
+          if (!el) return;
+          const now = Date.now();
+          const at = Math.max(now, lockBoardStampNextAt);
+          lockBoardStampNextAt = at + 400;
+          setTimeout(() => playLockBoardStamp(el), at - now);
+        });
+      }, { threshold: [0, 0.6, 1] });
+      pendings.forEach((el) => { if (el.parentElement) lockBoardStampObserver.observe(el.parentElement); });
+    }
+
     function renderLockStatusBoard(grid, opFilter) {
       const notStarted = [], doing = [], done = [], passed = [];
+      const stampRecent = []; // v3.1.9：記錄前兩張印章的姿勢，避免相鄰相同
       const seatNum = (s) => parseInt(s, 10) || 0;
       const opLabel = (op) => op === TIMES_OP ? '九九乘法' : (OPERATION_LABELS[op] || op);
       const card = (o) => {
@@ -15646,7 +15727,11 @@ ${ruleText}
           : `<span class="px-2.5 py-0.5 rounded-xl ${tone.chip} text-white text-xs sm:text-sm font-black truncate max-w-[70%] inline-flex items-center gap-1">${chipInner}</span>`;
         return `
             <div class="relative overflow-hidden text-left rounded-2xl p-3.5 ${tone.box} border-2 shadow-sm flex flex-col justify-between gap-1.5">
-              ${o.kind === 'passed' ? '<span class="lock-pass-stamp"><span>恭喜闖關</span><span>成功！<span class="stamp-icon">👍</span></span></span>' : ''}
+              ${o.kind === 'passed' ? (() => {
+                const sk = `${o.seat}|${o.label}`; // 鎖定中過關→解除後同一張卡，印章姿勢不變、不重蓋
+                const pend = lockBoardStampPlayed.has(sk) ? '' : ' stamp-pending';
+                return `<span class="lock-pass-stamp${pend}" style="${getLockStampPoseStyle(sk, stampRecent)}" data-stamp-key="${encodeURIComponent(sk)}"><span>恭喜闖關</span><span>成功！<span class="stamp-icon">👍</span></span></span>`;
+              })() : ''}
               <div class="flex items-center justify-between gap-1">
                 ${chip}
                 <span class="px-2 py-0.5 rounded-full ${tone.st} text-[11px] font-bold shrink-0">${o.status}</span>
@@ -15715,6 +15800,7 @@ ${ruleText}
         divider(`🏅 已通過（${passed.length}）`, 'slate'),
         passed.length ? passed.map(card).join('') : empty(`還沒有${scope}通過的鎖定指派`)
       ].join('');
+      setupLockBoardStampObserver(grid); // v3.1.9：捲進畫面才蓋章
     }
 
     function renderExtraPracticeSection() {
