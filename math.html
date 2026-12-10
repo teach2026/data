@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2392,6 +2392,8 @@
           <button type="button" onclick="resetWordBankProgress()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">重設派題紀錄</button>
         </div>
         <p id="setting-word-bank-status" class="text-xs font-bold text-slate-500 whitespace-pre-line"></p>
+        <!-- v3.4.9：各年段＋單元的題庫，可以單獨刪除 -->
+        <div id="setting-word-bank-groups" class="flex flex-wrap gap-2"></div>
       </div>
 
       <!-- v2.5.1：出題素材（人名、物品、句型）：沒有題庫、也沒有 AI 時，內建出題會一起使用這些素材 -->
@@ -13093,6 +13095,20 @@ ${ruleText}
         status.textContent = extraMsg ? `${extraMsg}\n${summary}` : summary;
         status.className = `text-xs font-bold whitespace-pre-line ${extraMsg && extraMsg.startsWith('⚠️') ? 'text-rose-600' : (list.length ? 'text-emerald-700' : 'text-slate-500')}`;
       }
+      // v3.4.9：各年段＋單元的題庫各一顆刪除按鈕
+      const groupsEl = document.getElementById('setting-word-bank-groups');
+      if (groupsEl) {
+        const g = getLocalBankGroups();
+        const keys = Object.keys(g).filter((k) => g[k].length).sort((a, b) => {
+          const ga = Object.keys(WORD_BANK_GRADE_LABEL).indexOf(a.split('|')[0]), gb = Object.keys(WORD_BANK_GRADE_LABEL).indexOf(b.split('|')[0]);
+          return (ga - gb) || (BANK_OPS.indexOf(a.split('|')[1]) - BANK_OPS.indexOf(b.split('|')[1]));
+        });
+        groupsEl.innerHTML = keys.map((k) => {
+          const [grade, op] = k.split('|');
+          return `<button type="button" onclick="deleteWordBankGroup('${k}')" title="只刪除這個單元的題庫" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-rose-100 hover:text-rose-700 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">🗑️ ${escapeLockHtml(`${WORD_BANK_GRADE_LABEL[grade] || grade}${OPERATION_LABELS[op] || op}`)}（${g[k].length} 題）</button>`;
+        }).join('');
+        groupsEl.classList.toggle('hidden', !keys.length);
+      }
       // v2.5.1：一併更新「出題素材」區（有剛匯入的訊息時不覆蓋）
       try {
         const ms = document.getElementById('setting-word-material-status');
@@ -13495,6 +13511,25 @@ ${ruleText}
       pushBankToCloud([], true, '「清除出題素材」');
     };
 
+    // v3.4.9：只刪除某個「年段＋單元」的題庫（其他單元的題庫、已作答紀錄都保留；雲端與其他電腦跟著刪除）
+    window.deleteWordBankGroup = async function(key) {
+      const groups = getLocalBankGroups();
+      const items = groups[key] || [];
+      if (!items.length) return;
+      const [grade, op] = key.split('|');
+      const name = `${WORD_BANK_GRADE_LABEL[grade] || grade}${OPERATION_LABELS[op] || op}`;
+      const ok = await askSeatConfirm(`刪除「${name}」題庫？`,
+        `共 ${items.length} 題，這台電腦和雲端都會刪除，其他電腦也會跟著刪除。<br>其他單元的題庫、學生已作答的紀錄都會保留。`, '刪除');
+      if (!ok) return;
+      saveWordBank(loadWordBank().filter((it) => `${it.grade}|${it.op}` !== key));
+      const prog = loadBankProgress();
+      Object.keys(prog).forEach((k) => { if (k.startsWith(`${op}|${grade}|`)) delete prog[k]; }); // 派題進度：單元|年段|難度
+      saveBankProgress(prog);
+      const tsMap = loadBankGroupTs(); tsMap[key] = Date.now(); saveBankGroupTs(tsMap); // 記刪除時間，其他電腦不會被舊題庫補回來
+      pushBankToCloud([key], false, `「刪除${name}題庫」`);
+      renderWordBankSettings(`已刪除「${name}」題庫（${items.length} 題），其他單元的題庫保留。`);
+      try { renderLockAssignModal(); } catch (e) {}
+    };
     window.clearWordBank = function() {
       const clearedKeys = Object.keys(getLocalBankGroups()); // v3.3.5：清除前記下有哪些年段＋單元
       try {
