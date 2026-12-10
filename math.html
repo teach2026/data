@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -15629,8 +15629,26 @@ ${ruleText}
       });
       const groups = [];
       let okSeats = 0; // v3.0.1：有作答、但每個單元都達 83 分的學生數
+      let skippedUnits = 0; // v3.2.6：因為已通過／可免而不列的單元數
+      // v3.2.6：同一單元（年段・單元・題型；九九同一個表）已經通過的，不列在待加強：
+      //   ・鎖定指派已過關（含已解除鎖定）：同一難度或更難的難度過關 → 這個難度不列（較簡單的＝可免）
+      //   ・一般作答已通過（首答至少 3 題、近 10 題首答平均 83 分以上）：更難的難度通過 → 較簡單的難度可免，不列
+      const DIFF_RANK = { easy: 0, medium: 1, hard: 2 };
+      const parseUnitKey = (key) => { const p = String(key).split('|'); return { cat: p[0], grade: p[1] || '', style: p[2] || '', diff: DIFF_RANK[p[3]] ?? 0, table: String(p[4] || '') }; };
+      const sameUnit = (a, b) => a.cat === b.cat && a.style === b.style && (!a.grade || !b.grade || a.grade === b.grade)
+        && (a.cat !== TIMES_OP || !a.table || !b.table || a.table === 'mix' || b.table === 'mix' || a.table === b.table);
+      const getSeatPassedUnits = (seat, m, unitsWithAvg) => {
+        const out = [];
+        getLockPassEvents(seat).forEach((ev) => {
+          const p = String(ev.taskKey || '').split('|');
+          if (p.length < 4) return;
+          out.push({ cat: p[1], grade: WORD_BANK_GRADE_LABEL[p[0]] ? p[0] : '', style: p[2], diff: DIFF_RANK[p[3]] ?? 0, table: String(p[4] || ''), lock: true });
+        });
+        unitsWithAvg.forEach((u) => { if (u.total >= 3 && u.recentAvg >= LOCK_PASS_AVG) out.push({ ...parseUnitKey(u.key), lock: false }); });
+        return out;
+      };
       bySeatUnit.forEach((m, seat) => {
-        const units = Array.from(m.values()).map((u) => {
+        const allUnits = Array.from(m.values()).map((u) => {
           const l = u.firsts.slice().sort((a, b) => a.t - b.t);
           const recent = l.slice(-10);
           return {
@@ -15640,10 +15658,18 @@ ${ruleText}
             recentN: recent.length,
             allAvg: Math.round(l.reduce((a, b) => a + b.s, 0) / l.length)
           };
-        }).filter((u) => u.recentAvg < LOCK_PASS_AVG) // v3.0.1：只列近 10 題首答平均未達 83 分的單元
+        });
+        const passedUnits = getSeatPassedUnits(seat, m, allUnits); // v3.2.6
+        const units = allUnits.filter((u) => u.recentAvg < LOCK_PASS_AVG) // v3.0.1：只列近 10 題首答平均未達 83 分的單元
+          .filter((u) => { // v3.2.6：已通過（鎖定指派過關）或較難的已通過（可免）的單元不列
+            const me = parseUnitKey(u.key);
+            const hit = passedUnits.some((p) => sameUnit(me, p) && (p.lock ? p.diff >= me.diff : p.diff > me.diff));
+            if (hit) skippedUnits += 1;
+            return !hit;
+          })
           .sort((a, b) => (a.recentAvg - b.recentAvg) || (b.total - a.total)).slice(0, 2);
         if (units.length) groups.push({ seat, units });
-        else okSeats += 1;
+        else if (!allUnits.some((u) => u.recentAvg < LOCK_PASS_AVG)) okSeats += 1; // v3.2.6：只因「已通過／可免」才沒列的，不算進「都達 83 分」
       });
       groups.sort((a, b) => (a.units[0].recentAvg - b.units[0].recentAvg)
         || ((a.units[1] ? a.units[1].recentAvg : 101) - (b.units[1] ? b.units[1].recentAvg : 101))
@@ -15651,11 +15677,13 @@ ${ruleText}
       weakBoardUnits = [];
       groups.forEach((g) => g.units.forEach((u) => weakBoardUnits.push(u)));
       const scope = `${WORD_BANK_GRADE_LABEL[grade] || ''}${opFilter ? (OPERATION_LABELS[opFilter] || opFilter) : '各單元'}`;
-      const okNote = okSeats
+      const okNote = (okSeats
         ? `<p class="col-span-full text-center text-xs sm:text-sm font-bold text-emerald-700 py-2">✅ ${weakBoardUnits.length ? '其他 ' : ''}${okSeats} 位學生${escapeLockHtml(scope)}近 10 題首答平均都達 ${LOCK_PASS_AVG} 分</p>`
-        : '';
+        : '') + (skippedUnits // v3.2.6
+        ? `<p class="col-span-full text-center text-[11px] sm:text-xs font-bold text-slate-400 -mt-1">另有 ${skippedUnits} 個單元已在鎖定指派過關，或更難的難度已通過（可免），不列入待加強</p>`
+        : '');
       if (!weakBoardUnits.length) {
-        grid.innerHTML = okSeats
+        grid.innerHTML = (okSeats || skippedUnits)
           ? `<p class="col-span-full text-center text-sm font-bold text-emerald-700 py-4">🎉 沒有待加強的學生</p>${okNote}`
           : `<p class="col-span-full text-center text-sm font-bold text-slate-400 py-6">${escapeLockHtml(scope)}目前還沒有作答紀錄</p>`;
         return;
