@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -12942,21 +12942,52 @@ ${ruleText}
       return {
         lockAssignments: (s.lockAssignments && typeof s.lockAssignments === 'object') ? s.lockAssignments : {},
         lockTasks: (s.lockTasks && typeof s.lockTasks === 'object') ? s.lockTasks : {},
+        lockSeatTs: (s.lockSeatTs && typeof s.lockSeatTs === 'object') ? s.lockSeatTs : {}, // v3.2.9：每位學生的鎖定各自記時間
         lockUpdatedAt: Number(s.lockUpdatedAt) || 0
       };
     }
-    function pickNewerLock(a, b) {
+    // v3.2.9：鎖定清單改成「每位學生各自合併」：兩份資料逐一座號比較，各取比較新的那份；
+    //   某份資料「沒有這位學生」不算刪除（換電腦、沒收到完整清單、舊版本時，不會再把其他學生的鎖定指派洗掉）；
+    //   只有真的被老師解除／刪除（有記時間）才會移除。舊格式沒有逐人時間的，用整份的時間代替。
+    function getLockSeatTime(snap, s) {
+      const t = snap.lockSeatTs && snap.lockSeatTs[s];
+      if (t !== undefined && t !== null) return Number(t) || 0;
+      return (snap.lockAssignments && snap.lockAssignments[s]) ? (Number(snap.lockUpdatedAt) || 0) : -1; // -1＝這份不知道這位學生
+    }
+    function mergeLockSnapshots(a, b) {
       if (!a) return b;
       if (!b) return a;
-      const ta = Number(a.lockUpdatedAt) || 0;
-      const tb = Number(b.lockUpdatedAt) || 0;
-      if (ta !== tb) return ta > tb ? a : b;
-      return Object.keys(a.lockAssignments || {}).length ? a : b;
+      a = getLockSnapshot(a); b = getLockSnapshot(b);
+      const seats = new Set([...Object.keys(a.lockAssignments), ...Object.keys(b.lockAssignments), ...Object.keys(a.lockSeatTs), ...Object.keys(b.lockSeatTs)]);
+      const lockAssignments = {}, lockSeatTs = {};
+      seats.forEach((s) => {
+        const ta = getLockSeatTime(a, s), tb = getLockSeatTime(b, s);
+        let src;
+        if (ta !== tb) src = ta > tb ? a : b;
+        else { // 時間一樣：固定規則選一份（兩台電腦選的結果才會一樣，不會來回覆蓋）
+          const ja = JSON.stringify(a.lockAssignments[s] || null), jb = JSON.stringify(b.lockAssignments[s] || null);
+          src = ja >= jb ? a : b;
+        }
+        const t = Math.max(ta, tb);
+        if (t >= 0) lockSeatTs[s] = t;
+        if (src.lockAssignments[s]) lockAssignments[s] = src.lockAssignments[s];
+      });
+      const used = new Set();
+      Object.values(lockAssignments).forEach((x) => (x && Array.isArray(x.taskIds) ? x.taskIds : []).forEach((id) => used.add(id)));
+      const lockTasks = {};
+      [a.lockTasks, b.lockTasks].forEach((tk) => Object.entries(tk || {}).forEach(([id, t]) => { if (used.has(id) && !lockTasks[id]) lockTasks[id] = t; }));
+      return { lockAssignments, lockTasks, lockSeatTs, lockUpdatedAt: Math.max(Number(a.lockUpdatedAt) || 0, Number(b.lockUpdatedAt) || 0) };
+    }
+    function pickNewerLock(a, b) { return mergeLockSnapshots(a, b); } // v3.2.9：以前是整份取比較新的，改成逐一合併
+    function sameLockSnapshot(a, b) {
+      return JSON.stringify(getLockSnapshot(a).lockAssignments) === JSON.stringify(getLockSnapshot(b).lockAssignments)
+        && JSON.stringify(getLockSnapshot(a).lockSeatTs) === JSON.stringify(getLockSnapshot(b).lockSeatTs);
     }
     function applyLockSnapshot(snap) {
       if (!snap) return;
       teacherSettings.lockAssignments = snap.lockAssignments || {};
       teacherSettings.lockTasks = snap.lockTasks || {};
+      teacherSettings.lockSeatTs = snap.lockSeatTs || {}; // v3.2.9
       teacherSettings.lockUpdatedAt = Number(snap.lockUpdatedAt) || 0;
     }
     function saveLockStore() {
@@ -12972,8 +13003,8 @@ ${ruleText}
     function mergeIncomingLockSnapshot(snap) {
       if (!snap) return false;
       const cur = getLockSnapshot();
-      const best = pickNewerLock(cur, getLockSnapshot(snap));
-      if (best === cur) return false;
+      const best = mergeLockSnapshots(cur, getLockSnapshot(snap)); // v3.2.9：逐一學生合併
+      if (sameLockSnapshot(best, cur)) return false;
       applyLockSnapshot(best);
       saveLockStore();
       try { saveLocalState(); } catch (e) {}
@@ -13521,10 +13552,20 @@ ${ruleText}
       Object.values(assignments).forEach((a) => (a && Array.isArray(a.taskIds) ? a.taskIds : []).forEach((id) => used.add(id)));
       const tasks = {};
       Object.entries(getLockTasks()).forEach(([id, t]) => { if (used.has(id)) tasks[id] = t; });
+      // v2.6.5；v2.8.0：一定比上一版大（老師換另一台時鐘較慢的電腦修改時，才不會被當成舊資料）
+      const newTs = Math.max(Date.now(), (Number(teacherSettings.lockUpdatedAt) || 0) + 1);
+      { // v3.2.9：有變動（新增、修改、解除）的學生記下這次的時間
+        const prev = getLockAssignments();
+        const seatTs = { ...((teacherSettings.lockSeatTs && typeof teacherSettings.lockSeatTs === 'object') ? teacherSettings.lockSeatTs : {}) };
+        new Set([...Object.keys(prev), ...Object.keys(assignments)]).forEach((s) => {
+          if (JSON.stringify(prev[s] || null) !== JSON.stringify(assignments[s] || null)) seatTs[s] = newTs;
+          else if (seatTs[s] === undefined && assignments[s]) seatTs[s] = Number(teacherSettings.lockUpdatedAt) || 0;
+        });
+        teacherSettings.lockSeatTs = seatTs;
+      }
       teacherSettings.lockAssignments = assignments;
       teacherSettings.lockTasks = tasks;
-      // v2.6.5；v2.8.0：一定比上一版大（老師換另一台時鐘較慢的電腦修改時，才不會被當成舊資料）
-      teacherSettings.lockUpdatedAt = Math.max(Date.now(), (Number(teacherSettings.lockUpdatedAt) || 0) + 1);
+      teacherSettings.lockUpdatedAt = newTs;
       saveLockStore(); // v2.6.5：鎖定資料另存一份
       if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushLockData === 'function') {
         cloudApi.pushLockData(getLockSnapshot());
@@ -18758,6 +18799,8 @@ ${ruleText}
                 if (data && typeof data === 'object' && data.lockUpdatedAt) {
                   lastMqttLockTs = Math.max(lastMqttLockTs, Number(data.lockUpdatedAt) || 0);
                   mergeIncomingLockSnapshot(getLockSnapshot(data));
+                  // v3.2.9：合併後跟頻道上的不一樣（這台有頻道上沒有的學生、或比較新），老師端補送合併後的完整清單
+                  if (currentMode === 'teacher' && !sameLockSnapshot(getLockSnapshot(), getLockSnapshot(data))) publishLockSnapshotMqtt();
                 }
                 return;
               }
@@ -19101,12 +19144,11 @@ ${ruleText}
           try {
             const remote = snap.exists() && snap.data() && snap.data().json ? getLockSnapshot(JSON.parse(snap.data().json)) : null;
             const local = getLockSnapshot();
-            if (remote && pickNewerLock(local, remote) === remote && remote !== local
-              && (Number(remote.lockUpdatedAt) || 0) > (Number(local.lockUpdatedAt) || 0)) {
-              mergeIncomingLockSnapshot(remote);
-            } else if (currentMode === 'teacher' && (Number(local.lockUpdatedAt) || 0) > (remote ? Number(remote.lockUpdatedAt) || 0 : -1)
-              && (local.lockUpdatedAt || Object.keys(local.lockAssignments).length)) {
-              cloudApi.pushLockData(local);
+            if (remote) mergeIncomingLockSnapshot(remote); // v3.2.9：逐一學生合併
+            const merged = getLockSnapshot();
+            if (currentMode === 'teacher' && (!remote || !sameLockSnapshot(merged, remote))
+              && (merged.lockUpdatedAt || Object.keys(merged.lockAssignments).length)) {
+              cloudApi.pushLockData(merged);
             }
           } catch (e) {}
         }, () => {}); // v2.6.5：這份讀不到也不影響其他雲端同步
