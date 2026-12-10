@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.5.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.5.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -6034,6 +6034,44 @@
       if ((bOnes || bTens) && [1, 2, 10, 20].includes(Math.abs(userAns - ans))) return '借位的步驟對了，但有一位減錯了，每一位再算一次。';
       return '';
     }
+    // v3.5.8：三上除法（二位數÷一位數）錯因診斷，依「三上二位數除法的命題規則1.0」4.2 的六種錯因
+    const DIV3A_ERR_INFO = {
+      ERR_POS: { bucket: 'quotient', card: 'card2', short: '商寫在十位', desc: '商的數字對，但寫在十位上方，沒有對齊個位' },
+      ERR_REM_GE: { bucket: 'quotient', card: 'card2', short: '商估太小', desc: '餘數大於或等於除數，還可以再多分' },
+      ERR_OVER: { bucket: 'quotient', card: 'card2', short: '商估太大', desc: '除數 × 商 比被除數還大' },
+      ERR_MUL: { bucket: 'mult', card: 'card3', short: '乘法背錯', desc: '商對了，但除數 × 商 的乘積算錯' },
+      ERR_BORROW: { bucket: 'sub', card: 'card4', short: '忘記退位', desc: '商和乘積都對，但個位不夠減時忘記退位或反過來減' },
+      ERR_ZERO_REM: { bucket: 'sub', card: 'card4', short: '餘數沒寫 0', desc: '整除的題目，直式最下面沒有寫 0' }
+    };
+    function diagnoseDiv3aError(q, ans) {
+      if (!q || !ans || isTrack3b(q)) return '';
+      const D = Number(q.dividend), d = Number(q.divisor), qC = Number(q.quotient), rC = Number(q.remainder);
+      if (!(D >= 10 && D <= 99 && d >= 2 && d <= 9)) return '';
+      const toN = (s) => (/^\d+$/.test(s) ? Number(s) : NaN);
+      const q1 = String(ans.grid_q1 || ''), q0 = String(ans.grid_q || '');
+      if (q1 === String(qC) && q0 === '') return 'ERR_POS';
+      const qU = toN(q1 + q0);
+      if (isNaN(qU)) return '';
+      if (qU !== qC) {
+        if (d * qU > D) return 'ERR_OVER';
+        if (qU < qC) return 'ERR_REM_GE';
+        return '';
+      }
+      const pC = d * qC;
+      const pU = toN(String(ans.grid_p1 || '') + String(ans.grid_p2 || ''));
+      if (!isNaN(pU) && pU !== pC) return 'ERR_MUL';
+      if (isNaN(pU)) return '';
+      const remStr = String(ans.grid_rem1 || '') + String(ans.grid_rem || '');
+      if (rC === 0 && remStr === '') return 'ERR_ZERO_REM';
+      const rU = toN(remStr);
+      const a0 = D % 10, a1 = Math.floor(D / 10), p0 = pC % 10, p1 = Math.floor(pC / 10);
+      if (!isNaN(rU) && rU !== rC && a0 < p0) {
+        const flip = Math.abs(a0 - p0);
+        if (rU === rC + 10 || rU === flip || rU === (a1 - p1) * 10 + flip) return 'ERR_BORROW';
+      }
+      return '';
+    }
+
     // v3.5.7：三上二位數 ÷ 一位數（商一位數、單層直式）依「三上二位數除法的命題規則1.0」出題
     //   範圍：10 ≤ A ≤ 89、d＝2～9、十位不夠除（a1 < d），共 360 題；p＝d×q，跨十退位＝a0 < p0，6789 魔鬼區＝d ≥ 6 且 q ≥ 6
     //   簡單：E1 非魔鬼區整除 55%／E2 除數 2、5 有餘數 45%
@@ -6844,7 +6882,8 @@
       );
       const copyError = dividendOrDivisorWrong || equationCopyWrong;
 
-      return { copyError, quotientError, multError, subError };
+      const divErr = diagnoseDiv3aError(q, ans); // v3.5.8：三上除法細部錯因
+      return divErr ? { copyError, quotientError, multError, subError, divErr } : { copyError, quotientError, multError, subError };
     }
 
     // ==========================================
@@ -10441,6 +10480,20 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           const why = rawEq ? diagnoseSub3Error(Number(activeQuestion.dividend), Number(activeQuestion.divisor), Number(rawEq), rawEq) : '';
           if (why && !diagLines.includes(why)) diagLines.unshift(why);
         }
+        if (errors.divErr && DIV3A_ERR_INFO[errors.divErr]) { // v3.5.8：三上除法依規則 4.2 的回饋語
+          const DIV3A_ERR_MSG = {
+            ERR_POS: '商是一個人分到的個數，要對齊被除數的「個位」喔！',
+            ERR_REM_GE: '剩下的數比除數還大（或一樣大），表示還可以再多分 1 次！',
+            ERR_OVER: '乘起來的數超過被除數了，商要調小 1 試試看！',
+            ERR_BORROW: '個位不夠減要向十位借 1 換 10！再檢查一下減法喔。',
+            ERR_MUL: '商估對了！再背一次九九乘法表，確認乘積有沒有算錯。',
+            ERR_ZERO_REM: '剛好分完沒有剩下，直式最下面還是要寫上 0 喔！'
+          };
+          const msg = DIV3A_ERR_MSG[errors.divErr];
+          const generic = { quotient: '直式的計算結果或估商不正確，請重新算算看。', mult: '乘法計算的乘積有誤，請檢查九九乘法喔！', sub: '加減法計算或餘數有誤，請檢查進位與退位喔！' }[DIV3A_ERR_INFO[errors.divErr].bucket];
+          const gi = diagLines.indexOf(generic);
+          if (gi >= 0) diagLines.splice(gi, 1, msg); else if (!diagLines.includes(msg)) diagLines.unshift(msg);
+        }
         divisionHintIndex = 0;
         if (pendingDivisionHintSteps.length) diagLines.push('按「確定」後，會用箭頭告訴你錯在哪裡、該怎麼算喔！');
         const btnHintReplay = document.getElementById('btn-div-hint-replay');
@@ -11674,7 +11727,14 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         } else {
           const remWrong = ['grid_rem1', 'grid_rem'].filter(isWrong);
           if (remWrong.length) {
-            steps.push({ cells: remWrong, title: '減法算錯了', body: explainHintSubtraction(D, div * Number(q.quotient)), tip: remTip });
+            const dErr = diagnoseDiv3aError(q, ans); // v3.5.8：忘記退位、整除沒寫 0 給更直接的說明
+            if (dErr === 'ERR_ZERO_REM') {
+              steps.push({ cells: remWrong, title: '最下面還是要寫 0', body: `${hintNum(D)} − ${hintNum(D)} = ${hintNum(0)}，剛好分完沒有剩下，直式最下面還是要寫上 ${hintNum(0)} 喔！` });
+            } else if (dErr === 'ERR_BORROW') {
+              steps.push({ cells: remWrong, title: '個位不夠減，要退位', body: `個位 ${hintNum(D % 10)} 不夠減 ${hintNum((div * Number(q.quotient)) % 10)}，要向十位借 1 換 10！再檢查一下減法喔。<br>${explainHintSubtraction(D, div * Number(q.quotient))}`, tip: remTip });
+            } else {
+              steps.push({ cells: remWrong, title: '減法算錯了', body: explainHintSubtraction(D, div * Number(q.quotient)), tip: remTip });
+            }
           }
         }
       }
@@ -16558,6 +16618,7 @@ ${ruleText}
         switchEasy: new Map()
       };
 
+      const divErrTags = {}; // v3.5.8：三上除法細部錯因（bucket → 座號 → 錯因）
       targetRecords.forEach((rec) => {
         const firstAtt = rec.attempts[0];
         if (!firstAtt || firstAtt.score === 100) return;
@@ -16579,6 +16640,8 @@ ${ruleText}
         if (firstErr.quotientError) buckets.quotient.set(seat, (buckets.quotient.get(seat) || 0) + 1);
         if (firstErr.multError) buckets.mult.set(seat, (buckets.mult.get(seat) || 0) + 1);
         if (firstErr.subError) buckets.sub.set(seat, (buckets.sub.get(seat) || 0) + 1);
+        const dInfo = activeDiagOp === "div" && DIV3A_ERR_INFO[firstErr.divErr]; // v3.5.8
+        if (dInfo && buckets[dInfo.bucket].has(seat)) { divErrTags[dInfo.bucket] = divErrTags[dInfo.bucket] || new Map(); const s = divErrTags[dInfo.bucket].get(seat) || new Set(); s.add(dInfo.short); divErrTags[dInfo.bucket].set(seat, s); }
       });
 
       const switchEvents = Object.values(easySwitchEventsMap).filter((ev) => {
@@ -16617,7 +16680,8 @@ ${ruleText}
         seatsEl.innerHTML = sorted.map(([seat, times]) => {
           const suffix = times > 1 ? ` ×${times}` : '';
           const stuName = getStudentNameBySeat(seat);
-          const chipLabel = stuName ? `${seat}號 ${stuName}` : `${seat}號`;
+          const tagSet = divErrTags[key] && divErrTags[key].get(seat); // v3.5.8：三上除法細部錯因標在座號後面
+          const chipLabel = (stuName ? `${seat}號 ${stuName}` : `${seat}號`) + (tagSet && tagSet.size ? `・${[...tagSet].join("、")}` : "");
           return `<button type="button" onclick="openStudentDetailModal('${seat}')" class="px-2 py-0.5 rounded-lg text-xs font-extrabold font-math transition-all hover:opacity-80 ${chipCls}">${chipLabel}${suffix}</button>`;
         }).join('');
       };
@@ -17952,6 +18016,11 @@ ${ruleText}
       } else {
         const cfg = DIAGNOSIS_CONFIG_BY_OP[op] || DIAGNOSIS_CONFIG_BY_OP.div;
         items = pick(cfg, [err.copyError && 'card1', err.quotientError && 'card2', err.multError && 'card3', err.subError && 'card4']);
+        const info = op === 'div' && DIV3A_ERR_INFO[err.divErr]; // v3.5.8：三上除法標出細部錯因
+        if (info) {
+          const t = cfg[info.card] && cfg[info.card].title;
+          items = items.map((it) => (it.title === t ? { ok: false, title: `${t}（${info.short}）`, desc: info.desc } : it));
+        }
       }
       return items.length ? items : [{ ok: false, title: '答錯', desc: '沒有判讀出特定的錯誤類型' }];
     }
