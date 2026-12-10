@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1784,7 +1784,7 @@
             <span class="pointer-events-none absolute right-2.5 text-emerald-700 text-[10px] font-black">▼</span>
           </div>
           <!-- v3.2.5：「鎖定指派」排序時才顯示：只顯示被標記學生的鎖定卡片 -->
-          <button type="button" id="teacher-board-mark-first-btn" onclick="toggleLockBoardMarkFirst()" title="打開：只顯示被標記學生的鎖定指派卡片（其他學生隱藏）；再按一次顯示全部"
+          <button type="button" id="teacher-board-mark-first-btn" onclick="toggleLockBoardMarkFirst()" title="打開：只顯示被標記學生的卡片（鎖定指派、待加強；其他學生隱藏）；再按一次顯示全部"
             class="hidden mr-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300 text-xs sm:text-sm font-extrabold shadow-xs transition-all whitespace-nowrap">🚩 標記</button>
           <label for="teacher-board-sort-select" class="text-xs sm:text-sm font-extrabold text-emerald-900 whitespace-nowrap">排序：</label>
           <div class="relative inline-flex items-center">
@@ -2983,11 +2983,29 @@
       if (!r || r.subGrade || getRecordCategory(r) !== 'sub') return false;
       r.subGrade = '2a';
       r.gradeTrack = '2a';
+      r.subMig = 1; // v3.4.3：舊資料轉過來的（自動鎖定指派不會因為換了年段而重算這些舊組別）
       if (r.lockTaskKey) r.lockTaskKey = toSubGrade2aKey(r.lockTaskKey);
       if (r.bankScope === 'sub|3a') r.bankScope = 'sub|2a';
       return true;
     }
+    // v3.4.3：學生裝置上的題庫進度（座號|sub|3a|難度）也搬到二上；只做一次
+    function migrateSubStudentProgress() {
+      try {
+        if (localStorage.getItem('math_badge_sub_split_progress_v1')) return;
+        const pk = 'math_badge_word_bank_student_progress_v1';
+        let local = {};
+        try { local = JSON.parse(localStorage.getItem(pk) || '{}') || {}; } catch (e) { local = {}; }
+        let changed = false;
+        Object.keys(local).forEach((k) => {
+          const nk = k.replace(/\|sub\|3a\|/, '|sub|2a|');
+          if (nk !== k) { if (!local[nk]) local[nk] = local[k]; delete local[k]; changed = true; }
+        });
+        if (changed) localStorage.setItem(pk, JSON.stringify(local));
+        localStorage.setItem('math_badge_sub_split_progress_v1', String(Date.now()));
+      } catch (e) {}
+    }
     function migrateAllSubRecords() {
+      migrateSubStudentProgress();
       let n = 0;
       try { Object.values(allSubmissionsMap || {}).forEach((r) => { if (migrateSubRecord(r)) n += 1; }); } catch (e) {}
       return n;
@@ -14250,7 +14268,7 @@ ${ruleText}
       if (!seats.length) return;
       const nowTs = Date.now();
       const taskId = `lt_${nowTs}_${Math.random().toString(36).slice(2, 7)}`;
-      teacherSettings.lockTasks = { ...getLockTasks(), [taskId]: { ...sel, seed, createdAt: nowTs } };
+      teacherSettings.lockTasks = { ...getLockTasks(), [taskId]: { ...sel, ...(sel.op === 'sub' ? { subV: 2 } : {}), seed, createdAt: nowTs } }; // v3.4.3：所有減法任務都記 subV，不會被當成舊任務改成二上
       const assignments = { ...getLockAssignments() };
       let appended = 0;
       let resumed = 0;
@@ -14434,6 +14452,7 @@ ${ruleText}
           const lastTs = Math.max(...chunk.map((r) => Number(r.attempts[0].timestamp) || 0));
           const hk = `${k}|${i / LOCK_SET_SIZE}`;
           if (lastTs <= since || handled.has(hk)) continue;
+          if (chunk.every((r) => r.subMig || (getRecordCategory(r) === "sub" && (Number(r.attempts[0].timestamp) || 0) < 1796909400000))) { handled.add(hk); handledChanged = true; continue; } // v3.4.3：舊的減法紀錄轉到二上後不重新判斷
           handled.add(hk);
           handledChanged = true;
           const scores = chunk.map((r) => Number(r.attempts[0].score) || 0);
@@ -14449,6 +14468,8 @@ ${ruleText}
           if (!best) continue; // 錯誤類型沒有對應的單元
           const [seat, grade, srcOp] = k.split('|');
           const sel = { op: best[0], grade: ['3a', '3b'].includes(grade) ? grade : '3a', style: 'calc', difficulty: 'hard' }; // v2.7.8：加減乘紀錄的年段是 arith，改用三上
+          // v3.4.3：減法補救沿用以前的二位數減法（二上）；只有三上三位數減法本身沒過關，才補三上三位數減法
+          if (best[0] === 'sub') { sel.grade = (srcOp === 'sub' && grade === '3a') ? '3a' : '2a'; sel.subV = 2; }
           const cur = getSeatLock(seat);
           if (cur) {
             const prog = computeLockProgress(seat, cur);
@@ -16527,8 +16548,21 @@ ${ruleText}
       groups.sort((a, b) => (a.units[0].recentAvg - b.units[0].recentAvg)
         || ((a.units[1] ? a.units[1].recentAvg : 101) - (b.units[1] ? b.units[1].recentAvg : 101))
         || ((parseInt(a.seat, 10) || 0) - (parseInt(b.seat, 10) || 0)));
+      // v3.4.3：「待加強」也可以按「🚩 標記」只看被標記的學生（其他學生的卡片隱藏）
+      const weakMarkOnly = lockBoardMarkFirst;
+      if (weakMarkOnly) {
+        if (!getMarkedSeatCount()) {
+          grid.innerHTML = '<div class="col-span-full py-8 text-center"><div class="text-3xl mb-1.5">🚩</div><p class="text-sm font-black text-slate-500">目前沒有被標記的學生</p><p class="text-xs font-bold text-slate-400 mt-1">點卡片上的座號，在跳出的視窗點「🚩 標記這位學生」，或再按一次「🚩 標記」按鈕顯示全部學生。</p></div>';
+          return;
+        }
+        const keepG = groups.filter((g) => isMarkedSeat(g.seat));
+        groups.length = 0; keepG.forEach((g) => groups.push(g));
+      }
       weakBoardUnits = [];
       groups.forEach((g) => g.units.forEach((u) => weakBoardUnits.push(u)));
+      const weakMarkNote = weakMarkOnly
+        ? `<p class="col-span-full text-center text-xs font-black text-rose-600">🚩 只顯示被標記的學生（${getMarkedSeatCount()} 人），其他學生已隱藏；再按一次「🚩 標記」顯示全部</p>`
+        : '';
       const scope = `${WORD_BANK_GRADE_LABEL[grade] || ''}${opFilter ? (OPERATION_LABELS[opFilter] || opFilter) : '各單元'}`;
       const okNote = (okSeats
         ? `<p class="col-span-full text-center text-xs sm:text-sm font-bold text-emerald-700 py-2">✅ ${weakBoardUnits.length ? '其他 ' : ''}${okSeats} 位學生${escapeLockHtml(scope)}近 10 題首答平均都達 ${LOCK_PASS_AVG} 分</p>`
@@ -16536,13 +16570,13 @@ ${ruleText}
         ? `<p class="col-span-full text-center text-[11px] sm:text-xs font-bold text-slate-400 -mt-1">另有 ${skippedUnits} 個單元已在鎖定指派過關，或更難的難度已通過（可免），不列入待加強</p>`
         : '');
       if (!weakBoardUnits.length) {
-        grid.innerHTML = (okSeats || skippedUnits)
+        grid.innerHTML = weakMarkOnly ? weakMarkNote + '<p class="col-span-full text-center text-sm font-bold text-emerald-700 py-4">🎉 被標記的學生沒有待加強的單元</p>' : (okSeats || skippedUnits) // v3.4.3
           ? `<p class="col-span-full text-center text-sm font-bold text-emerald-700 py-4">🎉 沒有待加強的學生</p>${okNote}`
           : `<p class="col-span-full text-center text-sm font-bold text-slate-400 py-6">${escapeLockHtml(scope)}目前還沒有作答紀錄</p>`;
         return;
       }
       const colorOf = (v) => v >= LOCK_PASS_AVG ? 'text-emerald-600' : v >= 70 ? 'text-blue-600' : 'text-rose-600';
-      grid.innerHTML = weakBoardUnits.map((u, i) => {
+      grid.innerHTML = weakMarkNote + weakBoardUnits.map((u, i) => { // v3.4.3：標記模式上方提示
         const isFirstOfSeat = i === 0 || weakBoardUnits[i - 1].seat !== u.seat;
         const low = u.recentAvg < LOCK_PASS_AVG;
         return `
@@ -16563,7 +16597,7 @@ ${ruleText}
             </div>
             <p class="text-[11px] font-bold text-slate-400">大字＝${u.recentN < u.total ? '最近 10 題' : `全部 ${u.total} 題`}首答平均</p>
           </div>`;
-      }).join('') + okNote;
+      }).join('') + (weakMarkOnly ? '' : okNote); // v3.4.3：只看標記時不顯示「其他幾位都達標」
     }
 
     // v3.1.3：「歷史通過紀錄」：已解除鎖定的過關卡片顯示幾天內的（1／2／3／7／30 天或全部；預設 1 天＝今天）
@@ -16785,7 +16819,7 @@ ${ruleText}
       if (lhWrap) lhWrap.classList.toggle('hidden', teacherBoardSortBy !== 'lock' && teacherBoardSortBy !== 'marked');
       const mfBtn = document.getElementById('teacher-board-mark-first-btn'); // v3.2.5
       if (mfBtn) {
-        mfBtn.className = `${teacherBoardSortBy !== 'lock' ? 'hidden ' : ''}mr-1 px-2.5 py-1.5 rounded-xl border text-xs sm:text-sm font-extrabold shadow-xs transition-all whitespace-nowrap `
+        mfBtn.className = `${(teacherBoardSortBy !== 'lock' && teacherBoardSortBy !== 'weak') ? 'hidden ' : ''}mr-1 px-2.5 py-1.5 rounded-xl border text-xs sm:text-sm font-extrabold shadow-xs transition-all whitespace-nowrap `
           + (lockBoardMarkFirst ? 'bg-rose-500 hover:bg-rose-600 text-white border-rose-500' : 'bg-white hover:bg-emerald-50 text-emerald-900 border-emerald-300');
         mfBtn.textContent = lockBoardMarkFirst ? '🚩 標記 ✓' : '🚩 標記';
       }
