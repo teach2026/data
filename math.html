@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3186,6 +3186,7 @@
       return OPERATION_SYMBOLS[op] || '÷';
     }
 
+    function isNineTableQ(q = activeQuestion) { return !!(q && q.nineTable && isArithmeticQuestion(q)); } // v3.4.5：九九乘法＝記憶填充題
     function isArithmeticQuestion(q = activeQuestion) {
       if (!q || isAiModeRecord(q)) return false;
       return ['add', 'sub', 'mul'].includes(q.operation);
@@ -3249,6 +3250,7 @@
       if (isMeasureQuestion(q)) return getMeasureCellKeys(q);
       if (isArithmeticQuestion(q)) {
         const eqKeys = getArithActiveEqKeys(q);
+        if (isNineTableQ(q)) return eqKeys; // v3.4.5：九九乘法只填答案，不用直式
         return [
           'ar_a100', 'ar_a10', 'ar_a1',
           ...(hasArithB100(q) ? ['ar_b100'] : []), 'ar_b10', 'ar_b1', // v3.4.2
@@ -3263,6 +3265,7 @@
       if (isMeasureQuestion(q)) return getMeasureCellKeys(q);
       if (isArithmeticQuestion(q)) {
         const eqKeys = getArithActiveEqKeys(q);
+        if (isNineTableQ(q)) return eqKeys; // v3.4.5：九九乘法只填答案，不用直式
         return [
           'ar_a100', 'ar_a10', 'ar_a1',
           ...(hasArithB100(q) ? ['ar_b100'] : []), 'ar_b10', 'ar_b1', // v3.4.2
@@ -3276,6 +3279,7 @@
     function getActiveFirstCellKeyBase(q = activeQuestion) {
       if (isMeasureQuestion(q)) return getMeasureCellKeys(q)[0] || null;
       if (isArithmeticQuestion(q)) {
+        if (isNineTableQ(q)) return getArithActiveEqKeys(q)[0] || null; // v3.4.5
         return (q && q.dividend >= 100) ? 'ar_a100' : 'ar_a10';
       }
       return isTrack3b(q) ? 't3_d100' : 'grid_d1';
@@ -7441,7 +7445,7 @@
           modeTagEl.className = 'mt-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] sm:text-[11px] font-black whitespace-nowrap';
         } else {
           const opName = OPERATION_LABELS[category] || '除法';
-          modeTagEl.textContent = category === MIX_OP ? '🧩 四則專屬' : (MEASURE_OPS.includes(category) ? `📏 ${opName}專屬` : `📐 ${opName}直式專屬`); // v2.2.0：四則不是直式
+          modeTagEl.textContent = category === MIX_OP ? '🧩 四則專屬' : (MEASURE_OPS.includes(category) ? `📏 ${opName}專屬` : category === TIMES_OP ? `📐 ${opName}專屬` : `📐 ${opName}直式專屬`); // v2.2.0：四則不是直式
           modeTagEl.className = 'mt-1 px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] sm:text-[11px] font-black whitespace-nowrap';
         }
       }
@@ -7518,7 +7522,7 @@
 
       if (titleEl) {
         const opName = OPERATION_LABELS[category] || '除法';
-        titleEl.textContent = category === 'ai' ? 'AI類題徽章區' : ((MEASURE_OPS.includes(category) || category === MIX_OP) ? `${opName}徽章區` : `${opName}直式徽章區`);
+        titleEl.textContent = category === 'ai' ? 'AI類題徽章區' : ((MEASURE_OPS.includes(category) || category === MIX_OP || category === TIMES_OP) ? `${opName}徽章區` : `${opName}直式徽章區`);
       }
       if (earnedEl) earnedEl.textContent = `${stats.unlockedMedals.length} / 6 枚`;
       if (progressEl) {
@@ -7928,11 +7932,12 @@
         if (opCell) opCell.classList.toggle('hidden', b3);
         if (b100Cell) b100Cell.classList.toggle('hidden', !b3);
         if (opOut) { opOut.classList.toggle('hidden', !b3); opOut.textContent = opSym; }
-        if (instEl) instEl.textContent = `用${opName}直式算算看。`;
-        if (pillEl) pillEl.textContent = `${opName}直式練習`;
+        const nine = isNineTableQ(activeQuestion); // v3.4.5：九九乘法不顯示直式
+        if (instEl) instEl.textContent = nine ? '背出九九乘法，直接填答案。' : `用${opName}直式算算看。`;
+        if (pillEl) pillEl.textContent = nine ? '九九乘法' : `${opName}直式練習`;
         if (grid3a) grid3a.classList.add('hidden');
         if (grid3b) grid3b.classList.add('hidden');
-        if (gridArith) gridArith.classList.remove('hidden');
+        if (gridArith) gridArith.classList.toggle('hidden', nine);
       } else {
         if (instEl) instEl.textContent = isWordGridQuestion(activeQuestion) ? '讀完題目，把算式寫進直式算算看。' : '用除法直式算算看。';
         if (pillEl) pillEl.textContent = isWordGridQuestion(activeQuestion) ? '除法應用題・格子作答' : (is3b ? '三下：3位數 ÷ 1位數' : '三上：2位數 ÷ 1位數');
@@ -9820,9 +9825,14 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           ? buildSubtractionHintSteps(activeQuestion, studentAnswers)
           : arithOp === 'add'
             ? buildAdditionHintSteps(activeQuestion, studentAnswers)
+            : (arithOp === 'mul' && isNineTableQ(activeQuestion)) ? [] // v3.4.5：九九乘法沒有箭頭教學
             : arithOp === 'mul'
               ? buildMultiplicationHintSteps(activeQuestion, studentAnswers)
               : buildDivisionHintSteps(activeQuestion, studentAnswers);
+        if (isNineTableQ(activeQuestion)) { // v3.4.5：九九乘法是背誦題，直接說正確答案
+          diagLines.length = 0;
+          diagLines.push(`正確答案是 ${activeQuestion.dividend} × ${activeQuestion.divisor} ＝ ${activeQuestion.quotient}，再把 ${activeQuestion.nineTable} 的乘法背熟喔！`);
+        }
         if (isSubHintQ && pendingDivisionHintSteps.length) {
           diagLines.length = 0;
           pendingDivisionHintSteps.forEach((s) => diagLines.push(`${s.title}。`));
@@ -13912,7 +13922,7 @@ ${ruleText}
       const curSel = getTeacherLockTaskSelection();
       const selKey = getLockTaskKey(curSel);
       // v2.6.7：要鎖加法／減法時，標出在各單元有「加減法算錯」的學生（1 次＝橘框，2 次以上＝紅框，最多的前三名紅框閃爍）
-      const warn = (curSel.op === 'add' || curSel.op === 'sub') ? getAddSubErrorWarnings() : null;
+      const warn = (curSel.op === 'add' || (curSel.op === 'sub' && ['2a', '3a'].includes(curSel.grade))) ? getAddSubErrorWarnings(curSel) : null; // v3.4.5：減法依年段分開提醒
       const legendEl = document.getElementById('lock-assign-warn-legend');
       if (legendEl) {
         legendEl.classList.toggle('hidden', !warn);
@@ -13991,7 +14001,9 @@ ${ruleText}
     //   橘框：其餘有錯的（錯誤率 10%～25%，或錯誤率高但只錯 1 次）
     //   紅框：錯誤率 25% 以上且至少錯 2 次；紅框閃爍：紅框中錯誤率最高的前三名（同錯誤率一起算）
     const ADDSUB_WARN = { minRate: 0.10, highAvg: 90, highAvgMinRate: 0.20, redRate: 0.25, redMinErr: 2 };
-    function getAddSubErrorWarnings() {
+    // v3.4.5：減法的提醒分年段：二上（二位數）＝除法、乘法等直式裡的減法算錯＋二位數減法；三上（三位數）＝只看三上三位數減法本身
+    function getAddSubErrorWarnings(sel) {
+      const subGradeSel = (sel && sel.op === 'sub') ? (sel.grade === '3a' ? '3a' : '2a') : '';
       const stat = new Map(); // 座號 → { err, n, sum }
       Object.values(allSubmissionsMap || {}).forEach((r) => {
         if (!r || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
@@ -14001,6 +14013,7 @@ ${ruleText}
         if (!first) return;
         const err = first.errors || {};
         if (err.capChoiceErr) return;
+        if (subGradeSel) { const is3aSub = cat === 'sub' && getRecordGradeTrack(r) === '3a'; if ((subGradeSel === '3a') !== is3aSub) return; }
         const s = normLockSeat(r.seat);
         const st = stat.get(s) || { err: 0, n: 0, sum: 0 };
         st.n += 1;
@@ -16560,7 +16573,7 @@ ${ruleText}
       }
       weakBoardUnits = [];
       groups.forEach((g) => g.units.forEach((u) => weakBoardUnits.push(u)));
-      const weakMarkNote = weakMarkOnly
+      const weakMarkNote = false // v3.4.5：不顯示提醒
         ? `<p class="col-span-full text-center text-xs font-black text-rose-600">🚩 只顯示被標記的學生（${getMarkedSeatCount()} 人），其他學生已隱藏；再按一次「🚩 標記」顯示全部</p>`
         : '';
       const scope = `${WORD_BANK_GRADE_LABEL[grade] || ''}${opFilter ? (OPERATION_LABELS[opFilter] || opFilter) : '各單元'}`;
@@ -16788,7 +16801,7 @@ ${ruleText}
         }
       }
       const who = markOnly ? '被標記學生' : '';
-      grid.innerHTML = ((markOnly && teacherBoardSortBy !== 'marked') ? [ // v3.4.4：排序選「標記」時不顯示這行提醒
+      grid.innerHTML = (false ? [ // v3.4.5：標記模式一律不顯示這行提醒
         `<p class="col-span-full text-center text-xs font-black text-rose-600">🚩 只顯示被標記的學生（${markedN} 人），其他學生已隱藏；${teacherBoardSortBy === 'marked' ? '排序改選其他項目即可顯示全部' : '再按一次「🚩 標記」顯示全部'}</p>`
       ] : []).concat([
         divider(`⏳ 已指派、尚未作答（${notStarted.length}）`, 'blue'),
