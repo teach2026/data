@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4862,6 +4862,73 @@
       } catch (e) {}
       return merged;
     }
+    // v3.2.8：換電腦也看得到標記：標記另外走即時同步專用頻道（MQTT「/marks」，保留最後一份；有 Firestore 時另存 marks_班級代碼），每個座號各自記時間、逐一合併，
+    //   不再跟著「整包老師設定」走（新打開的電腦設定時間比較新，以前會把雲端的標記當成舊的而不讀，還會用空的蓋回去）
+    var lastRemoteSeatMarkLog = null; // 雲端目前的標記（收到過才有）
+    function publishSeatMarksMqtt() { // v3.2.8：整份標記（保留訊息），換電腦一連上就收得到
+      if (!mqttClient || !mqttConnected) return;
+      try { mqttClient.publish(`tw_math_div_v5/${roomCode}/marks`, JSON.stringify({ log: teacherSettings.seatMarkLog || {}, sentAt: Date.now() }), { retain: true, qos: 1 }); } catch (e) {}
+    }
+    function sendSeatMarkEntries(up) {
+      publishSeatMarksMqtt();
+      if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushSeatMarks === 'function') cloudApi.pushSeatMarks(up);
+    }
+    function pushSeatMarksDiff() {
+      if (!lastRemoteSeatMarkLog) return; // 還沒收到頻道上的那份，先不傳（免得用不完整的蓋掉）
+      if (currentMode !== 'teacher') return;
+      const up = {};
+      Object.entries(teacherSettings.seatMarkLog || {}).forEach(([s, v]) => {
+        const r = lastRemoteSeatMarkLog[s];
+        if (!r || (Number(v.ts) || 0) > (Number(r.ts) || 0)) up[`s_${s}`] = { on: !!v.on, ts: Number(v.ts) || 0 };
+      });
+      if (!Object.keys(up).length) return;
+      Object.entries(up).forEach(([k, v]) => { lastRemoteSeatMarkLog[k.slice(2)] = v; });
+      sendSeatMarkEntries(up);
+    }
+    function applyRemoteSeatMarks(data) { // data：Firestore 的 { s_座號: {...} } 或 MQTT 的 { log: { 座號: {...} } }
+      const raw = {};
+      Object.entries(data || {}).forEach(([k, v]) => { if (k.startsWith('s_') && v && typeof v === 'object') raw[k.slice(2)] = v; });
+      if (data && data.log && typeof data.log === 'object') Object.entries(data.log).forEach(([k, v]) => { if (v && typeof v === 'object') raw[k] = v; });
+      const remote = normalizeSeatMarkLog(raw);
+      lastRemoteSeatMarkLog = mergeSeatMarkLogs(lastRemoteSeatMarkLog || {}, remote);
+      const before = JSON.stringify(teacherSettings.seatMarkLog || {});
+      syncSeatMarks({ seatMarkLog: remote });
+      if (JSON.stringify(teacherSettings.seatMarkLog || {}) !== before) {
+        saveLocalState();
+        if (currentMode === 'teacher') {
+          try { renderExtraPracticeSection(); } catch (e) {}
+          try { renderEditSeatMarkBtn(); } catch (e) {}
+        }
+      }
+      pushSeatMarksDiff(); // 這台電腦有、雲端沒有（或比較新）的，補傳上去
+    }
+    // v3.2.8：調整座號（最後一號、已轉學、隱藏）也另存雲端文件（seatsetup_班級代碼），比較新的為準
+    var lastRemoteSeatSetupTs = -1;
+    function pushSeatSetupIfNewer() {
+      if (lastRemoteSeatSetupTs < 0) return; // 還沒收到頻道上的那份
+      if (currentMode !== 'teacher') return;
+      const snap = snapshotSeatSetup(teacherSettings);
+      if (!snap.seatSetupUpdatedAt || snap.seatSetupUpdatedAt <= lastRemoteSeatSetupTs) return;
+      lastRemoteSeatSetupTs = snap.seatSetupUpdatedAt;
+      if (mqttClient && mqttConnected) { // v3.2.8：MQTT「/seatsetup」保留訊息
+        try { mqttClient.publish(`tw_math_div_v5/${roomCode}/seatsetup`, JSON.stringify(snap), { retain: true, qos: 1 }); } catch (e) {}
+      }
+      if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushSeatSetup === 'function') cloudApi.pushSeatSetup(snap);
+    }
+    function applyRemoteSeatSetup(remote) {
+      const rTs = remote ? Number(remote.seatSetupUpdatedAt) || 0 : 0;
+      lastRemoteSeatSetupTs = Math.max(lastRemoteSeatSetupTs, rTs);
+      if (remote && rTs > (Number(teacherSettings.seatSetupUpdatedAt) || 0)) {
+        keepNewerSeatSetup(remote);
+        saveLocalState();
+        if (currentMode === 'teacher') {
+          try { renderExtraPracticeSection(); } catch (e) {}
+          try { const m = document.getElementById('lock-assign-modal'); if (m && !m.classList.contains('hidden')) renderLockAssignModal(); } catch (e) {}
+        }
+      } else {
+        pushSeatSetupIfNewer();
+      }
+    }
     function getMarkedSeatCount() {
       return Object.values(teacherSettings.seatMarkLog || {}).filter((v) => v && v.on).length;
     }
@@ -4878,6 +4945,11 @@
       const nowMarked = !isMarkedSeat(s);
       teacherSettings.seatMarkLog = { ...teacherSettings.seatMarkLog, [s]: { on: nowMarked, ts: Date.now() } };
       syncSeatMarks();
+      { // v3.2.8：馬上送到同步頻道（MQTT 保留訊息；有 Firestore 時也存）
+        const v = teacherSettings.seatMarkLog[s];
+        if (lastRemoteSeatMarkLog) lastRemoteSeatMarkLog[s] = { on: !!v.on, ts: Number(v.ts) || 0 };
+        sendSeatMarkEntries({ [`s_${s}`]: { on: !!v.on, ts: Number(v.ts) || 0 } });
+      }
       teacherSettings.updatedAt = Date.now();
       saveLocalState();
       broadcastSettingsOnly();
@@ -4914,6 +4986,7 @@
         if (old && Number(old.seatSetupUpdatedAt) > snap.seatSetupUpdatedAt) return; // 不用舊的蓋新的
         if (!snap.seatSetupUpdatedAt && !snap.classLastSeat && !Object.keys(snap.seatStatusMap).length && !Object.keys(snap.seatGridHiddenMap).length && !Object.keys(snap.seatMarkedMap).length) return;
         durableSetItem(getSeatSetupStoreKey(), JSON.stringify(snap)); // v3.2.7
+        pushSeatSetupIfNewer(); // v3.2.8
       } catch (e) {}
     }
     // prevSnap：換掉 teacherSettings 之前的座號設定；跟目前的、另存的比，留最新的
@@ -10276,6 +10349,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (mode === 'teacher') {
         isTeacherSession = true;
         try { sessionStorage.setItem(SESSION_TEACHER_KEY, '1'); } catch (e) {}
+        setTimeout(() => { try { pushSeatMarksDiff(); pushSeatSetupIfNewer(); } catch (e) {} }, 0); // v3.2.8
         loadPriorityTeacherConfigImmediately();
         if (!currentTeacherOwnerToken) {
           currentTeacherOwnerToken = `tch_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -18600,8 +18674,19 @@ ${ruleText}
               `tw_math_div_v5/${roomCode}/state`,
               `tw_math_div_v5/${roomCode}/submissions`,
               `tw_math_div_v5/${roomCode}/events`,
-              `tw_math_div_v5/${roomCode}/locks` // v2.8.0：鎖定清單專用頻道
+              `tw_math_div_v5/${roomCode}/locks`, // v2.8.0：鎖定清單專用頻道
+              `tw_math_div_v5/${roomCode}/marks`, // v3.2.8：標記學生專用頻道
+              `tw_math_div_v5/${roomCode}/seatsetup` // v3.2.8：調整座號專用頻道
             ]);
+            // v3.2.8：連線 3 秒後（頻道上保留的那份應該已經收到），這台電腦有比較新的標記／座號設定就補送
+            setTimeout(() => {
+              try {
+                if (!lastRemoteSeatMarkLog) lastRemoteSeatMarkLog = {};
+                if (lastRemoteSeatSetupTs < 0) lastRemoteSeatSetupTs = 0;
+                pushSeatMarksDiff();
+                pushSeatSetupIfNewer();
+              } catch (e) {}
+            }, 3000);
             syncAiGradeTopicSubscription(); // v19.2：老師端另外訂閱手寫批改頻道
             // v2.8.0：老師端連線 3 秒後，如果本機的鎖定清單比頻道上的新（例如以前的版本建立的），補送一次
             setTimeout(() => { try { if (currentMode === 'teacher' && (Number(teacherSettings.lockUpdatedAt) || 0) > lastMqttLockTs) publishLockSnapshotMqtt(); } catch (e) {} }, 3000);
@@ -18659,6 +18744,14 @@ ${ruleText}
                     saveLocalState();
                   }
                 }
+                return;
+              }
+              if (topic === `tw_math_div_v5/${roomCode}/marks`) { // v3.2.8
+                if (data && typeof data === 'object') applyRemoteSeatMarks(data);
+                return;
+              }
+              if (topic === `tw_math_div_v5/${roomCode}/seatsetup`) { // v3.2.8
+                if (data && typeof data === 'object') applyRemoteSeatSetup(data);
                 return;
               }
               if (topic === `tw_math_div_v5/${roomCode}/locks`) { // v2.8.0
@@ -18732,6 +18825,8 @@ ${ruleText}
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'div-quiz-default';
         const roomStateRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', `room_${roomCode}`);
         const lockDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', `locks_${roomCode}`); // v2.6.5
+        const marksDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', `marks_${roomCode}`); // v3.2.8：標記學生
+        const seatSetupDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', `seatsetup_${roomCode}`); // v3.2.8：調整座號
         const priorityConfigRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', `config_${roomCode}`);
         const shareUrlsColRef = collection(db, 'artifacts', appId, 'public', 'data', `share_urls_${roomCode}`);
         const subsColRef = collection(db, 'artifacts', appId, 'public', 'data', `subs_${roomCode}`);
@@ -18806,6 +18901,14 @@ ${ruleText}
                 updatedAt: Number(settingsObj.updatedAt) || Date.now()
               }, { merge: true });
             } catch (e) {}
+          },
+          // v3.2.8：標記學生：每個座號一個欄位（s_座號），merge 寫入，不會蓋掉別台電腦設的其他座號
+          async pushSeatMarks(entries) {
+            try { if (entries && Object.keys(entries).length) await setDoc(marksDocRef, entries, { merge: true }); } catch (e) {}
+          },
+          // v3.2.8：調整座號：整份（文字）＋時間
+          async pushSeatSetup(snap) {
+            try { if (snap) await setDoc(seatSetupDocRef, { json: JSON.stringify(snap), seatSetupUpdatedAt: Number(snap.seatSetupUpdatedAt) || 0 }); } catch (e) {}
           },
           // v2.6.5：鎖定清單另存一份雲端文件（整份取代，用文字存，避免欄位格式問題）
           async pushLockData(snap) {
@@ -19007,6 +19110,17 @@ ${ruleText}
             }
           } catch (e) {}
         }, () => {}); // v2.6.5：這份讀不到也不影響其他雲端同步
+
+        // v3.2.8：標記學生、調整座號：各自一份雲端文件，換電腦打開教師端也讀得到
+        onSnapshot(marksDocRef, (snap) => {
+          try { applyRemoteSeatMarks(snap.exists() ? snap.data() : {}); } catch (e) {}
+        }, () => {});
+        onSnapshot(seatSetupDocRef, (snap) => {
+          try {
+            const d = snap.exists() ? snap.data() : null;
+            applyRemoteSeatSetup(d && d.json ? JSON.parse(d.json) : null);
+          } catch (e) {}
+        }, () => {});
 
         onSnapshot(priorityConfigRef, (snap) => {
           if (!snap.exists()) return;
