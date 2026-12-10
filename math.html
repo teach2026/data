@@ -660,7 +660,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -769,7 +769,7 @@
 
     <!-- 我的平均 + 學生端榮譽徽章區（加減乘除各自獨立計算） -->
     <div id="student-top-stats-bar" class="flex flex-col md:flex-row items-stretch gap-3 sm:gap-4">
-      <div id="student-personal-stats" class="shrink-0 flex items-center justify-between gap-5 sm:gap-7 px-4 sm:px-6 py-2.5 sm:py-3 rounded-2xl bg-indigo-50/95 border border-indigo-200 shadow-sm" title="加減乘除各自獨立統計，僅採計每題第一次計算的成績">
+      <div id="student-personal-stats" class="shrink-0 flex items-center justify-between gap-5 sm:gap-7 px-4 sm:px-6 py-2.5 sm:py-3 rounded-2xl bg-indigo-50/95 border border-indigo-200 shadow-sm" title="每個單元、每個難度各自統計，只算每題第一次作答的成績">
         <div class="flex flex-col items-start justify-center">
           <div class="flex items-center gap-1.5">
             <span class="text-sm sm:text-base font-black text-indigo-800 whitespace-nowrap">我的平均</span>
@@ -791,7 +791,8 @@
             <span class="text-base sm:text-lg">🏅</span>
             <span id="medal-rack-title" class="text-xs sm:text-sm font-black text-slate-800 whitespace-nowrap">除法直式徽章區</span>
             <span id="medal-earned-count" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold font-math whitespace-nowrap">0 / 6 枚</span>
-            <span id="medal-lock-stars" title="鎖定指派（補強練習）每過關一張卡片得 1 顆" class="hidden px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[11px] font-bold font-math whitespace-nowrap"></span><!-- v2.7.9：補強之星 -->
+            <span id="medal-lock-stars" title="鎖定卡片、充能卡每過關一張得 1 顆" class="hidden px-2 py-0.5 rounded-full bg-gradient-to-r from-yellow-300 to-amber-400 text-amber-950 text-[11px] font-black font-math whitespace-nowrap shadow-sm border border-amber-500"></span><!-- v2.7.9：補強之星；v3.6.7 醒目 -->
+            <button type="button" onclick="openMedalCollectionModal()" title="看每個單元、每個難度拿到的徽章" class="px-2 py-0.5 rounded-full bg-indigo-100 hover:bg-indigo-200 text-indigo-700 text-[11px] font-black whitespace-nowrap transition-all">📚 我的徽章收藏</button><!-- v3.6.7 -->
           </div>
           <span id="medal-perfect-progress" class="text-[11px] font-bold text-slate-500 font-math whitespace-nowrap">已累積 0 題 100 分</span>
         </div>
@@ -2552,6 +2553,21 @@
     </div>
   </div>
 
+  <!-- v3.6.7：我的徽章收藏（每個單元・難度各自一組） -->
+  <div id="medal-collection-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeMedalCollectionModal()">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-4 border-amber-400 text-center flex flex-col max-h-[88vh]">
+      <div class="w-16 h-16 mx-auto rounded-3xl bg-amber-100 flex items-center justify-center text-4xl mb-2 shadow-inner">📚</div>
+      <h3 class="text-2xl sm:text-3xl font-black text-indigo-700">我的徽章收藏</h3>
+      <p class="text-sm font-bold text-slate-500 mt-1">每個單元、每個難度各自累積；只算第一次就 100 分</p>
+      <div id="medal-collection-stars" class="mt-3"></div>
+      <div id="medal-collection-list" class="mt-3 flex flex-col gap-2 text-left overflow-y-auto"></div>
+      <button type="button" onclick="closeMedalCollectionModal()"
+        class="mt-5 w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all shrink-0">
+        我知道了
+      </button>
+    </div>
+  </div>
+
   <!-- v2.5.2：鎖定指派（老師指定學生依序完成任務，每 6 題一組，答對 5 題過關） -->
   <!-- v3.0.6：調整座號（全班最後一號、學生狀態） -->
   <div id="seat-setup-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeSeatSetupModal()">
@@ -3426,6 +3442,95 @@
 
     function getCurrentStatsCategory() {
       return getRecordCategory(activeQuestion);
+    }
+    // v3.6.7：徽章、我的平均改為「每個單元・難度」各自一組（和「待加強」看板同一套分法：年段・單元・題型・難度，九九＝同一個表）
+    function makeUnitProbeFromQuestion(q) {
+      const seat = getStudentSeat();
+      const rec = seat && q ? allSubmissionsMap[`${seat}_${q.id}`] : null;
+      if (rec) return rec;
+      const probe = { seat, questionId: q.id, operation: q.isOpChoice ? getChoiceCategory(q) : getQuestionOperation(q), choiceOp: q.choiceOp || '', isOpChoice: !!q.isOpChoice,
+        difficulty: q.difficulty, gradeTrack: q.unitGrade || q.gradeTrack || activeGradeTrack || '3a', nineTable: Number(q.nineTable) || 0, questionText: q.questionText || '',
+        questionStyle: q.isOpChoice ? 'choice' : (q.isWordProblem ? 'word' : 'calc'), isAiSimilar: isAiModeRecord(q), lockId: q.lockId || '', attempts: [] };
+      if (getRecordCategory(probe) === 'sub') {
+        const g0 = q.unitGrade || q.wordGrade || '';
+        probe.subGrade = ['2a', '2b', '3a'].includes(g0) ? g0 : ((Number(q.dividend) || 0) >= 100 ? '3a' : '2a');
+        probe.gradeTrack = probe.subGrade;
+      }
+      return probe;
+    }
+    function getRecordStatsUnit(r) {
+      if (!r || r.lockId) return 'u:-'; // 鎖定指派、充能卡不算徽章
+      try { return `u:${getRecordUnitInfo(r).key}`; } catch (e) { return 'u:-'; }
+    }
+    function getCurrentStatsUnit() {
+      return activeQuestion ? getRecordStatsUnit(makeUnitProbeFromQuestion(activeQuestion)) : 'u:-';
+    }
+    function getUnitShortLabel(unit) { // 「三上除法・簡單」「7 的乘法・中等」「三上除法應用題・稍難」
+      const p = String(unit || '').replace(/^u:/, '').split('|');
+      const [cat, grade, style, diff, table] = p;
+      const d = DIFFICULTY_LABELS[diff] || diff || '';
+      if (cat === 'ai') return `AI類題・${d}`;
+      if (cat === TIMES_OP) return `${getNineTableLabel(table && table !== 'mix' ? Number(table) : 'mix')}・${d}`;
+      const st = style && style !== 'calc' ? (LOCK_STYLE_LABELS[style] || '') : '';
+      return `${WORD_BANK_GRADE_LABEL[grade] || ''}${OPERATION_LABELS[cat] || cat || ''}${st}・${d}`;
+    }
+    window.openMedalCollectionModal = function() {
+      const seat = getStudentSeat();
+      const listEl = document.getElementById('medal-collection-list');
+      const starEl = document.getElementById('medal-collection-stars');
+      if (!listEl) return;
+      const stars = seat ? countLockStars(seat) : 0;
+      starEl.innerHTML = stars ? `<span class="inline-block px-4 py-1.5 rounded-full bg-gradient-to-r from-yellow-300 to-amber-400 text-amber-950 text-base font-black shadow-sm border border-amber-500">🌟 補強之星 ×${stars}</span>` : '';
+      const cur = getCurrentStatsUnit();
+      const units = seat ? getSeatStatsUnits(seat) : [];
+      units.sort((a, b) => (b.unit === cur) - (a.unit === cur) || (b.stats.unlockedMedals.length - a.stats.unlockedMedals.length) || (b.stats.perfectCount - a.stats.perfectCount));
+      listEl.innerHTML = units.length ? units.map((u) => {
+        const got = u.stats.unlockedMedals;
+        const top = got.length ? MEDAL_TIERS.find((m) => m.tier === Math.max(...got)) : null;
+        const next = MEDAL_TIERS.find((m) => !got.includes(m.tier));
+        const nextTxt = next ? (next.requireStreak ? `下一枚：${next.shortLabel}（連續 20 題）` : `下一枚：${next.shortLabel}（還差 ${Math.max(0, next.target - u.stats.perfectCount)} 題）`) : '全部收集完成！';
+        return `<div class="flex items-center gap-3 rounded-2xl border-2 ${u.unit === cur ? 'border-indigo-300 bg-indigo-50' : 'border-slate-200 bg-slate-50'} px-3 py-2">
+          <div class="w-11 h-11 shrink-0 rounded-xl border-2 flex items-center justify-center text-2xl ${top ? top.slotBg : 'border-slate-200 bg-white opacity-40 grayscale'}">${top ? getMedalIconHtml(top.tier, 'slot') : '🏅'}</div>
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-black text-slate-800 truncate">${escapeLockHtml(u.short)}${u.unit === cur ? '<span class="ml-1 text-[11px] text-indigo-600">（正在練習）</span>' : ''}</p>
+            <p class="text-[11px] font-bold text-slate-500">${top ? escapeLockHtml(top.name) : '還沒有徽章'}・${got.length} / 6 枚・第一次就 100 分 ${u.stats.perfectCount} 題</p>
+            <p class="text-[11px] font-bold text-amber-700">${nextTxt}</p>
+          </div>
+        </div>`;
+      }).join('') : '<p class="text-center text-sm font-bold text-slate-400 py-4">還沒有作答紀錄，開始練習就能收集徽章喔！</p>';
+      document.getElementById('medal-collection-modal').classList.remove('hidden');
+    };
+    window.closeMedalCollectionModal = function() {
+      document.getElementById('medal-collection-modal').classList.add('hidden');
+    };
+    function getBoardMedalUnit(boardCat) { // 教師看板：全班題目的單元・難度（看板選的單元不同時回傳空字串）
+      if (!classQuestion) return '';
+      const u = getRecordStatsUnit(makeUnitProbeFromQuestion(classQuestion));
+      if (u === 'u:-') return '';
+      if (boardCat && boardCat !== 'all' && u.slice(2).split('|')[0] !== boardCat) return '';
+      return u;
+    }
+    function getSeatLatestUnit(seat, cat) { // 這位學生在這個單元最近練習的那一組
+      let best = null, bestTs = -1;
+      Object.values(allSubmissionsMap || {}).forEach((r) => {
+        if (!r || r.lockId || String(r.seat) !== String(seat) || !Array.isArray(r.attempts) || !r.attempts.length) return;
+        if (cat && cat !== 'all' && getRecordCategory(r) !== cat) return;
+        const ts = Number(r.attempts[0].timestamp) || 0;
+        if (ts >= bestTs) { bestTs = ts; best = r; }
+      });
+      return best ? getRecordStatsUnit(best) : 'u:-';
+    }
+    function countSeatMedals(seat, cat) { // 這個單元（加減乘除…）所有難度的徽章總數（匯出用）
+      return getSeatStatsUnits(seat).filter((u) => !cat || u.cat === cat).reduce((n, u) => n + u.stats.unlockedMedals.length, 0);
+    }
+    function getSeatStatsUnits(seat) { // 這位學生做過的每個單元・難度（我的徽章收藏、徽章總數）
+      const map = new Map();
+      Object.values(allSubmissionsMap || {}).forEach((r) => {
+        if (!r || r.lockId || String(r.seat) !== String(seat) || !Array.isArray(r.attempts) || !r.attempts.length) return;
+        const info = getRecordUnitInfo(r);
+        if (!map.has(info.key)) map.set(info.key, info);
+      });
+      return Array.from(map.values()).map((info) => ({ ...info, unit: `u:${info.key}`, short: getUnitShortLabel(info.key), stats: computeStudentStats(seat, `u:${info.key}`) }));
     }
 
     const ADAPTIVE_RANKS = [
@@ -7593,14 +7698,24 @@
       }, 420);
     };
 
-    function enqueueMedalCelebration(seat, tier, isTeacherView) {
+    function enqueueMedalCelebration(seat, tier, isTeacherView, unit = '') {
       const meta = MEDAL_TIERS.find((m) => m.tier === tier);
       if (!meta) return;
       if (isTeacherView && !teacherFxEnabled) return; // v2.41：特效關閉時，徽章動畫不同步到教師端
-      medalAnimQueue.push({ seat, tier, meta, isTeacherView });
+      medalAnimQueue.push({ seat, tier, meta, isTeacherView, unit: String(unit || '').startsWith('u:') && unit !== 'u:-' ? unit : '' });
       if (!medalAnimRunning) {
         processNextMedalCelebration();
       }
+    }
+
+    // v3.6.7：🌟 補強之星（鎖定卡片、充能卡過關）也有過場動畫，讓做充能卡的學生有看得見的榮譽
+    function enqueueStarCelebration(seat, label, isTeacherView) {
+      if (isTeacherView && !teacherFxEnabled) return;
+      const n = countLockStars(seat);
+      const meta = { name: n > 0 ? `🌟 補強之星 第 ${n} 顆` : '🌟 補強之星', praiseStudent: `完成「${label}」！基礎練穩了，再回去挑戰會更有把握！`,
+        praiseTeacher: `完成「${label}」，基礎練穩了！掌聲鼓勵！`, studentDuration: 3000, teacherDuration: 3200 };
+      medalAnimQueue.push({ seat, tier: 2, meta, isTeacherView, unit: '', star: true });
+      if (!medalAnimRunning) processNextMedalCelebration();
     }
 
     function processNextMedalCelebration() {
@@ -7610,7 +7725,7 @@
       }
       medalAnimRunning = true;
       const item = medalAnimQueue.shift();
-      const { seat, tier, meta, isTeacherView } = item;
+      const { seat, tier, meta, isTeacherView, unit, star } = item;
 
       const overlay = document.getElementById('medal-celebration-overlay');
       const backdrop = document.getElementById('medal-cel-backdrop');
@@ -7687,7 +7802,9 @@
         }
       };
 
-      const st = tierStyles[tier] || tierStyles[1];
+      const st = star ? { backdrop: 'bg-slate-900/45', card: 'max-w-xl w-[92%] px-8 py-8 bg-gradient-to-br from-yellow-300 via-amber-400 to-orange-400 text-amber-950 border-4 border-yellow-100',
+        iconCls: 'text-7xl sm:text-8xl', titleCls: 'text-2xl sm:text-4xl', badgeCls: 'text-xl sm:text-3xl text-amber-950', subCls: 'text-sm sm:text-lg text-amber-900',
+        kickerCls: 'bg-amber-900 text-yellow-100', showRays: true, fastRays: false, showShockwave: false, showCosmic: false, fw: 3 } : (tierStyles[tier] || tierStyles[1]);
       backdrop.className = `absolute inset-0 transition-opacity duration-300 ${st.backdrop}`;
       cosmicFx.classList.toggle('hidden', !st.showCosmic);
       card.className = `pointer-events-auto cursor-pointer relative rounded-3xl text-center shadow-2xl overflow-hidden flex flex-col items-center justify-center medal-card-enter ${st.card}`;
@@ -7701,20 +7818,20 @@
 
       shockwave.classList.toggle('hidden', !st.showShockwave);
       kicker.className = `inline-block px-4 py-1 rounded-full text-xs sm:text-sm font-black tracking-widest uppercase mb-2 shadow-sm ${st.kickerCls}`;
-      kicker.textContent = isTeacherView ? `📣 全班榮譽快報・第 ${tier} 階徽章` : `🏆 榮譽徽章解鎖・第 ${tier} / 6 枚`;
+      kicker.textContent = star ? (isTeacherView ? '📣 全班榮譽快報・補強之星' : '🌟 充能完成・補強之星') : (isTeacherView ? `📣 全班榮譽快報・第 ${tier} 階徽章` : `🏆 榮譽徽章解鎖・第 ${tier} / 6 枚`);
 
       iconEl.className = `medal-badge-bounce select-none my-1 flex items-center justify-center ${st.iconCls}`;
-      iconEl.innerHTML = getMedalIconHtml(tier, 'celebration');
+      iconEl.innerHTML = star ? '🌟' : getMedalIconHtml(tier, 'celebration');
 
       titleEl.className = `font-black tracking-wide drop-shadow font-math ${st.titleCls}`;
       const displaySeatName = getSeatDisplayLabel(seat);
       titleEl.textContent = isTeacherView ? `恭喜 ${displaySeatName} 同學！` : `太厲害了！${seat ? displaySeatName : ''}`;
 
       badgeEl.className = `font-black mt-1.5 drop-shadow-sm font-math ${st.badgeCls}`;
-      badgeEl.textContent = `榮獲【${meta.name}】`;
+      badgeEl.textContent = star ? `榮獲【${meta.name}】` : (unit ? `榮獲【${getUnitShortLabel(unit)}・${meta.name}】` : `榮獲【${meta.name}】`); // v3.6.7：徽章屬於哪個單元・難度
 
       subEl.className = `font-bold mt-2.5 opacity-95 max-w-3xl leading-relaxed ${st.subCls}`;
-      subEl.textContent = isTeacherView ? meta.praiseTeacher : meta.praiseStudent;
+      subEl.textContent = star ? (isTeacherView ? meta.praiseTeacher : meta.praiseStudent) : (isTeacherView ? meta.praiseTeacher : meta.praiseStudent).replace(/題 100 分/g, '題第一次就 100 分');
 
       overlay.classList.remove('hidden');
       playMedalSound(tier);
@@ -8402,6 +8519,7 @@
           }
           if (r.lockId) return false; // v2.7.9：鎖定指派（補強練習）不列入平均與徽章
           if (category === 'all') return true;
+          if (String(category).startsWith('u:')) return getRecordUnitInfo(r).key === String(category).slice(2); // v3.6.7：每個單元・難度各自一組
           return getRecordCategory(r) === category;
         });
 
@@ -8423,7 +8541,7 @@
         });
 
         const hasPerfect = rec.attempts.some((a) => a.score === 100);
-        if (hasPerfect) perfectCount += 1;
+        if (firstScore === 100) perfectCount += 1; // v3.6.7：徽章只算第一次就 100 分（訂正後才 100 分不算）
 
         if (firstScore === 100) {
           currentPerfectStreak += 1;
@@ -8476,7 +8594,8 @@
     function updateStudentPersonalStats() {
       const seat = getStudentSeat();
       const category = getCurrentStatsCategory();
-      const stats = computeStudentStats(seat, category);
+      const unit = getCurrentStatsUnit(); // v3.6.7：我的平均＝正在練習的單元・難度（只算第一次作答）
+      const stats = computeStudentStats(seat, unit);
       const valEl = document.getElementById('student-avg-value');
       const countEl = document.getElementById('student-avg-count');
       const modeTagEl = document.getElementById('student-stats-mode-tag');
@@ -8489,8 +8608,8 @@
           modeTagEl.textContent = '🤖 AI類題專屬';
           modeTagEl.className = 'mt-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] sm:text-[11px] font-black whitespace-nowrap';
         } else {
-          const opName = OPERATION_LABELS[category] || '除法';
-          modeTagEl.textContent = category === MIX_OP ? '🧩 四則專屬' : (MEASURE_OPS.includes(category) ? `📏 ${opName}專屬` : category === TIMES_OP ? `📐 ${opName}專屬` : `📐 ${opName}直式專屬`); // v2.2.0：四則不是直式
+          const icon = category === MIX_OP ? '🧩' : (MEASURE_OPS.includes(category) ? '📏' : '📐');
+          modeTagEl.textContent = unit === 'u:-' ? `${icon} ${OPERATION_LABELS[category] || '除法'}` : `${icon} ${getUnitShortLabel(unit)}`; // v3.6.7
           modeTagEl.className = 'mt-1 px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] sm:text-[11px] font-black whitespace-nowrap';
         }
       }
@@ -8516,7 +8635,7 @@
         badgeEl.textContent = `🚀連${stats.progressStreak}題進步`;
         badgeEl.className = 'mt-1 px-1.5 py-0.5 rounded-full text-[10px] sm:text-xs font-black whitespace-nowrap shadow-sm bg-emerald-500 text-white';
       } else if (stats.correctedCount >= 1) {
-        badgeEl.textContent = `🏅訂正達人×${stats.correctedCount}`;
+        badgeEl.textContent = `✏️訂正完成 ${stats.correctedCount} 題`; // v3.6.7：只記錄努力，不算徽章
         badgeEl.className = 'mt-1 px-1.5 py-0.5 rounded-full text-[10px] sm:text-xs font-black whitespace-nowrap shadow-sm bg-pink-500 text-white';
       } else {
         badgeEl.classList.add('hidden');
@@ -8562,17 +8681,19 @@
 
       const seat = getStudentSeat();
       const category = getCurrentStatsCategory();
-      const stats = computeStudentStats(seat, category);
+      const unit = getCurrentStatsUnit(); // v3.6.7：徽章區＝正在練習的單元・難度那一組
+      const stats = computeStudentStats(seat, unit);
       const unlockedSet = new Set(stats.unlockedMedals);
 
       if (titleEl) {
         const opName = OPERATION_LABELS[category] || '除法';
-        titleEl.textContent = category === 'ai' ? 'AI類題徽章區' : ((MEASURE_OPS.includes(category) || category === MIX_OP || category === TIMES_OP) ? `${opName}徽章區` : `${opName}直式徽章區`);
+        titleEl.textContent = unit !== 'u:-' ? `${getUnitShortLabel(unit)} 徽章區` : (category === 'ai' ? 'AI類題徽章區' : `${opName}徽章區`);
       }
       if (earnedEl) earnedEl.textContent = `${stats.unlockedMedals.length} / 6 枚`;
       if (progressEl) {
-        progressEl.textContent = `已累積 ${stats.perfectCount} 題 100 分` +
-          (stats.currentPerfectStreak >= 2 ? `（連 ${stats.currentPerfectStreak} 題無失誤）` : '');
+        progressEl.textContent = `第一次就 100 分：${stats.perfectCount} 題` +
+          (stats.currentPerfectStreak >= 2 ? `（連 ${stats.currentPerfectStreak} 題）` : '') +
+          (stats.correctedCount ? `・✏️ 訂正完成 ${stats.correctedCount} 題` : '');
         // v2.7.9：做鎖定指派（補強練習）時，提醒不列入徽章、過關可得補強之星
         if (activeQuestion && activeQuestion.lockId) progressEl.textContent = '🔒 補強練習不列入徽章，過關得 🌟 補強之星';
       }
@@ -8588,7 +8709,7 @@
         const justCls = newlyUnlockedTier === m.tier ? 'medal-slot-just-unlocked' : '';
         if (isUnlocked) {
           return `
-            <div title="${m.name}（${m.requireStreak ? '連續20題100分無失誤' : `累積${m.target}題100分`}）"
+            <div title="${m.name}（${m.requireStreak ? '連續20題第一次就100分' : `累積${m.target}題第一次就100分`}）"
               class="rounded-xl border-2 px-1.5 py-2 flex flex-col items-center justify-center shadow-sm transition-all ${m.slotBg} ${justCls}">
               <div class="leading-none flex items-center justify-center h-6 sm:h-7 text-xl sm:text-2xl">${getMedalIconHtml(m.tier, 'slot')}</div>
               <span class="text-[10px] sm:text-xs font-black leading-tight mt-0.5 whitespace-nowrap">${m.shortLabel}</span>
@@ -8596,7 +8717,7 @@
           `;
         }
         return `
-          <div title="尚未解鎖：${m.name}（需${m.requireStreak ? '連續20題100分無失誤' : `累積${m.target}題100分`}）"
+          <div title="尚未解鎖：${m.name}（需${m.requireStreak ? '連續20題第一次就100分' : `累積${m.target}題第一次就100分`}）"
             class="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/80 px-1.5 py-2 flex flex-col items-center justify-center text-slate-400">
             <div class="leading-none flex items-center justify-center h-6 sm:h-7 text-lg sm:text-xl opacity-25 grayscale">${getMedalIconHtml(m.tier, 'locked')}</div>
             <span class="text-[10px] sm:text-xs font-bold leading-tight mt-0.5 font-math">${m.reqText}</span>
@@ -10689,7 +10810,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const aiBreakdownHtml = isAiRecordNow ? buildAiBreakdownHtml(lastAiGradeBreakdown) : '';
       lastAiGradeBreakdown = null;
       const escAiText = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-      const statsCategory = getCurrentStatsCategory();
+      const statsCategory = getCurrentStatsUnit(); // v3.6.7：徽章每個單元・難度各自累積
       const prevStats = computeStudentStats(seat, statsCategory);
       const prevUnlockedSet = new Set(prevStats.unlockedMedals);
 
@@ -10821,7 +10942,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
             const medalKey = `${seat}_${statsCategory}_${tier}_${sessionEpoch}`;
             if (!announcedMedalKeys.has(medalKey)) {
               announcedMedalKeys.add(medalKey);
-              enqueueMedalCelebration(seat, tier, false);
+              enqueueMedalCelebration(seat, tier, false, statsCategory);
               broadcastMedalUnlock(seat, tier, statsCategory);
             }
           });
@@ -16307,7 +16428,7 @@ ${ruleText}
       }
       if (fresh.length) {
         showToast(`🌟 ${fresh.map((f) => `${getSeatDisplayLabel(f.seat)}完成「${f.label}」補強`).join('；')}，得到補強之星！`);
-        try { if (teacherFxEnabled) playSuccessSound(); } catch (e) {}
+        fresh.forEach((f) => enqueueStarCelebration(f.seat, f.label, true)); // v3.6.7：補強之星和徽章一樣有過場動畫
       }
     }
 
@@ -16430,7 +16551,7 @@ ${ruleText}
         if (!lockAckKeys.has(key)) {
           ackLockKey(key);
           lockStampToPlay.add(key);
-          try { playSuccessSound(); triggerFireworks(3); } catch (e) {}
+          enqueueStarCelebration(seat, getStudentCardLabel(lock.tasks[prevIdx]), false); // v3.6.7：補強之星過場動畫
           showToast(`🏆 過關！最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題，得到 1 顆 🌟 補強之星${prog.allDone ? '，老師指定的任務全部完成了！' : '，接著挑戰下一張卡片！'}`); // v2.7.9
         }
         showStudentLockBoard();
@@ -17902,7 +18023,7 @@ ${ruleText}
         `;
       }).join('');
 
-      const opName = OPERATION_LABELS[category] || '除法';
+      const opName = String(category).startsWith('u:') ? getUnitShortLabel(category) : (OPERATION_LABELS[category] || '除法'); // v3.6.7
       return `
         <div class="pt-1.5 mt-0.5 border-t border-emerald-200/70 flex items-center justify-between gap-0.5" title="${opName}已獲得 ${stats.unlockedMedals.length} / 6 枚徽章">
           ${itemsHtml}
@@ -18949,12 +19070,17 @@ ${ruleText}
         }
       }
       const metricsBySeat = new Map();
+      const boardMedalUnit = getBoardMedalUnit(boardCat); // v3.6.7：徽章依全班題目的單元・難度；看板選了別的單元時，用每人最近練習的那一組
+      const seatMedalUnit = new Map();
       visibleSeats.forEach((seat) => {
         const recs = bySeat.get(seat) || [];
         const st = computeStudentStats(seat, boardCat);
         const avgVal = st.avg !== null ? st.avg : -1;
-        const medalCount = st.unlockedMedals.length;
-        const highestTier = medalCount > 0 ? Math.max(...st.unlockedMedals) : 0;
+        const mUnit = boardMedalUnit || getSeatLatestUnit(seat, boardCat);
+        seatMedalUnit.set(seat, mUnit);
+        const mst = computeStudentStats(seat, mUnit);
+        const medalCount = mst.unlockedMedals.length;
+        const highestTier = medalCount > 0 ? Math.max(...mst.unlockedMedals) : 0;
         const questionCount = recs.length;
         const retryCount = recs.reduce((sum, r) => sum + Math.max(0, (r.attempts ? r.attempts.length : 1) - 1), 0);
         const switchCount = switchCountBySeat.get(seat) || 0;
@@ -19091,7 +19217,7 @@ ${ruleText}
 
         const stuAvg = getStudentOverallFirstAvg(seat, boardCat);
         const scoreColor = latestAttempt.score === 100 ? 'text-emerald-600' : latestAttempt.score >= 70 ? 'text-blue-600' : 'text-rose-600';
-        const medalRowHtml = renderStudentCardMedalRow(seat, boardCat);
+        const medalRowHtml = renderStudentCardMedalRow(seat, seatMedalUnit.get(seat) || getBoardMedalUnit(boardCat) || getSeatLatestUnit(seat, boardCat)); // v3.6.7
         const doneLabel = latestRec.questionText
           ? latestRec.questionText.slice(0, 18)
           : `${formatQuestionExpr(latestRec, opSym)}`;
@@ -19131,10 +19257,11 @@ ${ruleText}
       // v2.8.4：徽章排序時，用分隔線分出鑽石區、皇冠區、獎牌區、尚無徽章
       if (teacherBoardSortBy === 'medal') {
         const zoneLabels = [['💎 鑽石區', 'sky'], ['👑 皇冠區', 'amber'], ['🏅 獎牌區', 'orange'], ['尚無徽章', 'slate']];
+        const unitTag = boardMedalUnit ? `・${getUnitShortLabel(boardMedalUnit)}` : '・各自最近練習的單元'; // v3.6.7
         let prevZone = -1;
         sortedSeats.forEach((s, i) => {
           const z = metricsBySeat.get(s).medalZone;
-          if (z !== prevZone) { boardDividers.push({ idx: i, html: boardDividerHtml(zoneLabels[z][0], zoneLabels[z][1]) }); prevZone = z; }
+          if (z !== prevZone) { boardDividers.push({ idx: i, html: boardDividerHtml(zoneLabels[z][0] + (prevZone < 0 ? unitTag : ''), zoneLabels[z][1]) }); prevZone = z; }
         });
       }
       boardDividers.sort((a, b) => b.idx - a.idx).forEach((d) => boardCardHtmls.splice(d.idx, 0, d.html));
@@ -20086,15 +20213,15 @@ ${ruleText}
           '座號': `${seat} 號`,
           '姓名': getStudentNameBySeat(seat) || '',
           '加法平均(分)': addSt.avg ?? 0,
-          '加法徽章數': addSt.unlockedMedals.length,
+          '加法徽章數': countSeatMedals(seat, 'add'), // v3.6.7
           '減法平均(分)': subSt.avg ?? 0,
-          '減法徽章數': subSt.unlockedMedals.length,
+          '減法徽章數': countSeatMedals(seat, 'sub'), // v3.6.7
           '乘法平均(分)': mulSt.avg ?? 0,
-          '乘法徽章數': mulSt.unlockedMedals.length,
+          '乘法徽章數': countSeatMedals(seat, 'mul'), // v3.6.7
           '除法平均(分)': divSt.avg ?? 0,
-          '除法徽章數': divSt.unlockedMedals.length,
+          '除法徽章數': countSeatMedals(seat, 'div'), // v3.6.7
           '九九乘法平均(分)': computeStudentStats(seat, TIMES_OP).avg ?? 0, // v2.8.2
-          '九九乘法徽章數': computeStudentStats(seat, TIMES_OP).unlockedMedals.length,
+          '九九乘法徽章數': countSeatMedals(seat, TIMES_OP), // v3.6.7：各表・各難度徽章加總
           '補強之星(顆)': countLockStars(seat),
           '目前鎖定指派': (() => { const l = getSeatLock(seat); if (!l) return ''; const p = computeLockProgress(seat, l); return l.tasks.map((t, i) => `${i + 1}.${getLockTaskLabel(t)}（${p.tasks[i].passed ? '已過關' : (i === p.currentIdx ? '進行中' : '排隊中')}）`).join('；'); })()
         };
@@ -20319,10 +20446,9 @@ ${ruleText}
 
         const allSeats = new Set(Object.values(allSubmissionsMap).map((r) => String(r.seat)));
         allSeats.forEach((seat) => {
-          [...BOARD_OPS, 'ai'].forEach((cat) => {
-            const st = computeStudentStats(seat, cat);
-            st.unlockedMedals.forEach((tier) => {
-              announcedMedalKeys.add(`${seat}_${cat}_${tier}_${sessionEpoch}`);
+          getSeatStatsUnits(seat).forEach((u) => { // v3.6.7：每個單元・難度
+            u.stats.unlockedMedals.forEach((tier) => {
+              announcedMedalKeys.add(`${seat}_${u.unit}_${tier}_${sessionEpoch}`);
             });
           });
         });
@@ -21270,7 +21396,8 @@ ${ruleText}
         }
       } else if (data.type === 'SUBMISSION') {
         const subCategory = getRecordCategory(data);
-        const prevStats = computeStudentStats(data.seat, subCategory);
+        const subUnit = getRecordStatsUnit(data); // v3.6.7：徽章每個單元・難度各自累積
+        const prevStats = computeStudentStats(data.seat, subUnit);
         const prevUnlocked = new Set(prevStats.unlockedMedals);
 
         if (data.seat) {
@@ -21301,14 +21428,14 @@ ${ruleText}
             ? Math.max(...data.allAttempts.map((a) => Number(a.timestamp) || 0))
             : (data.attempt ? (Number(data.attempt.timestamp) || 0) : 0);
           const isRecentLiveSub = latestAttTs >= (appBootTime - 10000);
-          const newStats = computeStudentStats(data.seat, subCategory);
+          const newStats = computeStudentStats(data.seat, subUnit);
           newStats.unlockedMedals.forEach((tier) => {
             if (!prevUnlocked.has(tier)) {
-              const medalKey = `${data.seat}_${subCategory}_${tier}_${sessionEpoch}`;
+              const medalKey = `${data.seat}_${subUnit}_${tier}_${sessionEpoch}`;
               if (!announcedMedalKeys.has(medalKey)) {
                 announcedMedalKeys.add(medalKey);
                 if (isRecentLiveSub || teacherSettings.enableImportAnimations) {
-                  enqueueMedalCelebration(data.seat, tier, true);
+                  enqueueMedalCelebration(data.seat, tier, true, subUnit);
                 }
               }
             }
@@ -21328,7 +21455,7 @@ ${ruleText}
           if (!announcedMedalKeys.has(medalKey)) {
             announcedMedalKeys.add(medalKey);
             if (isRecentEvent || teacherSettings.enableImportAnimations) {
-              enqueueMedalCelebration(data.seat, data.tier, true);
+              enqueueMedalCelebration(data.seat, data.tier, true, cat);
             }
           }
         }
@@ -21968,7 +22095,7 @@ ${ruleText}
             if (change.type === 'added' || change.type === 'modified') {
               const rec = change.doc.data();
               if (!rec || !rec.seat || !rec.questionId) return;
-              const recCat = getRecordCategory(rec);
+              const recCat = getRecordStatsUnit(rec); // v3.6.7：徽章每個單元・難度各自累積
               const prevStats = computeStudentStats(rec.seat, recCat);
               const prevUnlocked = new Set(prevStats.unlockedMedals);
 
@@ -21989,7 +22116,7 @@ ${ruleText}
                   if (!announcedMedalKeys.has(medalKey)) {
                     announcedMedalKeys.add(medalKey);
                     if (currentMode === 'teacher' && shouldCelebrate) {
-                      enqueueMedalCelebration(rec.seat, tier, true);
+                      enqueueMedalCelebration(rec.seat, tier, true, recCat);
                     }
                   }
                 }
@@ -22095,10 +22222,9 @@ ${ruleText}
         });
         const allSeats = new Set(Object.values(allSubmissionsMap).map((r) => String(r.seat)));
         allSeats.forEach((s) => {
-          [...BOARD_OPS, 'ai'].forEach((cat) => {
-            const st = computeStudentStats(s, cat);
-            st.unlockedMedals.forEach((tier) => {
-              announcedMedalKeys.add(`${s}_${cat}_${tier}_${sessionEpoch}`);
+          getSeatStatsUnits(s).forEach((u) => { // v3.6.7：每個單元・難度
+            u.stats.unlockedMedals.forEach((tier) => {
+              announcedMedalKeys.add(`${s}_${u.unit}_${tier}_${sessionEpoch}`);
             });
           });
         });
