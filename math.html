@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4869,9 +4869,33 @@
       if (!mqttClient || !mqttConnected) return;
       try { mqttClient.publish(`tw_math_div_v5/${roomCode}/marks`, JSON.stringify({ log: teacherSettings.seatMarkLog || {}, sentAt: Date.now() }), { retain: true, qos: 1 }); } catch (e) {}
     }
-    function sendSeatMarkEntries(up) {
+    // v3.3.4：標記一定要真的存進雲端：等雲端回覆「存好了」才算數；存不進去（斷線、逾時）就記著，之後自動重試，
+    //   並告訴老師結果（不再默默失敗）。沒開雲端（只有即時同步）時，送出保留訊息就算存好。
+    var seatMarkRetryTimer = null;
+    function scheduleSeatMarkRetry() {
+      if (seatMarkRetryTimer) return;
+      seatMarkRetryTimer = setTimeout(() => { seatMarkRetryTimer = null; try { pushSeatMarksDiff(); } catch (e) {} }, 15000);
+    }
+    async function sendSeatMarkEntries(up, notify) {
       publishSeatMarksMqtt();
-      if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushSeatMarks === 'function') cloudApi.pushSeatMarks(up);
+      let ok = false;
+      if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushSeatMarks === 'function') {
+        ok = await cloudApi.pushSeatMarks(up);
+      } else {
+        ok = !!(mqttClient && mqttConnected);
+      }
+      if (ok) {
+        // 還沒讀到雲端那份時不建立（免得把「雲端只有這一筆」當真，之後用舊資料蓋掉別台電腦的設定）；讀到時會自動比對補存
+        if (lastRemoteSeatMarkLog) Object.entries(up).forEach(([k, v]) => {
+          const s = k.slice(2), r = lastRemoteSeatMarkLog[s];
+          if (!r || (Number(v.ts) || 0) >= (Number(r.ts) || 0)) lastRemoteSeatMarkLog[s] = v;
+        });
+        if (notify) showToast(`☁️ ${notify}，已存到雲端，換電腦登入也看得到`);
+      } else {
+        scheduleSeatMarkRetry();
+        if (notify) showToast(`⚠️ ${notify}，但暫時存不到雲端（可能斷線），連線恢復後會自動補存`);
+      }
+      return ok;
     }
     function pushSeatMarksDiff() {
       if (!lastRemoteSeatMarkLog) return; // 還沒收到頻道上的那份，先不傳（免得用不完整的蓋掉）
@@ -4882,8 +4906,7 @@
         if (!r || (Number(v.ts) || 0) > (Number(r.ts) || 0)) up[`s_${s}`] = { on: !!v.on, ts: Number(v.ts) || 0 };
       });
       if (!Object.keys(up).length) return;
-      Object.entries(up).forEach(([k, v]) => { lastRemoteSeatMarkLog[k.slice(2)] = v; });
-      sendSeatMarkEntries(up);
+      sendSeatMarkEntries(up); // v3.3.4：存好了才記成「雲端已有」，失敗會自動重試
     }
     function applyRemoteSeatMarks(data) { // data：Firestore 的 { s_座號: {...} } 或 MQTT 的 { log: { 座號: {...} } }
       const raw = {};
@@ -4945,17 +4968,17 @@
       const nowMarked = !isMarkedSeat(s);
       teacherSettings.seatMarkLog = { ...teacherSettings.seatMarkLog, [s]: { on: nowMarked, ts: Date.now() } };
       syncSeatMarks();
-      { // v3.2.8：馬上送到同步頻道（MQTT 保留訊息；有 Firestore 時也存）
-        const v = teacherSettings.seatMarkLog[s];
-        if (lastRemoteSeatMarkLog) lastRemoteSeatMarkLog[s] = { on: !!v.on, ts: Number(v.ts) || 0 };
-        sendSeatMarkEntries({ [`s_${s}`]: { on: !!v.on, ts: Number(v.ts) || 0 } });
-      }
       teacherSettings.updatedAt = Date.now();
       saveLocalState();
       broadcastSettingsOnly();
       try { renderEditSeatMarkBtn(); } catch (e) {}
       try { renderExtraPracticeSection(); } catch (e) {}
-      showToast(nowMarked ? `🚩 已標記 ${getSeatDisplayLabel(s)}` : `🏳️ 已取消 ${getSeatDisplayLabel(s)} 的標記`);
+      const msg = nowMarked ? `🚩 已標記 ${getSeatDisplayLabel(s)}` : `🏳️ 已取消 ${getSeatDisplayLabel(s)} 的標記`;
+      showToast(msg);
+      { // v3.2.8：馬上送到同步頻道（MQTT 保留訊息；有 Firestore 時也存）；v3.3.4：等雲端確認後再告訴老師結果
+        const v = teacherSettings.seatMarkLog[s];
+        sendSeatMarkEntries({ [`s_${s}`]: { on: !!v.on, ts: Number(v.ts) || 0 } }, msg);
+      }
     };
     var lockBoardMarkFirst = false; // v3.2.5：「鎖定指派」排序時，只顯示被標記學生（每次打開網頁先關閉）
     window.toggleLockBoardMarkFirst = function() {
@@ -18903,8 +18926,14 @@ ${ruleText}
             } catch (e) {}
           },
           // v3.2.8：標記學生：每個座號一個欄位（s_座號），merge 寫入，不會蓋掉別台電腦設的其他座號
-          async pushSeatMarks(entries) {
-            try { if (entries && Object.keys(entries).length) await setDoc(marksDocRef, entries, { merge: true }); } catch (e) {}
+          async pushSeatMarks(entries) { // v3.3.4：回傳是否真的存進雲端（10 秒內沒回覆＝還沒存好，之後重試）
+            if (!entries || !Object.keys(entries).length) return true;
+            try {
+              return await Promise.race([
+                setDoc(marksDocRef, entries, { merge: true }).then(() => true),
+                new Promise((resolve) => setTimeout(() => resolve(false), 10000))
+              ]);
+            } catch (e) { console.warn('標記存到雲端失敗', e); return false; }
           },
           // v3.2.8：調整座號：整份（文字）＋時間
           async pushSeatSetup(snap) {
