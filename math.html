@@ -641,6 +641,12 @@
       80% { transform: translate(-1px, 1px) rotate(0); }
     }
     @media (prefers-reduced-motion: reduce) { .lock-pass-stamp.stamp-go, .stamp-shake { animation: none; } }
+    /* v3.5.9：三下二位數 ÷ 一位數直式：拿掉百位那一欄與百位的兩列 */
+    #grid-container-3b.g3b-2d .g3b-hide { display: none !important; }
+    #grid-container-3b.g3b-2d .g3b-head, #grid-container-3b.g3b-2d .g3b-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #grid-container-3b.g3b-2d .g3b-shift { left: 33.3333% !important; }
+    #grid-container-3b.g3b-2d > div { max-width: 198px; }
+    @media (min-width: 640px) { #grid-container-3b.g3b-2d > div { max-width: 222px; } }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
@@ -654,7 +660,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.5.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.5.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3263,6 +3269,7 @@
           ...eqKeys
         ];
       }
+      if (is3bTwoDigitQ(q)) return CELL_KEYS_3B.filter((k) => !G3B_2D_HIDDEN_KEYS.includes(k)); // v3.5.9
       return isTrack3b(q) ? CELL_KEYS_3B : CELL_KEYS_3A;
     }
 
@@ -3278,6 +3285,7 @@
           ...eqKeys
         ];
       }
+      if (is3bTwoDigitQ(q)) return FLOW_ORDER_3B.filter((k) => !G3B_2D_HIDDEN_KEYS.includes(k)); // v3.5.9
       return isTrack3b(q) ? FLOW_ORDER_3B : FLOW_ORDER_3A;
     }
 
@@ -3308,6 +3316,8 @@
       }
       if (!isTrack3b(q) && key === 'grid_p1' && Number(q.divisor) * Number(q.quotient) < 10) return true; // v3.5.7：乘積是一位數（如 15÷8 的 8），十位可以留空
       if (!isTrack3b(q)) return false;
+      if (is3bTwoDigitQ(q) && G3B_2D_HIDDEN_KEYS.includes(key)) return true; // v3.5.9：二位數除法沒有百位
+      if (is3bTwoDigitZeroOnes(q) && key === 't3_p1_2') return true; // v3.5.9：商個位是 0，可寫 0 或省略
       const d100 = Math.floor(q.dividend / 100);
       const d10 = Math.floor((q.dividend % 100) / 10);
       const d1 = q.dividend % 10;
@@ -3340,6 +3350,7 @@
 
     function isCellAnswerCorrect(q, key, studentVal, correctMap) {
       const val = studentVal || '';
+      if (key === 't3_rem1' && val === '' && is3bTwoDigitZeroOnes(q)) return true; // v3.5.9：精簡寫法（省略 −0 那兩列）
       if (isZeroOrBlankAllowedCell(q, key)) {
         return val === '' || val === '0';
       }
@@ -3356,7 +3367,7 @@
       if (!isTrack3b(q)) return (q && Number(q.divisor) * Number(q.quotient) < 10) ? REQUIRED_KEYS_3A.filter((k) => k !== 'grid_p1') : REQUIRED_KEYS_3A; // v3.5.7：商為 1 時乘積只有一位數，十位留空
       if (!q) return CELL_KEYS_3B;
       const correct = getCorrectAnswerMap(q);
-      return CELL_KEYS_3B.filter((k) => correct[k] !== '' && !isZeroOrBlankAllowedCell(q, k));
+      return getActiveCellKeysBase(q).filter((k) => correct[k] !== '' && !isZeroOrBlankAllowedCell(q, k) && !(k === 't3_rem1' && is3bTwoDigitZeroOnes(q))); // v3.5.9：商個位是 0 的精簡寫法可省略最後的餘數列
     }
 
     function isAiModeRecord(recOrQuestion) {
@@ -6072,6 +6083,123 @@
       return '';
     }
 
+    // v3.5.9：三下二位數 ÷ 一位數（商二位數、雙層長除法）依「三下二位數除法的命題規則1.0」出題
+    //   範圍：20 ≤ A ≤ 99、d＝2～9、十位夠除（a1 ≥ d），共 360 題；r1＝十位餘數、B＝10r1＋a0、q0＝個位商、borrow2＝第二層退位
+    //   簡單：E1 兩位各自整除 45%／E2 十位整除個位有餘 55%
+    //   中等：M1 十位有餘落位、第二層整除 40%／M2 十位有餘落位、第二層有餘不退位 60%
+    //   困難：H1 整十整除商尾 0 10%／H2 個位不夠除商補 0 有餘 40%／H3 落位一般退位 25%／H4 落位整十退位 25%
+    //   防呆：近 10 題不重複；÷2、÷5 每 10 題最多各 2 題（其他除數也輪流出現）；疊字題（如 44÷4）每 10 題最多 1 題；
+    //         相鄰題不可同除數同十位、不可同商；困難不可連續 3 題都是商補 0
+    function classifyDiv3b2(A, d) {
+      const a1 = Math.floor(A / 10), a0 = A % 10;
+      if (!(A >= 20 && A <= 99 && d >= 2 && d <= 9 && a1 >= d)) return null;
+      const q = Math.floor(A / d), r = A % d, q0 = q % 10;
+      const r1 = a1 % d, B = r1 * 10 + a0, p2 = d * q0;
+      const borrow2 = q0 > 0 ? (B % 10) < (p2 % 10) : false;
+      let tier, subtype;
+      if (r1 === 0 && q0 >= 1) { tier = 'easy'; subtype = r === 0 ? 'E1' : 'E2'; }
+      else if (q0 === 0) { tier = 'hard'; subtype = r === 0 ? 'H1' : 'H2'; }
+      else if (r1 > 0 && borrow2) { tier = 'hard'; subtype = a0 === 0 ? 'H4' : 'H3'; }
+      else { tier = 'medium'; subtype = r === 0 ? 'M1' : 'M2'; }
+      return { tier, subtype, q, r, q0, r1 };
+    }
+    const DIV3B2_TIER_WEIGHTS = {
+      easy: [['E1', 45], ['E2', 55]],
+      medium: [['M1', 40], ['M2', 60]],
+      hard: [['H1', 10], ['H2', 40], ['H3', 25], ['H4', 25]]
+    };
+    var div3b2PoolCache = null;
+    var div3b2History = []; // 最近出過的三下除法 { A, d, q, r, q0, tier, subtype }
+    function getDiv3b2Pools() {
+      if (div3b2PoolCache) return div3b2PoolCache;
+      const pools = {};
+      for (let d = 2; d <= 9; d++) for (let A = 20; A <= 99; A++) {
+        const c = classifyDiv3b2(A, d);
+        if (c) (pools[c.subtype] = pools[c.subtype] || []).push({ A, d, q: c.q, r: c.r, q0: c.q0, tier: c.tier, subtype: c.subtype });
+      }
+      div3b2PoolCache = pools;
+      return pools;
+    }
+    function passesDiv3b2Cooldown(c, history, strict) {
+      if (history.slice(-10).some((h) => h.A === c.A && h.d === c.d)) return false;
+      const prev = history[history.length - 1];
+      if (prev && ((prev.d === c.d && Math.floor(prev.A / 10) === Math.floor(c.A / 10)) || prev.q === c.q)) return false;
+      if (!strict) return true;
+      const last9 = history.slice(-9);
+      if ((c.d === 2 || c.d === 5) && last9.filter((h) => h.d === c.d).length >= 2) return false; // ÷2、÷5 每 10 題最多 2 題
+      const twin = (x) => Math.floor(x.A / 10) === x.A % 10;
+      if (c.tier === 'easy' && twin(c) && last9.some(twin)) return false; // 疊字送分題每 10 題最多 1 題
+      if (c.q0 === 0) { const lastHard = history.filter((h) => h.tier === 'hard').slice(-2); if (lastHard.length === 2 && lastHard.every((h) => h.q0 === 0)) return false; } // 困難不連續 3 題補 0
+      return true;
+    }
+    function pickDiv3b2ByRule(tier, avoidA, avoidD) {
+      const pools = getDiv3b2Pools();
+      const weights = DIV3B2_TIER_WEIGHTS[tier] || DIV3B2_TIER_WEIGHTS.medium;
+      const first = pickWeightedKey(weights);
+      const order = [first];
+      let rest = weights.filter((w) => w[0] !== first);
+      while (rest.length) { const k = pickWeightedKey(rest); order.push(k); rest = rest.filter((w) => w[0] !== k); }
+      let history = div3b2History;
+      if (avoidA && avoidD && !history.some((h) => h.A === avoidA && h.d === avoidD)) {
+        const m = classifyDiv3b2(avoidA, avoidD);
+        if (m) history = [...history, { A: avoidA, d: avoidD, q: m.q, r: m.r, q0: m.q0, tier: m.tier, subtype: m.subtype }];
+      }
+      const pickFrom = (list) => { // 優先選最近較少出現的除數（避免 ÷2 洗版），再從該除數中隨機選題
+        const used = (d) => history.slice(-9).filter((h) => h.d === d).length;
+        const all = [...new Set(list.map((c) => c.d))]; const minUsed = Math.min(...all.map(used)); const ds = all.filter((d) => used(d) === minUsed);
+        const d = ds[Math.floor(Math.random() * ds.length)];
+        const sub = list.filter((c) => c.d === d);
+        return sub[Math.floor(Math.random() * sub.length)];
+      };
+      let pick = null;
+      for (const strict of [true, false]) {
+        for (const st of order) {
+          const cands = (pools[st] || []).filter((c) => passesDiv3b2Cooldown(c, history, strict));
+          if (!cands.length) continue;
+          pick = pickFrom(cands);
+          break;
+        }
+        if (pick) break;
+      }
+      if (!pick) pick = pickFrom(pools[first]);
+      div3b2History.push(pick);
+      if (div3b2History.length > 20) div3b2History = div3b2History.slice(-20);
+      return { dividend: pick.A, divisor: pick.d, quotient: pick.q, remainder: pick.r, div3b2Type: pick.subtype };
+    }
+    // v3.5.9：三下二位數除法用的直式：隱藏「百」位那一欄、第 3、4 列（百位乘積與移下十位）與橫式百位格
+    const G3B_2D_HIDDEN_KEYS = ['t3_d100', 't3_q100', 't3_p100', 't3_r100', 't3_b10', 't3_p10_1', 'eq_q100'];
+    function is3bTwoDigitQ(q) {
+      return !!(q && isTrack3b(q) && !isArithmeticQuestion(q) && !isWordGridQuestion(q) && Number(q.dividend) >= 10 && Number(q.dividend) < 100);
+    }
+    function is3bTwoDigitZeroOnes(q) { // 商的個位是 0（如 62÷3＝20…2）：可用完整寫法（−0）或精簡寫法（省略最後兩列）
+      return is3bTwoDigitQ(q) && Math.floor(Number(q.quotient) || 0) % 10 === 0;
+    }
+    function applyGrid3bTwoDigitLayout(q) {
+      const wrap = document.getElementById('grid-container-3b');
+      if (!wrap) return;
+      if (!wrap.dataset.g3bTagged) {
+        const g = wrap.querySelector('.relative.grid');
+        const head = wrap.querySelector('.grid.grid-cols-4');
+        if (g && head) {
+          head.classList.add('g3b-head');
+          if (head.children[1]) head.children[1].classList.add('g3b-hide');
+          g.classList.add('g3b-body');
+          const kids = [...g.children];
+          const deco = kids.filter((k) => String(k.getAttribute('class') || '').includes('absolute'));
+          deco.forEach((k, i) => k.classList.add(i === 4 ? 'g3b-hide' : 'g3b-shift'));
+          kids.filter((k) => !deco.includes(k)).forEach((k, i) => {
+            const row = Math.floor(i / 4), col = i % 4;
+            if (col === 1 || row === 2 || row === 3) k.classList.add('g3b-hide');
+          });
+          wrap.dataset.g3bTagged = '1';
+        }
+      }
+      const two = is3bTwoDigitQ(q);
+      wrap.classList.toggle('g3b-2d', two);
+      const eq100 = document.getElementById('cell-eq_q100');
+      if (eq100) eq100.classList.toggle('hidden', two);
+    }
+
     // v3.5.7：三上二位數 ÷ 一位數（商一位數、單層直式）依「三上二位數除法的命題規則1.0」出題
     //   範圍：10 ≤ A ≤ 89、d＝2～9、十位不夠除（a1 < d），共 360 題；p＝d×q，跨十退位＝a0 < p0，6789 魔鬼區＝d ≥ 6 且 q ≥ 6
     //   簡單：E1 非魔鬼區整除 55%／E2 除數 2、5 有餘數 45%
@@ -6383,6 +6511,28 @@
       }
 
       // 除法題庫（三下 3位數÷1位數）
+      if (gradeTrack === '3b' && !options.legacySub2) {
+        // v3.5.9：三下除法計算題改依「三下二位數除法的命題規則1.0」出二位數 ÷ 一位數（商二位數）；應用題、四則（legacySub2）維持原本的三位數出題
+        const rank3b = String(adaptiveProfile || difficulty || '');
+        const tier3b = rank3b.includes('easy') ? 'easy' : (difficulty === 'medium' || rank3b === 'medium') ? 'medium' : (difficulty === 'easy' ? 'easy' : 'hard');
+        const pr = pickDiv3b2ByRule(tier3b, avoidDividend, avoidDivisor);
+        return {
+          id: `${isExtra ? 'extra3b' : 'class3b'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          operation: 'div',
+          gradeTrack: '3b',
+          div3b2Rule: 1,
+          div3b2Type: pr.div3b2Type,
+          index,
+          difficulty,
+          adaptiveProfile: adaptiveProfile || difficulty,
+          dividend: pr.dividend,
+          divisor: pr.divisor,
+          quotient: pr.quotient,
+          remainder: pr.remainder,
+          isExtra,
+          createdAt: Date.now()
+        };
+      }
       if (gradeTrack === '3b') {
         const candidates3b = [];
         for (let div = 2; div <= 9; div++) {
@@ -8563,7 +8713,8 @@
         if (gridArith) gridArith.classList.toggle('hidden', nine);
       } else {
         if (instEl) instEl.textContent = isWordGridQuestion(activeQuestion) ? '讀完題目，把算式寫進直式算算看。' : '用除法直式算算看。';
-        if (pillEl) pillEl.textContent = isWordGridQuestion(activeQuestion) ? '除法應用題・格子作答' : (is3b ? '三下：3位數 ÷ 1位數' : '三上：2位數 ÷ 1位數');
+        if (pillEl) pillEl.textContent = isWordGridQuestion(activeQuestion) ? '除法應用題・格子作答' : (is3b ? (is3bTwoDigitQ(activeQuestion) ? '三下：2位數 ÷ 1位數' : '三下：3位數 ÷ 1位數') : '三上：2位數 ÷ 1位數');
+        applyGrid3bTwoDigitLayout(is3b ? activeQuestion : null); // v3.5.9
         if (grid3a) grid3a.classList.toggle('hidden', is3b);
         if (grid3b) grid3b.classList.toggle('hidden', !is3b);
         if (gridArith) gridArith.classList.add('hidden');
@@ -8586,7 +8737,7 @@
           classQuestion3b = generateQuestion(currentDifficulty, 1, { operation: 'div', gradeTrack: '3b', isExtra: false });
         }
         loadQuestionForStudent(classQuestion3b, { autoStart: !!getStudentSeat() });
-        showToast('📘 已切換至「三下：3位數 ÷ 1位數」除法練習');
+        showToast(is3bTwoDigitQ(classQuestion3b) ? '📘 已切換至「三下：2位數 ÷ 1位數」除法練習' : '📘 已切換至「三下：3位數 ÷ 1位數」除法練習');
       } else {
         if (classQuestion) {
           loadQuestionForStudent(classQuestion, { autoStart: !!getStudentSeat() });
@@ -10707,7 +10858,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         newQ3b.teacherDifficulty = nextDiff;
         classQuestion3b = newQ3b;
         loadQuestionForStudent(newQ3b, { autoStart: true });
-        showToast('✨ 繼續挑戰三下（3位數÷1位數）新題目！');
+        showToast(is3bTwoDigitQ(newQ3b) ? '✨ 繼續挑戰三下（2位數÷1位數）新題目！' : '✨ 繼續挑戰三下（3位數÷1位數）新題目！');
         return;
       }
 
