@@ -660,7 +660,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4730,6 +4730,9 @@
       return true;
     }
 
+    // v3.6.9：平板（Safari）在 Gemini 網頁裡可能不准開「背景計時器（Worker）」，連線程式庫一連上就出錯，畫面一直停在「正在連線」。
+    //   改用一般計時器，就不會用到 Worker。
+    function mqttSafeConnect(url, opts) { return mqtt.connect(url, { ...opts, timerVariant: 'native' }); }
     function fetchPersistentShareUrlFromRemote() {
       if (typeof mqtt === 'undefined') return;
       const brokerUrls = [
@@ -4738,7 +4741,7 @@
       ];
       brokerUrls.forEach((bUrl, idx) => {
         try {
-          const probeClient = mqtt.connect(bUrl, {
+          const probeClient = mqttSafeConnect(bUrl, {
             clientId: `twurl_probe_${idx}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             clean: true,
             connectTimeout: 6000,
@@ -4790,7 +4793,7 @@
       ];
       brokerUrls.forEach((bUrl, idx) => {
         try {
-          const pubClient = mqtt.connect(bUrl, {
+          const pubClient = mqttSafeConnect(bUrl, {
             clientId: `twurl_save_${idx}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             clean: true,
             connectTimeout: 6000,
@@ -13751,7 +13754,7 @@ ${ruleText}
         const fin = (v) => { if (done) return; done = true; try { client && client.end(true); } catch (e) {} resolve(v); };
         setTimeout(() => fin(null), timeoutMs || 15000);
         try {
-          client = mqtt.connect(url, { clientId: `twdur_${roomCode}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, clean: true, connectTimeout: 8000, reconnectPeriod: 0 });
+          client = mqttSafeConnect(url, { clientId: `twdur_${roomCode}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, clean: true, connectTimeout: 8000, reconnectPeriod: 0 });
           client.on('connect', () => { Promise.resolve(work(client)).then(fin, () => fin(null)); });
           client.on('error', () => fin(null));
         } catch (e) { fin(null); }
@@ -16396,6 +16399,56 @@ ${ruleText}
       groups.forEach((g) => g.items.sort((a, b) => a.ts - b.ts));
       return groups;
     }
+    // v3.6.9：一般作答的分段判斷（學生端、老師端共用，只看作答紀錄，兩邊結果一致）
+    //   達標後＝自由挑戰：不再分段、不會沒過、不派充能卡，可以一直做、累積徽章。
+    //   - 達標的難度不低於老師派的難度：同一單元的其他難度（例如自動升級）也都算自由挑戰
+    //   - 換成較簡單的題目才達標：只有那個難度算自由挑戰
+    //   - 老師重新派同一類題目（作答紀錄 isExtra＝false）：重新計算達標
+    function freeUnitBase(key) { const p = String(key).split('|'); return [p[0], p[1], p[2], p[4] || ''].join('|'); }
+    function runFreeSegs(groups, untilNew) {
+      const RANK = { easy: 0, medium: 1, hard: 2 };
+      const bySeat = new Map();
+      groups.forEach((g, k) => {
+        if (!bySeat.has(g.seat)) bySeat.set(g.seat, []);
+        g.items.forEach((it) => bySeat.get(g.seat).push({ k, g, it }));
+      });
+      const out = new Map(); // 組別 → { seat, info, events, seg, tail, lastTs }
+      const freeBase = new Set(), freeKey = new Set(); // 已達標的單元／難度
+      bySeat.forEach((list, seat) => {
+        list.sort((a, b) => a.it.ts - b.it.ts);
+        const assigned = {};
+        const newDispatch = (cat) => {
+          const pre = `${seat}|${cat}|`;
+          out.forEach((x, k) => { if (k.startsWith(pre) && (freeKey.has(k) || freeBase.has(`${seat}|${freeUnitBase(x.info.key)}`))) { x.seg = []; x.tail = []; } });
+          [freeBase, freeKey].forEach((set) => Array.from(set).forEach((x) => { if (x.startsWith(pre)) set.delete(x); }));
+        };
+        list.forEach(({ k, g, it }) => {
+          const parts = g.info.key.split('|');
+          const base = `${seat}|${freeUnitBase(g.info.key)}`;
+          const rank = RANK[parts[3]] || 0;
+          if (!it.rec.isExtra) { newDispatch(g.info.cat); assigned[base] = rank; }
+          if (!out.has(k)) out.set(k, { seat, info: g.info, events: [], seg: [], tail: [], lastTs: 0 });
+          const x = out.get(k);
+          x.lastTs = it.ts;
+          if (freeBase.has(base) || freeKey.has(k)) { x.tail.push(it); return; }
+          x.seg.push(it);
+          const j = judgeCardSeg(x.seg);
+          if (j.state !== 'passed' && j.state !== 'failed') return;
+          x.events.push({ type: j.state, reason: j.reason, ts: it.ts, seg: x.seg });
+          x.seg = [];
+          if (j.state === 'passed') { freeKey.add(k); if (rank >= (assigned[base] || 0)) freeBase.add(base); }
+        });
+        if (untilNew) newDispatch(untilNew); // 老師剛派的新題目還沒作答：先當作重新計算
+      });
+      return { out, isFree: (seat, key) => freeKey.has(`${seat}|${key}`) || freeBase.has(`${seat}|${freeUnitBase(key)}`) };
+    }
+    function getFreeMedalHint(seat, unitKey) {
+      const st = computeStudentStats(seat, `u:${unitKey}`);
+      const next = MEDAL_TIERS.find((m) => !st.unlockedMedals.includes(m.tier));
+      if (!next) return '🎉 這個單元的徽章全部拿到了！';
+      if (next.requireStreak) return `${next.icon} 再連續 ${Math.max(1, next.target - st.currentPerfectStreak)} 題第一次就 100 分，就拿到${next.shortLabel}`;
+      return `${next.icon} 再 ${Math.max(1, next.target - st.perfectCount)} 題第一次就 100 分，就拿到${next.shortLabel}`;
+    }
     function checkChargeAssignments() {
       if (!getChargeSince()) { // 第一次執行：從現在開始算一般作答的分段（以前的紀錄不追溯）
         teacherSettings.lockChargeSince = Date.now();
@@ -16437,9 +16490,9 @@ ${ruleText}
       const since = getChargeSince();
       const handled = getAutoLockHandled();
       let handledChanged = false;
-      getFreeSegGroups(null, since).forEach((g) => {
+      runFreeSegs(getFreeSegGroups(null, since)).out.forEach((g) => { // v3.6.9：達標後不再派充能卡
         if (isSeatOutOfClass(g.seat)) return;
-        const run = runCardSegments(g.items, { free: true });
+        const run = { fails: g.events.filter((ev) => ev.type === 'failed').map((ev) => ({ items: ev.seg, reason: ev.reason, endTs: ev.ts })) };
         if (!run.fails.length) return;
         const f = run.fails[run.fails.length - 1];
         const hk = `chg|${g.seat}|${g.info.key}|${f.endTs}`;
@@ -16761,22 +16814,18 @@ ${ruleText}
     }
     function getStudentCardLabel(t) { return t && t.charge ? `⚡ 基礎充能卡：${getChargeStudentLabel(t)}` : getLockTaskLabel(t); }
     // v3.6.6：一般作答（老師派的題目、可一直「挑戰下一題」）：同一單元分段判斷
-    function getStudentFreeSeg(seat, rec) {
+    function getStudentFreeSeg(seat, rec, isNewDispatch) {
       const since = getChargeSince();
       if (!since || !rec || rec.lockId) return null;
       const info = getRecordUnitInfo(rec);
       if (info.cat === 'ai') return null;
-      const g = getFreeSegGroups(seat, since).get(`${normLockSeat(seat)}|${info.key}`);
-      if (!g || !g.items.length) return null;
-      const events = [];
-      let seg = [];
-      g.items.forEach((it) => {
-        seg.push(it);
-        const j = judgeCardSeg(seg);
-        if (j.state === 'passed' || j.state === 'failed') { events.push({ type: j.state, reason: j.reason, ts: it.ts, seg }); seg = []; }
-      });
+      const run = runFreeSegs(getFreeSegGroups(seat, since), isNewDispatch ? info.cat : ''); // v3.6.9
+      const isFree = run.isFree(normLockSeat(seat), info.key);
+      const g = run.out.get(`${normLockSeat(seat)}|${info.key}`);
+      if (!g) return isFree ? { info, events: [], seg: [], tail: [], judge: { state: 'open', rush: 0, rushAt: -1 }, lastTs: 0, lastEvent: null, isFree } : null;
+      const { events, seg } = g;
       const judge = seg.length ? judgeCardSeg(seg) : { state: 'open', rush: 0, rushAt: -1 };
-      return { info, events, seg, judge, lastTs: g.items[g.items.length - 1].ts, lastEvent: events[events.length - 1] || null };
+      return { info, events, seg, tail: g.tail, judge, lastTs: g.lastTs, lastEvent: events[events.length - 1] || null, isFree };
     }
     function checkFreeSegNotice(seat, prevQ) {
       if (!seat || !prevQ || prevQ.lockId) return;
@@ -16789,11 +16838,17 @@ ${ruleText}
         if (ev.type === 'passed') {
           const last = ev.seg.slice(-LOCK_SET_SIZE).map((x) => x.s);
           try { playSuccessSound(); triggerFireworks(2); } catch (e) {}
-          showCenterAlert('🎉', '本單元達標！', `「${fs.info.label}」最近 ${last.length} 題答對 ${last.filter((x) => x === 100).length} 題，太棒了！可以繼續練習，保持下去！`);
+          showCenterAlert('🎉', '本單元達標！', `「${fs.info.label}」最近 ${last.length} 題答對 ${last.filter((x) => x === 100).length} 題，太棒了！接下來是「自由挑戰」，想做幾題就做幾題，多拿一些徽章吧！`);
         } else {
           const m = { early: '前面幾題比較卡，沒關係！', rush: '連續幾題答得太快又答錯了。', switch: '連續換了 3 次題目。', nine: '你很努力了！' }[ev.reason] || '你很努力了！';
           showCenterAlert('💪', '這個單元先暫停一下', `${m}老師會幫你安排「⚡ 基礎充能卡」，先把基礎練穩，再回來挑戰！`);
         }
+        return;
+      }
+      if (fs.isFree) { // v3.6.9：自由挑戰：連續 3 題答太快又答錯只提醒，不暫停
+        let n = 0;
+        for (let i = fs.tail.length - 1; i >= 0; i--) { const x = fs.tail[i]; if (x.s < 100 && x.dur > 0 && x.dur < RUSH_MS) n += 1; else break; }
+        if (n > 0 && n % RUSH_RUN === 0) showCardStageNotice('rush', true);
         return;
       }
       if (fs.judge.state === 'ext' && fs.seg.length === LOCK_SET_SIZE) showCardStageNotice('ext', true);
@@ -16825,13 +16880,16 @@ ${ruleText}
           difficulty: q.difficulty, gradeTrack: q.unitGrade || q.gradeTrack || activeGradeTrack || '3a', nineTable: Number(q.nineTable) || 0, questionText: q.questionText || '',
           questionStyle: q.isOpChoice ? 'choice' : (q.isWordProblem ? 'word' : 'calc'), isAiSimilar: isAiModeRecord(q), attempts: [] };
         if (!rec && getRecordCategory(probe) === 'sub') { const g0 = q.unitGrade || q.wordGrade || ''; probe.subGrade = ['2a', '2b', '3a'].includes(g0) ? g0 : ((Number(q.dividend) || 0) >= 100 ? '3a' : '2a'); probe.gradeTrack = probe.subGrade; }
-        try { fs = getStudentFreeSeg(seat, { ...probe, attempts: [{ score: 0, timestamp: 0 }] }); } catch (e) { fs = null; }
+        try { fs = getStudentFreeSeg(seat, { ...probe, attempts: [{ score: 0, timestamp: 0 }] }, !rec && !q.isExtra); } catch (e) { fs = null; }
         if (!fs && getChargeSince() && getRecordUnitInfo(probe).cat !== 'ai') fs = { info: getRecordUnitInfo(probe), seg: [], judge: { state: 'open' } };
       }
       if (!fs) { el.classList.add('hidden'); return; }
+      // v3.6.9：達標後收起進度圓點，只留「自由挑戰」小標籤
+      ['rounded-xl', 'bg-sky-50', 'border-2', 'border-sky-300', 'px-3', 'py-1.5', 'justify-between'].forEach((cls) => el.classList.toggle(cls, !fs.isFree));
+      el.classList.toggle('justify-end', !!fs.isFree);
       const scores = fs.seg.map((x) => x.s);
       const inExt = fs.judge.state === 'ext';
-      const html = `<span class="text-sm sm:text-base font-black text-sky-900">📈 本單元：${escapeLockHtml(fs.info.label)}</span>
+      const html = fs.isFree ? `<span class="inline-flex flex-wrap items-center gap-x-2 px-3 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-xs sm:text-sm font-black text-emerald-700"><span class="whitespace-nowrap">✅ 已達標・自由挑戰</span><span class="text-amber-700">${escapeLockHtml(getFreeMedalHint(seat, fs.info.key))}</span></span>` : `<span class="text-sm sm:text-base font-black text-sky-900">📈 本單元：${escapeLockHtml(fs.info.label)}</span>
         <span class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white border border-sky-300 text-xs sm:text-sm font-black text-sky-800 whitespace-nowrap">${buildSegDotsHtml(scores, inExt)}<span>${escapeLockHtml(getSegHintText(scores, inExt, true))}</span></span>`;
       if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
       el.classList.remove('hidden');
@@ -21683,7 +21741,16 @@ ${ruleText}
     }
 
     function initMqttSync() {
-      if (typeof mqtt === 'undefined') return;
+      if (typeof mqtt === 'undefined') { // v3.6.9：連線程式庫沒載到 → 改從備用網址載入，再連線
+        const urls = ['https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', 'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js'];
+        const tries = (initMqttSync.tries = (initMqttSync.tries || 0) + 1);
+        const s = document.createElement('script');
+        s.src = urls[(tries - 1) % urls.length];
+        s.onload = () => { if (typeof mqtt !== 'undefined') initMqttSync(); };
+        s.onerror = () => { updateSyncStatusBadge(); if (tries < 20) setTimeout(initMqttSync, 5000); };
+        document.head.appendChild(s);
+        return;
+      }
       const brokers = [
         { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
         { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' }
@@ -21697,13 +21764,14 @@ ${ruleText}
           if (mqttClient) {
             try { mqttClient.end(true); } catch (e) {}
           }
-          mqttClient = mqtt.connect(broker.url, {
+          mqttClient = mqttSafeConnect(broker.url, {
             clientId: `twdiv_${roomCode}_${tabClientId}_${Math.random().toString(36).slice(2, 6)}`,
             clean: true,
             keepalive: 25,
             connectTimeout: 8000,
             reconnectPeriod: 3000
           });
+          const thisClient = mqttClient; // v3.6.9
 
           mqttClient.on('connect', () => {
             mqttConnected = true;
@@ -21833,19 +21901,31 @@ ${ruleText}
           });
 
           mqttClient.on('error', () => {
+            if (thisClient !== mqttClient) return;
             mqttConnected = false;
             updateSyncStatusBadge();
             brokerIdx += 1;
           });
 
           mqttClient.on('close', () => {
+            if (thisClient !== mqttClient) return; // v3.6.9：已換新連線，舊連線關閉不算斷線
             mqttConnected = false;
             updateSyncStatusBadge();
           });
-        } catch (e) {}
+        } catch (e) { mqttConnected = false; updateSyncStatusBadge(); }
       }
 
       connectBroker();
+      // v3.6.9：卡住超過 30 秒還沒連上，就整個重新連線（還是連同一台伺服器，才收得到老師的題目）
+      let lastOkAt = Date.now();
+      setInterval(() => {
+        if (mqttConnected) { lastOkAt = Date.now(); return; }
+        if (Date.now() - lastOkAt < 30000) return;
+        lastOkAt = Date.now();
+        updateSyncStatusBadge();
+        brokerIdx = 0;
+        connectBroker();
+      }, 5000);
     }
 
     async function initCloudSync() {
