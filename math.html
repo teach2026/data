@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.4.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4824,6 +4824,13 @@
       const s = String(parseInt(seat, 10) || seat || '');
       return !!s && getSeatStatusMap()[s] === 'transferred';
     }
+    // v3.4.0：老師設定了「全班最後一號」後，超過最後一號的座號在整個系統都不顯示、不收作答、不指派（跟轉學生一樣處理）
+    function isSeatBeyondLast(seat) {
+      const last = getClassLastSeat();
+      const n = parseInt(seat, 10);
+      return !!(last && n > last);
+    }
+    function isSeatOutOfClass(seat) { return isSeatTransferred(seat) || isSeatBeyondLast(seat); }
     function isSeatGridHidden(seat) {
       const m = teacherSettings.seatGridHiddenMap;
       return !!(m && typeof m === 'object' && m[String(parseInt(seat, 10) || seat)]);
@@ -5064,10 +5071,10 @@
     // 從雲端／備份載入資料後，把轉學生的紀錄濾掉（只刪本機畫面上的，不動雲端）
     function dropTransferredRecordsLocally() {
       const map = getSeatStatusMap();
-      if (!Object.keys(map).length) return;
+      if (!Object.keys(map).length && !getClassLastSeat()) return; // v3.4.0：也濾掉超過最後一號的
       Object.keys(allSubmissionsMap).forEach((k) => {
         const r = allSubmissionsMap[k];
-        if (r && isSeatTransferred(r.seat)) delete allSubmissionsMap[k];
+        if (r && isSeatOutOfClass(r.seat)) delete allSubmissionsMap[k];
       });
     }
 
@@ -5140,6 +5147,19 @@
           `${escapeLockHtml(who)}將設定為已轉學：<span class="font-bold text-rose-600">所有作答與統計資料（${nRec} 題）會全部刪除</span>，之後也不會收到任何指派、不再儲存作答，<span class="font-bold text-rose-600">無法復原</span>。`, '確定刪除並設定');
         if (!ok) return;
       }
+      // v3.4.0：超過「全班最後一號」的座號若有作答紀錄或鎖定指派，先問要不要刪除；沒有資料就直接隱藏
+      const beyondSet = new Set();
+      const addBeyond = (raw) => { const n = parseInt(raw, 10); if (n > last && n <= 99) beyondSet.add(String(n)); };
+      Object.values(allSubmissionsMap).forEach((r) => { if (r && r.attempts && r.attempts.length) addBeyond(r.seat); });
+      Object.keys(getLockAssignments()).forEach((s) => { if (getSeatLock(s)) addBeyond(s); });
+      const beyond = Array.from(beyondSet).sort((a, b) => a - b);
+      if (beyond.length) {
+        const nRecB = Object.values(allSubmissionsMap).filter((r) => r && r.attempts && r.attempts.length && beyondSet.has(String(parseInt(r.seat, 10)))).length;
+        const whoB = beyond.map((s) => getSeatDisplayLabel(s)).join('、');
+        const okB = await askSeatConfirm('超過最後一號的座號有資料，要刪除嗎？',
+          `${escapeLockHtml(whoB)}超過全班最後一號（${last} 號），還有<span class="font-bold text-rose-600">作答與統計資料 ${nRecB} 題</span>。確定後會<span class="font-bold text-rose-600">全部刪除、無法復原</span>，這些座號也不再顯示。`, '確定刪除並設定');
+        if (!okB) return;
+      }
       teacherSettings.classLastSeat = last;
       teacherSettings.seatStatusMap = nextMap;
       // 改回「在班」的座號，取消隱藏
@@ -5149,13 +5169,17 @@
       teacherSettings.seatSetupUpdatedAt = Date.now(); // v3.1.5
       let removed = 0;
       newly.forEach((s) => { removed += purgeTransferredSeat(s); });
+      beyond.forEach((s) => { removed += purgeTransferredSeat(s); }); // v3.4.0
+      // v3.4.0：小幫手名單也拿掉超過最後一號的
+      teacherSettings.multHelperSeats = normalizeHelperSeatList(teacherSettings.multHelperSeats).filter((x) => x <= last);
+      try { dropTransferredRecordsLocally(); } catch (e) {}
       teacherSettings.updatedAt = Date.now();
       saveLocalState();
       broadcastSettingsOnly();
       closeSeatSetupModal();
       try { renderLockAssignModal(); } catch (e) {}
       try { renderTeacherDashboard(); } catch (e) {}
-      showToast(newly.length ? `🪑 已更新座號設定，刪除 ${newly.length} 位轉學生的 ${removed} 題作答紀錄` : '🪑 已更新座號設定');
+      showToast((newly.length || beyond.length) ? `🪑 已更新座號設定，刪除 ${newly.length + beyond.length} 個座號的 ${removed} 題作答紀錄` : '🪑 已更新座號設定');
     };
 
     // 鎖定指派視窗裡點灰色的轉學生座號 → 問要不要隱藏
@@ -7010,13 +7034,13 @@
       if (raw.length !== 2) return '';
       const num = parseInt(raw, 10);
       if (isNaN(num) || num < 1 || num > 99) return '';
-      if (isSeatTransferred(num)) return ''; // v3.0.6：已轉學的座號不能作答、不收任何指派
+      if (isSeatOutOfClass(num)) return ''; // v3.0.6：已轉學的座號不能作答、不收任何指派；v3.4.0：超過全班最後一號也一樣
       return String(num);
     }
     function isTypedSeatTransferred() { // v3.0.6
       const input = document.getElementById('student-seat-input');
       const raw = input ? toHalfWidthDigits(input.value).slice(0, 2) : '';
-      return raw.length === 2 && isSeatTransferred(parseInt(raw, 10));
+      return raw.length === 2 && isSeatOutOfClass(parseInt(raw, 10));
     }
 
     function updateSeatVisualCaret() {
@@ -7721,6 +7745,10 @@
           if (waitingTitleEl) waitingTitleEl.textContent = '這個座號已設定為轉學';
           if (pillEl) pillEl.textContent = '座號已停用';
           if (instEl) instEl.textContent = '這個座號已被老師設定為「已轉學」，不能作答，請確認座號或找老師。';
+          if (isSeatBeyondLast(parseInt(toHalfWidthDigits((document.getElementById('student-seat-input') || {}).value || '').slice(0, 2), 10))) { // v3.4.0
+            if (waitingTitleEl) waitingTitleEl.textContent = '這個座號超過全班最後一號';
+            if (instEl) instEl.textContent = `全班最後一號是 ${getClassLastSeat()} 號，請確認座號或找老師。`;
+          }
         }
         try { renderStudentLockBoard(); } catch (e) {} // v2.7.7：有鎖定任務就顯示任務卡片
         return;
@@ -13563,7 +13591,7 @@ ${ruleText}
       renderLockAssignModal();
     };
     window.lockAssignSelectAll = function(all) {
-      lockAssignSelectedSeats = new Set(all ? getVisibleMultHelperSeatNumbers().map(String).filter((s) => !isSeatTransferred(s)) : []); // v3.0.6：不含轉學生
+      lockAssignSelectedSeats = new Set(all ? getVisibleMultHelperSeatNumbers().map(String).filter((s) => !isSeatOutOfClass(s)) : []); // v3.0.6：不含轉學生
       renderLockAssignModal();
     };
 
@@ -13915,7 +13943,7 @@ ${ruleText}
     }
 
     window.addLockTaskToSelectedSeats = async function() {
-      Array.from(lockAssignSelectedSeats).forEach((s) => { if (isSeatTransferred(s)) lockAssignSelectedSeats.delete(s); }); // v3.0.6
+      Array.from(lockAssignSelectedSeats).forEach((s) => { if (isSeatOutOfClass(s)) lockAssignSelectedSeats.delete(s); }); // v3.0.6
       if (!lockAssignSelectedSeats.size) {
         showToast('請先勾選要鎖定的學生座號');
         return;
@@ -13984,7 +14012,7 @@ ${ruleText}
     };
 
     function applyLockTaskToSeats(sel, seed, seats, priors, resume) {
-      seats = (seats || []).filter((s) => !isSeatTransferred(s)); // v3.1.0：轉學生一律不指派
+      seats = (seats || []).filter((s) => !isSeatOutOfClass(s)); // v3.1.0：轉學生一律不指派
       if (!seats.length) return;
       const nowTs = Date.now();
       const taskId = `lt_${nowTs}_${Math.random().toString(36).slice(2, 7)}`;
@@ -14129,7 +14157,7 @@ ${ruleText}
       Object.values(allSubmissionsMap || {}).forEach((r) => {
         if (!r || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
         if (r.lockId || r.isAiSimilar || r.isOpChoice) return;
-        if (isSeatTransferred(r.seat)) return; // v3.0.6
+        if (isSeatOutOfClass(r.seat)) return; // v3.0.6
         const op = getRecordCategory(r);
         const grade = r.gradeTrack || '3a';
         if (!BOARD_OPS.includes(op) || op === MIX_OP || op === TIMES_OP || isChoiceOnlyUnit(op, grade)) return;
@@ -15924,7 +15952,7 @@ ${ruleText}
       Object.values(allSubmissionsMap).forEach((r) => { if (r && r.seat !== undefined && r.attempts && r.attempts.length) set.add(String(parseInt(r.seat, 10) || r.seat)); });
       Object.keys(getLockAssignments()).forEach((s) => { if (getSeatLock(s)) set.add(String(parseInt(s, 10) || s)); });
       Object.keys(normalizeStudentRoster(teacherSettings.studentRoster)).forEach((s) => set.add(String(parseInt(s, 10) || s)));
-      return Array.from(set).filter((s) => !isSeatTransferred(s)).sort(/* v3.0.6：不列轉學生 */(a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
+      return Array.from(set).filter((s) => !isSeatOutOfClass(s)).sort(/* v3.0.6：不列轉學生 */(a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
     }
     function getRecordUnitInfo(r) {
       const cat = getRecordCategory(r);
@@ -16438,7 +16466,7 @@ ${ruleText}
       // 目前的鎖定指派
       const curLockIds = new Set();
       Object.keys(getLockAssignments()).forEach((s) => {
-        if (isSeatTransferred(s)) return;
+        if (isSeatOutOfClass(s)) return;
         const lock = getSeatLock(s);
         if (!lock) return;
         curLockIds.add(`${normLockSeat(s)}|${lock.lockId}`);
@@ -16459,7 +16487,7 @@ ${ruleText}
       if (lockHistoryRange === 'all') todayStart.setTime(0);
       else todayStart.setDate(todayStart.getDate() - ((parseInt(lockHistoryRange, 10) || 1) - 1));
       const lockSeats = new Set();
-      Object.values(allSubmissionsMap || {}).forEach((r) => { if (r && r.lockId && r.seat && !isSeatTransferred(r.seat)) lockSeats.add(normLockSeat(r.seat)); });
+      Object.values(allSubmissionsMap || {}).forEach((r) => { if (r && r.lockId && r.seat && !isSeatOutOfClass(r.seat)) lockSeats.add(normLockSeat(r.seat)); });
       lockSeats.forEach((s) => {
         getLockPassEvents(s).forEach((ev) => {
           if (curLockIds.has(`${s}|${ev.lockId}`)) return; // 還在鎖定中的，上面已經列了
@@ -16579,7 +16607,7 @@ ${ruleText}
       if (hasRoster) {
         rosterSeats.forEach((s) => seatSet.add(String(s)));
       } else {
-        for (let s = 1; s <= 15; s++) {
+        for (let s = 1; s <= (getClassLastSeat() || 15); s++) { // v3.4.0：有設定最後一號就顯示 1～最後一號
           seatSet.add(String(s));
         }
       }
@@ -16596,6 +16624,7 @@ ${ruleText}
       }
 
       const visibleSeats = Array.from(seatSet).filter((seat) => {
+        if (isSeatOutOfClass(seat) || isSeatGridHidden(seat)) return false; // v3.4.0：轉學生、超過最後一號，所有單元都不顯示
         const seatNum = parseInt(seat, 10) || 0;
         const recs = bySeat.get(seat) || [];
         const hiddenAt = Number(hiddenSeatsMap[seat]) || 0;
@@ -17945,7 +17974,7 @@ ${ruleText}
         let importedRecordCount = 0;
         Object.entries(parsedBackup.allSubmissionsMap).forEach(([key, rec]) => {
           if (!rec || !rec.seat || !rec.questionId || !Array.isArray(rec.attempts)) return;
-          if (isSeatTransferred(rec.seat)) return; // v3.0.6：匯入備份也不收轉學生
+          if (isSeatOutOfClass(rec.seat)) return; // v3.0.6：匯入備份也不收轉學生
           const normalizedKey = `${rec.seat}_${rec.questionId}`;
           allSubmissionsMap[normalizedKey] = rec;
           importedRecordCount += 1;
@@ -18199,7 +18228,7 @@ ${ruleText}
 
     function mergeRecordIntoMap(payload) {
       if (!payload || !payload.seat || !payload.questionId) return;
-      if (isSeatTransferred(payload.seat)) return; // v3.0.6：轉學生的作答不再儲存
+      if (isSeatOutOfClass(payload.seat)) return; // v3.0.6：轉學生的作答不再儲存
       const key = `${payload.seat}_${payload.questionId}`;
       if (!allSubmissionsMap[key]) {
         allSubmissionsMap[key] = {
