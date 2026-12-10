@@ -660,7 +660,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -6129,6 +6129,82 @@
       return '';
     }
 
+    // v3.6.3：三上乘法（三位數 × 一位數）錯因診斷，依「三上乘法_三位數乘以一位數直式計算_三階命題規則1.0」5.2 六大錯因
+    //   卡片：card2 九九乘法口訣錯（quotient）、card3 乘法進位錯誤（mult）、card4 位值偏移錯誤（sub）
+    const MUL3A_ERR_INFO = {
+      ERR_MISS_CARRY: { bucket: ['mult'], card: ['card3'], short: '漏加進位', desc: '下一位乘完直接寫積，忘記加上前一位的進位',
+        msg: '別忘了加上前一位進來的數字喔！' },
+      ERR_ZERO_TIMES: { bucket: ['quotient', 'mult'], card: ['card2', 'card3'], short: '跨零誤算', desc: '被乘數十位是 0，把 0 × 乘數 當成乘數',
+        msg: '任何數乘以 0 都是 0，再加進位就好！' },
+      ERR_ADD_FIRST: { bucket: ['mult'], card: ['card3'], short: '先加進位再乘', desc: '先把進位加到被乘數的數字上，才去乘',
+        msg: '順序是「先乘完，最後才加進位」，不能先加再乘！' },
+      ERR_CROSS10: { bucket: ['mult'], card: ['card3'], short: '跨十漏進 1', desc: '乘完加進位超過 10，進位數少進了 1',
+        msg: '加完進位超過 10 了，進位數要再多 1！' },
+      ERR_DROP_0: { bucket: ['sub', 'mult'], card: ['card4', 'card3'], short: '漏寫 0', desc: '積的某一位是 0，沒有寫出來佔位',
+        msg: '某一位算出 0 也要寫出來佔位，不能跳過！' },
+      ERR_FACT: { bucket: ['quotient'], card: ['card2'], short: '口訣記錯', desc: '某一位的表內乘法口訣記錯',
+        msg: '有一位的乘法口訣記錯了，再背一次喔！' }
+    };
+    // 模擬直式計算（個→十→百）；o.dropCarry[i]：第 i 位沒加進位、o.addFirst[i]：第 i 位先加進位再乘、o.zeroAsB：十位 0 × b 當成 b、o.prod[i]：第 i 位的乘積記錯
+    function mul3SimProduct(A, b, o = {}) {
+      const dg = [A % 10, Math.floor(A / 10) % 10, Math.floor(A / 100)];
+      let c = 0, out = 0;
+      for (let i = 0; i < 3; i += 1) {
+        let p;
+        if (o.addFirst && o.addFirst[i]) p = (dg[i] + c) * b;
+        else {
+          p = (o.prod && o.prod[i] != null) ? o.prod[i] : ((o.zeroAsB && i === 1 && dg[1] === 0) ? b : dg[i] * b);
+          if (!(o.dropCarry && o.dropCarry[i])) p += c;
+        }
+        if (i < 2) { out += (p % 10) * Math.pow(10, i); c = Math.floor(p / 10); } else out += p * 100;
+      }
+      return out;
+    }
+    function diagnoseMul3aError(q, ans) {
+      if (!hasArith1000(q) || !ans) return null;
+      const A = Number(q.dividend), b = Number(q.divisor);
+      if (!(A >= 100 && A <= 999 && b >= 2 && b <= 9)) return null;
+      const C = A * b;
+      const s = (k) => String(ans[k] || '').trim();
+      let raw = ['ar_c1000', 'ar_c100', 'ar_c10', 'ar_c1'].map(s).join('');
+      if (!raw) raw = ['ar_eq1000', 'ar_eq100', 'ar_eq10', 'ar_eq1'].map(s).join('');
+      if (!/^\d+$/.test(raw)) return null;
+      const u = Number(raw);
+      if (u === C) return null;
+      const a0 = A % 10, a1 = Math.floor(A / 10) % 10, a2 = Math.floor(A / 100);
+      const c1 = Math.floor((a0 * b) / 10), p1 = a1 * b + c1, c2 = Math.floor(p1 / 10);
+      const sim = (o) => mul3SimProduct(A, b, o);
+      const isU = (v) => v === u && v !== C;
+      // 4. 加進位跨十漏進 1（先判斷：如 128 × 4 寫 412，文件歸在這一類，不算漏加進位）
+      const cross10T = c1 > 0 && ((a1 * b) % 10 + c1 >= 10);
+      const cross10H = c2 > 0 && ((a2 * b) % 10 + c2 >= 10);
+      if ((cross10T && u === C - 100) || (cross10H && u === C - 1000)) return { code: 'ERR_CROSS10' };
+      // 1. 漏加進位（c₁ 或 c₂ 歸 0）
+      if ([[0, 1, 0], [0, 0, 1], [0, 1, 1]].some((m) => isU(sim({ dropCarry: m })))) return { code: 'ERR_MISS_CARRY' };
+      // 2. 跨零誤算（十位是 0，把 0 × b 當成 b）
+      if (a1 === 0 && (isU(sim({ zeroAsB: true })) || isU(a2 * b * 100 + (b + c1) * 10 + (a0 * b) % 10))) return { code: 'ERR_ZERO_TIMES' };
+      // 3. 先加進位再乘
+      if ([[0, 1, 0], [0, 0, 1], [0, 1, 1]].some((m) => isU(sim({ addFirst: m })))) return { code: 'ERR_ADD_FIRST' };
+      // 5. 結果漏寫 0
+      const cs = String(C);
+      if (cs.includes('0') && cs.replace(/0/g, '') === raw.replace(/^0+/, '')) return { code: 'ERR_DROP_0' };
+      // 6. 九九乘法口訣錯記（某一位乘積差 ±b、±被乘數那一位，或 6～9 魔鬼區混淆）
+      const dg = [a0, a1, a2];
+      for (let i = 0; i < 3; i += 1) {
+        const d = dg[i];
+        if (d === 0) continue;
+        const right = d * b;
+        const cands = new Set([right - b, right + b, right - d, right + d]);
+        if (d >= 6 && b >= 6) for (let x = 6; x <= 9; x += 1) for (let y = 6; y <= 9; y += 1) cands.add(x * y);
+        for (const w of cands) {
+          if (w < 0 || w === right) continue;
+          const prod = [null, null, null]; prod[i] = w;
+          if (isU(sim({ prod }))) return { code: 'ERR_FACT', pos: i, right, wrong: w, fact: `${d}×${b}`, factMsg: `口訣記錯了：${d} × ${b} ＝ ${right}，不是 ${w}，${b} 的乘法口訣再背一次喔！` };
+        }
+      }
+      return null;
+    }
+
     function diagnoseDiv3aError(q, ans) {
       if (!q || !ans || isTrack3b(q)) return '';
       const D = Number(q.dividend), d = Number(q.divisor), qC = Number(q.quotient), rC = Number(q.remainder);
@@ -7157,6 +7233,12 @@
         const multError = (op === 'mul') && !verticalAnsCorrect;
         const subError = (op === 'add' || op === 'sub') && !verticalAnsCorrect;
         const quotientError = !verticalAnsCorrect && !copyError;
+        const mulDiag = (op === 'mul' && !verticalAnsCorrect && !topCopyWrong) ? diagnoseMul3aError(q, ans) : null; // v3.6.3：三上乘法六大錯因
+        if (mulDiag) {
+          const res = { copyError, quotientError, multError, subError: subError || mulDiag.code === 'ERR_DROP_0', mulErr: mulDiag.code };
+          if (mulDiag.fact) { res.mulFact = mulDiag.fact; res.mulFactMsg = mulDiag.factMsg; }
+          return res;
+        }
         return { copyError, quotientError, multError, subError };
       }
 
@@ -10859,6 +10941,10 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           const gi = diagLines.indexOf(generic);
           if (gi >= 0) diagLines.splice(gi, 1, msg); else if (!diagLines.includes(msg)) diagLines.unshift(msg);
         }
+        if (errors.mulErr && MUL3A_ERR_INFO[errors.mulErr]) { // v3.6.3：三上乘法依規則 5.2 的回饋語
+          const msg = (errors.mulErr === 'ERR_FACT' && errors.mulFactMsg) || MUL3A_ERR_INFO[errors.mulErr].msg;
+          if (msg && !diagLines.includes(msg)) diagLines.unshift(msg);
+        }
         divisionHintIndex = 0;
         if (pendingDivisionHintSteps.length) diagLines.push('按「確定」後，會用箭頭告訴你錯在哪裡、該怎麼算喔！');
         const btnHintReplay = document.getElementById('btn-div-hint-replay');
@@ -12416,6 +12502,9 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const p2 = a2 * b + c2;
       const steps = [];
       const tableTip = `✔ 想一想 ${hintNum(b)} 的九九乘法；順序是「先乘完，最後才加進位」！`;
+      const md = diagnoseMul3aError(q, ans) || {}; // v3.6.3：依六大錯因調整箭頭說明
+      const factAt = (i) => md.code === 'ERR_FACT' && md.pos === i;
+      const factNote = () => `${hintNum([a0, a1, a2][md.pos])} × ${hintNum(b)} = ${hintNum(md.right)}，不是 ${hintNum(md.wrong)}，口訣記錯了！`;
 
       const copyKeys = ['ar_a100', 'ar_a10', 'ar_a1', 'ar_b10', 'ar_b1'].filter((k) => has(k) && isWrong(k));
       if (copyKeys.length) {
@@ -12428,7 +12517,14 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const stuTens = ans.ar_c10 || '';
       const stuHund = ans.ar_c100 || '';
 
-      if (onesWrong) {
+      if (md.code === 'ERR_DROP_0') { // v3.6.3：積裡的 0 漏寫，數字跑錯位置
+        const resKeys = ['ar_c1000', 'ar_c100', 'ar_c10', 'ar_c1'].filter((k) => has(k) && isWrong(k));
+        steps.push({ cells: resKeys.concat(eqWrong.filter((k) => !resKeys.includes(k))), title: '算出 0 的那一位也要寫 0', body: `${hintNum(a)} × ${hintNum(b)} = ${hintNum(r)}，某一位算出來是 0，也要寫 0 佔位，不能跳過！<br>沒寫 0，後面的數字就會跑錯位置。直式和橫式都要寫 ${hintNum(r)}。`, tip: tableTip });
+        return steps.slice(0, 4);
+      }
+      if (onesWrong && factAt(0)) {
+        steps.push({ cells: ['ar_c1'], title: '個位的乘法口訣記錯了', body: `先算個位：${factNote()}<br>${c1 ? `個位只寫 ${hintNum(p0 % 10)}，${hintNum(c1)} 個十要進到十位。` : `個位寫 ${hintNum(p0)}。`}`, tip: tableTip });
+      } else if (onesWrong) {
         steps.push(c1
           ? { cells: ['ar_c1'], title: '個位乘完要進位', body: `先算個位：${hintNum(a0)} × ${hintNum(b)} = ${hintNum(p0)}。<br>個位只寫 ${hintNum(p0 % 10)}，${hintNum(c1)} 個十要進到十位（在十位旁邊寫小小的 ${hintNum(c1)}）。`, tip: tableTip }
           : { cells: ['ar_c1'], title: '個位乘錯了', body: `先算個位：${hintNum(a0)} × ${hintNum(b)} = ${hintNum(p0)}，個位寫 ${hintNum(p0)}。`, tip: tableTip });
@@ -12436,7 +12532,10 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (tensWrong) {
         const carryOut = c2 ? `十位寫 ${hintNum(p1 % 10)}，${hintNum(c2)} 個百要進到百位。` : `十位寫 ${hintNum(p1)}。`;
         let body, title;
-        if (a1 === 0 && c1) { // 跨零進位
+        if (factAt(1)) { // v3.6.3：十位口訣記錯
+          title = '十位的乘法口訣記錯了';
+          body = `再算十位：${factNote()}${c1 ? `<br>${hintNum(a1 * b)} 再加上個位進上來的 ${hintNum(c1)}：${hintNum(a1 * b)} + ${hintNum(c1)} = ${hintNum(p1)}。` : ''}<br>${carryOut}`;
+        } else if (a1 === 0 && c1) { // 跨零進位
           title = '十位是 0，乘完還要加進位';
           const why = (stuTens === String(b % 10) || stuTens === String((b + c1) % 10)) ? `0 × ${hintNum(b)} 不是 ${hintNum(b)}，任何數乘以 0 都是 0。` : (stuTens === '0' ? `你寫 0，是忘了加上進位的 ${hintNum(c1)}。` : '');
           body = `再算十位：0 × ${hintNum(b)} = 0，再加上個位進上來的 ${hintNum(c1)}：0 + ${hintNum(c1)} = ${hintNum(p1)}。${why}<br>${carryOut}`;
@@ -12455,7 +12554,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (highKeys.length) {
         const place = p2 >= 10 ? `百位寫 ${hintNum(p2 % 10)}，千位寫 ${hintNum(Math.floor(p2 / 10))}。` : `百位寫 ${hintNum(p2)}，千位不用寫。`;
         let title, body;
-        if (c2) {
+        if (factAt(2)) { // v3.6.3：百位口訣記錯
+          title = '百位的乘法口訣記錯了';
+          body = `最後算百位：${factNote()}${c2 ? `<br>${hintNum(a2 * b)} 再加上十位進上來的 ${hintNum(c2)}：${hintNum(a2 * b)} + ${hintNum(c2)} = ${hintNum(p2)}。` : ''}<br>${place}答案是 ${hintNum(r)}。`;
+        } else if (md.code === 'ERR_CROSS10' && !tensWrong && c2 && (a1 * b) % 10 + c1 >= 10) { // v3.6.3：十位加進位跨十，少進 1
+          title = '十位加完超過 10，進位要多 1';
+          body = `十位：${hintNum(a1)} × ${hintNum(b)} = ${hintNum(a1 * b)}，再加進位 ${hintNum(c1)} = ${hintNum(p1)}，超過 10 了，要進 ${hintNum(c2)} 到百位，不是 ${hintNum(c2 - 1)}！<br>百位：${hintNum(a2)} × ${hintNum(b)} + ${hintNum(c2)} = ${hintNum(p2)}。${place}答案是 ${hintNum(r)}。`;
+        } else if (c2) {
           const forgot = stuHund !== '' && Number(stuHund) === (a2 * b) % 10 && (a2 * b) % 10 !== p2 % 10;
           const cross = (a2 * b) % 10 + c2 >= 10 ? '加完超過 10 了，要再多進 1 到千位！' : '';
           title = '百位乘完要加上進位';
@@ -17126,9 +17231,10 @@ ${ruleText}
         if (firstErr.quotientError) buckets.quotient.set(seat, (buckets.quotient.get(seat) || 0) + 1);
         if (firstErr.multError) buckets.mult.set(seat, (buckets.mult.get(seat) || 0) + 1);
         if (firstErr.subError) buckets.sub.set(seat, (buckets.sub.get(seat) || 0) + 1);
-        const dInfo = activeDiagOp === "div" && DIV3A_ERR_INFO[firstErr.divErr]; // v3.5.8
+        const dInfo = (activeDiagOp === "div" && DIV3A_ERR_INFO[firstErr.divErr]) || (activeDiagOp === "mul" && MUL3A_ERR_INFO[firstErr.mulErr]); // v3.5.8；v3.6.3 加三上乘法
+        const dShort = dInfo && (dInfo.short + (activeDiagOp === "mul" && firstErr.mulFact ? ` ${firstErr.mulFact}` : ""));
         const dBucket = dInfo && [].concat(dInfo.bucket).find((b) => buckets[b].has(seat)); // v3.6.0：可對應多個卡片，取學生實際被歸到的那一格
-        if (dBucket) { divErrTags[dBucket] = divErrTags[dBucket] || new Map(); const s = divErrTags[dBucket].get(seat) || new Set(); s.add(dInfo.short); divErrTags[dBucket].set(seat, s); }
+        if (dBucket) { divErrTags[dBucket] = divErrTags[dBucket] || new Map(); const s = divErrTags[dBucket].get(seat) || new Set(); s.add(dShort); divErrTags[dBucket].set(seat, s); }
       });
 
       const switchEvents = Object.values(easySwitchEventsMap).filter((ev) => {
@@ -18512,12 +18618,13 @@ ${ruleText}
       } else {
         const cfg = DIAGNOSIS_CONFIG_BY_OP[op] || DIAGNOSIS_CONFIG_BY_OP.div;
         items = pick(cfg, [err.copyError && 'card1', err.quotientError && 'card2', err.multError && 'card3', err.subError && 'card4']);
-        const info = op === 'div' && DIV3A_ERR_INFO[err.divErr]; // v3.5.8：三上除法標出細部錯因
+        const info = (op === 'div' && DIV3A_ERR_INFO[err.divErr]) || (op === 'mul' && MUL3A_ERR_INFO[err.mulErr]); // v3.5.8：三上除法標出細部錯因；v3.6.3 加三上乘法
         if (info) {
+          const iShort = info.short + (op === 'mul' && err.mulFact ? ` ${err.mulFact}` : '');
           const titles = [].concat(info.card).map((c) => cfg[c] && cfg[c].title); // v3.6.0：可對應多個卡片
           const hit = titles.find((t) => items.some((it) => it.title === t));
-          if (hit) items = items.map((it) => (it.title === hit ? { ok: false, title: `${hit}（${info.short}）`, desc: info.desc } : it));
-          else items.unshift({ ok: false, title: info.short, desc: info.desc });
+          if (hit) items = items.map((it) => (it.title === hit ? { ok: false, title: `${hit}（${iShort}）`, desc: info.desc } : it));
+          else items.unshift({ ok: false, title: iShort, desc: info.desc });
         }
       }
       return items.length ? items : [{ ok: false, title: '答錯', desc: '沒有判讀出特定的錯誤類型' }];
