@@ -660,7 +660,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.5.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -6054,6 +6054,49 @@
       ERR_BORROW: { bucket: 'sub', card: 'card4', short: '忘記退位', desc: '商和乘積都對，但個位不夠減時忘記退位或反過來減' },
       ERR_ZERO_REM: { bucket: 'sub', card: 'card4', short: '餘數沒寫 0', desc: '整除的題目，直式最下面沒有寫 0' }
     };
+    // v3.6.0：三下二位數除法（商二位數）錯因診斷，依「三下二位數除法的命題規則1.0」4.2 的七種錯因
+    const DIV3B2_ERR_INFO = {
+      ERR_SWAP_Q: { bucket: ['quotient', 'copy'], card: ['card2', 'card1'], short: '商十位個位寫反', desc: '從個位開始除，或商的十位、個位寫反',
+        msg: '除法直式要從最高位（十位）開始除，先寫十位的商，再寫個位的商！' },
+      ERR_MISS_Z0: { bucket: ['quotient', 'copy'], card: ['card2', 'card1'], short: '忘記補 0', desc: '個位不夠除，商的個位沒有補 0',
+        msg: '個位落下後不夠分給除數，商的個位一定要補上 0 佔位喔！' },
+      ERR_R1_GE: { bucket: ['quotient', 'sub'], card: ['card2', 'card4'], short: '十位商太小', desc: '十位分完剩下的數比除數大，十位的商估太小',
+        msg: '十位分完後剩下的數比除數大，十位的商可以再調大一點喔！' },
+      ERR_DROP_ZERO: { bucket: ['copy', 'quotient', 'sub'], card: ['card1', 'card2', 'card4'], short: '個位沒落下', desc: '十位剛好分完，個位沒有落下來或落錯',
+        msg: '十位剛好分完沒有剩下，接下來直接把個位拉下來繼續除就好。' },
+      ERR_NO_DROP: { bucket: ['quotient', 'copy', 'sub'], card: ['card2', 'card1', 'card4'], short: '沒有落位合併', desc: '十位有剩，沒有和落下的個位合成新的數再除',
+        msg: '十位剩下的數要和落下的個位合在一起，變成新的二位數再繼續除！' },
+      ERR_R2_GE: { bucket: ['quotient', 'sub'], card: ['card2', 'card4'], short: '個位商太小', desc: '最後的餘數比除數大，個位的商估太小',
+        msg: '最後剩下的餘數比除數大（或一樣大），個位的商要再加 1！' },
+      ERR_BORROW2: { bucket: ['sub'], card: ['card4'], short: '第二層忘記退位', desc: '商和乘積都對，第二層減法要退位時算錯',
+        msg: '第二層減法個位不夠減喔！記得向十位借 1 換 10 再相減。' }
+    };
+    Object.assign(DIV3A_ERR_INFO, DIV3B2_ERR_INFO); // 三上、三下的細部錯因一起查
+    function diagnoseDiv3b2Error(q, ans) {
+      if (!is3bTwoDigitQ(q) || !ans) return '';
+      const A = Number(q.dividend), d = Number(q.divisor);
+      const a1 = Math.floor(A / 10), a0 = A % 10;
+      const qT = Math.floor(a1 / d), r1 = a1 % d, B = r1 * 10 + a0, q0 = Math.floor(B / d), p2 = d * q0, r = B - p2;
+      const s = (k) => String(ans[k] || '').trim();
+      const num = (x) => (/^\d+$/.test(x) ? Number(x) : NaN);
+      let uT = s('t3_q10'), uO = s('t3_q1');
+      if (uT === '' && uO === '') { uT = s('eq_q10'); uO = s('eq_q1'); }
+      if (qT !== q0 && uT === String(q0) && uO === String(qT)) return 'ERR_SWAP_Q';
+      if (q0 === 0 && ((uT === '' && uO === String(qT)) || (uT === String(qT) && uO === ''))) return 'ERR_MISS_Z0';
+      const nT = num(uT), r1u = num(s('t3_r10'));
+      if ((!isNaN(nT) && nT < qT) || (!isNaN(r1u) && r1u >= d)) return 'ERR_R1_GE';
+      if (nT !== qT) return '';
+      const b1 = s('t3_b1'), nO = num(uO);
+      if (r1 === 0 && b1 !== String(a0)) return 'ERR_DROP_ZERO';
+      if (r1 > 0 && nO !== q0 && (b1 === '' || s('t3_r10') === '' || nO === Math.floor(a0 / d) || nO === Math.floor(r1 / d))) return 'ERR_NO_DROP';
+      if (!isNaN(nO) && nO < q0) return 'ERR_R2_GE';
+      if (nO !== q0) return '';
+      const pU = num(s('t3_p1_1') + s('t3_p1_2'));
+      const rU = num(s('t3_rem10') + s('t3_rem1'));
+      if (q0 > 0 && pU === p2 && (B % 10) < (p2 % 10) && !isNaN(rU) && rU !== r) return 'ERR_BORROW2';
+      return '';
+    }
+
     function diagnoseDiv3aError(q, ans) {
       if (!q || !ans || isTrack3b(q)) return '';
       const D = Number(q.dividend), d = Number(q.divisor), qC = Number(q.quotient), rC = Number(q.remainder);
@@ -6992,7 +7035,8 @@
           (verticalRemainderCorrect && !isCellAnswerCorrect(q, 'eq_r', ans.eq_r, correct))
         );
         const copyError = dividendOrDivisorWrong || equationCopyWrong;
-        return { copyError, quotientError, multError, subError };
+        const divErr3b = diagnoseDiv3b2Error(q, ans); // v3.6.0：三下二位數除法細部錯因
+        return divErr3b ? { copyError, quotientError, multError, subError, divErr: divErr3b } : { copyError, quotientError, multError, subError };
       }
 
       const quotientError = (
@@ -10640,8 +10684,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
             ERR_MUL: '商估對了！再背一次九九乘法表，確認乘積有沒有算錯。',
             ERR_ZERO_REM: '剛好分完沒有剩下，直式最下面還是要寫上 0 喔！'
           };
-          const msg = DIV3A_ERR_MSG[errors.divErr];
-          const generic = { quotient: '直式的計算結果或估商不正確，請重新算算看。', mult: '乘法計算的乘積有誤，請檢查九九乘法喔！', sub: '加減法計算或餘數有誤，請檢查進位與退位喔！' }[DIV3A_ERR_INFO[errors.divErr].bucket];
+          const msg = DIV3A_ERR_MSG[errors.divErr] || DIV3A_ERR_INFO[errors.divErr].msg; // v3.6.0：三下錯因回饋語寫在 DIV3B2_ERR_INFO
+          const genericMap = { copy: '題目數字或橫式答案抄寫有誤，請再核對一次。', quotient: '直式的計算結果或估商不正確，請重新算算看。', mult: '乘法計算的乘積有誤，請檢查九九乘法喔！', sub: '加減法計算或餘數有誤，請檢查進位與退位喔！' };
+          const flagOf = { copy: errors.copyError, quotient: errors.quotientError, mult: errors.multError, sub: errors.subError };
+          const bks = [].concat(DIV3A_ERR_INFO[errors.divErr].bucket);
+          const generic = genericMap[bks.find((b) => flagOf[b]) || bks[0]];
           const gi = diagLines.indexOf(generic);
           if (gi >= 0) diagLines.splice(gi, 1, msg); else if (!diagLines.includes(msg)) diagLines.unshift(msg);
         }
@@ -16792,7 +16839,8 @@ ${ruleText}
         if (firstErr.multError) buckets.mult.set(seat, (buckets.mult.get(seat) || 0) + 1);
         if (firstErr.subError) buckets.sub.set(seat, (buckets.sub.get(seat) || 0) + 1);
         const dInfo = activeDiagOp === "div" && DIV3A_ERR_INFO[firstErr.divErr]; // v3.5.8
-        if (dInfo && buckets[dInfo.bucket].has(seat)) { divErrTags[dInfo.bucket] = divErrTags[dInfo.bucket] || new Map(); const s = divErrTags[dInfo.bucket].get(seat) || new Set(); s.add(dInfo.short); divErrTags[dInfo.bucket].set(seat, s); }
+        const dBucket = dInfo && [].concat(dInfo.bucket).find((b) => buckets[b].has(seat)); // v3.6.0：可對應多個卡片，取學生實際被歸到的那一格
+        if (dBucket) { divErrTags[dBucket] = divErrTags[dBucket] || new Map(); const s = divErrTags[dBucket].get(seat) || new Set(); s.add(dInfo.short); divErrTags[dBucket].set(seat, s); }
       });
 
       const switchEvents = Object.values(easySwitchEventsMap).filter((ev) => {
@@ -18169,8 +18217,10 @@ ${ruleText}
         items = pick(cfg, [err.copyError && 'card1', err.quotientError && 'card2', err.multError && 'card3', err.subError && 'card4']);
         const info = op === 'div' && DIV3A_ERR_INFO[err.divErr]; // v3.5.8：三上除法標出細部錯因
         if (info) {
-          const t = cfg[info.card] && cfg[info.card].title;
-          items = items.map((it) => (it.title === t ? { ok: false, title: `${t}（${info.short}）`, desc: info.desc } : it));
+          const titles = [].concat(info.card).map((c) => cfg[c] && cfg[c].title); // v3.6.0：可對應多個卡片
+          const hit = titles.find((t) => items.some((it) => it.title === t));
+          if (hit) items = items.map((it) => (it.title === hit ? { ok: false, title: `${hit}（${info.short}）`, desc: info.desc } : it));
+          else items.unshift({ ok: false, title: info.short, desc: info.desc });
         }
       }
       return items.length ? items : [{ ok: false, title: '答錯', desc: '沒有判讀出特定的錯誤類型' }];
