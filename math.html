@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.5.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.5.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3306,6 +3306,7 @@
         if (key === 'ar_eq10' && ans < 10) return true;
         return false;
       }
+      if (!isTrack3b(q) && key === 'grid_p1' && Number(q.divisor) * Number(q.quotient) < 10) return true; // v3.5.7：乘積是一位數（如 15÷8 的 8），十位可以留空
       if (!isTrack3b(q)) return false;
       const d100 = Math.floor(q.dividend / 100);
       const d10 = Math.floor((q.dividend % 100) / 10);
@@ -3352,7 +3353,7 @@
         const correct = getCorrectAnswerMap(q);
         return getActiveCellKeys(q).filter((k) => correct[k] !== '' && !isZeroOrBlankAllowedCell(q, k));
       }
-      if (!isTrack3b(q)) return REQUIRED_KEYS_3A;
+      if (!isTrack3b(q)) return (q && Number(q.divisor) * Number(q.quotient) < 10) ? REQUIRED_KEYS_3A.filter((k) => k !== 'grid_p1') : REQUIRED_KEYS_3A; // v3.5.7：商為 1 時乘積只有一位數，十位留空
       if (!q) return CELL_KEYS_3B;
       const correct = getCorrectAnswerMap(q);
       return CELL_KEYS_3B.filter((k) => correct[k] !== '' && !isZeroOrBlankAllowedCell(q, k));
@@ -6033,6 +6034,99 @@
       if ((bOnes || bTens) && [1, 2, 10, 20].includes(Math.abs(userAns - ans))) return '借位的步驟對了，但有一位減錯了，每一位再算一次。';
       return '';
     }
+    // v3.5.7：三上二位數 ÷ 一位數（商一位數、單層直式）依「三上二位數除法的命題規則1.0」出題
+    //   範圍：10 ≤ A ≤ 89、d＝2～9、十位不夠除（a1 < d），共 360 題；p＝d×q，跨十退位＝a0 < p0，6789 魔鬼區＝d ≥ 6 且 q ≥ 6
+    //   簡單：E1 非魔鬼區整除 55%／E2 除數 2、5 有餘數 45%
+    //   中等：M1 魔鬼區整除 20%／M2 除數 3、4 不退位有餘數 35%／M3 除數 6～9 小商不退位有餘數 45%
+    //   困難：H1 一般跨十退位 25%／H2 商為 1 跨十退位 10%／H3 魔鬼區不退位有餘數 30%／H4 魔鬼區＋退位 35%（整十佔半）
+    //   防呆：近 10 題不重複；同一除數 10 題內最多 2 次；商為 1 每 10 題最多 1 題；相鄰同除數且被除數差 ≤ 除數、或同（除數, 商）都不出；
+    //         困難每 5 題至少 1 題最大餘數（r＝d−1）；困難整十退位至少約 2 成；簡單整十整除每 10 題最多 1 題
+    function classifyDiv3a(A, d) {
+      const a1 = Math.floor(A / 10), a0 = A % 10;
+      if (!(A >= 10 && A <= 89 && d >= 2 && d <= 9 && a1 < d)) return null;
+      const q = Math.floor(A / d), r = A % d, p0 = (d * q) % 10;
+      const borrow = a0 < p0, devil = d >= 6 && q >= 6;
+      let tier, subtype;
+      if (r === 0 && !devil) { tier = 'easy'; subtype = 'E1'; }
+      else if (r > 0 && (d === 2 || d === 5)) { tier = 'easy'; subtype = 'E2'; }
+      else if (r === 0 && devil) { tier = 'medium'; subtype = 'M1'; }
+      else if (r > 0 && !borrow && (d === 3 || d === 4)) { tier = 'medium'; subtype = 'M2'; }
+      else if (r > 0 && !borrow && d >= 6 && q <= 5) { tier = 'medium'; subtype = 'M3'; }
+      else if (q === 1) { tier = 'hard'; subtype = 'H2'; }
+      else if (borrow && devil) { tier = 'hard'; subtype = 'H4'; }
+      else if (borrow) { tier = 'hard'; subtype = 'H1'; }
+      else { tier = 'hard'; subtype = 'H3'; }
+      return { tier, subtype, q, r, borrow, devil };
+    }
+    const DIV3A_TIER_WEIGHTS = {
+      easy: [['E1', 55], ['E2', 45]],
+      medium: [['M1', 20], ['M2', 35], ['M3', 45]],
+      hard: [['H1', 25], ['H2', 10], ['H3', 30], ['H4', 35]]
+    };
+    var div3aPoolCache = null;
+    var div3aHistory = []; // 最近出過的三上除法 { A, d, q, r, tier, subtype }
+    function getDiv3aPools() {
+      if (div3aPoolCache) return div3aPoolCache;
+      const pools = {};
+      for (let d = 2; d <= 9; d++) for (let A = 10; A <= 89; A++) {
+        const c = classifyDiv3a(A, d);
+        if (c) (pools[c.subtype] = pools[c.subtype] || []).push({ A, d, q: c.q, r: c.r, tier: c.tier, subtype: c.subtype });
+      }
+      div3aPoolCache = pools;
+      return pools;
+    }
+    function passesDiv3aCooldown(c, history, strict) {
+      if (history.slice(-10).some((h) => h.A === c.A && h.d === c.d)) return false;
+      const prev = history[history.length - 1];
+      if (prev && prev.d === c.d && (Math.abs(c.A - prev.A) <= c.d || prev.q === c.q)) return false;
+      if (!strict) return true;
+      const last9 = history.slice(-9);
+      if (last9.filter((h) => h.d === c.d).length >= 2) return false; // 同一除數 10 題內最多 2 次
+      if (c.subtype === 'H2' && last9.some((h) => h.subtype === 'H2')) return false; // 商為 1 每 10 題最多 1 題
+      if (c.tier === 'easy' && c.r === 0 && c.A % 10 === 0 && last9.some((h) => h.r === 0 && h.A % 10 === 0)) return false; // 整十整除限量
+      return true;
+    }
+    function pickDiv3aByRule(tier, avoidA, avoidD) {
+      const pools = getDiv3aPools();
+      const weights = DIV3A_TIER_WEIGHTS[tier] || DIV3A_TIER_WEIGHTS.medium;
+      const first = pickWeightedKey(weights);
+      const order = [first]; // 過不了防呆時，剩下的子題型也依權重決定先後
+      let rest = weights.filter((w) => w[0] !== first);
+      while (rest.length) { const k = pickWeightedKey(rest); order.push(k); rest = rest.filter((w) => w[0] !== k); }
+      let history = div3aHistory;
+      if (avoidA && avoidD && !history.some((h) => h.A === avoidA && h.d === avoidD)) {
+        const m = classifyDiv3a(avoidA, avoidD);
+        if (m) history = [...history, { A: avoidA, d: avoidD, q: m.q, r: m.r, tier: m.tier, subtype: m.subtype }];
+      }
+      const sameTier = history.slice(-4).filter((h) => h.tier === tier);
+      // 困難：最近 4 題沒有最大餘數（r＝d−1）就優先出最大餘數；沒有整十退位就優先出整十退位
+      const wantMaxRem = tier === 'hard' && history.length >= 4 && !sameTier.some((h) => h.r === h.d - 1);
+      const wantTen = tier === 'hard' && history.length >= 4 && !sameTier.some((h) => h.A % 10 === 0);
+      const pickFrom = (list) => { // 先平均選除數（避免 ÷8、÷9 洗版），再從該除數中隨機選題
+        const used = (d) => history.slice(-9).filter((h) => h.d === d).length; // 優先選最近較少出現的除數，各除數輪流出現
+        const all = [...new Set(list.map((c) => c.d))]; const minUsed = Math.min(...all.map(used)); const ds = all.filter((d) => used(d) === minUsed);
+        const d = ds[Math.floor(Math.random() * ds.length)];
+        const sub = list.filter((c) => c.d === d);
+        return sub[Math.floor(Math.random() * sub.length)];
+      };
+      let pick = null;
+      for (const strict of [true, false]) {
+        for (const st of order) {
+          let cands = (pools[st] || []).filter((c) => passesDiv3aCooldown(c, history, strict));
+          if (!cands.length) continue;
+          if (wantMaxRem && strict) { const f = cands.filter((c) => c.r === c.d - 1); if (f.length) cands = f; }
+          else if (wantTen && strict) { const f = cands.filter((c) => c.A % 10 === 0); if (f.length) cands = f; }
+          else if (st === 'H4' && Math.random() < 0.5) { const f = cands.filter((c) => c.A % 10 === 0); if (f.length) cands = f; } // H4 整十佔半
+          pick = pickFrom(cands);
+          break;
+        }
+        if (pick) break;
+      }
+      if (!pick) pick = pickFrom(pools[first]);
+      div3aHistory.push(pick);
+      if (div3aHistory.length > 20) div3aHistory = div3aHistory.slice(-20);
+      return { dividend: pick.A, divisor: pick.d, quotient: pick.q, remainder: pick.r, div3aType: pick.subtype };
+    }
     function generateQuestion(difficulty = 'easy', index = 1, options = {}) {
       if (options.operation === TIMES_OP) return generateTimesQuestion(difficulty, index, options); // v2.7.8
       const operation = ALL_OPS.includes(options.operation)
@@ -6299,6 +6393,30 @@
       }
 
       // 除法題庫（三上 2位數÷1位數）
+      // v3.5.7：計算題依「三上二位數除法的命題規則1.0」出題（簡單／中等／稍難）；
+      //   換簡單題的補救等級（超簡單、極簡單、很簡單）與應用題、四則（legacySub2）維持原本的出題方式
+      const DIV3A_REMEDIAL = ['super_ultra_easy', 'ultra_easy', 'very_easy'];
+      if (!options.legacySub2 && !DIV3A_REMEDIAL.includes(adaptiveProfile)) {
+        const rank = ['easy', 'medium', 'hard', 'master', 'grandmaster'].includes(adaptiveProfile) ? adaptiveProfile : difficulty;
+        const div3aTier = rank === 'easy' ? 'easy' : rank === 'medium' ? 'medium' : 'hard';
+        const pr = pickDiv3aByRule(div3aTier, avoidDividend, avoidDivisor);
+        return {
+          id: `${isExtra ? 'extra' : 'class'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          operation: 'div',
+          gradeTrack: '3a',
+          div3aRule: 1,
+          div3aType: pr.div3aType,
+          index,
+          difficulty,
+          adaptiveProfile: adaptiveProfile || difficulty,
+          dividend: pr.dividend,
+          divisor: pr.divisor,
+          quotient: pr.quotient,
+          remainder: pr.remainder,
+          isExtra,
+          createdAt: Date.now()
+        };
+      }
       const candidates = [];
       if (adaptiveProfile === 'super_ultra_easy') {
         for (let div = 2; div <= 4; div++) {
