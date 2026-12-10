@@ -610,6 +610,7 @@
     .seat-hint-stamp.full { color: rgb(225, 29, 72); }
     .seat-hint-stamp.pass { color: rgb(37, 99, 235); }
     .seat-hint-stamp.reg { color: rgb(22, 163, 74); }
+    .seat-hint-stamp.skip { color: rgb(124, 58, 237); } /* v3.2.4：較難的難度已通過＝可免（紫） */
     /* v2.9.5：教師端「單一個人」單元卡片的「滿分」章（樣式同過關印章，字放大） */
     /* v2.9.7：「滿分」章改成鏤空（沒有白底，只有圈線和字），整體更透明，💯 放大 */
     .lock-pass-stamp.full-score-stamp {
@@ -653,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -13024,6 +13025,22 @@ ${ruleText}
       // v3.1.4：這項任務已「滿分」（一般作答最近 10 題首答全對）或「通過」（以前鎖定過同一項任務並過關）的學生，座號蓋淡淡的章
       const fullSeats = getLockSelFullScoreSeats(curSel);
       const passSeats = new Set();
+      // v3.2.4：同一項任務「較難」的難度已通過（一般作答滿分／一般作答通過／鎖定指派過關都算）→ 這個難度蓋「可免」章
+      //   簡單：看中等、稍難；中等：看稍難；稍難：沒有更難的，不蓋
+      const DIFF_ORDER = ['easy', 'medium', 'hard'];
+      const harderDiffs = DIFF_ORDER.slice(DIFF_ORDER.indexOf(curSel.difficulty || 'easy') + 1);
+      const skipSeats = new Map(); // 座號 → 已通過的較難難度名稱
+      const DIFF_NAME = { easy: '簡單', medium: '中等', hard: '稍難' };
+      harderDiffs.slice().reverse().forEach((d) => {
+        const hSel = { ...curSel, difficulty: d };
+        const hKey = getLockTaskKey(hSel);
+        const hFull = getLockSelFullScoreSeats(hSel);
+        getVisibleMultHelperSeatNumbers().forEach((n) => {
+          const s = String(n);
+          if (skipSeats.has(s)) return;
+          if (hFull.has(s) || hFull.regPass.has(s) || getLockPassEvents(s).some((ev) => ev.taskKey && ev.taskKey === hKey)) skipSeats.set(s, DIFF_NAME[d]);
+        });
+      });
       if (grid) {
         getVisibleMultHelperSeatNumbers().forEach((n) => {
           const s = String(n);
@@ -13046,8 +13063,8 @@ ${ruleText}
             ? 'bg-amber-400 border-amber-500 text-amber-950 shadow-sm'
             : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50';
           const warnTitle = (wi ? `（加減法算錯 ${wi.err}／${wi.n} 題，錯誤率 ${Math.round(wi.rate * 100)}%，平均 ${Math.round(wi.avg)} 分）` : '')
-            + (fullSeats.has(s) ? '（這項任務一般作答至少 6 題、最近 10 題首答全對＝滿分）' : passSeats.has(s) ? '（以前鎖定過這項任務並已通過）' : fullSeats.regPass.has(s) ? '（這項任務一般作答至少 3 題、首答平均 83 分以上＝已通過，可免鎖定）' : ''); // v3.1.4／v3.1.5
-          const hintStamp = fullSeats.has(s) ? '<span class="seat-hint-stamp full">滿分</span>' : passSeats.has(s) ? '<span class="seat-hint-stamp pass">通過</span>' : fullSeats.regPass.has(s) ? '<span class="seat-hint-stamp reg">通過</span>' : '';
+            + (fullSeats.has(s) ? '（這項任務一般作答至少 6 題、最近 10 題首答全對＝滿分）' : passSeats.has(s) ? '（以前鎖定過這項任務並已通過）' : fullSeats.regPass.has(s) ? '（這項任務一般作答至少 3 題、首答平均 83 分以上＝已通過，可免鎖定）' : skipSeats.has(s) ? `（同一單元「${skipSeats.get(s)}」已通過，這個難度可免，請老師斟酌）` : ''); // v3.1.4／v3.1.5／v3.2.4
+          const hintStamp = fullSeats.has(s) ? '<span class="seat-hint-stamp full">滿分</span>' : passSeats.has(s) ? '<span class="seat-hint-stamp pass">通過</span>' : fullSeats.regPass.has(s) ? '<span class="seat-hint-stamp reg">通過</span>' : skipSeats.has(s) ? '<span class="seat-hint-stamp skip">可免</span>' : '';
           if (isSeatTransferred(s)) { // v3.0.6：轉學生＝灰色，點了問要不要隱藏
             return `<button type="button" onclick="askHideTransferredSeat('${s}')" title="${getSeatDisplayLabel(s)}（已轉學，點此可隱藏）"
               class="relative py-1.5 px-1 rounded-xl border-2 text-xs sm:text-sm font-extrabold bg-slate-200 border-slate-300 text-slate-400 cursor-not-allowed">
