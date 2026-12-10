@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -17676,7 +17676,9 @@ ${ruleText}
       }
       const records = Object.values(allSubmissionsMap).filter((r) => r.attempts && r.attempts.length > 0);
       const lockSeatsNow = Object.keys(getLockAssignments()).filter((s) => getSeatLock(s)); // v2.8.2
-      if (records.length === 0 && !lockSeatsNow.length) {
+      // v3.3.7：還沒有作答紀錄，但有座號設定、標記、題庫、老師設定時，也可以匯出（開學初先備份設定）
+      const hasSettingsToSave = !!(getClassLastSeat() || Object.keys(getSeatStatusMap()).length || Object.keys(teacherSettings.seatMarkLog || {}).length || loadWordBank().length || durableGetItem(WORD_MATERIAL_STORAGE) || normalizeHelperSeatList(teacherSettings.multHelperSeats).length || Object.keys(normalizeStudentRoster(teacherSettings.studentRoster)).length);
+      if (records.length === 0 && !lockSeatsNow.length && !hasSettingsToSave) {
         showToast('目前尚無學生作答紀錄可匯出');
         return;
       }
@@ -17833,6 +17835,29 @@ ${ruleText}
           .map((it) => ({ '年段': WORD_BANK_GRADE_LABEL[it.grade] || it.grade, '單元': OPERATION_LABELS[it.op] || it.op, '難度': DIFFICULTY_LABELS[it.difficulty] || it.difficulty, '題號': it.no, '題目': it.question, '答案': it.answer, '選項': Array.isArray(it.options) ? it.options.join(' ／ ') : '' }));
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bankRows.length ? bankRows : [{ '說明': '目前沒有匯入題庫' }]), '題庫');
       }
+      { // v3.3.7：班級設定（老師看得懂的清單；還原用的完整資料在「系統完整備份資料」，匯入時會一併還原）
+        const seatList = (obj) => Object.keys(obj || {}).map((s) => parseInt(s, 10)).filter((n) => n > 0).sort((a, b) => a - b).map((n) => `${n} 號`).join('、') || '（無）';
+        const statusMap = getSeatStatusMap();
+        const marked = Object.entries(teacherSettings.seatMarkLog || {}).filter(([, v]) => v && v.on).reduce((o, [s]) => { o[s] = 1; return o; }, {});
+        const roster = normalizeStudentRoster(teacherSettings.studentRoster);
+        const mat = loadWordMaterials();
+        const setRows = [
+          { '項目': '全班最後一號', '內容': getClassLastSeat() ? `${getClassLastSeat()} 號` : '（未設定）' },
+          { '項目': '已轉學', '內容': seatList(Object.fromEntries(Object.entries(statusMap).filter(([, v]) => v === 'transferred'))) },
+          { '項目': '隱藏的座號', '內容': seatList(teacherSettings.seatGridHiddenMap) },
+          { '項目': '標記的學生', '內容': seatList(marked) },
+          { '項目': '九九乘法小幫手', '內容': normalizeHelperSeatList(teacherSettings.multHelperSeats).map((s) => `${s} 號`).join('、') || '（無）' },
+          { '項目': '乘法提示次數', '內容': `${Number(teacherSettings.multHintCount) || 1} 次${teacherSettings.disableMultHint ? '（已關閉提示）' : ''}` },
+          { '項目': '特效', '內容': teacherSettings.disableEffects ? '關閉' : '開啟' },
+          { '項目': '鎖定指派', '內容': `${Object.keys(getLockAssignments()).length} 位學生` },
+          { '項目': '題庫', '內容': `${loadWordBank().length} 題（明細見「題庫」工作表）` },
+          { '項目': '出題素材', '內容': mat.fileName ? `${mat.fileName}（人名 ${mat.names.length}、物品 ${mat.items.length}、句型 ${mat.templates.length}）` : '（未匯入，使用內建素材）' },
+          { '項目': '分享網址', '內容': teacherSettings.shareUrl || getSavedTeacherShareUrl() || '（未設定）' },
+          { '項目': '學生名單', '內容': Object.keys(roster).length ? `${Object.keys(roster).length} 人` : '（未匯入）' }
+        ];
+        Object.keys(roster).map((s) => parseInt(s, 10)).sort((a, b) => a - b).forEach((n) => setRows.push({ '項目': `　${n} 號`, '內容': roster[String(n)] || roster[n] || '' }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(setRows), '班級設定');
+      }
       XLSX.utils.book_append_sheet(wb, ws3, '系統完整備份資料');
 
       const now = new Date();
@@ -17956,6 +17981,8 @@ ${ruleText}
         }
         const bankRestored = restoreBankFromBackup(parsedBackup); // v3.3.5：備份裡的題庫／素材補回來（這台電腦沒有或比較舊的）
         if (bankRestored) { try { renderWordBankSettings(`✅ 已從備份檔補回題庫 ${bankRestored} 題`); } catch (e) {} }
+        // v3.3.7：還原的座號設定、鎖定清單、老師設定、標記也存到雲端（換電腦、更新版本都讀得到）
+        try { ['settings', 'locks', 'seatsetup'].forEach((nm) => markDurableDirty(nm)); pushSeatMarksDiff(); } catch (e) {}
 
         const allSeats = new Set(Object.values(allSubmissionsMap).map((r) => String(r.seat)));
         allSeats.forEach((seat) => {
@@ -17991,7 +18018,8 @@ ${ruleText}
             showToast(`✅ 已還原 ${importedRecordCount} 筆，並上傳雲端完成（${res.uploaded} 筆）`);
           }
         } else {
-          showToast(`⚠️ 已還原 ${importedRecordCount} 筆，但目前沒有連上雲端，資料只在這台電腦`);
+          // v3.3.7：只有作答紀錄留在這台電腦；座號設定、標記、題庫、老師設定另外存到兩台同步伺服器（之後會顯示 ☁️）
+          if (importedRecordCount > 0) showToast(`⚠️ 已還原 ${importedRecordCount} 筆作答紀錄，但目前沒有連上雲端，作答紀錄只在這台電腦`);
         }
         broadcastTeacherState(false, false);
       } catch (err) {
