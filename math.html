@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4823,19 +4823,61 @@
     }
     // v3.2.5：標記學生（規則同閱讀練功坊）：點卡片座號，在座號視窗點「🚩 標記這位學生」；看板排序「標記」只列被標記的學生；
     //   （v3.2.5：在看板卡片點座號，跳出的座號視窗裡設定）「鎖定指派」排序可按「🚩 標記」只看被標記學生的卡片。跟座號設定存在一起（記時間、較新的為準、會同步）
+    // v3.2.7：標記改成「每一位學生各自記時間」（seatMarkLog：座號 → { on: 是否標記, ts: 時間 }），
+    //   所有來源（本機專用存檔、本機狀態、同步訊息、雲端、匯入備份）逐一合併，每個座號以「最新的一次設定」為準；
+    //   別的來源「沒有這個欄位」不算取消（舊版本、舊資料不會再把標記洗掉）。另存在專用 key，舊版本不會碰到。
+    function getSeatMarkStoreKey() { return `badge_seat_marks_v1_${roomCode}`; }
+    function normalizeSeatMarkLog(log, legacyMap) {
+      const out = {};
+      const put = (k, on, ts) => {
+        const s = String(parseInt(k, 10) || k); if (!s) return;
+        ts = Number(ts) || 0;
+        if (!out[s] || ts > out[s].ts) out[s] = { on: !!on, ts };
+      };
+      if (legacyMap && typeof legacyMap === 'object') Object.entries(legacyMap).forEach(([k, ts]) => { if (ts) put(k, true, ts); }); // v3.2.5 的舊格式＝已標記
+      if (log && typeof log === 'object') Object.entries(log).forEach(([k, v]) => { if (v && typeof v === 'object') put(k, v.on, v.ts); });
+      return out;
+    }
+    function mergeSeatMarkLogs(...logs) {
+      const out = {};
+      logs.forEach((lg) => Object.entries(lg || {}).forEach(([s, v]) => { if (!out[s] || (Number(v.ts) || 0) > out[s].ts) out[s] = { on: !!v.on, ts: Number(v.ts) || 0 }; }));
+      return out;
+    }
+    function readSeatMarkStore() {
+      try { const raw = durableGetItem(getSeatMarkStoreKey()); return raw ? normalizeSeatMarkLog(JSON.parse(raw)) : {}; } catch (e) { return {}; }
+    }
+    // 把 teacherSettings（＋傳進來的其他來源）跟本機專用存檔合併，寫回 teacherSettings 與專用存檔
+    function syncSeatMarks(...extra) {
+      const merged = mergeSeatMarkLogs(
+        normalizeSeatMarkLog(teacherSettings.seatMarkLog, teacherSettings.seatMarkedMap),
+        readSeatMarkStore(),
+        ...extra.map((x) => (x && (x.seatMarkLog || x.seatMarkedMap)) ? normalizeSeatMarkLog(x.seatMarkLog, x.seatMarkedMap) : {})
+      );
+      teacherSettings.seatMarkLog = merged;
+      const legacy = {}; // 給 v3.2.5／v3.2.6 看的舊欄位（只列目前有標記的）
+      Object.entries(merged).forEach(([s, v]) => { if (v.on) legacy[s] = v.ts; });
+      teacherSettings.seatMarkedMap = legacy;
+      try { // v3.2.7：雙重保存；內容沒變就不重寫
+        if (Object.keys(merged).length) { const str = JSON.stringify(merged); if (durableGetItem(getSeatMarkStoreKey()) !== str) durableSetItem(getSeatMarkStoreKey(), str); }
+      } catch (e) {}
+      return merged;
+    }
+    function getMarkedSeatCount() {
+      return Object.values(teacherSettings.seatMarkLog || {}).filter((v) => v && v.on).length;
+    }
     function isMarkedSeat(seat) {
-      const m = teacherSettings.seatMarkedMap;
-      return !!(m && typeof m === 'object' && m[String(parseInt(seat, 10) || seat)]);
+      const log = teacherSettings.seatMarkLog;
+      const v = log && typeof log === 'object' ? log[String(parseInt(seat, 10) || seat)] : null;
+      return !!(v && v.on);
     }
     window.toggleStudentMark = function(seat, ev) {
       if (ev) ev.stopPropagation();
       const s = String(parseInt(seat, 10) || seat);
       if (!s) return;
-      const m = { ...((teacherSettings.seatMarkedMap && typeof teacherSettings.seatMarkedMap === 'object') ? teacherSettings.seatMarkedMap : {}) };
-      const nowMarked = !m[s];
-      if (nowMarked) m[s] = Date.now(); else delete m[s];
-      teacherSettings.seatMarkedMap = m;
-      teacherSettings.seatSetupUpdatedAt = Date.now();
+      syncSeatMarks();
+      const nowMarked = !isMarkedSeat(s);
+      teacherSettings.seatMarkLog = { ...teacherSettings.seatMarkLog, [s]: { on: nowMarked, ts: Date.now() } };
+      syncSeatMarks();
       teacherSettings.updatedAt = Date.now();
       saveLocalState();
       broadcastSettingsOnly();
@@ -4858,11 +4900,12 @@
         seatStatusMap: (ts.seatStatusMap && typeof ts.seatStatusMap === 'object') ? ts.seatStatusMap : {},
         seatGridHiddenMap: (ts.seatGridHiddenMap && typeof ts.seatGridHiddenMap === 'object') ? ts.seatGridHiddenMap : {},
         seatMarkedMap: (ts.seatMarkedMap && typeof ts.seatMarkedMap === 'object') ? ts.seatMarkedMap : {}, // v3.2.5：標記學生
+        seatMarkLog: (ts.seatMarkLog && typeof ts.seatMarkLog === 'object') ? ts.seatMarkLog : {}, // v3.2.7
         seatSetupUpdatedAt: Number(ts.seatSetupUpdatedAt) || 0
       };
     }
     function readSeatSetupStore() {
-      try { const raw = localStorage.getItem(getSeatSetupStoreKey()); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+      try { const raw = durableGetItem(getSeatSetupStoreKey()); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } // v3.2.7
     }
     function saveSeatSetupStore() {
       try {
@@ -4870,11 +4913,12 @@
         const old = readSeatSetupStore();
         if (old && Number(old.seatSetupUpdatedAt) > snap.seatSetupUpdatedAt) return; // 不用舊的蓋新的
         if (!snap.seatSetupUpdatedAt && !snap.classLastSeat && !Object.keys(snap.seatStatusMap).length && !Object.keys(snap.seatGridHiddenMap).length && !Object.keys(snap.seatMarkedMap).length) return;
-        localStorage.setItem(getSeatSetupStoreKey(), JSON.stringify(snap));
+        durableSetItem(getSeatSetupStoreKey(), JSON.stringify(snap)); // v3.2.7
       } catch (e) {}
     }
     // prevSnap：換掉 teacherSettings 之前的座號設定；跟目前的、另存的比，留最新的
     function keepNewerSeatSetup(prevSnap) {
+      const markSources = [prevSnap, readSeatSetupStore()]; // v3.2.7：標記不跟著整包取捨，逐一座號合併
       let best = snapshotSeatSetup(teacherSettings);
       [prevSnap, readSeatSetupStore()].forEach((c) => {
         if (c && (Number(c.seatSetupUpdatedAt) || 0) > best.seatSetupUpdatedAt) best = snapshotSeatSetup(c);
@@ -4883,8 +4927,8 @@
       else teacherSettings.classLastSeat = best.classLastSeat;
       teacherSettings.seatStatusMap = best.seatStatusMap;
       teacherSettings.seatGridHiddenMap = best.seatGridHiddenMap;
-      teacherSettings.seatMarkedMap = best.seatMarkedMap; // v3.2.5
       if (best.seatSetupUpdatedAt) teacherSettings.seatSetupUpdatedAt = best.seatSetupUpdatedAt;
+      syncSeatMarks(...markSources); // v3.2.7：目前的＋之前的＋兩份本機存檔，每個座號留最新的設定
     }
     // 把轉學生的作答、換題、即時狀態、鎖定指派全部刪掉（本機＋雲端），之後也不再收他的資料
     function purgeTransferredSeat(seat) {
@@ -8346,6 +8390,94 @@
       return typeof __app_id !== 'undefined' || typeof __firebase_config !== 'undefined';
     }
 
+    // ==================== v3.2.7：老師設定「雙重保存」（瀏覽器儲存空間＋IndexedDB） ====================
+    //   瀏覽器的 localStorage 只有約 5MB，作答資料一多就會存不進去（以前會默默失敗，換版本打開後設定就不見）。
+    //   題庫、素材、派題進度、標記、座號設定、鎖定清單都改成「兩邊都存」：localStorage 存不進去時先把舊的刪掉
+    //   （避免留下過期的資料），IndexedDB 那份照樣存；打開網頁時 localStorage 沒有的，從 IndexedDB 補回來。
+    //   之後新增任何老師設定，存檔一律用 durableSetItem／durableGetItem／durableRemoveItem，並把 key 加進 getDurableKeys()。
+    const DURABLE_DB_NAME = 'math_badge_durable_v1';
+    var durableCache = {}; // key → 字串（IndexedDB 讀回來、localStorage 又沒有的）
+    var durableDbPromise = null;
+    function openDurableDb() {
+      if (durableDbPromise) return durableDbPromise;
+      durableDbPromise = new Promise((resolve) => {
+        try {
+          if (typeof indexedDB === 'undefined') { resolve(null); return; }
+          const rq = indexedDB.open(DURABLE_DB_NAME, 1);
+          rq.onupgradeneeded = () => { try { rq.result.createObjectStore('kv'); } catch (e) {} };
+          rq.onsuccess = () => resolve(rq.result);
+          rq.onerror = () => resolve(null);
+          rq.onblocked = () => resolve(null);
+        } catch (e) { resolve(null); }
+      });
+      return durableDbPromise;
+    }
+    async function durableIdbWrite(key, val) {
+      const db = await openDurableDb();
+      if (!db) return;
+      try {
+        const store = db.transaction('kv', 'readwrite').objectStore('kv');
+        if (val === null || val === undefined) store.delete(key); else store.put(val, key);
+      } catch (e) {}
+    }
+    async function durableIdbReadAll(keys) {
+      const db = await openDurableDb();
+      const out = {};
+      if (!db) return out;
+      await Promise.all(keys.map((k) => new Promise((resolve) => {
+        try {
+          const rq = db.transaction('kv', 'readonly').objectStore('kv').get(k);
+          rq.onsuccess = () => { if (typeof rq.result === 'string') out[k] = rq.result; resolve(); };
+          rq.onerror = () => resolve();
+        } catch (e) { resolve(); }
+      })));
+      return out;
+    }
+    function durableSetItem(key, str) {
+      str = String(str);
+      durableCache[key] = str;
+      let ok = true;
+      try { localStorage.setItem(key, str); } catch (e) {
+        ok = false;
+        try { localStorage.removeItem(key); } catch (e2) {} // 存不進去就別留舊的，打開時改讀 IndexedDB 那份
+      }
+      durableIdbWrite(key, str);
+      return ok;
+    }
+    function durableGetItem(key) {
+      let v = null;
+      try { v = localStorage.getItem(key); } catch (e) {}
+      if (v !== null && v !== '') return v;
+      return Object.prototype.hasOwnProperty.call(durableCache, key) ? durableCache[key] : null;
+    }
+    function durableRemoveItem(key) {
+      delete durableCache[key];
+      try { localStorage.removeItem(key); } catch (e) {}
+      durableIdbWrite(key, null);
+    }
+    function getDurableKeys() {
+      return [WORD_BANK_STORAGE, WORD_MATERIAL_STORAGE, WORD_BANK_PROGRESS_STORAGE, WORD_BANK_USED_STORAGE,
+        getSeatMarkStoreKey(), getSeatSetupStoreKey(), getLockStoreKey()];
+    }
+    // 打開網頁後：localStorage 有的 → 同步一份到 IndexedDB（舊版本存的題庫也會被備份）；localStorage 沒有的 → 從 IndexedDB 補回來
+    async function restoreDurableStore() {
+      const keys = getDurableKeys();
+      const idb = await durableIdbReadAll(keys);
+      let restored = false;
+      keys.forEach((k) => {
+        let ls = null;
+        try { ls = localStorage.getItem(k); } catch (e) {}
+        if (ls !== null && ls !== '') {
+          if (idb[k] !== ls) durableIdbWrite(k, ls);
+        } else if (typeof idb[k] === 'string' && idb[k] !== '') {
+          durableCache[k] = idb[k];
+          try { localStorage.setItem(k, idb[k]); } catch (e) {}
+          restored = true;
+        }
+      });
+      return restored;
+    }
+
     function readLocalJson(key, fallback) {
       try {
         const raw = localStorage.getItem(key);
@@ -11469,7 +11601,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     const WORD_TEMPLATE_KEYS = ['人名1', '人名2', '物品', '單位', 'a', 'b'];
     function loadWordMaterials() {
       try {
-        const m = JSON.parse(localStorage.getItem(WORD_MATERIAL_STORAGE) || 'null');
+        const m = JSON.parse(durableGetItem(WORD_MATERIAL_STORAGE) || 'null'); // v3.2.7
         if (m && typeof m === 'object') {
           return { names: Array.isArray(m.names) ? m.names : [], items: Array.isArray(m.items) ? m.items : [], templates: Array.isArray(m.templates) ? m.templates : [], fileName: m.fileName || '', importedAt: m.importedAt || 0 };
         }
@@ -11701,7 +11833,7 @@ ${ruleText}
     }
 
     function loadWordBank() {
-      const list = readLocalJson(WORD_BANK_STORAGE, []);
+      let list = []; try { list = JSON.parse(durableGetItem(WORD_BANK_STORAGE) || '[]'); } catch (e) {} // v3.2.7：雙重保存
       if (!Array.isArray(list)) return [];
       return list.filter((it) => it && it.question && it.answer).map((it, idx) => {
         const no = Number(it.no) > 0 ? Number(it.no) : (parseInt(String(it.no || '').replace(/\D/g, ''), 10) || idx + 1);
@@ -11712,16 +11844,19 @@ ${ruleText}
     }
 
     function loadBankProgress() {
-      const p = readLocalJson(WORD_BANK_PROGRESS_STORAGE, {});
+      let p = {}; try { p = JSON.parse(durableGetItem(WORD_BANK_PROGRESS_STORAGE) || '{}'); } catch (e) {} // v3.2.7
       return p && typeof p === 'object' ? p : {};
     }
 
     function saveBankProgress(p) {
-      try { localStorage.setItem(WORD_BANK_PROGRESS_STORAGE, JSON.stringify(p)); } catch (e) {}
+      durableSetItem(WORD_BANK_PROGRESS_STORAGE, JSON.stringify(p)); // v3.2.7
     }
 
     function saveWordBank(list) {
-      try { localStorage.setItem(WORD_BANK_STORAGE, JSON.stringify(list)); return true; } catch (e) { return false; }
+      // v3.2.7：localStorage 存不下時，IndexedDB 那份照樣保存（容量大很多），所以仍算儲存成功
+      const str = JSON.stringify(list);
+      if (durableSetItem(WORD_BANK_STORAGE, str)) return true;
+      return typeof indexedDB !== 'undefined';
     }
 
     function normalizeBankDifficulty(v) {
@@ -12281,7 +12416,7 @@ ${ruleText}
           });
           saveBankProgress(prog);
         }
-        try { localStorage.removeItem(WORD_BANK_USED_STORAGE); } catch (e) {}
+        durableRemoveItem(WORD_BANK_USED_STORAGE); // v3.2.7
         const modeLabel = mode === 'append' ? '新增' : (existing.length ? '覆蓋' : '匯入');
         renderWordBankSettings(`✅ 已${modeLabel}「${file.name}」${finalItems.length} 題${skipped ? `，略過 ${skipped} 列（缺題目、答案或難度；四則題的答案要是加減乘除）` : ''}${dupSkipped ? `，${dupSkipped} 題已在題庫中略過` : ''}${guessNote}`);
         showToast(`📚 已${modeLabel}應用題題庫 ${finalItems.length} 題`);
@@ -12401,9 +12536,8 @@ ${ruleText}
       // 匯入的檔案就是完整素材清單：取代上一次匯入的素材（內建素材不受影響）
       const extraNames = names.filter((n) => !WORD_NAMES.includes(n));
       const extraItems = items.filter((x) => !WORD_ITEMS.some((w) => w.item === x.item && w.unit === x.unit));
-      try {
-        localStorage.setItem(WORD_MATERIAL_STORAGE, JSON.stringify({ names: extraNames, items: extraItems, templates, fileName, importedAt: Date.now() }));
-      } catch (e) {
+      // v3.2.7：雙重保存（localStorage 存不下時 IndexedDB 照樣保存）
+      if (!durableSetItem(WORD_MATERIAL_STORAGE, JSON.stringify({ names: extraNames, items: extraItems, templates, fileName, importedAt: Date.now() })) && typeof indexedDB === 'undefined') {
         renderWordMaterialSettings('⚠️ 儲存素材失敗（瀏覽器儲存空間不足）');
         return false;
       }
@@ -12426,22 +12560,22 @@ ${ruleText}
       }
     };
     window.clearWordMaterials = function() {
-      try { localStorage.removeItem(WORD_MATERIAL_STORAGE); } catch (e) {}
+      durableRemoveItem(WORD_MATERIAL_STORAGE); // v3.2.7
       renderWordMaterialSettings('已清除匯入的素材，內建出題改回只用內建素材。');
     };
 
     window.clearWordBank = function() {
       try {
-        localStorage.removeItem(WORD_BANK_STORAGE);
-        localStorage.removeItem(WORD_BANK_USED_STORAGE);
-        localStorage.removeItem(WORD_BANK_PROGRESS_STORAGE);
+        durableRemoveItem(WORD_BANK_STORAGE); // v3.2.7：兩份都清
+        durableRemoveItem(WORD_BANK_USED_STORAGE);
+        durableRemoveItem(WORD_BANK_PROGRESS_STORAGE);
       } catch (e) {}
       renderWordBankSettings('已清除題庫，之後指派應用題會改用 AI 出題。');
     };
 
     // v2.0.9：派題紀錄歸零（題庫保留），下次派題從每個難度的第 1 題開始
     window.resetWordBankProgress = function() {
-      try { localStorage.removeItem(WORD_BANK_PROGRESS_STORAGE); } catch (e) {}
+      durableRemoveItem(WORD_BANK_PROGRESS_STORAGE); // v3.2.7
       renderWordBankSettings('已重設派題紀錄，下次派題會從每個難度的第 1 題開始。');
     };
 
@@ -12752,11 +12886,11 @@ ${ruleText}
       teacherSettings.lockUpdatedAt = Number(snap.lockUpdatedAt) || 0;
     }
     function saveLockStore() {
-      try { localStorage.setItem(getLockStoreKey(), JSON.stringify(getLockSnapshot())); } catch (e) {}
+      try { durableSetItem(getLockStoreKey(), JSON.stringify(getLockSnapshot())); } catch (e) {} // v3.2.7
     }
     function loadLockStore() {
       try {
-        const raw = localStorage.getItem(getLockStoreKey());
+        const raw = durableGetItem(getLockStoreKey()); // v3.2.7
         return raw ? getLockSnapshot(JSON.parse(raw)) : null;
       } catch (e) { return null; }
     }
@@ -15891,7 +16025,7 @@ ${ruleText}
       const empty = (text) => `<p class="col-span-full text-center text-xs font-bold text-slate-400 py-2">${text}</p>`;
       const scope = opFilter ? `「${opLabel(opFilter)}」` : '';
       // v3.2.5：按了「🚩 標記」→ 只顯示被標記學生的鎖定指派卡片（其他學生一律隱藏，方便老師單獨看被標記同學的進度）
-      const markedN = Object.keys(teacherSettings.seatMarkedMap || {}).length;
+      const markedN = getMarkedSeatCount(); // v3.2.7
       if (lockBoardMarkFirst) {
         [notStarted, doing, done, passed].forEach((arr) => { const keep = arr.filter((o) => isMarkedSeat(o.seat)); arr.length = 0; keep.forEach((o) => arr.push(o)); });
         if (!markedN) {
@@ -19042,6 +19176,17 @@ ${ruleText}
         if (storedLock) applyLockSnapshot(pickNewerLock(getLockSnapshot(), storedLock));
         saveLockStore();
       } catch (e) {}
+      try { syncSeatMarks(); } catch (e) {} // v3.2.7：標記（含舊格式）一打開就合併、另存
+      // v3.2.7：localStorage 存不下而遺失的老師設定（題庫、素材、標記、座號設定、鎖定清單），從 IndexedDB 補回來
+      restoreDurableStore().then((restored) => {
+        try { syncSeatMarks(); } catch (e) {}
+        if (!restored) return;
+        try { keepNewerSeatSetup(null); } catch (e) {}
+        try { const sl = loadLockStore(); if (sl) applyLockSnapshot(pickNewerLock(getLockSnapshot(), sl)); } catch (e) {}
+        try { if (currentMode === 'teacher') { renderExtraPracticeSection(); updateLockAssignCountBadge(); } } catch (e) {}
+        try { renderWordBankSettings(); } catch (e) {}
+        try { renderWordMaterialSettings(); } catch (e) {}
+      }).catch(() => {});
       // v2.6.5：一打開就顯示鎖定人數（以前要等 5 秒才更新，會先看到「0 人」）
       setTimeout(() => { try { updateLockAssignCountBadge(); } catch (e) {} }, 0);
       if (hasSaved) {
