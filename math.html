@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4891,6 +4891,22 @@
       if (!Object.keys(up).length) return;
       if (!sendSeatMarkEntries(up)) return; // v3.3.1：真的送出去才記成「頻道上已經有」
       Object.entries(up).forEach(([k, v]) => { lastRemoteSeatMarkLog[k.slice(2)] = v; });
+    }
+    // v3.3.2：別台電腦送來的「整包老師設定」裡也帶著標記（含 v3.2.5～v3.2.6 的舊格式）。
+    //   以前教師端只有整包比較新時才讀，標記會跟著被略過；改成不管新舊，標記一律逐人合併（跟鎖定指派一樣）
+    function mergeMarksFromRemoteSettings(ts) {
+      try {
+        if (!ts || typeof ts !== 'object' || !(ts.seatMarkLog || ts.seatMarkedMap)) return;
+        const before = JSON.stringify(teacherSettings.seatMarkLog || {});
+        syncSeatMarks({ seatMarkLog: ts.seatMarkLog, seatMarkedMap: ts.seatMarkedMap });
+        if (JSON.stringify(teacherSettings.seatMarkLog || {}) === before) return;
+        saveLocalState();
+        if (currentMode === 'teacher') {
+          try { renderExtraPracticeSection(); } catch (e) {}
+          try { renderEditSeatMarkBtn(); } catch (e) {}
+          pushSeatMarksDiff(); // 這台新收到的，也送上標記頻道，其他電腦一起收到
+        }
+      } catch (e) {}
     }
     function applyRemoteSeatMarks(data) { // data：Firestore 的 { s_座號: {...} } 或 MQTT 的 { log: { 座號: {...} } }
       const raw = {};
@@ -18019,6 +18035,7 @@ ${ruleText}
       if (!state) return;
       // v2.8.0：鎖定清單另外合併：學生端綁定別的老師分頁／裝置、或是舊場次的訊息時，整包狀態會被略過，鎖定清單卻不能跟著被略過
       try { if (state.teacherSettings && state.teacherSettings.lockUpdatedAt) mergeIncomingLockSnapshot(getLockSnapshot(state.teacherSettings)); } catch (e) {}
+      if (state.teacherSettings) mergeMarksFromRemoteSettings(state.teacherSettings); // v3.3.2
       if (state.classQuestion && state.classQuestion.id) {
         state = { ...state, classQuestion: sanitizeMixedClassQuestion(state.classQuestion) };
       }
@@ -18561,6 +18578,7 @@ ${ruleText}
             manualSync: !!(forceAcceptNextTeacherQuestion || isTargetedForce)
           });
         } else if (data.teacherSettings) {
+          mergeMarksFromRemoteSettings(data.teacherSettings); // v3.3.2：不管新舊，標記先合併
           const incomingUpdatedAt = Number(data.teacherSettings.updatedAt) || 0;
           const currentUpdatedAt = Number(teacherSettings.updatedAt) || 0;
           if (incomingUpdatedAt > currentUpdatedAt) {
@@ -18932,6 +18950,7 @@ ${ruleText}
               }
               if (topic === `tw_math_div_v5/${roomCode}/config`) {
                 if (data && typeof data === 'object') {
+                  mergeMarksFromRemoteSettings(data); // v3.3.2
                   const remoteTs = Number(data.updatedAt) || 0;
                   const localTs = Number(teacherSettings.updatedAt) || 0;
                   if (data.shareUrl && !getSavedTeacherShareUrl()) {
@@ -19320,6 +19339,7 @@ ${ruleText}
           if (currentMode === 'student' && data.updatedBy !== tabClientId) {
             applyRemoteTeacherState(data, forceAcceptNextTeacherQuestion);
           } else if (currentMode === 'teacher' && data.teacherSettings) {
+            mergeMarksFromRemoteSettings(data.teacherSettings); // v3.3.2
             const incomingTs = Number(data.teacherSettings.updatedAt) || 0;
             const localTs = Number(teacherSettings.updatedAt) || 0;
             if (incomingTs > localTs) {
