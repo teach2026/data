@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.3.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2572,6 +2572,8 @@
           <span id="lock-assign-task-label" class="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-sm font-black text-slate-800">—</span>
           <button type="button" onclick="openSeatSetupModal()" title="設定全班最後一號、學生狀態（已轉學）" class="ml-auto px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-extrabold text-amber-900 hover:bg-amber-100 active:scale-95 transition-all">🪑 調整座號</button><!-- v3.0.6 -->
         </div>
+        <!-- v3.3.5：這項任務沒有題庫時，直接在這裡閃爍提醒（不用等按下加入才跳警示） -->
+        <div id="lock-assign-nobank-warn" class="hidden lock-warn-blink mb-2 px-3 py-2 rounded-xl bg-rose-50 border-2 border-rose-400 text-rose-700 text-xs sm:text-sm font-black leading-snug"></div>
         <p class="text-[11px] font-bold text-amber-800/80 mb-2">（任務＝上方選單目前選的年段、單元、題型、難度；要加第二項任務，請先關掉視窗改選單，再回來勾同一批學生加入）</p>
         <div class="flex items-center justify-between gap-2 mb-1.5">
           <span class="text-sm font-black text-slate-700">勾選學生座號</span>
@@ -4874,15 +4876,22 @@
     var seatMarkRetryTimer = null;
     function scheduleSeatMarkRetry() {
       if (seatMarkRetryTimer) return;
-      seatMarkRetryTimer = setTimeout(() => { seatMarkRetryTimer = null; try { pushSeatMarksDiff(); } catch (e) {} }, 15000);
+      seatMarkRetryTimer = setTimeout(() => { seatMarkRetryTimer = null; try { pushSeatMarksDiff(); } catch (e) {} }, 45000); // v3.3.5：伺服器限流時隔久一點再試
     }
     async function sendSeatMarkEntries(up, notify) {
-      publishSeatMarksMqtt();
       let ok = false;
       if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushSeatMarks === 'function') {
+        publishSeatMarksMqtt();
         ok = await cloudApi.pushSeatMarks(up);
       } else {
-        ok = !!(mqttClient && mqttConnected);
+        // v3.3.5：兩台同步伺服器都存整份標記，並讀回確認（看到這次改的座號、時間才算存好）
+        const log = teacherSettings.seatMarkLog || {};
+        const n = await durablePublishVerified(`tw_math_div_v5/${roomCode}/marks`, JSON.stringify({ log, sentAt: Date.now() }), (d) => {
+          const rl = d && d.log && typeof d.log === 'object' ? d.log : null;
+          if (!rl) return false;
+          return Object.entries(up).every(([k, v]) => { const r = rl[k.slice(2)]; return r && (Number(r.ts) || 0) >= (Number(v.ts) || 0); });
+        });
+        ok = n > 0;
       }
       if (ok) {
         // 還沒讀到雲端那份時不建立（免得把「雲端只有這一筆」當真，之後用舊資料蓋掉別台電腦的設定）；讀到時會自動比對補存
@@ -4893,7 +4902,7 @@
         if (notify) showToast(`☁️ ${notify}，已存到雲端，換電腦登入也看得到`);
       } else {
         scheduleSeatMarkRetry();
-        if (notify) showToast(`⚠️ ${notify}，但暫時存不到雲端（可能斷線），連線恢復後會自動補存`);
+        if (notify) showToast(`⚠️ ${notify}，但暫時存不到雲端（網路斷線或同步伺服器忙碌），稍後會自動補存`);
       }
       return ok;
     }
@@ -8553,7 +8562,8 @@
     }
     function getDurableKeys() {
       return [WORD_BANK_STORAGE, WORD_MATERIAL_STORAGE, WORD_BANK_PROGRESS_STORAGE, WORD_BANK_USED_STORAGE,
-        getSeatMarkStoreKey(), getSeatSetupStoreKey(), getLockStoreKey()];
+        getSeatMarkStoreKey(), getSeatSetupStoreKey(), getLockStoreKey(),
+        WORD_BANK_GROUP_TS_STORAGE, WORD_MATERIAL_TS_STORAGE]; // v3.3.5
     }
     // 打開網頁後：localStorage 有的 → 同步一份到 IndexedDB（舊版本存的題庫也會被備份）；localStorage 沒有的 → 從 IndexedDB 補回來
     async function restoreDurableStore() {
@@ -10372,7 +10382,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (mode === 'teacher') {
         isTeacherSession = true;
         try { sessionStorage.setItem(SESSION_TEACHER_KEY, '1'); } catch (e) {}
-        setTimeout(() => { try { pushSeatMarksDiff(); pushSeatSetupIfNewer(); } catch (e) {} }, 0); // v3.2.8
+        setTimeout(() => { try { pushSeatMarksDiff(); pushSeatSetupIfNewer(); loadDurableCloudData(); } catch (e) {} }, 0); // v3.2.8；v3.3.5 題庫、素材、標記
         loadPriorityTeacherConfigImmediately();
         if (!currentTeacherOwnerToken) {
           currentTeacherOwnerToken = `tch_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -11956,6 +11966,217 @@ ${ruleText}
       return typeof indexedDB !== 'undefined';
     }
 
+    // ===== v3.3.5：題庫、出題素材也存到雲端（換電腦登入教師端也讀得到；更新版本不用重新匯入） =====
+    //   題庫依「年段｜單元」分份，各自記時間（老師匯入／清除的那一刻），存到即時同步頻道（保留訊息）：
+    //   tw_math_div_v5/班級代碼/bank/年段_單元、…/materials。每份以「時間比較新」的為準；以前匯入、沒有時間的題庫算最舊（1）。
+    //   存檔的 key 不含版本號，新版本打開一樣讀得到；送出後等伺服器回覆才算存好，失敗會提示並每 15 秒自動重試。
+    const WORD_BANK_GROUP_TS_STORAGE = 'math_badge_word_bank_groupts_v1';
+    const WORD_MATERIAL_TS_STORAGE = 'math_badge_word_materials_ts_v1';
+    function loadBankGroupTs() {
+      let m = {}; try { m = JSON.parse(durableGetItem(WORD_BANK_GROUP_TS_STORAGE) || '{}'); } catch (e) {}
+      return m && typeof m === 'object' ? m : {};
+    }
+    function saveBankGroupTs(m) { durableSetItem(WORD_BANK_GROUP_TS_STORAGE, JSON.stringify(m || {})); }
+    function getLocalBankGroups() {
+      const groups = {};
+      loadWordBank().forEach((it) => { const k = `${it.grade}|${it.op}`; (groups[k] = groups[k] || []).push(it); });
+      return groups;
+    }
+    function getLocalBankGroupTs(key, groups, tsMap) {
+      const ts = Number((tsMap || loadBankGroupTs())[key]) || 0;
+      if (ts) return ts;
+      return ((groups || getLocalBankGroups())[key] || []).length ? 1 : 0; // 以前匯入的（沒記時間）＝最舊
+    }
+    function getMaterialTs() {
+      const ts = Number(durableGetItem(WORD_MATERIAL_TS_STORAGE)) || 0;
+      if (ts) return ts;
+      return durableGetItem(WORD_MATERIAL_STORAGE) ? 1 : 0;
+    }
+    function bankTopicOf(key) { return `tw_math_div_v5/${roomCode}/bank/${String(key).replace('|', '_')}`; }
+    var remoteBankTs = {}, remoteMaterialTs = 0, bankRemoteReady = false, bankRetryTimer = null;
+
+    // ===== v3.3.5：重要資料（題庫、素材、標記）的「雲端保存」：同時存到兩台免費同步伺服器，並讀回確認真的存好 =====
+    //   實測發現：免費伺服器忙碌或限流時，會回覆「收到」卻沒有保存（換電腦就讀不到）。
+    //   所以：①兩台都存；②存完馬上讀回來，看到自己剛存的那份才算「已存到雲端」；③老師登入時兩台都讀，以時間最新的為準。
+    const DURABLE_BROKER_URLS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+    function withBrokerSession(url, work, timeoutMs) {
+      return new Promise((resolve) => {
+        if (typeof mqtt === 'undefined') { resolve(null); return; }
+        let client = null, done = false;
+        const fin = (v) => { if (done) return; done = true; try { client && client.end(true); } catch (e) {} resolve(v); };
+        setTimeout(() => fin(null), timeoutMs || 15000);
+        try {
+          client = mqtt.connect(url, { clientId: `twdur_${roomCode}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, clean: true, connectTimeout: 8000, reconnectPeriod: 0 });
+          client.on('connect', () => { Promise.resolve(work(client)).then(fin, () => fin(null)); });
+          client.on('error', () => fin(null));
+        } catch (e) { fin(null); }
+      });
+    }
+    // 存一份（保留訊息）並讀回確認；check(讀回來的資料) 回傳 true＝確實是這次存的。回傳有幾台伺服器確認存好
+    async function durablePublishVerified(topic, str, check) {
+      const results = await Promise.all(DURABLE_BROKER_URLS.map((url) => withBrokerSession(url, (client) => new Promise((resolve) => {
+        client.publish(topic, str, { retain: true, qos: 1 }, (err) => {
+          if (err) { resolve(false); return; }
+          let ok = false;
+          client.on('message', (t, buf, pk) => {
+            if (t !== topic) return;
+            try { if (check(JSON.parse(buf.toString()))) { ok = true; resolve(true); } } catch (e) {}
+          });
+          client.subscribe(topic, { qos: 1 });
+          setTimeout(() => resolve(ok), 4000);
+        });
+      }), 16000)));
+      return results.filter((r) => r === true).length;
+    }
+    // 兩台伺服器都讀一次保留訊息（filters 可用 +）；回傳 [{ topic, data, url }]
+    async function durableFetchAll(filters) {
+      const lists = await Promise.all(DURABLE_BROKER_URLS.map((url) => withBrokerSession(url, (client) => new Promise((resolve) => {
+        const got = [];
+        client.on('message', (t, buf, pk) => {
+          if (!pk || !pk.retain) return;
+          try { const s = buf.toString(); if (s) got.push({ topic: t, data: JSON.parse(s), url }); } catch (e) {}
+        });
+        client.subscribe(filters, { qos: 1 });
+        setTimeout(() => resolve(got), 3500);
+      }), 14000)));
+      return { items: lists.flatMap((l) => l || []), reached: lists.filter((l) => Array.isArray(l)).length };
+    }
+    // 老師端打開時：兩台伺服器的題庫、素材、標記都讀進來（各自以時間最新的為準），再把這台電腦比較新的補存上去
+    var durableLoadPromise = null;
+    function loadDurableCloudData() {
+      if (durableLoadPromise) return durableLoadPromise;
+      durableLoadPromise = (async () => {
+        const base = `tw_math_div_v5/${roomCode}`;
+        const res = await durableFetchAll([`${base}/bank/+`, `${base}/materials`, `${base}/marks`]);
+        if (!res.reached) { durableLoadPromise = null; return; } // 兩台都連不上：下次再試
+        // 每份資料只採「每台伺服器都有」的最舊時間當作雲端時間（有一台沒有，就補存上去）
+        const bankByKey = {};
+        res.items.forEach(({ topic, data, url }) => {
+          if (topic.startsWith(`${base}/bank/`) && data && data.grade && data.op) {
+            const k = `${data.grade}|${data.op}`;
+            (bankByKey[k] = bankByKey[k] || {})[url] = data;
+          }
+        });
+        Object.entries(bankByKey).forEach(([k, byUrl]) => {
+          const copies = Object.values(byUrl);
+          const newest = copies.reduce((a, b) => ((Number(b.ts) || 0) > (Number(a.ts) || 0) ? b : a));
+          applyRemoteBankGroup(newest);
+          const minTs = copies.length < res.reached ? 0 : Math.min(...copies.map((c) => Number(c.ts) || 0));
+          remoteBankTs[k] = minTs;
+        });
+        const mats = res.items.filter((x) => x.topic === `${base}/materials`).map((x) => x.data);
+        if (mats.length) {
+          applyRemoteMaterials(mats.reduce((a, b) => ((Number(b.ts) || 0) > (Number(a.ts) || 0) ? b : a)));
+          remoteMaterialTs = mats.length < res.reached ? 0 : Math.min(...mats.map((m) => Number(m.ts) || 0));
+        } else remoteMaterialTs = 0;
+        const marks = res.items.filter((x) => x.topic === `${base}/marks`);
+        marks.forEach((x) => { try { applyRemoteSeatMarks(x.data); } catch (e) {} });
+        if (marks.length < res.reached) lastRemoteSeatMarkLog = lastRemoteSeatMarkLog || {}; // 有一台沒有標記 → 讓比較新的補存
+        if (marks.length < res.reached && Object.keys(teacherSettings.seatMarkLog || {}).length) {
+          try { sendSeatMarkEntries({}); } catch (e) {}
+        }
+        bankRemoteReady = true;
+        pushBankIfNewer();
+      })();
+      return durableLoadPromise;
+    }
+    async function publishRetained(topic, str) { // v3.3.5：題庫／素材用：兩台都存並讀回確認，至少一台確認才算存好
+      const ts = (() => { try { return Number(JSON.parse(str).ts) || 0; } catch (e) { return 0; } })();
+      const n = await durablePublishVerified(topic, str, (d) => (Number(d && d.ts) || 0) >= ts);
+      return n > 0;
+    }
+    function scheduleBankRetry() {
+      if (bankRetryTimer) return;
+      bankRetryTimer = setTimeout(() => { bankRetryTimer = null; try { pushBankIfNewer(); } catch (e) {} }, 60000); // 伺服器限流時隔久一點再試
+    }
+    // keys：要送的「年段｜單元」；withMaterials：素材也送；label：成功／失敗時提示老師的文字
+    async function pushBankToCloud(keys, withMaterials, label) {
+      const groups = getLocalBankGroups();
+      const tsMap = loadBankGroupTs();
+      let ok = true;
+      for (const key of keys) {
+        const [grade, op] = key.split('|');
+        const ts = getLocalBankGroupTs(key, groups, tsMap);
+        const str = JSON.stringify({ grade, op, ts, items: groups[key] || [] });
+        const sent = await publishRetained(bankTopicOf(key), str);
+        if (sent) remoteBankTs[key] = Math.max(Number(remoteBankTs[key]) || 0, ts);
+        else ok = false;
+      }
+      if (withMaterials) {
+        const ts = getMaterialTs();
+        const raw = durableGetItem(WORD_MATERIAL_STORAGE);
+        const sent = await publishRetained(`tw_math_div_v5/${roomCode}/materials`, JSON.stringify({ ts, data: raw || null }));
+        if (sent) remoteMaterialTs = Math.max(remoteMaterialTs, ts); else ok = false;
+      }
+      if (!ok) scheduleBankRetry();
+      if (label) showToast(ok ? `☁️ ${label}已存到雲端，換電腦登入、更新版本都讀得到` : `⚠️ ${label}已存在這台電腦，但暫時存不到雲端（網路斷線或同步伺服器忙碌），稍後會自動補存`);
+      return ok;
+    }
+    // 這台電腦有、雲端沒有（或比較新）的題庫／素材補送上去（連線 3 秒後、切到教師端、重試時）
+    function pushBankIfNewer() {
+      if (!bankRemoteReady || currentMode !== 'teacher') return;
+      const groups = getLocalBankGroups();
+      const tsMap = loadBankGroupTs();
+      const keys = [...new Set([...Object.keys(groups), ...Object.keys(tsMap)])]
+        .filter((k) => getLocalBankGroupTs(k, groups, tsMap) > (Number(remoteBankTs[k]) || 0));
+      const mat = getMaterialTs() > remoteMaterialTs;
+      if (keys.length || mat) pushBankToCloud(keys, mat, '');
+    }
+    function applyRemoteBankGroup(data) {
+      if (!data || typeof data !== 'object' || !data.grade || !data.op) return;
+      const key = `${data.grade}|${data.op}`;
+      const rts = Number(data.ts) || 0;
+      remoteBankTs[key] = Math.max(Number(remoteBankTs[key]) || 0, rts);
+      const groups = getLocalBankGroups();
+      const tsMap = loadBankGroupTs();
+      if (rts <= getLocalBankGroupTs(key, groups, tsMap)) { pushBankIfNewer(); return; }
+      const items = Array.isArray(data.items) ? data.items.filter((it) => it && it.question && it.answer) : [];
+      const others = loadWordBank().filter((it) => `${it.grade}|${it.op}` !== key);
+      saveWordBank(others.concat(items));
+      tsMap[key] = rts;
+      saveBankGroupTs(tsMap);
+      const name = `${WORD_BANK_GRADE_LABEL[data.grade] || data.grade}・${OPERATION_LABELS[data.op] || data.op}`;
+      try { renderWordBankSettings(items.length ? `☁️ 已從雲端讀取「${name}」題庫 ${items.length} 題` : `☁️ 雲端的「${name}」題庫已被清除，這台電腦也一併清除`); } catch (e) {}
+      try { renderLockAssignNoBankWarn(); } catch (e) {}
+      if (currentMode === 'teacher' && items.length) showToast(`☁️ 已從雲端讀取「${name}」題庫 ${items.length} 題`);
+    }
+    function applyRemoteMaterials(data) {
+      if (!data || typeof data !== 'object') return;
+      const rts = Number(data.ts) || 0;
+      remoteMaterialTs = Math.max(remoteMaterialTs, rts);
+      if (rts <= getMaterialTs()) { pushBankIfNewer(); return; }
+      if (data.data) durableSetItem(WORD_MATERIAL_STORAGE, String(data.data)); else durableRemoveItem(WORD_MATERIAL_STORAGE);
+      durableSetItem(WORD_MATERIAL_TS_STORAGE, String(rts));
+      try { renderWordMaterialSettings(data.data ? '☁️ 已從雲端讀取出題素材' : '☁️ 雲端的出題素材已被清除，這台電腦也一併清除'); } catch (e) {}
+    }
+    // 匯入備份檔時：備份裡的題庫／素材，這台電腦沒有或比較舊的就補回來（再補送雲端）
+    function restoreBankFromBackup(b) {
+      if (!b || typeof b !== 'object') return 0;
+      let n = 0;
+      if (Array.isArray(b.wordBank) && b.wordBank.length) {
+        const bTs = b.wordBankGroupTs && typeof b.wordBankGroupTs === 'object' ? b.wordBankGroupTs : {};
+        const bGroups = {};
+        b.wordBank.forEach((it) => { if (it && it.question && it.answer) { const k = `${it.grade}|${it.op}`; (bGroups[k] = bGroups[k] || []).push(it); } });
+        const groups = getLocalBankGroups();
+        const tsMap = loadBankGroupTs();
+        let list = loadWordBank();
+        Object.entries(bGroups).forEach(([k, items]) => {
+          const bts = Number(bTs[k]) || 1;
+          if (!(groups[k] || []).length || bts > getLocalBankGroupTs(k, groups, tsMap)) {
+            list = list.filter((it) => `${it.grade}|${it.op}` !== k).concat(items);
+            tsMap[k] = bts; n += items.length;
+          }
+        });
+        if (n) { saveWordBank(list); saveBankGroupTs(tsMap); }
+      }
+      if (b.wordMaterials && !durableGetItem(WORD_MATERIAL_STORAGE)) {
+        durableSetItem(WORD_MATERIAL_STORAGE, String(b.wordMaterials));
+        durableSetItem(WORD_MATERIAL_TS_STORAGE, String(Number(b.wordMaterialsTs) || 1));
+      }
+      try { pushBankIfNewer(); } catch (e) {}
+      return n;
+    }
+
     function normalizeBankDifficulty(v) {
       const s = String(v || '').trim().toLowerCase();
       if (/^(易|簡單|簡易|容易|easy)$/.test(s)) return 'easy';
@@ -12517,6 +12738,13 @@ ${ruleText}
         const modeLabel = mode === 'append' ? '新增' : (existing.length ? '覆蓋' : '匯入');
         renderWordBankSettings(`✅ 已${modeLabel}「${file.name}」${finalItems.length} 題${skipped ? `，略過 ${skipped} 列（缺題目、答案或難度；四則題的答案要是加減乘除）` : ''}${dupSkipped ? `，${dupSkipped} 題已在題庫中略過` : ''}${guessNote}`);
         showToast(`📚 已${modeLabel}應用題題庫 ${finalItems.length} 題`);
+        { // v3.3.5：這次匯入的年段＋單元記下時間，馬上存到雲端（換電腦、更新版本都讀得到）
+          const tsMap = loadBankGroupTs(); const now = Date.now();
+          groupsInFile.forEach((k) => { tsMap[k] = now; });
+          saveBankGroupTs(tsMap);
+          pushBankToCloud(Array.from(groupsInFile), false, '題庫');
+          try { renderLockAssignNoBankWarn(); } catch (e) {}
+        }
       } catch (err) {
         renderWordBankSettings(`⚠️ 讀取失敗：${err && err.message ? err.message : '檔案格式不正確'}`);
       }
@@ -12639,6 +12867,8 @@ ${ruleText}
         return false;
       }
       renderWordMaterialSettings(`✅ 已匯入「${fileName}」：新增人名 ${extraNames.length} 個、物品 ${extraItems.length} 組、句型 ${templates.length} 句（和內建重複的不另外計算）` + (skippedMsgs.length ? `\n⚠️ ${skippedMsgs.join('；')}` : ''));
+      durableSetItem(WORD_MATERIAL_TS_STORAGE, String(Date.now())); // v3.3.5：記時間並存到雲端
+      pushBankToCloud([], true, '出題素材');
       return true;
     }
     window.importWordMaterialFile = async function(inputEl) {
@@ -12658,15 +12888,24 @@ ${ruleText}
     };
     window.clearWordMaterials = function() {
       durableRemoveItem(WORD_MATERIAL_STORAGE); // v3.2.7
+      durableSetItem(WORD_MATERIAL_TS_STORAGE, String(Date.now())); // v3.3.5：清除也記時間，其他電腦跟著清除
       renderWordMaterialSettings('已清除匯入的素材，內建出題改回只用內建素材。');
+      pushBankToCloud([], true, '「清除出題素材」');
     };
 
     window.clearWordBank = function() {
+      const clearedKeys = Object.keys(getLocalBankGroups()); // v3.3.5：清除前記下有哪些年段＋單元
       try {
         durableRemoveItem(WORD_BANK_STORAGE); // v3.2.7：兩份都清
         durableRemoveItem(WORD_BANK_USED_STORAGE);
         durableRemoveItem(WORD_BANK_PROGRESS_STORAGE);
       } catch (e) {}
+      { // v3.3.5：清除也記時間並存到雲端，其他電腦跟著清除（不會被舊題庫補回來）
+        const tsMap = loadBankGroupTs(); const now = Date.now();
+        [...new Set([...clearedKeys, ...Object.keys(tsMap)])].forEach((k) => { tsMap[k] = now; });
+        saveBankGroupTs(tsMap);
+        pushBankToCloud(Object.keys(tsMap), false, '「清除題庫」');
+      }
       renderWordBankSettings('已清除題庫，之後指派應用題會改用 AI 出題。');
     };
 
@@ -13276,9 +13515,31 @@ ${ruleText}
       return out;
     }
 
+    // v3.3.5：目前選的任務不能鎖定（例如沒有題庫）→ 視窗裡「要加入的任務」下方直接閃爍提醒，加入按鈕變灰
+    function getLockTaskBlockReason(sel) {
+      const { op, grade, style, difficulty } = sel;
+      if (!BANK_OPS.includes(op) || op === 'ai') return 'AI類題不能鎖定指派，請改選加、減、乘、除等單元。';
+      if (style === 'calc') return '';
+      if (getWordBankMatches(op, grade, difficulty).length) return '';
+      if (isChoiceOnlyUnit(op, grade) && op !== MIX_OP) return `此部分沒有題庫：題庫裡沒有「三上・容量・${DIFFICULTY_LABELS[difficulty] || difficulty}」的選擇題，請先到「設定」匯入題庫。`;
+      if (MEASURE_OPS.includes(op)) return `此部分沒有題庫：題庫裡沒有「${WORD_BANK_GRADE_LABEL[grade] || grade}・${OPERATION_LABELS[op]}・${DIFFICULTY_LABELS[difficulty]}」的應用題，請先到「設定」匯入題庫。`;
+      return '';
+    }
+    function renderLockAssignNoBankWarn(flash) {
+      const box = document.getElementById('lock-assign-nobank-warn');
+      if (!box) return '';
+      const reason = getLockTaskBlockReason(getTeacherLockTaskSelection());
+      box.classList.toggle('hidden', !reason);
+      box.textContent = reason ? `⚠️ ${reason}` : '';
+      const addBtn = document.querySelector('#lock-assign-modal [onclick="addLockTaskToSelectedSeats()"]');
+      if (addBtn) addBtn.classList.toggle('opacity-50', !!reason);
+      if (reason && flash) { box.classList.remove('lock-warn-blink'); void box.offsetWidth; box.classList.add('lock-warn-blink'); box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+      return reason;
+    }
     function renderLockAssignModal() {
       const labelEl = document.getElementById('lock-assign-task-label');
       if (labelEl) labelEl.textContent = getLockTaskLabel(getTeacherLockTaskSelection());
+      renderLockAssignNoBankWarn(); // v3.3.5
       const grid = document.getElementById('lock-assign-seat-grid');
       // v2.6.3：只有「目前選的這項任務」已經鎖給這位學生，座號才顯示 🔒（其他單元的鎖定不算）；v3.2.3：鎖放大、放進框內右側，座號往左讓位
       const curSel = getTeacherLockTaskSelection();
@@ -13573,7 +13834,15 @@ ${ruleText}
       const sel = getTeacherLockTaskSelection();
       const res = buildLockTaskSeed(sel);
       if (res.error) {
-        showCenterAlert('⚠️', '這項任務不能鎖定指派', res.error);
+        // v3.3.5：視窗開著時，直接在視窗裡閃爍提醒（以前的置中警示被視窗擋住，要關掉視窗才看得到）
+        const modalOpen = (() => { const m = document.getElementById('lock-assign-modal'); return m && !m.classList.contains('hidden'); })();
+        if (modalOpen) {
+          const box = document.getElementById('lock-assign-nobank-warn');
+          if (box) { box.classList.remove('hidden'); box.textContent = `⚠️ ${res.error}`; box.classList.remove('lock-warn-blink'); void box.offsetWidth; box.classList.add('lock-warn-blink'); box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+          showToast('⚠️ 這項任務不能鎖定指派，請看視窗上方的紅色提醒');
+        } else {
+          showCenterAlert('⚠️', '這項任務不能鎖定指派', res.error);
+        }
         return;
       }
       // v2.5.4：先看勾選的學生以前有沒有做過這項任務；有還沒過關的進度，就問老師要重頭開始或接續作答
@@ -17443,7 +17712,12 @@ ${ruleText}
         },
         allSubmissionsMap,
         easySwitchEventsMap,
-        teacherAssignedRecordsObj: serializeTeacherAssignedRecords()
+        teacherAssignedRecordsObj: serializeTeacherAssignedRecords(),
+        // v3.3.5：題庫、出題素材也一起備份（匯入時這台電腦沒有或比較舊的會補回來）
+        wordBank: loadWordBank(),
+        wordBankGroupTs: loadBankGroupTs(),
+        wordMaterials: durableGetItem(WORD_MATERIAL_STORAGE) || null,
+        wordMaterialsTs: getMaterialTs()
       });
       const chunkSize = 25000;
       const backupRows = [];
@@ -17464,6 +17738,11 @@ ${ruleText}
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lockListRows.length ? lockListRows : [{ '說明': '目前沒有學生被鎖定指派' }]), '目前鎖定指派');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lockRecordRows.length ? lockRecordRows : [{ '說明': '沒有補強練習作答紀錄' }]), '補強練習作答明細');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(starRows.length ? starRows : [{ '說明': '還沒有學生得到補強之星' }]), '補強之星紀錄');
+      { // v3.3.5：題庫（老師看得懂的清單；還原用的完整資料在「系統完整備份資料」）
+        const bankRows = loadWordBank().slice().sort((a, b) => String(a.grade).localeCompare(String(b.grade)) || String(a.op).localeCompare(String(b.op)) || BANK_DIFF_ORDER.indexOf(a.difficulty) - BANK_DIFF_ORDER.indexOf(b.difficulty) || a.no - b.no)
+          .map((it) => ({ '年段': WORD_BANK_GRADE_LABEL[it.grade] || it.grade, '單元': OPERATION_LABELS[it.op] || it.op, '難度': DIFFICULTY_LABELS[it.difficulty] || it.difficulty, '題號': it.no, '題目': it.question, '答案': it.answer, '選項': Array.isArray(it.options) ? it.options.join(' ／ ') : '' }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bankRows.length ? bankRows : [{ '說明': '目前沒有匯入題庫' }]), '題庫');
+      }
       XLSX.utils.book_append_sheet(wb, ws3, '系統完整備份資料');
 
       const now = new Date();
@@ -17585,6 +17864,8 @@ ${ruleText}
           saveLockStore();
           keepNewerSeatSetup(prevSeatSetupImp); // v3.1.5
         }
+        const bankRestored = restoreBankFromBackup(parsedBackup); // v3.3.5：備份裡的題庫／素材補回來（這台電腦沒有或比較舊的）
+        if (bankRestored) { try { renderWordBankSettings(`✅ 已從備份檔補回題庫 ${bankRestored} 題`); } catch (e) {} }
 
         const allSeats = new Set(Object.values(allSubmissionsMap).map((r) => String(r.seat)));
         allSeats.forEach((seat) => {
@@ -18699,13 +18980,16 @@ ${ruleText}
               `tw_math_div_v5/${roomCode}/events`,
               `tw_math_div_v5/${roomCode}/locks`, // v2.8.0：鎖定清單專用頻道
               `tw_math_div_v5/${roomCode}/marks`, // v3.2.8：標記學生專用頻道
-              `tw_math_div_v5/${roomCode}/seatsetup` // v3.2.8：調整座號專用頻道
+              `tw_math_div_v5/${roomCode}/seatsetup`, // v3.2.8：調整座號專用頻道
+              `tw_math_div_v5/${roomCode}/bank/+`, // v3.3.5：題庫（每個年段＋單元一份）
+              `tw_math_div_v5/${roomCode}/materials` // v3.3.5：出題素材
             ]);
             // v3.2.8：連線 3 秒後（頻道上保留的那份應該已經收到），這台電腦有比較新的標記／座號設定就補送
             setTimeout(() => {
               try {
                 if (!lastRemoteSeatMarkLog) lastRemoteSeatMarkLog = {};
                 if (lastRemoteSeatSetupTs < 0) lastRemoteSeatSetupTs = 0;
+                if (currentMode === 'teacher') loadDurableCloudData(); // v3.3.5：題庫、素材、標記從兩台伺服器讀進來
                 pushSeatMarksDiff();
                 pushSeatSetupIfNewer();
               } catch (e) {}
@@ -18769,6 +19053,8 @@ ${ruleText}
                 }
                 return;
               }
+              if (topic.startsWith(`tw_math_div_v5/${roomCode}/bank/`)) { applyRemoteBankGroup(data); return; } // v3.3.5
+              if (topic === `tw_math_div_v5/${roomCode}/materials`) { applyRemoteMaterials(data); return; } // v3.3.5
               if (topic === `tw_math_div_v5/${roomCode}/marks`) { // v3.2.8
                 if (data && typeof data === 'object') applyRemoteSeatMarks(data);
                 return;
