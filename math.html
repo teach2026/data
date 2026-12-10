@@ -626,7 +626,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1683,6 +1683,8 @@
           </h2>
           <!-- 看板上方切換加減乘除獨立統計頁籤 -->
           <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs">
+            <button type="button" id="btn-board-op-all" onclick="setTeacherBoardWeakAll()"
+              class="hidden px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">全部</button><!-- v3.0.0：「待加強」時才顯示 -->
             <button type="button" id="btn-board-op-add" onclick="setTeacherBoardOperation('add')"
               class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">加法</button>
             <button type="button" id="btn-board-op-sub" onclick="setTeacherBoardOperation('sub')"
@@ -9980,13 +9982,23 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     window.setTeacherBoardOperation = function(op) {
       if (!BOARD_OPS.includes(op)) return;
       teacherBoardOperation = op;
+      teacherBoardWeakAll = false; // v3.0.0：點了單元就不是「全部」
+      renderTeacherDashboard();
+    };
+
+    // v3.0.0：「待加強」的「全部」頁籤（選「待加強」時預設跳到全部）
+    var teacherBoardWeakAll = true;
+    window.setTeacherBoardWeakAll = function() {
+      teacherBoardWeakAll = true;
       renderTeacherDashboard();
     };
 
     window.setTeacherBoardSort = function(sortBy) {
       const allowed = ['seat', 'avg', 'medal', 'count', 'retry', 'switch', 'single', 'weak']; // v2.8.3：待加強；v2.8.5：單一個人
       if (!allowed.includes(sortBy)) return;
+      if (sortBy === 'weak' && teacherBoardSortBy !== 'weak') teacherBoardWeakAll = true; // v3.0.0
       teacherBoardSortBy = sortBy;
+      updateBoardOpTabsUI(); // v3.0.0：顯示／隱藏「全部」頁籤
       renderExtraPracticeSection();
     };
 
@@ -14428,10 +14440,17 @@ ${ruleText}
     function updateBoardOpTabsUI() {
       const lockEl = document.getElementById('board-stats-lock-toggle'); // v2.2.9
       if (lockEl && lockEl.checked !== boardStatsLocked) lockEl.checked = boardStatsLocked;
+      // v3.0.0：「待加強」時多一個「全部」頁籤
+      const weakAllOn = teacherBoardSortBy === 'weak' && teacherBoardWeakAll;
+      const allBtn = document.getElementById('btn-board-op-all');
+      if (allBtn) {
+        allBtn.classList.toggle('hidden', teacherBoardSortBy !== 'weak');
+        allBtn.className = `${teacherBoardSortBy !== 'weak' ? 'hidden ' : ''}px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all ${weakAllOn ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-emerald-50'}`;
+      }
       BOARD_OPS.forEach((op) => {
         const btn = document.getElementById(`btn-board-op-${op}`);
         if (!btn) return;
-        if (op === teacherBoardOperation) {
+        if (op === teacherBoardOperation && !weakAllOn) {
           btn.className = 'px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all bg-emerald-600 text-white shadow-xs';
         } else {
           btn.className = 'px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50';
@@ -15125,6 +15144,79 @@ ${ruleText}
       showToast(`🧹 已清空 ${getSeatDisplayLabel(seat)}「${label}」的 ${n} 題作答紀錄與補強之星，卡片保留可重新作答`);
     };
 
+    // ==================== v3.0.0：待加強（每位學生近 10 題首答平均最低的 2 個單元） ====================
+    //   範圍：老師上方選的年段（沒有記年段的單元，例如加減法計算題、應用題，也一起列）；opFilter＝空字串代表「全部」單元
+    //   排序：每張卡片依「近 10 題首答平均」由低到高；同一位學生的卡片排在一起，以他最低的那張決定先後
+    var weakBoardUnits = [];
+    window.openWeakUnitDetailIdx = function(i) {
+      const u = weakBoardUnits[i];
+      if (u) openSingleUnitDetail(u.seat, u.cat, u.key, u.label);
+    };
+    function renderWeakUnitBoard(grid, opFilter) {
+      const grade = teacherGradeTrack;
+      const bySeatUnit = new Map(); // seat → Map(key → unit)
+      Object.values(allSubmissionsMap).forEach((r) => {
+        if (!r || r.lockId || !r.attempts || !r.attempts.length) return; // 不含鎖定指派（同「單一個人」）
+        const info = getRecordUnitInfo(r);
+        if (opFilter && info.cat !== opFilter) return;
+        const recGrade = WORD_BANK_GRADE_LABEL[r.gradeTrack] ? r.gradeTrack : '';
+        if (recGrade && recGrade !== grade) return;
+        const seat = String(parseInt(r.seat, 10) || r.seat);
+        if (!bySeatUnit.has(seat)) bySeatUnit.set(seat, new Map());
+        const m = bySeatUnit.get(seat);
+        if (!m.has(info.key)) m.set(info.key, { ...info, seat, firsts: [] });
+        m.get(info.key).firsts.push({ s: Number(r.attempts[0].score) || 0, t: Number(r.attempts[0].timestamp) || 0 });
+      });
+      const groups = [];
+      bySeatUnit.forEach((m, seat) => {
+        const units = Array.from(m.values()).map((u) => {
+          const l = u.firsts.slice().sort((a, b) => a.t - b.t);
+          const recent = l.slice(-10);
+          return {
+            ...u,
+            total: l.length,
+            recentAvg: Math.round(recent.reduce((a, b) => a + b.s, 0) / recent.length),
+            recentN: recent.length,
+            allAvg: Math.round(l.reduce((a, b) => a + b.s, 0) / l.length)
+          };
+        }).sort((a, b) => (a.recentAvg - b.recentAvg) || (b.total - a.total)).slice(0, 2);
+        if (units.length) groups.push({ seat, units });
+      });
+      groups.sort((a, b) => (a.units[0].recentAvg - b.units[0].recentAvg)
+        || ((a.units[1] ? a.units[1].recentAvg : 101) - (b.units[1] ? b.units[1].recentAvg : 101))
+        || ((parseInt(a.seat, 10) || 0) - (parseInt(b.seat, 10) || 0)));
+      weakBoardUnits = [];
+      groups.forEach((g) => g.units.forEach((u) => weakBoardUnits.push(u)));
+      if (!weakBoardUnits.length) {
+        const scope = `${WORD_BANK_GRADE_LABEL[grade] || ''}${opFilter ? (OPERATION_LABELS[opFilter] || opFilter) : '各單元'}`;
+        grid.innerHTML = `<p class="col-span-full text-center text-sm font-bold text-slate-400 py-6">${escapeLockHtml(scope)}目前還沒有作答紀錄</p>`;
+        return;
+      }
+      const colorOf = (v) => v >= LOCK_PASS_AVG ? 'text-emerald-600' : v >= 70 ? 'text-blue-600' : 'text-rose-600';
+      grid.innerHTML = weakBoardUnits.map((u, i) => {
+        const isFirstOfSeat = i === 0 || weakBoardUnits[i - 1].seat !== u.seat;
+        const low = u.recentAvg < LOCK_PASS_AVG;
+        return `
+          <div role="button" tabindex="0" onclick="openWeakUnitDetailIdx(${i})" title="點此看這個單元每一題的作答與錯誤診斷"
+            class="cursor-pointer text-left rounded-2xl p-3.5 ${low ? 'bg-white hover:bg-rose-50/60 border-rose-300' : 'bg-white hover:bg-emerald-50/70 border-emerald-300'} border-2 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col justify-between gap-1.5">
+            <div class="flex items-center justify-between gap-1">
+              <button type="button" onclick="event.stopPropagation(); openStudentDetailModal('${u.seat}')" title="點此看這位學生全部的作答"
+                class="px-2.5 py-0.5 rounded-xl ${isFirstOfSeat ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-emerald-400 hover:bg-emerald-500'} active:scale-95 text-white text-xs sm:text-sm font-black font-math truncate max-w-[60%] shadow-xs transition-all">${escapeLockHtml(getSeatDisplayLabel(u.seat))}</button>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold shrink-0">${escapeLockHtml(OPERATION_LABELS[u.cat] || (u.cat === 'ai' ? 'AI類題' : u.cat))}・共 ${u.total} 題</span>
+            </div>
+            <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(u.label)}</p>
+            <div class="flex items-baseline justify-between gap-1">
+              <div class="font-math">
+                <span class="text-3xl sm:text-4xl font-black ${colorOf(u.recentAvg)}">${u.recentAvg}</span>
+                <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
+              </div>
+              <span class="text-[11px] font-bold text-slate-500 font-math text-right leading-tight">${u.recentN < u.total ? `全部首答平均 <span class="${colorOf(u.allAvg)} font-black">${u.allAvg}</span> 分` : `共 ${u.total} 題`}</span>
+            </div>
+            <p class="text-[11px] font-bold text-slate-400">大字＝${u.recentN < u.total ? '最近 10 題' : `全部 ${u.total} 題`}首答平均</p>
+          </div>`;
+      }).join('');
+    }
+
     function renderExtraPracticeSection() {
       const section = document.getElementById('teacher-extra-section');
       const emptyEl = document.getElementById('teacher-extra-empty');
@@ -15144,6 +15236,13 @@ ${ruleText}
         const sortSel = document.getElementById('teacher-board-sort-select');
         if (sortSel && sortSel.value !== 'single') sortSel.value = 'single';
         renderSingleStudentBoard(grid);
+        return;
+      }
+      // v3.0.0：待加強＝每位學生最需要關注的單元卡片（最多 2 張）
+      if (teacherBoardSortBy === 'weak') {
+        const sortSel = document.getElementById('teacher-board-sort-select');
+        if (sortSel && sortSel.value !== 'weak') sortSel.value = 'weak';
+        renderWeakUnitBoard(grid, teacherBoardWeakAll ? '' : teacherBoardOperation);
         return;
       }
       const boardCat = teacherBoardOperation;
