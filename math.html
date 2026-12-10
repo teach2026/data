@@ -626,7 +626,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1681,28 +1681,22 @@
             <span class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
             全班作答即時看板
           </h2>
-          <!-- 看板上方切換加減乘除獨立統計頁籤 -->
-          <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs">
-            <button type="button" id="btn-board-op-all" onclick="setTeacherBoardWeakAll()"
-              class="hidden px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">全部</button><!-- v3.0.0：「待加強」時才顯示 -->
-            <button type="button" id="btn-board-op-add" onclick="setTeacherBoardOperation('add')"
-              class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">加法</button>
-            <button type="button" id="btn-board-op-sub" onclick="setTeacherBoardOperation('sub')"
-              class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">減法</button>
-            <button type="button" id="btn-board-op-mul" onclick="setTeacherBoardOperation('mul')"
-              class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">乘法</button>
-            <button type="button" id="btn-board-op-div" onclick="setTeacherBoardOperation('div')"
-              class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all bg-emerald-600 text-white shadow-xs">除法</button>
-            <button type="button" id="btn-board-op-mix" onclick="setTeacherBoardOperation('mix')"
-              class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">四則</button><!-- v2.1.9 -->
-            <button type="button" id="btn-board-op-len" onclick="setTeacherBoardOperation('len')"
-              class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">長度</button>
-            <button type="button" id="btn-board-op-area" onclick="setTeacherBoardOperation('area')"
-              class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">面積</button>
-            <button type="button" id="btn-board-op-cap" onclick="setTeacherBoardOperation('cap')"
-              class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">容量</button>
-            <button type="button" id="btn-board-op-times" onclick="setTeacherBoardOperation('times')"
-              class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50">九九</button><!-- v2.7.8 -->
+          <!-- v3.0.4：看板單元改成下拉式選單（「待加強」「單一個人」多一個「全部」，且預設為全部） -->
+          <div class="relative inline-flex items-center">
+            <select id="teacher-board-op-select" onchange="setTeacherBoardOpSelect(this.value)" aria-label="看板單元"
+              class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300 text-xs sm:text-sm font-extrabold shadow-xs transition-all outline-none whitespace-nowrap">
+              <option value="all">全部</option>
+              <option value="add">加法</option>
+              <option value="sub">減法</option>
+              <option value="mul">乘法</option>
+              <option value="div" selected>除法</option>
+              <option value="mix">四則</option>
+              <option value="len">長度</option>
+              <option value="area">面積</option>
+              <option value="cap">容量</option>
+              <option value="times">九九</option>
+            </select>
+            <span class="pointer-events-none absolute right-2.5 text-emerald-700 text-[10px] font-black">▼</span>
           </div>
           <!-- v2.2.9：「鎖定即時」開關：打開後上方即時統計跟著這裡點選的單元；關閉則跟著老師上方選擇的單元（v2.8.9） -->
           <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs" title="打開：上方即時統計跟著這裡點選的單元；關閉：跟著老師上方選擇的單元">
@@ -10004,11 +9998,15 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       teacherBoardWeakAll = true;
       renderTeacherDashboard();
     };
+    window.setTeacherBoardOpSelect = function(v) { // v3.0.4：單元下拉選單
+      if (v === 'all') window.setTeacherBoardWeakAll();
+      else window.setTeacherBoardOperation(v);
+    };
 
     window.setTeacherBoardSort = function(sortBy) {
       const allowed = ['seat', 'avg', 'medal', 'count', 'retry', 'switch', 'single', 'weak']; // v2.8.3：待加強；v2.8.5：單一個人
       if (!allowed.includes(sortBy)) return;
-      if (sortBy === 'weak' && teacherBoardSortBy !== 'weak') teacherBoardWeakAll = true; // v3.0.0
+      if ((sortBy === 'weak' || sortBy === 'single') && teacherBoardSortBy !== sortBy) teacherBoardWeakAll = true; // v3.0.0；v3.0.4：單一個人也預設「全部」
       teacherBoardSortBy = sortBy;
       updateBoardOpTabsUI(); // v3.0.0：顯示／隱藏「全部」頁籤
       renderExtraPracticeSection();
@@ -12437,6 +12435,8 @@ ${ruleText}
       saveLockStore();
       try { saveLocalState(); } catch (e) {}
       try { if (currentMode === 'teacher') updateLockAssignCountBadge(); } catch (e) {}
+      // v3.0.4：鎖定資料晚到時，看板「單一個人」也要馬上重畫，鎖定卡片才不會時有時無
+      try { if (currentMode === 'teacher' && (teacherBoardSortBy === 'single' || teacherBoardSortBy === 'weak')) renderExtraPracticeSection(); } catch (e) {}
       return true;
     }
     function normLockSeat(seat) {
@@ -12547,11 +12547,17 @@ ${ruleText}
         }
         if (x.passed) return;
         x.scores.push(Number(r.attempts[0].score) || 0);
+        x.total = (x.total || 0) + 1; // v3.0.4
         if (x.scores.length >= LOCK_SET_SIZE && isLockSetPassed(x.scores.slice(-LOCK_SET_SIZE))) {
           x.passed = true;
           const parts = String(r.lockTaskKey || '').split('|');
           const t = parts.length >= 4 ? { grade: parts[0], op: parts[1], style: parts[2], difficulty: parts[3], table: parts[4] && parts[4] !== 'mix' ? Number(parts[4]) : parts[4] } : null;
-          out.push({ key: `${g}|${k}`, lockId: r.lockId, taskIdx: idx, label: t ? getLockTaskLabel(t) : '老師指定任務', ts: Number(r.attempts[0].timestamp) || 0 });
+          // v3.0.4：舊紀錄沒有任務代碼，從作答紀錄本身推回單元名稱
+          const label = t ? getLockTaskLabel(t) : getRecordUnitInfo(r).label;
+          const op = t ? t.op : getRecordCategory(r);
+          const last = x.scores.slice(-LOCK_SET_SIZE);
+          out.push({ key: `${g}|${k}`, lockId: r.lockId, taskIdx: idx, op, label, ts: Number(r.attempts[0].timestamp) || 0,
+            total: x.total, setAvg: Math.round(last.reduce((a, b) => a + b, 0) / last.length), setCorrect: last.filter((v) => v === 100).length });
         }
       });
       return out;
@@ -12565,7 +12571,7 @@ ${ruleText}
     function computeLockProgress(seat, lock) {
       const s = normLockSeat(seat);
       const recs = Object.values(allSubmissionsMap || {}).filter((r) =>
-        r && String(r.seat) === s && r.lockId === lock.lockId && Array.isArray(r.attempts) && r.attempts.length);
+        r && normLockSeat(r.seat) === s && r.lockId === lock.lockId && Array.isArray(r.attempts) && r.attempts.length); // v3.0.4：座號 01／1 視為同一人
       let lastTs = 0;
       const tasks = lock.tasks.map((t, i) => {
         const list = recs.filter((r) => (Number(r.lockTaskIdx) || 0) === i)
@@ -13274,7 +13280,10 @@ ${ruleText}
             changed = true;
           }
         });
-        if (changed) saveLockData(next);
+        if (changed) {
+          saveLockData(next);
+          try { if (teacherBoardSortBy === 'single') renderExtraPracticeSection(); } catch (e) {} // v3.0.4
+        }
         const m = document.getElementById('lock-assign-modal');
         if (m && !m.classList.contains('hidden')) renderLockAssignModal();
       } catch (e) {}
@@ -14453,21 +14462,16 @@ ${ruleText}
       const lockEl = document.getElementById('board-stats-lock-toggle'); // v2.2.9
       if (lockEl && lockEl.checked !== boardStatsLocked) lockEl.checked = boardStatsLocked;
       // v3.0.0：「待加強」時多一個「全部」頁籤
-      const weakAllOn = teacherBoardSortBy === 'weak' && teacherBoardWeakAll;
-      const allBtn = document.getElementById('btn-board-op-all');
-      if (allBtn) {
-        allBtn.classList.toggle('hidden', teacherBoardSortBy !== 'weak');
-        allBtn.className = `${teacherBoardSortBy !== 'weak' ? 'hidden ' : ''}px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all ${weakAllOn ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-emerald-50'}`;
+      const allMode = teacherBoardSortBy === 'weak' || teacherBoardSortBy === 'single'; // v3.0.4：單一個人也有「全部」
+      const weakAllOn = allMode && teacherBoardWeakAll;
+      // v3.0.4：單元下拉選單；「全部」只在「待加強」「單一個人」出現
+      const opSel = document.getElementById('teacher-board-op-select');
+      if (opSel) {
+        const allOpt = opSel.querySelector('option[value="all"]');
+        if (allOpt) { allOpt.hidden = !allMode; allOpt.disabled = !allMode; }
+        const want = weakAllOn ? 'all' : teacherBoardOperation;
+        if (opSel.value !== want) opSel.value = want;
       }
-      BOARD_OPS.forEach((op) => {
-        const btn = document.getElementById(`btn-board-op-${op}`);
-        if (!btn) return;
-        if (op === teacherBoardOperation && !weakAllOn) {
-          btn.className = 'px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all bg-emerald-600 text-white shadow-xs';
-        } else {
-          btn.className = 'px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all text-slate-600 hover:bg-emerald-50';
-        }
-      });
     }
 
     function renderTeacherDashboard() {
@@ -14927,7 +14931,7 @@ ${ruleText}
       else label = `${hasGrade ? WORD_BANK_GRADE_LABEL[t.grade] + '・' : ''}${OPERATION_LABELS[cat] || cat}・${LOCK_STYLE_LABELS[style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`;
       return { key: [cat, hasGrade ? t.grade : '', style, t.difficulty, t.table || ''].join('|'), label, cat };
     }
-    function renderSingleStudentBoard(grid) {
+    function renderSingleStudentBoard(grid, opFilter) { // v3.0.4：opFilter＝''（全部）或單元
       const seats = getSingleBoardSeatList();
       if (!seats.includes(teacherBoardSingleSeat)) teacherBoardSingleSeat = seats[0] || '';
       const seatSel = document.getElementById('teacher-board-single-seat-select');
@@ -14945,6 +14949,7 @@ ${ruleText}
         if (!r || r.lockId || !r.attempts || !r.attempts.length) return;
         if (String(parseInt(r.seat, 10) || r.seat) !== seat) return;
         const info = getRecordUnitInfo(r);
+        if (opFilter && info.cat !== opFilter) return; // v3.0.4
         if (!units.has(info.key)) units.set(info.key, { ...info, scores: [], lastTs: 0, lastScore: null });
         const u = units.get(info.key);
         u.scores.push(Number(r.attempts[0].score) || 0);
@@ -14992,6 +14997,7 @@ ${ruleText}
       if (lock) {
         const prog = computeLockProgress(seat, lock);
         lock.tasks.forEach((t, i) => {
+          if (opFilter && t.op !== opFilter) return; // v3.0.4
           const tp = prog.tasks[i];
           const status = tp.passed ? '已過關' : (i === prog.currentIdx ? '進行中' : '排隊中');
           const html = `
@@ -15013,6 +15019,30 @@ ${ruleText}
           (tp.passed ? lockPassed : lockPending).push(html);
         });
       }
+      // v3.0.4：以前的鎖定（全部完成後自動解除、或老師重新指派）過關紀錄，從作答紀錄找回來，卡片不會不見
+      getLockPassEvents(seat)
+        .filter((ev) => !(lock && ev.lockId === lock.lockId) && (!opFilter || ev.op === opFilter))
+        .sort((a, b) => b.ts - a.ts)
+        .forEach((ev) => {
+          const d = new Date(ev.ts);
+          const dateText = ev.ts ? `${d.getMonth() + 1}/${d.getDate()}` : '';
+          lockPassed.push(`
+            <div class="text-left rounded-2xl p-3.5 bg-slate-50 border-2 border-slate-300 shadow-sm flex flex-col justify-between gap-1.5" title="這次鎖定已解除，過關紀錄保留在作答紀錄中">
+              <div class="flex items-center justify-between gap-1">
+                <span class="px-2.5 py-0.5 rounded-xl bg-slate-400 text-white text-xs sm:text-sm font-black truncate max-w-[68%] inline-flex items-center gap-1">🔒 ${escapeLockHtml(ev.op === TIMES_OP ? '九九乘法' : (OPERATION_LABELS[ev.op] || ev.op))}</span>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold shrink-0">已過關${dateText ? ' ' + dateText : ''}</span>
+              </div>
+              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(ev.label)}</p>
+              <div class="flex items-baseline justify-between gap-1">
+                <div class="font-math">
+                  <span class="text-3xl sm:text-4xl font-black ${ev.setAvg >= LOCK_PASS_AVG ? 'text-emerald-600' : ev.setAvg >= 70 ? 'text-blue-600' : 'text-rose-600'}">${ev.setAvg}</span>
+                  <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
+                </div>
+                <span class="text-[11px] font-bold text-slate-400 font-math">共 ${ev.total} 題</span>
+              </div>
+              <p class="text-[11px] font-bold text-slate-400">過關時最近 ${LOCK_SET_SIZE} 題答對 ${ev.setCorrect} 題</p>
+            </div>`);
+        });
 
       const divider = (label, tone) => `
           <div class="col-span-full flex items-center gap-3 my-1">
@@ -15257,7 +15287,7 @@ ${ruleText}
       if (teacherBoardSortBy === 'single') {
         const sortSel = document.getElementById('teacher-board-sort-select');
         if (sortSel && sortSel.value !== 'single') sortSel.value = 'single';
-        renderSingleStudentBoard(grid);
+        renderSingleStudentBoard(grid, teacherBoardWeakAll ? '' : teacherBoardOperation); // v3.0.4
         return;
       }
       // v3.0.0：待加強＝每位學生最需要關注的單元卡片（最多 2 張）
