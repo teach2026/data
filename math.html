@@ -654,7 +654,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.5.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.5.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -5797,42 +5797,42 @@
       return '';
     }
 
-    // v3.5.2：三上三位數直式減法依「三位數直式減法_三階難度分級規則1.0」出題（標準版：退位次數 0／1／2 次制）
-    //   含三減三、三減二、三減一（減數可以是二位數、一位數）
-    //   簡單（0 次退位）：E1 三減三核心 55%／E2 三減二核心 25%／E3 三減一核心 5%／送分型（減整百、減整十、某位相同）15%
-    //   中等（1 次退位）：M1 僅個位退位 35%／M2 僅個位退位且個位是 0 15%／M3 僅十位退位 35%／M4 僅十位退位且十位是 0 15%
-    //   困難（2 次連續退位）：H1 一般連退 25%／H2 隱藏同十位 20%／H3 跨零連退 30%／H4 整百雙零 25%
+    // v3.5.5：三上三位數直式減法依「三年級_三位數直式減法_三階難度分級規則1.0」出題（標準銜接版）
+    //   對齊三上「2-3 三位數的減法」：略過 0 次不退位（二年級已精熟），只出有退位的題目，共 332,100 題
+    //   簡單（1 次退位暖身）：G3E1 僅個位退位 50%（其中 30% 個位是 0）／G3E2 僅十位退位 50%（其中 30% 十位是 0）
+    //   中等（標準 2 次連退，無 0、差 ≥ 100）：G3M1 一般連退 65%（其中 20% 十位是 1）／G3M2 隱藏同十位 35%
+    //   困難（高陷阱連退）：G3H1 跨零 30%／G3H2 整百雙零 25%／G3H3 個位是 0 連退 25%／G3H4 連退致百位歸零 20%
     //   各子題型再依「三減三／三減二／三減一」配比抽減數位數
-    //   防呆：近 8 題不重複同算式；不與前一題同被減數或同差；困難不連出同個位組合或同十位組合；
-    //         中等「僅個位退位／僅十位退位」不連續超過 3 題同一種；三減二、三減一合計不連續超過 2 題
+    //   防呆：近 10 題不重複；不與前一題同被減數或同差；中等／困難不連出同個位組合或同十位組合；
+    //         整百雙零不連續超過 2 題；三減二、三減一合計不連續超過 2 題
     function classifySub3(A, B) {
       const a2 = Math.floor(A / 100), a1 = Math.floor(A / 10) % 10, a0 = A % 10;
       const b2 = Math.floor(B / 100), b1 = Math.floor(B / 10) % 10, b0 = B % 10;
       const bType = b2 >= 1 ? '3' : (b1 >= 1 ? '2' : '1'); // 三減三／三減二／三減一
-      const borrowOnes = a0 < b0;
-      const borrowTens = (a1 - (borrowOnes ? 1 : 0)) < b1;
-      if (!borrowOnes && !borrowTens) {
-        const trivial = (b0 === 0) || (b1 === 0 && b2 >= 1) || (a0 === b0) || (a1 === b1) || (a2 === b2);
-        return { tier: 'easy', subtype: trivial ? 'E_TRIVIAL' : (bType === '3' ? 'E1' : bType === '2' ? 'E2' : 'E3'), bType };
-      }
-      if (borrowOnes && !borrowTens) return { tier: 'medium', subtype: a0 === 0 ? 'M2' : 'M1', bType };
-      if (!borrowOnes && borrowTens) return { tier: 'medium', subtype: a1 === 0 ? 'M4' : 'M3', bType };
-      if (a1 === 0 && a0 === 0) return { tier: 'hard', subtype: 'H4', bType };
-      if (a1 === 0) return { tier: 'hard', subtype: 'H3', bType };
-      if (a1 === b1) return { tier: 'hard', subtype: 'H2', bType };
-      return { tier: 'hard', subtype: 'H1', bType };
+      const bOnes = a0 < b0;
+      const bTens = (a1 - (bOnes ? 1 : 0)) < b1;
+      if (!bOnes && !bTens) return null; // 三年級略過 0 次不退位
+      if (bOnes !== bTens) return { tier: 'easy', subtype: bOnes ? 'G3E1' : 'G3E2', bType };
+      const hundVanish = (a2 - 1) === b2; // 連退後百位歸零（差 < 100）
+      let subtype;
+      if (a1 === 0 && a0 === 0) subtype = 'G3H2';
+      else if (a1 === 0) subtype = 'G3H1';
+      else if (a0 === 0) subtype = 'G3H3';
+      else if (hundVanish) subtype = 'G3H4';
+      else if (a1 === b1) subtype = 'G3M2';
+      else subtype = 'G3M1';
+      return { tier: (subtype === 'G3M1' || subtype === 'G3M2') ? 'medium' : 'hard', subtype, bType };
     }
     const SUB3_TIER_WEIGHTS = {
-      easy: [['E1', 55], ['E2', 25], ['E3', 5], ['E_TRIVIAL', 15]],
-      medium: [['M1', 35], ['M2', 15], ['M3', 35], ['M4', 15]],
-      hard: [['H1', 25], ['H2', 20], ['H3', 30], ['H4', 25]]
+      easy: [['G3E1', 50], ['G3E2', 50]],
+      medium: [['G3M1', 65], ['G3M2', 35]],
+      hard: [['G3H1', 30], ['G3H2', 25], ['G3H3', 25], ['G3H4', 20]]
     };
     const SUB3_BTYPE_WEIGHTS = {
-      E1: [['3', 100]], E2: [['2', 100]], E3: [['1', 100]], E_TRIVIAL: [['3', 80], ['2', 15], ['1', 5]],
-      M1: [['3', 70], ['2', 20], ['1', 10]], M2: [['3', 70], ['2', 20], ['1', 10]],
-      M3: [['3', 70], ['2', 30]], M4: [['3', 70], ['2', 30]],
-      H1: [['3', 70], ['2', 30]], H2: [['3', 75], ['2', 25]],
-      H3: [['3', 60], ['2', 25], ['1', 15]], H4: [['3', 55], ['2', 25], ['1', 20]]
+      G3E1: [['3', 75], ['2', 20], ['1', 5]], G3E2: [['3', 75], ['2', 25]],
+      G3M1: [['3', 70], ['2', 30]], G3M2: [['3', 75], ['2', 25]],
+      G3H1: [['3', 65], ['2', 25], ['1', 10]], G3H2: [['3', 55], ['2', 30], ['1', 15]],
+      G3H3: [['3', 75], ['2', 25]], G3H4: [['3', 80], ['2', 20]]
     };
     var sub3History = []; // 最近出過的三位數減法 { A, B, tier, subtype }
     function pickWeightedKey(weights) {
@@ -5843,22 +5843,27 @@
     }
     function randomSub3Of(subtype) { // 依子題型隨機產生一題（先固定該子題型一定要有的數字，再隨機補其他位）
       const d = () => Math.floor(Math.random() * 10);
-      for (let i = 0; i < 3000; i++) {
+      // 子題型內的配比：簡單個位退位 30% 個位是 0、簡單十位退位 30% 十位是 0、中等一般連退 20% 十位是 1
+      const zeroVariant = Math.random() < (subtype === 'G3M1' ? 0.2 : 0.3);
+      for (let i = 0; i < 4000; i++) {
         const bType = pickWeightedKey(SUB3_BTYPE_WEIGHTS[subtype] || [['3', 100]]);
-        const a2 = 1 + Math.floor(Math.random() * 9);
+        let a2 = 1 + Math.floor(Math.random() * 9);
         let a1 = d(), a0 = d();
         let b2 = bType === '3' ? 1 + Math.floor(Math.random() * 9) : 0;
         let b1 = bType === '1' ? 0 : (bType === '2' ? 1 + Math.floor(Math.random() * 9) : d());
         const b0 = d();
-        if (subtype === 'M2') a0 = 0;
-        if (subtype === 'M4' || subtype === 'H3') a1 = 0;
-        if (subtype === 'H4') { a1 = 0; a0 = 0; }
-        if (subtype === 'H2') b1 = a1;
+        if (subtype === 'G3E1') { if (zeroVariant) a0 = 0; else if (a0 === 0) continue; }
+        if (subtype === 'G3E2') { if (zeroVariant) a1 = 0; else if (a1 === 0) continue; }
+        if (subtype === 'G3M1') { if (zeroVariant) a1 = 1; else if (a1 === 1) continue; }
+        if (subtype === 'G3M2') b1 = a1;
+        if (subtype === 'G3H1') a1 = 0;
+        if (subtype === 'G3H2') { a1 = 0; a0 = 0; }
+        if (subtype === 'G3H3') a0 = 0;
+        if (subtype === 'G3H4') { if (bType === '3') b2 = a2 - 1; else a2 = 1; }
         const A = a2 * 100 + a1 * 10 + a0, B = b2 * 100 + b1 * 10 + b0;
         if (B < 1 || B >= A) continue;
         const c = classifySub3(A, B);
-        if (c.subtype !== subtype || c.bType !== bType) continue;
-        if (c.tier === 'easy' && a2 === a1 && a1 === a0 && b2 === b1 && b1 === b0) continue; // 簡單不出 888 − 333 這種三位都疊字的題目
+        if (!c || c.subtype !== subtype || c.bType !== bType) continue;
         return { A, B };
       }
       return null;
@@ -5866,17 +5871,13 @@
     function passesSub3Cooldown(A, B, meta, history) {
       if (!history.length) return true;
       const prev = history[history.length - 1];
-      if (history.slice(-8).some((q) => q.A === A && q.B === B)) return false;
+      if (history.slice(-10).some((q) => q.A === A && q.B === B)) return false;
       if (prev.A === A || (prev.A - prev.B) === (A - B)) return false;
-      if (meta.tier === 'hard') {
+      if (meta.tier !== 'easy') {
         if ((prev.A % 10 === A % 10 && prev.B % 10 === B % 10)
           || (Math.floor(prev.A / 10) % 10 === Math.floor(A / 10) % 10 && Math.floor(prev.B / 10) % 10 === Math.floor(B / 10) % 10)) return false;
       }
-      if (meta.tier === 'medium' && history.length >= 3) {
-        const isOnesDir = (s) => s === 'M1' || s === 'M2';
-        const last3 = history.slice(-3);
-        if (last3.every((q) => q.tier === 'medium') && last3.every((q) => isOnesDir(q.subtype) === isOnesDir(meta.subtype))) return false;
-      }
+      if (meta.subtype === 'G3H2' && history.length >= 2 && history.slice(-2).every((q) => q.subtype === 'G3H2')) return false;
       if (B < 100 && history.length >= 2 && history.slice(-2).every((q) => q.B < 100)) return false;
       return true;
     }
@@ -5884,8 +5885,9 @@
       const weights = SUB3_TIER_WEIGHTS[tier] || SUB3_TIER_WEIGHTS.medium;
       const first = pickWeightedKey(weights);
       const order = [first, ...weights.map((w) => w[0]).filter((x) => x !== first)];
+      const avoidMeta = avoidA && avoidB ? classifySub3(avoidA, avoidB) : null;
       const history = avoidA && avoidB && !sub3History.some((q) => q.A === avoidA && q.B === avoidB)
-        ? [...sub3History, { A: avoidA, B: avoidB, ...classifySub3(avoidA, avoidB) }] : sub3History;
+        ? [...sub3History, { A: avoidA, B: avoidB, ...(avoidMeta || {}) }] : sub3History;
       let pick = null;
       for (const st of order) { // 先抽權重抽到的子題型；過不了防呆再換下一個子題型
         for (let i = 0; i < 60 && !pick; i++) {
@@ -5894,13 +5896,13 @@
         }
         if (pick) break;
       }
-      if (!pick) pick = randomSub3Of(first) || { A: 503, B: 268 };
-      const meta = classifySub3(pick.A, pick.B);
+      if (!pick) pick = randomSub3Of(first) || { A: 408, B: 269 };
+      const meta = classifySub3(pick.A, pick.B) || { tier, subtype: first };
       sub3History.push({ A: pick.A, B: pick.B, tier: meta.tier, subtype: meta.subtype });
       if (sub3History.length > 20) sub3History = sub3History.slice(-20);
       return { dividend: pick.A, divisor: pick.B, quotient: pick.A - pick.B, remainder: 0, sub3Type: meta.subtype };
     }
-    // v3.5.2：三位數減法答錯原因（規則 4.2 九大錯因自動診斷）
+    // v3.5.5：三位數減法答錯原因（三年級規範 4.2 九大錯因自動診斷）
     function diagnoseSub3Error(A, B, userAns, rawStr) {
       const ans = A - B;
       if (!Number.isFinite(userAns)) return '';
@@ -5914,6 +5916,10 @@
       if (a1 === 0 && bOnes && userAns === ans + 10) return '十位是 0，向百位借 1 變成 10 之後，又借 1 給個位，十位要劃掉改成 9，不是 10 喔！';
       if (bOnes && a1 === b1 && a1 >= 1 && userAns === (a2 - b2) * 100 + (10 + a0 - b0)) return `十位看起來是 ${a1} − ${b1}，可是個位已經借走 1，十位只剩 ${a1 - 1}，不夠減 ${b1}，要再向百位借 1！`;
       if (a1 === 0 && bOnes && (userAns === ans + 100 || userAns === ans + 110)) return `十位是 0 沒辦法直接借，要先向百位借 1：百位的 ${a2} 劃掉寫 ${a2 - 1}，十位變成 10，再借 1 給個位，十位剩 9。`;
+      if (bOnes !== bTens && (userAns === ans - 100 || userAns === ans - 10)) return bOnes
+        ? `這題只有個位要借 1，十位借完還夠減 ${b1}，不用再向百位借喔！每一位都先比比看夠不夠減，再決定要不要借。`
+        : `這題只有十位要借 1，個位 ${a0} 夠減 ${b0}，不用借喔！每一位都先比比看夠不夠減，再決定要不要借。`;
+      if (userAns === Math.abs(a2 - b2) * 100 + Math.abs(a1 - b1) * 10 + Math.abs(a0 - b0)) return '每一位都用大的減小的了！上面的數字不夠減時，不能倒過來減，要向前一位借 1 再減。'; // 個位、十位都大減小
       if (bOnes && (b0 - a0) !== (10 + a0 - b0)) {
         const flip1 = (a1 >= b1) ? (a2 - b2) * 100 + (a1 - b1) * 10 + (b0 - a0) : (a2 - 1 - b2) * 100 + (10 + a1 - b1) * 10 + (b0 - a0);
         if (userAns === flip1) return `個位 ${a0} 不夠減 ${b0}，不能倒過來用 ${b0} − ${a0}，要先借 1 再減。`;
@@ -5994,7 +6000,7 @@
         // v3.4.2：減法分年段：二上＝二位數減法（原本的題目）；三上＝三位數減法（含連續借位、十位是 0 的借位）
         const subGrade = getSubGradeOf(options.gradeTrack);
         if (subGrade === '3a') {
-          // v3.5.2：三上直式計算題依三位數分級規則 1.0 出題；應用題、四則（legacySub2）維持原本的數字範圍
+          // v3.5.5：三上直式計算題依「三年級_三位數直式減法」分級規則 1.0 出題（略過不退位）；應用題、四則（legacySub2）維持原本的數字範圍
           const sub3Tier = (difficulty === 'easy' || adaptiveProfile.includes('easy')) ? 'easy' : difficulty === 'medium' ? 'medium' : 'hard';
           const ruleSub3 = options.legacySub2 ? null : pickSub3ByRule(sub3Tier, avoidDividend, avoidDivisor);
           const cands3 = ruleSub3 ? [ruleSub3] : [];
