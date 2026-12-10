@@ -660,7 +660,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9630,7 +9630,7 @@
       const cat = getRecordCategory(prevQ);
       const stats = computeStudentStats(seat, cat);
       const avgNow = stats.avg !== null ? stats.avg : 50;
-      const easierQ = generateEasierQuestionFrom(prevQ, avgNow, true); copyLockTag(prevQ, easierQ); // v2.5.2 easierQ.teacherDifficulty = getTeacherDifficultyOf(prevQ); // v3.5.4：記住老師派的難度
+      const easierQ = generateEasierQuestionFrom(prevQ, avgNow, true); copyLockTag(prevQ, easierQ); if (easierQ.lockId) easierQ.lockEasier = true; else delete easierQ.lockEasier; // v3.6.5：鎖定中換的簡單題不算進過關進度 // v2.5.2 easierQ.teacherDifficulty = getTeacherDifficultyOf(prevQ); // v3.5.4：記住老師派的難度
       if (isTrack3b(easierQ)) classQuestion3b = easierQ;
       loadQuestionForStudent(easierQ, { keepTempMultHelper: tempMultHelperActive, autoStart: true });
       const opSym = getQuestionOpSymbol(easierQ);
@@ -10754,6 +10754,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         submissionPayload.lockTaskIdx = Number(activeQuestion.lockTaskIdx) || 0;
         if (activeQuestion.lockTaskKey) submissionPayload.lockTaskKey = activeQuestion.lockTaskKey; // v2.5.4
         if (activeQuestion.lockCont) submissionPayload.lockCont = true; // v2.5.4
+        if (activeQuestion.lockEasier) submissionPayload.lockEasier = true; // v3.6.5
       }
 
       removeHiddenSeat(seat);
@@ -14838,9 +14839,14 @@ ${ruleText}
     const LOCK_SET_SIZE = 6;
     const LOCK_PASS_COUNT = 5;
     const LOCK_PASS_AVG = 83; // v2.7.4：一組平均 83 分以上也算過關（斟酌給分）
+    // v3.6.5：防僥倖：任何單元用「平均 83 分以上」判斷通過時，首答至少要做滿 6 題（只做 1 題答對就離開，平均雖然 100，可能只是運氣好）
+    const MIN_PASS_QUESTIONS = 6;
+    function isAvgPassed(avg, n) { return (Number(n) || 0) >= MIN_PASS_QUESTIONS && (Number(avg) || 0) >= LOCK_PASS_AVG; }
+    // v3.6.5：鎖定指派中按「這題太難，請換題」換到的簡單題，不算進鎖定任務的過關進度（不能靠換簡單題過關）
+    function isLockCountedRecord(r) { return !!r && !r.lockEasier; }
     function isLockSetPassed(scores6) {
       const arr = (scores6 || []).map((x) => Number(x) || 0);
-      if (!arr.length) return false;
+      if (arr.length < LOCK_SET_SIZE) return false; // v3.6.5：未滿 6 題不判斷過關
       const correct = arr.filter((x) => x === 100).length;
       const avg = arr.reduce((a, b) => a + b, 0) / arr.length;
       return correct >= LOCK_PASS_COUNT || avg >= LOCK_PASS_AVG;
@@ -14988,7 +14994,7 @@ ${ruleText}
     function getPriorLockProgress(seat, sel) {
       const s = normLockSeat(seat);
       const recs = Object.values(allSubmissionsMap || {}).filter((r) =>
-        r && String(r.seat) === s && r.lockId && Array.isArray(r.attempts) && r.attempts.length && isRecordOfLockTask(r, sel))
+        r && String(r.seat) === s && r.lockId && isLockCountedRecord(r) && Array.isArray(r.attempts) && r.attempts.length && isRecordOfLockTask(r, sel))
         .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0));
       if (!recs.length) return null;
       const seen = new Set();
@@ -15020,7 +15026,7 @@ ${ruleText}
     function getLockPassEvents(seat) {
       const s = normLockSeat(seat);
       const recs = Object.values(allSubmissionsMap || {}).filter((r) =>
-        r && normLockSeat(r.seat) === s && r.lockId && Array.isArray(r.attempts) && r.attempts.length)
+        r && normLockSeat(r.seat) === s && r.lockId && isLockCountedRecord(r) && Array.isArray(r.attempts) && r.attempts.length)
         .sort((a, b) => (Number(a.attempts[0].timestamp) || 0) - (Number(b.attempts[0].timestamp) || 0));
       const st = new Map();
       const out = [];
@@ -15060,7 +15066,7 @@ ${ruleText}
     function computeLockProgress(seat, lock) {
       const s = normLockSeat(seat);
       const recs = Object.values(allSubmissionsMap || {}).filter((r) =>
-        r && normLockSeat(r.seat) === s && r.lockId === lock.lockId && Array.isArray(r.attempts) && r.attempts.length); // v3.0.4：座號 01／1 視為同一人
+        r && normLockSeat(r.seat) === s && r.lockId === lock.lockId && isLockCountedRecord(r) && Array.isArray(r.attempts) && r.attempts.length); // v3.0.4；v3.6.5 換題的簡單題不算：座號 01／1 視為同一人
       let lastTs = 0;
       const tasks = lock.tasks.map((t, i) => {
         const list = recs.filter((r) => (Number(r.lockTaskIdx) || 0) === i)
@@ -15190,12 +15196,12 @@ ${ruleText}
         bySeat.get(s).push({ s: Number(r.attempts[0].score) || 0, t: Number(r.attempts[0].timestamp) || 0 });
       });
       const out = new Set();
-      const regPass = new Set(); // v3.1.5：一般作答就通過（首答至少 3 題、平均 83 分以上）
+      const regPass = new Set(); // v3.1.5：一般作答就通過（v3.6.5：首答至少 6 題、平均 83 分以上）
       bySeat.forEach((list, s) => {
         const recent = list.sort((a, b) => a.t - b.t).slice(-10);
         // 至少要做滿 6 題（同鎖定過關門檻），只做 2、3 題全對不算滿分，免得誤判
         if (recent.length >= LOCK_SET_SIZE && recent.every((x) => x.s === 100)) out.add(s);
-        else if (list.length >= 3 && list.reduce((a, x) => a + x.s, 0) / list.length >= LOCK_PASS_AVG) regPass.add(s);
+        else if (isAvgPassed(list.reduce((a, x) => a + x.s, 0) / list.length, list.length)) regPass.add(s); // v3.6.5：至少 6 題
       });
       out.regPass = regPass;
       return out;
@@ -15288,7 +15294,7 @@ ${ruleText}
             ? 'bg-amber-400 border-amber-500 text-amber-950 shadow-sm'
             : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50';
           const warnTitle = (wi ? `（加減法算錯 ${wi.err}／${wi.n} 題，錯誤率 ${Math.round(wi.rate * 100)}%，平均 ${Math.round(wi.avg)} 分）` : '')
-            + (fullSeats.has(s) ? '（這項任務一般作答至少 6 題、最近 10 題首答全對＝滿分）' : passSeats.has(s) ? '（以前鎖定過這項任務並已通過）' : fullSeats.regPass.has(s) ? '（這項任務一般作答至少 3 題、首答平均 83 分以上＝已通過，可免鎖定）' : skipSeats.has(s) ? `（同一單元「${skipSeats.get(s)}」已通過，這個難度可免，請老師斟酌）` : ''); // v3.1.4／v3.1.5／v3.2.4
+            + (fullSeats.has(s) ? '（這項任務一般作答至少 6 題、最近 10 題首答全對＝滿分）' : passSeats.has(s) ? '（以前鎖定過這項任務並已通過）' : fullSeats.regPass.has(s) ? '（這項任務一般作答至少 6 題、首答平均 83 分以上＝已通過，可免鎖定）' : skipSeats.has(s) ? `（同一單元「${skipSeats.get(s)}」已通過，這個難度可免，請老師斟酌）` : ''); // v3.1.4／v3.1.5／v3.2.4
           const hintStamp = fullSeats.has(s) ? '<span class="seat-hint-stamp full">滿分</span>' : passSeats.has(s) ? '<span class="seat-hint-stamp pass">通過</span>' : fullSeats.regPass.has(s) ? '<span class="seat-hint-stamp reg">通過</span>' : skipSeats.has(s) ? '<span class="seat-hint-stamp skip">可免</span>' : '';
           if (isSeatTransferred(s)) { // v3.0.6：轉學生＝灰色，點了問要不要隱藏
             return `<button type="button" onclick="askHideTransferredSeat('${s}')" title="${getSeatDisplayLabel(s)}（已轉學，點此可隱藏）"
@@ -17635,14 +17641,15 @@ ${ruleText}
         .sort((a, b) => (a.avg - b.avg) || (b.scores.length - a.scores.length));
       singleBoardUnits = unitList; singleBoardUnitsSeat = seat; // v2.9.1
       // v2.9.8：蓋「滿分」章的單元（最近10題首答全對）移到「已通過」下方的「滿分區」
-      const isFullUnit = (u) => singleRecent10 && u.recent.avg === 100;
+      const isFullUnit = (u) => singleRecent10 && u.recent.avg === 100 && u.scores.length >= MIN_PASS_QUESTIONS; // v3.6.5：至少做滿 6 題才蓋滿分
       const fullUnits = unitList.filter(isFullUnit);
-      const weakUnits = unitList.filter((u) => !isFullUnit(u) && u.avg < LOCK_PASS_AVG);
-      const passUnits = unitList.filter((u) => !isFullUnit(u) && u.avg >= LOCK_PASS_AVG);
+      const weakUnits = unitList.filter((u) => !isFullUnit(u) && !isAvgPassed(u.avg, u.scores.length)); // v3.6.5：未滿 6 題不算通過
+      const passUnits = unitList.filter((u) => !isFullUnit(u) && isAvgPassed(u.avg, u.scores.length));
 
       const unitCard = (u, passed) => {
         const color = u.finalAvg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.finalAvg >= 70 ? 'text-blue-600' : 'text-rose-600'; // v2.9.5：大字＝訂正後平均
-        const fullStamp = singleRecent10 && u.recent.avg === 100; // v2.9.5：最近10題首答全對 → 蓋「滿分」章
+        const fullStamp = isFullUnit(u); // v2.9.5：最近10題首答全對 → 蓋「滿分」章（v3.6.5：至少 6 題）
+        const fewQ = u.scores.length < MIN_PASS_QUESTIONS; // v3.6.5：題數不足，平均再高也不算通過
         const stampKey = `${seat}|${u.key}|full`;
         const stampPending = fullStamp && markFullStampSeen(stampKey);
         return `
@@ -17660,7 +17667,7 @@ ${ruleText}
               </div>
               <span class="text-[11px] font-bold text-slate-500 font-math text-right leading-tight" title="${u.recent.cut ? '最新作答 10 題的首次作答平均' : '全部題目的首次作答平均'}">首答平均 <span class="${u.recent.avg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.recent.avg >= 70 ? 'text-blue-600' : 'text-rose-600'} font-black">${u.recent.avg}</span> 分${u.recent.cut ? (() => { const d = u.recent.avg - u.avg; return d > 0 ? `<span class="ml-0.5 text-emerald-600 font-black" title="比全部題目首答平均高 ${d} 分">⬆${d}</span>` : d < 0 ? `<span class="ml-0.5 text-rose-600 font-black" title="比全部題目首答平均低 ${-d} 分">⬇${-d}</span>` : `<span class="ml-0.5 text-slate-400 font-black" title="和全部題目首答平均相同">＝</span>`; })() : ''}${u.recent.cut ? '<br><span class="text-[10px] text-slate-400">（最近 10 題）</span>' : ''}</span>
             </div>
-            <p class="text-[11px] font-bold ${passed ? 'text-emerald-600' : 'text-slate-400'}">${passed ? '✅ 全部題目首答平均達 ' + LOCK_PASS_AVG + ' 分・大字＝訂正後平均' : '大字＝訂正後平均（每題最後一次）'}</p>
+            <p class="text-[11px] font-bold ${passed && !fewQ ? 'text-emerald-600' : fewQ ? 'text-amber-600' : 'text-slate-400'}">${fewQ ? `⏳ 只做 ${u.scores.length} 題，未滿 ${MIN_PASS_QUESTIONS} 題不算通過・大字＝訂正後平均` : passed ? '✅ 全部題目首答平均達 ' + LOCK_PASS_AVG + ' 分・大字＝訂正後平均' : '大字＝訂正後平均（每題最後一次）'}</p>
           </div>`;
       };
 
@@ -17729,12 +17736,12 @@ ${ruleText}
         divider('🔒 鎖定指派', 'blue'),
         // v3.0.5：已通過的鎖定卡片接在未通過卡片後面，不再另分「鎖定已通過」區
         (lockPending.length || lockPassed.length) ? lockPending.join('') + lockPassed.join('') : empty('目前沒有鎖定指派'),
-        divider(`📉 待加強（平均未達 ${LOCK_PASS_AVG} 分）`, 'rose'),
+        divider(`📉 待加強（平均未達 ${LOCK_PASS_AVG} 分，或未滿 ${MIN_PASS_QUESTIONS} 題）`, 'rose'),
         weakUnits.length ? weakUnits.map((u) => unitCard(u, false)).join('') : empty(unitList.length ? '🎉 作答過的單元平均都達 ' + LOCK_PASS_AVG + ' 分以上' : '還沒有作答紀錄'),
-        divider(`✅ 已通過（平均 ${LOCK_PASS_AVG} 分以上）`, 'emerald'),
+        divider(`✅ 已通過（至少 ${MIN_PASS_QUESTIONS} 題、平均 ${LOCK_PASS_AVG} 分以上）`, 'emerald'),
         passUnits.length ? passUnits.map((u) => unitCard(u, true)).join('') : empty(fullUnits.length ? '已通過的單元都拿到滿分章了，在下方「滿分區」' : '還沒有平均達 ' + LOCK_PASS_AVG + ' 分的單元'),
         divider('💯 滿分區（最近 10 題首答全對）', 'indigo'), // v2.9.8
-        fullUnits.length ? fullUnits.map((u) => unitCard(u, u.avg >= LOCK_PASS_AVG)).join('') : empty(singleRecent10 ? '還沒有最近 10 題首答全對的單元' : '打開「最近10題」才會判斷滿分')
+        fullUnits.length ? fullUnits.map((u) => unitCard(u, isAvgPassed(u.avg, u.scores.length))).join('') : empty(singleRecent10 ? '還沒有最近 10 題首答全對的單元' : '打開「最近10題」才會判斷滿分')
       ].join('');
       // v2.9.5：新出現的「滿分」章播放蓋章動畫（與鎖定過關印章相同）
       grid.querySelectorAll('.full-score-stamp.stamp-pending').forEach((el, i) => {
@@ -17888,7 +17895,7 @@ ${ruleText}
       let skippedUnits = 0; // v3.2.6：因為已通過／可免而不列的單元數
       // v3.2.6：同一單元（年段・單元・題型；九九同一個表）已經通過的，不列在待加強：
       //   ・鎖定指派已過關（含已解除鎖定）：同一難度或更難的難度過關 → 這個難度不列（較簡單的＝可免）
-      //   ・一般作答已通過（首答至少 3 題、近 10 題首答平均 83 分以上）：更難的難度通過 → 較簡單的難度可免，不列
+      //   ・一般作答已通過（v3.6.5：首答至少 6 題、近 10 題首答平均 83 分以上）：更難的難度通過 → 較簡單的難度可免，不列
       const DIFF_RANK = { easy: 0, medium: 1, hard: 2 };
       const parseUnitKey = (key) => { const p = String(key).split('|'); return { cat: p[0], grade: p[1] || '', style: p[2] || '', diff: DIFF_RANK[p[3]] ?? 0, table: String(p[4] || '') }; };
       const sameUnit = (a, b) => a.cat === b.cat && a.style === b.style && (!a.grade || !b.grade || a.grade === b.grade)
@@ -17900,9 +17907,10 @@ ${ruleText}
           if (p.length < 4) return;
           out.push({ cat: p[1], grade: WORD_BANK_GRADE_LABEL[p[0]] ? p[0] : '', style: p[2], diff: DIFF_RANK[p[3]] ?? 0, table: String(p[4] || ''), lock: true });
         });
-        unitsWithAvg.forEach((u) => { if (u.total >= 3 && u.recentAvg >= LOCK_PASS_AVG) out.push({ ...parseUnitKey(u.key), lock: false }); });
+        unitsWithAvg.forEach((u) => { if (isAvgPassed(u.recentAvg, u.total)) out.push({ ...parseUnitKey(u.key), lock: false }); });
         return out;
       };
+      const weakSortKey = (u) => (u.recentAvg < LOCK_PASS_AVG ? u.recentAvg : 200 + u.total); // v3.6.5：平均低的在前，題數不足（平均已達標）的在後
       bySeatUnit.forEach((m, seat) => {
         const allUnits = Array.from(m.values()).map((u) => {
           const l = u.firsts.slice().sort((a, b) => a.t - b.t);
@@ -17916,19 +17924,20 @@ ${ruleText}
           };
         });
         const passedUnits = getSeatPassedUnits(seat, m, allUnits); // v3.2.6
-        const units = allUnits.filter((u) => u.recentAvg < LOCK_PASS_AVG) // v3.0.1：只列近 10 題首答平均未達 83 分的單元
+        // v3.6.5：未滿 6 題的單元，平均再高也還沒通過 → 也列入待加強（排在真正平均偏低的單元後面）
+        const units = allUnits.filter((u) => !isAvgPassed(u.recentAvg, u.total)) // v3.0.1：只列近 10 題首答平均未達 83 分的單元
           .filter((u) => { // v3.2.6：已通過（鎖定指派過關）或較難的已通過（可免）的單元不列
             const me = parseUnitKey(u.key);
             const hit = passedUnits.some((p) => sameUnit(me, p) && (p.lock ? p.diff >= me.diff : p.diff > me.diff));
             if (hit) skippedUnits += 1;
             return !hit;
           })
-          .sort((a, b) => (a.recentAvg - b.recentAvg) || (b.total - a.total)).slice(0, 2);
+          .sort((a, b) => (weakSortKey(a) - weakSortKey(b)) || (b.total - a.total)).slice(0, 2);
         if (units.length) groups.push({ seat, units });
-        else if (!allUnits.some((u) => u.recentAvg < LOCK_PASS_AVG)) okSeats += 1; // v3.2.6：只因「已通過／可免」才沒列的，不算進「都達 83 分」
+        else if (!allUnits.some((u) => !isAvgPassed(u.recentAvg, u.total))) okSeats += 1; // v3.2.6：只因「已通過／可免」才沒列的，不算進「都達 83 分」
       });
-      groups.sort((a, b) => (a.units[0].recentAvg - b.units[0].recentAvg)
-        || ((a.units[1] ? a.units[1].recentAvg : 101) - (b.units[1] ? b.units[1].recentAvg : 101))
+      groups.sort((a, b) => (weakSortKey(a.units[0]) - weakSortKey(b.units[0]))
+        || ((a.units[1] ? weakSortKey(a.units[1]) : 999) - (b.units[1] ? weakSortKey(b.units[1]) : 999))
         || ((parseInt(a.seat, 10) || 0) - (parseInt(b.seat, 10) || 0)));
       // v3.4.3：「待加強」也可以按「🚩 標記」只看被標記的學生（其他學生的卡片隱藏）
       const weakMarkOnly = lockBoardMarkFirst;
@@ -17947,7 +17956,7 @@ ${ruleText}
         : '';
       const scope = `${WORD_BANK_GRADE_LABEL[grade] || ''}${opFilter ? (OPERATION_LABELS[opFilter] || opFilter) : '各單元'}`;
       const okNote = (okSeats
-        ? `<p class="col-span-full text-center text-xs sm:text-sm font-bold text-emerald-700 py-2">✅ ${weakBoardUnits.length ? '其他 ' : ''}${okSeats} 位學生${escapeLockHtml(scope)}近 10 題首答平均都達 ${LOCK_PASS_AVG} 分</p>`
+        ? `<p class="col-span-full text-center text-xs sm:text-sm font-bold text-emerald-700 py-2">✅ ${weakBoardUnits.length ? '其他 ' : ''}${okSeats} 位學生${escapeLockHtml(scope)}各單元都做滿 ${MIN_PASS_QUESTIONS} 題、近 10 題首答平均都達 ${LOCK_PASS_AVG} 分</p>`
         : '') + (skippedUnits // v3.2.6
         ? `<p class="col-span-full text-center text-[11px] sm:text-xs font-bold text-slate-400 -mt-1">另有 ${skippedUnits} 個單元已在鎖定指派過關，或更難的難度已通過（可免），不列入待加強</p>`
         : '');
@@ -17961,6 +17970,7 @@ ${ruleText}
       grid.innerHTML = weakMarkNote + weakBoardUnits.map((u, i) => { // v3.4.3：標記模式上方提示
         const isFirstOfSeat = i === 0 || weakBoardUnits[i - 1].seat !== u.seat;
         const low = u.recentAvg < LOCK_PASS_AVG;
+        const fewQ = !low && u.total < MIN_PASS_QUESTIONS; // v3.6.5：平均達標但題數不足
         const lockSel = getWeakUnitLockSel(u); // v3.6.2：座號旁的小鎖（AI類題沒有）
         const locked = lockSel && isWeakUnitLocked(u.seat, lockSel);
         const lockBtn = !lockSel ? '' : locked
@@ -17970,7 +17980,7 @@ ${ruleText}
               class="shrink-0 w-7 h-7 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-sm flex items-center justify-center shadow-xs transition-all active:scale-95 opacity-80 hover:opacity-100">🔒</button>`;
         return `
           <div role="button" tabindex="0" onclick="openWeakUnitDetailIdx(${i})" title="點此看這個單元每一題的作答與錯誤診斷"
-            class="cursor-pointer text-left rounded-2xl p-3.5 ${low ? 'bg-white hover:bg-rose-50/60 border-rose-300' : 'bg-white hover:bg-emerald-50/70 border-emerald-300'} border-2 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col justify-between gap-1.5">
+            class="cursor-pointer text-left rounded-2xl p-3.5 ${low ? 'bg-white hover:bg-rose-50/60 border-rose-300' : fewQ ? 'bg-white hover:bg-amber-50/70 border-amber-300' : 'bg-white hover:bg-emerald-50/70 border-emerald-300'} border-2 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col justify-between gap-1.5">
             <div class="flex items-center justify-between gap-1">
               <span class="flex items-center gap-1 min-w-0 max-w-[72%] shrink-0">
               <button type="button" onclick="event.stopPropagation(); openStudentDetailModal('${u.seat}')" title="點此看這位學生全部的作答"
@@ -17986,7 +17996,7 @@ ${ruleText}
               </div>
               <span class="text-[11px] font-bold text-slate-500 font-math text-right leading-tight">${u.recentN < u.total ? `全部首答平均 <span class="${colorOf(u.allAvg)} font-black">${u.allAvg}</span> 分` : `共 ${u.total} 題`}</span>
             </div>
-            <p class="text-[11px] font-bold text-slate-400">大字＝${u.recentN < u.total ? '最近 10 題' : `全部 ${u.total} 題`}首答平均</p>
+            ${fewQ ? `<p class="text-[11px] font-bold text-amber-600">⏳ 只做 ${u.total} 題，未滿 ${MIN_PASS_QUESTIONS} 題不算通過</p>` : `<p class="text-[11px] font-bold text-slate-400">大字＝${u.recentN < u.total ? "最近 10 題" : `全部 ${u.total} 題`}首答平均</p>`}
           </div>`;
       }).join('') + (weakMarkOnly ? '' : okNote); // v3.4.3：只看標記時不顯示「其他幾位都達標」
     }
@@ -19939,6 +19949,7 @@ ${ruleText}
         allSubmissionsMap[key].lockTaskIdx = Number(payload.lockTaskIdx) || 0;
         if (payload.lockTaskKey) allSubmissionsMap[key].lockTaskKey = String(payload.lockTaskKey); // v2.5.4
         if (payload.lockCont) allSubmissionsMap[key].lockCont = true; // v2.5.4
+        if (payload.lockEasier) allSubmissionsMap[key].lockEasier = true; // v3.6.5
       }
       migrateSubRecord(allSubmissionsMap[key]); // v3.4.2：舊版送來的減法紀錄（沒記年段）＝二上
 
