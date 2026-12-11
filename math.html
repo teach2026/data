@@ -692,7 +692,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -19781,7 +19781,51 @@ ${ruleText}
     //   範圍：老師上方選的年段（沒有記年段的單元，例如加減法計算題、應用題，也一起列）；opFilter＝空字串代表「全部」單元
     //   排序：每張卡片依「近 6 題首答平均」由低到高；同一位學生的卡片排在一起，以他最低的那張決定先後
     var weakBoardUnits = [];
+    // v4.0.9：「待加強」同一學生不同難度疊成一疊：左右滑動或點 +N 切換
+    var weakStackPos = new Map();
+    var weakStackStartX = null, weakStackSwiped = false;
+    window.weakStackDown = function(e) { weakStackStartX = e.clientX; };
+    window.weakStackUp = function(e) {
+      if (weakStackStartX === null) return;
+      const dx = e.clientX - weakStackStartX;
+      weakStackStartX = null;
+      if (Math.abs(dx) < 40) return;
+      const el = e.currentTarget;
+      weakStackSwiped = true;
+      setTimeout(() => { weakStackSwiped = false; }, 400);
+      window.cycleWeakStack(el.dataset.weakStack, Number(el.dataset.n) || 1, dx < 0 ? 1 : -1);
+    };
+    window.cycleWeakStack = function(k, n, step) {
+      const key = decodeURIComponent(k);
+      weakStackPos.set(key, (((weakStackPos.get(key) || 0) + step) % n + n) % n);
+      renderTeacherDashboard();
+    };
+    // v4.0.9：每個單元（年段・單元・題型）最近一次派發的時間：一般指派的題目編號（class_…_時間）、鎖定指派任務、目前全班任務；
+    //   都找不到時，用最近一次作答的時間
+    function getWeakUnitDispatchTimes() {
+      const known = new Map(), seen = new Map();
+      const put = (m, base, ts) => { if (ts > (m.get(base) || 0)) m.set(base, ts); };
+      Object.values(allSubmissionsMap || {}).forEach((r) => {
+        if (!r || !Array.isArray(r.attempts) || !r.attempts.length) return;
+        let base;
+        try { base = freeUnitBase(getRecordUnitInfo(r).key); } catch (e) { return; }
+        put(seen, base, Number(r.attempts[0].timestamp) || 0);
+        const m = /^class_.*?_(\d{13})(?:_|$)/.exec(String(r.questionId || ''));
+        if (m) put(known, base, Number(m[1]));
+      });
+      Object.values(getLockTasks()).forEach((t) => {
+        if (!t || !t.op) return;
+        const g = WORD_BANK_GRADE_LABEL[t.grade] ? t.grade : '';
+        put(known, [t.op, g, t.style || '', t.op === TIMES_OP ? (Number(t.table) || 'mix') : ''].join('|'), Number(t.createdAt) || 0);
+      });
+      if (classQuestion) {
+        try { put(known, freeUnitBase(getRecordUnitInfo(makeUnitProbeFromQuestion(classQuestion)).key), Math.max(Number(classQuestion.dispatchedAt) || 0, Number(classQuestion.createdAt) || 0)); } catch (e) {}
+      }
+      seen.forEach((ts, base) => { if (!known.has(base)) known.set(base, ts); });
+      return known;
+    }
     window.openWeakUnitDetailIdx = function(i) {
+      if (weakStackSwiped) { weakStackSwiped = false; return; } // v4.0.9：剛剛是滑動切換，不開詳細資料
       const u = weakBoardUnits[i];
       if (u) openSingleUnitDetail(u.seat, u.cat, u.key, u.label);
     };
@@ -19842,7 +19886,7 @@ ${ruleText}
             if (hit) skippedUnits += 1;
             return !hit;
           })
-          .sort((a, b) => (weakSortKey(a) - weakSortKey(b)) || (b.total - a.total)).slice(0, 2);
+          .sort((a, b) => (weakSortKey(a) - weakSortKey(b)) || (b.total - a.total)); // v4.0.9：改成依單元分列，不再限每人 2 張
         if (units.length) groups.push({ seat, units });
         else if (!allUnits.some((u) => !isAvgPassed(u.recentAvg, u.total))) okSeats += 1; // v3.2.6：只因「已通過／可免」才沒列的，不算進「都達 83 分」
       });
@@ -19859,8 +19903,29 @@ ${ruleText}
         const keepG = groups.filter((g) => isMarkedSeat(g.seat));
         groups.length = 0; keepG.forEach((g) => groups.push(g));
       }
+      // v4.0.9：依單元（年段・單元・題型）分列：越新派發的單元越上面；同一單元內，依每位學生「最簡單那張卡」的近 6 題平均由低到高；
+      //   同一位學生在同一單元有不同難度 → 疊成一疊（右上角 +N），左右滑動或點 +N 切換
+      const unitDispatchTs = getWeakUnitDispatchTimes();
+      const unitRowMap = new Map();
+      groups.forEach((g) => g.units.forEach((u) => {
+        const base = freeUnitBase(u.key);
+        if (!unitRowMap.has(base)) unitRowMap.set(base, { base, label: String(u.label).split('・').slice(0, -1).join('・') || u.label, seats: new Map() });
+        const row = unitRowMap.get(base);
+        if (!row.seats.has(g.seat)) row.seats.set(g.seat, []);
+        row.seats.get(g.seat).push(u);
+      }));
+      const weakRows = Array.from(unitRowMap.values());
+      weakRows.forEach((row) => {
+        row.ts = unitDispatchTs.get(row.base) || 0;
+        row.stacks = Array.from(row.seats.entries()).map(([seat, cards]) => {
+          cards.sort((a, b) => parseUnitKey(a.key).diff - parseUnitKey(b.key).diff); // 最簡單的在最上面
+          return { seat, cards };
+        });
+        row.stacks.sort((a, b) => (a.cards[0].recentAvg - b.cards[0].recentAvg) || ((parseInt(a.seat, 10) || 0) - (parseInt(b.seat, 10) || 0)));
+      });
+      weakRows.sort((a, b) => (b.ts - a.ts) || a.label.localeCompare(b.label, 'zh-Hant'));
       weakBoardUnits = [];
-      groups.forEach((g) => g.units.forEach((u) => weakBoardUnits.push(u)));
+      weakRows.forEach((row) => row.stacks.forEach((st) => st.cards.forEach((u) => weakBoardUnits.push(u))));
       const weakMarkNote = false // v3.4.5：不顯示提醒
         ? `<p class="col-span-full text-center text-xs font-black text-rose-600">🚩 只顯示被標記的學生（${getMarkedSeatCount()} 人），其他學生已隱藏；再按一次「🚩 標記」顯示全部</p>`
         : '';
@@ -19877,8 +19942,8 @@ ${ruleText}
         return;
       }
       const colorOf = (v) => v >= LOCK_PASS_AVG ? 'text-emerald-600' : v >= 70 ? 'text-blue-600' : 'text-rose-600';
-      grid.innerHTML = weakMarkNote + weakBoardUnits.map((u, i) => { // v3.4.3：標記模式上方提示
-        const isFirstOfSeat = i === 0 || weakBoardUnits[i - 1].seat !== u.seat;
+      const weakCardHtml = (u, i) => {
+        const isFirstOfSeat = true; // v4.0.9：每一疊就是一位學生
         const low = u.recentAvg < LOCK_PASS_AVG;
         const fewQ = !low && u.total < MIN_PASS_QUESTIONS; // v3.6.5：平均達標但題數不足
         const lockSel = getWeakUnitLockSel(u); // v3.6.2：座號旁的小鎖（AI類題沒有）
@@ -19909,6 +19974,33 @@ ${ruleText}
             </div>
             ${fewQ ? `<p class="text-[11px] font-bold text-amber-600">⏳ 只做 ${u.total} 題，未滿 ${MIN_PASS_QUESTIONS} 題不算通過</p>` : ''}
           </div>`;
+      };
+      let weakIdx = 0;
+      grid.innerHTML = weakMarkNote + weakRows.map((row) => { // v3.4.3：標記模式上方提示
+        const divider = `
+          <div class="col-span-full flex items-center gap-3 my-1">
+            <div class="flex-1 border-t-2 border-dashed border-emerald-300"></div>
+            <span class="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 text-xs sm:text-sm font-black whitespace-nowrap">${escapeLockHtml(row.label)}</span>
+            <div class="flex-1 border-t-2 border-dashed border-emerald-300"></div>
+          </div>`;
+        return divider + row.stacks.map((st) => {
+          const first = weakIdx;
+          weakIdx += st.cards.length;
+          const n = st.cards.length;
+          if (n === 1) return weakCardHtml(st.cards[0], first);
+          const skey = encodeURIComponent(`${st.seat}|${row.base}`);
+          const cur = (weakStackPos.get(`${st.seat}|${row.base}`) || 0) % n;
+          const others = n - 1;
+          const twoLayers = others >= 2;
+          return `
+          <div class="relative select-none ${twoLayers ? 'mr-3 mb-2.5' : 'mr-1.5 mb-1.5'}" data-weak-stack="${skey}" data-n="${n}" onpointerdown="weakStackDown(event)" onpointerup="weakStackUp(event)" style="touch-action:pan-y" title="左右滑動（或點右上角 +${others}）看這位學生其他難度的卡片">
+            ${twoLayers ? '<span class="absolute inset-0 rounded-2xl border-2 border-slate-300 bg-slate-100" style="transform: translate(12px, 10px);"></span>' : ''}
+            <span class="absolute inset-0 rounded-2xl border-2 border-slate-300 bg-white" style="transform: translate(6px, 5px);"></span>
+            <div class="relative h-full flex flex-col">${weakCardHtml(st.cards[cur], first + cur).replace('class="cursor-pointer text-left', 'class="flex-1 cursor-pointer text-left')}</div>
+            <button type="button" onclick="event.stopPropagation(); cycleWeakStack('${skey}', ${n}, 1)" title="看下一個難度"
+              class="absolute -top-2 -right-2 z-10 px-1.5 py-0.5 rounded-full bg-slate-700 hover:bg-slate-800 text-white text-[10px] font-black leading-none shadow-sm">+${others}</button>
+          </div>`;
+        }).join('');
       }).join('') + (weakMarkOnly ? '' : okNote); // v3.4.3：只看標記時不顯示「其他幾位都達標」
     }
 
