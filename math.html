@@ -583,6 +583,8 @@
     .choice-ref-grid.ref-one { grid-template-columns: minmax(0, 1fr); }
     .choice-ref-grid.ref-small .choice-ref-row { padding-left: .5rem; padding-right: .5rem; }
     .choice-ref-grid.ref-small .choice-ref-row > span:last-child { font-size: .875rem; column-gap: .5rem; }
+    /* v3.9.4：容量對照表依容量由小到大，先排左欄（由上而下）再排右欄 */
+    @media (min-width: 640px) { .choice-ref-grid.ref-colflow:not(.ref-one) { grid-auto-flow: column; grid-template-rows: repeat(var(--ref-rows, 3), auto); } }
     /* v2.2.6：【三上四則】「這題太難，請換題」變灰不能用 */
     #btn-too-hard-switch.too-hard-locked { background: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; box-shadow: none !important; pointer-events: none; cursor: not-allowed; filter: grayscale(1); }
     body.div-hint-active #student-workspace-grid.graded-blur { filter: none; opacity: 1; pointer-events: auto; user-select: auto; }
@@ -683,7 +685,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.9.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.9.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10023,7 +10025,7 @@
         <div class="rounded-2xl bg-rose-50 border-2 border-rose-200 px-3.5 py-2.5 text-base sm:text-xl font-bold text-slate-800 leading-relaxed">${lines.map((t) => `<p class="flex items-start gap-1.5"><span class="shrink-0">👉</span><span class="min-w-0 flex-1">${escChoiceText(t)}</span></p>`).join('')}</div>
         <div class="rounded-2xl bg-amber-50 border-2 border-amber-300 p-3 flex flex-col gap-2">
           ${op === 'cap' ? `<div class="w-fit max-w-full mx-auto flex flex-col gap-1.5"><div class="flex flex-wrap items-baseline justify-between gap-x-6 text-base sm:text-lg font-black text-amber-900"><span>💡 容量對照表：</span><span>1 公升＝1000 毫升</span></div><p class="text-base sm:text-lg font-black text-amber-900 text-center">小東西用「毫升（mL）」，大東西用「公升（L）」</p></div>` : `<p class="text-base sm:text-lg font-black text-amber-900 text-center" style="text-wrap:balance">💡 ${escChoiceText(tip.title.replace('？', ''))}：${escChoiceText(tip.key)}</p>`}
-          <div class="choice-ref-grid grid grid-cols-1 sm:grid-cols-2 gap-1.5">${tip.rows.map(([ic, a, b]) => `<div class="choice-ref-row flex items-center gap-2 rounded-xl bg-white border border-amber-200 px-3 py-1.5"><span class="text-xl shrink-0">${ic}</span><span class="flex-1 flex flex-wrap items-baseline justify-between gap-x-2 text-sm sm:text-base"><span class="font-bold text-slate-700">${escChoiceText(a)}</span><span class="font-black text-amber-800">${escChoiceText(b)}</span></span></div>`).join('')}</div>
+          <div class="choice-ref-grid grid grid-cols-1 sm:grid-cols-2 gap-1.5${op === 'cap' ? ' ref-colflow' : ''}" style="--ref-rows:${Math.ceil(tip.rows.length / 2)}">${tip.rows.map(([ic, a, b]) => `<div class="choice-ref-row flex items-center gap-2 rounded-xl bg-white border border-amber-200 px-3 py-1.5"><span class="text-xl shrink-0">${ic}</span><span class="flex-1 flex flex-wrap items-baseline justify-between gap-x-2 text-sm sm:text-base"><span class="font-bold text-slate-700">${escChoiceText(a)}</span><span class="font-black text-amber-800">${escChoiceText(b)}</span></span></div>`).join('')}</div>
         </div>
         <button type="button" onclick="retryFromChoiceExplain()"
           class="retry-quiz-flash self-end px-8 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white text-base sm:text-lg font-black tracking-wide shadow-md transition-all">🔄 重新作答</button>`;
