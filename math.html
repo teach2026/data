@@ -573,8 +573,7 @@
     .seat-lamp.ok { background: #10b981; }
     .seat-lamp.part { background: #fb9a1c; }
     .seat-lamp.no { background: #ef4444; }
-    /* v3.9.1：交卷後顯示結果面板時，收起「確認作答」 */
-    #choice-explain-panel:not(.hidden) + #op-choice-submit-row { display: none; }
+    /* v3.9.1：交卷後顯示結果面板時，收起「確認作答」（v3.9.5 起按鈕移到作答框外，改由 syncChoiceSubmitRow() 控制） */
     /* v3.8.7：選擇題解析：容易看錯的問法（同閱讀練功坊的否定題標示） */
     .choice-trap-word { color: #DC2626; background: #FEE2E2; border-bottom: 3px solid #EF4444; padding: 0 8px; border-radius: 6px; font-weight: 900; font-size: 1.15em; }
     /* v3.8.6：選擇題解析的對照表 */
@@ -685,7 +684,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.9.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.9.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1435,14 +1434,17 @@
               </div>
               <!-- v3.8.2：答錯時的解析，按「下一步」才到重新作答 -->
               <div id="choice-explain-panel" class="hidden rounded-2xl bg-white border-2 border-rose-300 p-3.5 sm:p-5 shadow-sm flex flex-col gap-3"></div>
-              <!-- v3.9.1：離選項近的「確認作答」（功能同右邊的「確認完成作答」），交卷後由結果面板取代 -->
-              <div id="op-choice-submit-row" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <button type="button" tabindex="-1" id="btn-choice-submit" onclick="submitQuiz()"
-                  style="grid-column:-2/-1" class="touch-manipulation w-full px-2 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white text-base sm:text-lg font-black shadow-lg shadow-blue-200 transition-all flex items-center justify-center gap-2">
-                  <span>✅ 確認作答</span>
-                </button>
-              </div>
             </div>
+          </div>
+          <!-- v3.9.5：「確認作答」移到淺綠作答框外面（選項下方）；只在選擇題、還沒交卷時顯示 -->
+          <div id="op-choice-submit-wrap" class="hidden px-[18px]">
+                <!-- v3.9.1：離選項近的「確認作答」（功能同右邊的「確認完成作答」），交卷後由結果面板取代 -->
+                <div id="op-choice-submit-row" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <button type="button" tabindex="-1" id="btn-choice-submit" onclick="submitQuiz()"
+                    style="grid-column:-2/-1" class="touch-manipulation w-full px-2 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white text-base sm:text-lg font-black shadow-lg shadow-blue-200 transition-all flex items-center justify-center gap-2">
+                    <span>✅ 確認作答</span>
+                  </button>
+                </div>
           </div>
         </div>
       </section>
@@ -9930,6 +9932,23 @@
     };
 
     // ---------- v3.8.2：選擇題答錯 → 作答區下方顯示解析（和提示對照表），按「下一步」才到「重新作答」 ----------
+    // v3.9.5：框外的「確認作答」：選擇題選項有顯示、而且還沒出現解析／答對面板時才顯示
+    function syncChoiceSubmitRow() {
+      const wrap = document.getElementById('op-choice-submit-wrap');
+      if (!wrap) return;
+      const bar = document.getElementById('op-choice-bar');
+      const panel = document.getElementById('choice-explain-panel');
+      const show = !!bar && !bar.classList.contains('hidden') && !(panel && !panel.classList.contains('hidden'));
+      wrap.classList.toggle('hidden', !show);
+    }
+    (function () {
+      const watch = () => {
+        const obs = new MutationObserver(syncChoiceSubmitRow);
+        ['op-choice-bar', 'choice-explain-panel'].forEach((id) => { const el = document.getElementById(id); if (el) obs.observe(el, { attributes: true, attributeFilter: ['class'] }); });
+        syncChoiceSubmitRow();
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
+    })();
     function hideChoiceExplain() {
       choiceExplainQid = '';
       choicePassOn = false;
