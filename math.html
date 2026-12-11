@@ -585,6 +585,9 @@
     /* v4.0.4：學生卡片「搶快粗心／搶快亂答」的紅色閃爍閃電 */
     @keyframes rushBoltBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
     .rush-bolt { display: inline-block; width: 0.95em; height: 0.95em; vertical-align: -0.12em; color: #e11d48; animation: rushBoltBlink 1s ease-in-out infinite; }
+    .rush-bolt.calm { color: #ea580c; animation: none; } /* v4.0.5：搶快粗心＝橘色、不閃爍 */
+    .rush-row-wrap { container-type: inline-size; } /* v4.0.5：一左一右；卡片窄時字體跟著縮小 */
+    .rush-row { font-size: 12px; font-size: clamp(9px, 6.2cqi, 12px); }
     /* v3.9.4：容量對照表依容量由小到大，先排左欄（由上而下）再排右欄 */
     @media (min-width: 640px) { .choice-ref-grid.ref-colflow:not(.ref-one) { grid-auto-flow: column; grid-template-rows: repeat(var(--ref-rows, 3), auto); } }
     /* v3.9.7：左欄（小湯匙、養樂多、瓶裝飲料）的數字和單位稍微右移 */
@@ -689,7 +692,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1841,9 +1844,9 @@
               <span class="pointer-events-none absolute right-2.5 text-emerald-700 text-[10px] font-black">▼</span>
             </div>
           </div>
-          <!-- v2.9.4：「單一個人」時才顯示：小字「首答平均」只算最近 10 題（預設打開） -->
-          <label id="teacher-board-recent10-wrap" class="hidden inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs" title="打開：卡片的「首答平均」只算最新作答的 10 題，看最近有沒有進步；關閉：算全部題目">
-            <span class="text-xs font-extrabold text-emerald-900 whitespace-nowrap">最近10題</span>
+          <!-- v2.9.4：「單一個人」時才顯示：小字「首答平均」只算最近 6 題（預設打開） -->
+          <label id="teacher-board-recent10-wrap" class="hidden inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs" title="打開：卡片的「首答平均」只算最新作答的 6 題，看最近有沒有進步；關閉：算全部題目">
+            <span class="text-xs font-extrabold text-emerald-900 whitespace-nowrap">最近6題</span>
             <span class="relative inline-flex items-center">
               <input type="checkbox" id="board-recent10-toggle" onchange="toggleSingleRecent10(this.checked)" class="sr-only peer" checked />
               <span class="block w-10 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-emerald-500"></span>
@@ -15988,7 +15991,7 @@ ${ruleText}
       renderLockAssignModal();
     };
 
-    // v3.1.4：哪些學生在「這項任務」（同單元・題型・難度；有年段的要同年段；九九要同一個表）一般作答最近 10 題首答全對
+    // v3.1.4：哪些學生在「這項任務」（同單元・題型・難度；有年段的要同年段；九九要同一個表）一般作答最近 6 題首答全對
     //   （與「單一個人」卡片的「滿分」章同一個標準；鎖定指派的作答不算）
     function getLockSelFullScoreSeats(sel) {
       const bySeat = new Map();
@@ -16008,7 +16011,7 @@ ${ruleText}
       const out = new Set();
       const regPass = new Set(); // v3.1.5：一般作答就通過（v3.6.5：首答至少 6 題、平均 83 分以上）
       bySeat.forEach((list, s) => {
-        const recent = list.sort((a, b) => a.t - b.t).slice(-10);
+        const recent = list.sort((a, b) => a.t - b.t).slice(-6);
         // 至少要做滿 6 題（同鎖定過關門檻），只做 2、3 題全對不算滿分，免得誤判
         if (recent.length >= LOCK_SET_SIZE && recent.every((x) => x.s === 100)) out.add(s);
         else if (isAvgPassed(list.reduce((a, x) => a + x.s, 0) / list.length, list.length)) regPass.add(s); // v3.6.5：至少 6 題
@@ -16063,7 +16066,7 @@ ${ruleText}
             : '目前沒有學生的「加減法算錯」錯誤率需要提醒。';
         }
       }
-      // v3.1.4：這項任務已「滿分」（一般作答最近 10 題首答全對）或「通過」（以前鎖定過同一項任務並過關）的學生，座號蓋淡淡的章
+      // v3.1.4：這項任務已「滿分」（一般作答最近 6 題首答全對）或「通過」（以前鎖定過同一項任務並過關）的學生，座號蓋淡淡的章
       const fullSeats = getLockSelFullScoreSeats(curSel);
       const passSeats = new Set();
       // v3.2.4：同一項任務「較難」的難度已通過（一般作答滿分／一般作答通過／鎖定指派過關都算）→ 這個難度蓋「可免」章
@@ -16104,7 +16107,7 @@ ${ruleText}
             ? 'bg-amber-400 border-amber-500 text-amber-950 shadow-sm'
             : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50';
           const warnTitle = (wi ? `（加減法算錯 ${wi.err}／${wi.n} 題，錯誤率 ${Math.round(wi.rate * 100)}%，平均 ${Math.round(wi.avg)} 分）` : '')
-            + (fullSeats.has(s) ? '（這項任務一般作答至少 6 題、最近 10 題首答全對＝滿分）' : passSeats.has(s) ? '（以前鎖定過這項任務並已通過）' : fullSeats.regPass.has(s) ? '（這項任務一般作答至少 6 題、首答平均 83 分以上＝已通過，可免鎖定）' : skipSeats.has(s) ? `（同一單元「${skipSeats.get(s)}」已通過，這個難度可免，請老師斟酌）` : ''); // v3.1.4／v3.1.5／v3.2.4
+            + (fullSeats.has(s) ? '（這項任務一般作答至少 6 題、最近 6 題首答全對＝滿分）' : passSeats.has(s) ? '（以前鎖定過這項任務並已通過）' : fullSeats.regPass.has(s) ? '（這項任務一般作答至少 6 題、首答平均 83 分以上＝已通過，可免鎖定）' : skipSeats.has(s) ? `（同一單元「${skipSeats.get(s)}」已通過，這個難度可免，請老師斟酌）` : ''); // v3.1.4／v3.1.5／v3.2.4
           const hintStamp = fullSeats.has(s) ? '<span class="seat-hint-stamp full">滿分</span>' : passSeats.has(s) ? '<span class="seat-hint-stamp pass">通過</span>' : fullSeats.regPass.has(s) ? '<span class="seat-hint-stamp reg">通過</span>' : skipSeats.has(s) ? '<span class="seat-hint-stamp skip">可免</span>' : '';
           if (isSeatTransferred(s)) { // v3.0.6：轉學生＝灰色，點了問要不要隱藏
             return `<button type="button" onclick="askHideTransferredSeat('${s}')" title="${getSeatDisplayLabel(s)}（已轉學，點此可隱藏）"
@@ -19473,7 +19476,7 @@ ${ruleText}
       singleRecent10 = !!on;
       try { localStorage.setItem('div_quiz_single_recent10_v1', singleRecent10 ? '1' : '0'); } catch (e) {}
       renderExtraPracticeSection();
-      showToast(singleRecent10 ? '已打開「最近10題」：首答平均只算最新作答的 10 題' : '已關閉「最近10題」：首答平均算全部題目');
+      showToast(singleRecent10 ? '已打開「最近6題」：首答平均只算最新作答的 6 題' : '已關閉「最近6題」：首答平均算全部題目');
     };
     window.openSingleUnitDetailIdx = function(i) {
       const u = singleBoardUnits[i];
@@ -19529,10 +19532,10 @@ ${ruleText}
         const la = r.attempts[r.attempts.length - 1];
         if ((la.timestamp || 0) >= u.lastTs) { u.lastTs = la.timestamp || 0; u.lastScore = la.score; }
       });
-      const unitList = Array.from(units.values()).map((u) => ({ ...u, avg: Math.round(u.scores.reduce((a, b) => a + b, 0) / u.scores.length), finalAvg: Math.round(u.finals.reduce((a, b) => a + b, 0) / u.finals.length), recent: (() => { const l = u.firstList.slice().sort((a, b) => a.t - b.t); const use = singleRecent10 ? l.slice(-10) : l; return { avg: Math.round(use.reduce((a, b) => a + b.s, 0) / use.length), n: use.length, cut: use.length < l.length }; })() }))
+      const unitList = Array.from(units.values()).map((u) => ({ ...u, avg: Math.round(u.scores.reduce((a, b) => a + b, 0) / u.scores.length), finalAvg: Math.round(u.finals.reduce((a, b) => a + b, 0) / u.finals.length), recent: (() => { const l = u.firstList.slice().sort((a, b) => a.t - b.t); const use = singleRecent10 ? l.slice(-6) : l; return { avg: Math.round(use.reduce((a, b) => a + b.s, 0) / use.length), n: use.length, cut: use.length < l.length }; })() }))
         .sort((a, b) => (a.avg - b.avg) || (b.scores.length - a.scores.length));
       singleBoardUnits = unitList; singleBoardUnitsSeat = seat; // v2.9.1
-      // v2.9.8：蓋「滿分」章的單元（最近10題首答全對）移到「已通過」下方的「滿分區」
+      // v2.9.8：蓋「滿分」章的單元（最近6題首答全對）移到「已通過」下方的「滿分區」
       const isFullUnit = (u) => singleRecent10 && u.recent.avg === 100 && u.scores.length >= MIN_PASS_QUESTIONS; // v3.6.5：至少做滿 6 題才蓋滿分
       const fullUnits = unitList.filter(isFullUnit);
       const weakUnits = unitList.filter((u) => !isFullUnit(u) && !isAvgPassed(u.avg, u.scores.length)); // v3.6.5：未滿 6 題不算通過
@@ -19540,7 +19543,7 @@ ${ruleText}
 
       const unitCard = (u, passed) => {
         const color = u.finalAvg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.finalAvg >= 70 ? 'text-blue-600' : 'text-rose-600'; // v2.9.5：大字＝訂正後平均
-        const fullStamp = isFullUnit(u); // v2.9.5：最近10題首答全對 → 蓋「滿分」章（v3.6.5：至少 6 題）
+        const fullStamp = isFullUnit(u); // v2.9.5：最近6題首答全對 → 蓋「滿分」章（v3.6.5：至少 6 題）
         const fewQ = u.scores.length < MIN_PASS_QUESTIONS; // v3.6.5：題數不足，平均再高也不算通過
         const stampKey = `${seat}|${u.key}|full`;
         const stampPending = fullStamp && markFullStampSeen(stampKey);
@@ -19557,7 +19560,7 @@ ${ruleText}
                 <span class="text-3xl sm:text-4xl font-black ${color}">${u.finalAvg}</span>
                 <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
               </div>
-              <span class="text-[11px] font-bold text-slate-500 font-math text-right leading-tight" title="${u.recent.cut ? '最新作答 10 題的首次作答平均' : '全部題目的首次作答平均'}">首答平均 <span class="${u.recent.avg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.recent.avg >= 70 ? 'text-blue-600' : 'text-rose-600'} font-black">${u.recent.avg}</span> 分${u.recent.cut ? (() => { const d = u.recent.avg - u.avg; return d > 0 ? `<span class="ml-0.5 text-emerald-600 font-black" title="比全部題目首答平均高 ${d} 分">⬆${d}</span>` : d < 0 ? `<span class="ml-0.5 text-rose-600 font-black" title="比全部題目首答平均低 ${-d} 分">⬇${-d}</span>` : `<span class="ml-0.5 text-slate-400 font-black" title="和全部題目首答平均相同">＝</span>`; })() : ''}${u.recent.cut ? '<br><span class="text-[10px] text-slate-400">（最近 10 題）</span>' : ''}</span>
+              <span class="text-[11px] font-bold text-slate-500 font-math text-right leading-tight" title="${u.recent.cut ? '最新作答 6 題的首次作答平均' : '全部題目的首次作答平均'}">首答平均 <span class="${u.recent.avg >= LOCK_PASS_AVG ? 'text-emerald-600' : u.recent.avg >= 70 ? 'text-blue-600' : 'text-rose-600'} font-black">${u.recent.avg}</span> 分${u.recent.cut ? (() => { const d = u.recent.avg - u.avg; return d > 0 ? `<span class="ml-0.5 text-emerald-600 font-black" title="比全部題目首答平均高 ${d} 分">⬆${d}</span>` : d < 0 ? `<span class="ml-0.5 text-rose-600 font-black" title="比全部題目首答平均低 ${-d} 分">⬇${-d}</span>` : `<span class="ml-0.5 text-slate-400 font-black" title="和全部題目首答平均相同">＝</span>`; })() : ''}${u.recent.cut ? '<br><span class="text-[10px] text-slate-400">（最近 10 題）</span>' : ''}</span>
             </div>
             <p class="text-[11px] font-bold ${passed && !fewQ ? 'text-emerald-600' : fewQ ? 'text-amber-600' : 'text-slate-400'}">${fewQ ? `⏳ 只做 ${u.scores.length} 題，未滿 ${MIN_PASS_QUESTIONS} 題不算通過・大字＝訂正後平均` : passed ? '✅ 全部題目首答平均達 ' + LOCK_PASS_AVG + ' 分・大字＝訂正後平均' : '大字＝訂正後平均（每題最後一次）'}</p>
           </div>`;
@@ -19632,8 +19635,8 @@ ${ruleText}
         weakUnits.length ? weakUnits.map((u) => unitCard(u, false)).join('') : empty(unitList.length ? '🎉 作答過的單元平均都達 ' + LOCK_PASS_AVG + ' 分以上' : '還沒有作答紀錄'),
         divider(`✅ 已通過（至少 ${MIN_PASS_QUESTIONS} 題、平均 ${LOCK_PASS_AVG} 分以上）`, 'emerald'),
         passUnits.length ? passUnits.map((u) => unitCard(u, true)).join('') : empty(fullUnits.length ? '已通過的單元都拿到滿分章了，在下方「滿分區」' : '還沒有平均達 ' + LOCK_PASS_AVG + ' 分的單元'),
-        divider('💯 滿分區（最近 10 題首答全對）', 'indigo'), // v2.9.8
-        fullUnits.length ? fullUnits.map((u) => unitCard(u, isAvgPassed(u.avg, u.scores.length))).join('') : empty(singleRecent10 ? '還沒有最近 10 題首答全對的單元' : '打開「最近10題」才會判斷滿分')
+        divider('💯 滿分區（最近 6 題首答全對）', 'indigo'), // v2.9.8
+        fullUnits.length ? fullUnits.map((u) => unitCard(u, isAvgPassed(u.avg, u.scores.length))).join('') : empty(singleRecent10 ? '還沒有最近 6 題首答全對的單元' : '打開「最近6題」才會判斷滿分')
       ].join('');
       // v2.9.5：新出現的「滿分」章播放蓋章動畫（與鎖定過關印章相同）
       grid.querySelectorAll('.full-score-stamp.stamp-pending').forEach((el, i) => {
@@ -19760,9 +19763,9 @@ ${ruleText}
       showToast(`🧹 已清空 ${getSeatDisplayLabel(seat)}「${label}」的 ${n} 題作答紀錄與補強之星，卡片保留可重新作答`);
     };
 
-    // ==================== v3.0.0：待加強（每位學生近 10 題首答平均最低的 2 個單元） ====================
+    // ==================== v3.0.0：待加強（每位學生近 6 題首答平均最低的 2 個單元） ====================
     //   範圍：老師上方選的年段（沒有記年段的單元，例如加減法計算題、應用題，也一起列）；opFilter＝空字串代表「全部」單元
-    //   排序：每張卡片依「近 10 題首答平均」由低到高；同一位學生的卡片排在一起，以他最低的那張決定先後
+    //   排序：每張卡片依「近 6 題首答平均」由低到高；同一位學生的卡片排在一起，以他最低的那張決定先後
     var weakBoardUnits = [];
     window.openWeakUnitDetailIdx = function(i) {
       const u = weakBoardUnits[i];
@@ -19788,7 +19791,7 @@ ${ruleText}
       let skippedUnits = 0; // v3.2.6：因為已通過／可免而不列的單元數
       // v3.2.6：同一單元（年段・單元・題型；九九同一個表）已經通過的，不列在待加強：
       //   ・鎖定指派已過關（含已解除鎖定）：同一難度或更難的難度過關 → 這個難度不列（較簡單的＝可免）
-      //   ・一般作答已通過（v3.6.5：首答至少 6 題、近 10 題首答平均 83 分以上）：更難的難度通過 → 較簡單的難度可免，不列
+      //   ・一般作答已通過（v3.6.5：首答至少 6 題、近 6 題首答平均 83 分以上）：更難的難度通過 → 較簡單的難度可免，不列
       const DIFF_RANK = { easy: 0, medium: 1, hard: 2 };
       const parseUnitKey = (key) => { const p = String(key).split('|'); return { cat: p[0], grade: p[1] || '', style: p[2] || '', diff: DIFF_RANK[p[3]] ?? 0, table: String(p[4] || '') }; };
       const sameUnit = (a, b) => a.cat === b.cat && a.style === b.style && (!a.grade || !b.grade || a.grade === b.grade)
@@ -19818,7 +19821,7 @@ ${ruleText}
         });
         const passedUnits = getSeatPassedUnits(seat, m, allUnits); // v3.2.6
         // v3.6.5：未滿 6 題的單元，平均再高也還沒通過 → 也列入待加強（排在真正平均偏低的單元後面）
-        const units = allUnits.filter((u) => !isAvgPassed(u.recentAvg, u.total)) // v3.0.1：只列近 10 題首答平均未達 83 分的單元
+        const units = allUnits.filter((u) => !isAvgPassed(u.recentAvg, u.total)) // v3.0.1：只列近 6 題首答平均未達 83 分的單元
           .filter((u) => { // v3.2.6：已通過（鎖定指派過關）或較難的已通過（可免）的單元不列
             const me = parseUnitKey(u.key);
             const hit = passedUnits.some((p) => sameUnit(me, p) && (p.lock ? p.diff >= me.diff : p.diff > me.diff));
@@ -20389,7 +20392,7 @@ ${ruleText}
         const recs = bySeat.get(seat) || [];
         const seatLabel = getSeatDisplayLabel(seat) + (isMarkedSeat(seat) ? ' 🚩' : ''); // v3.2.5：標記
 
-        // v3.8.1：新版卡片：做到第幾題、答對率（最近 10 題首答平均）、最近 10 題對錯、進步情況、需要留意的狀況
+        // v3.8.1：新版卡片：做到第幾題、答對率（最近 6 題首答平均）、最近 10 題對錯、進步情況、需要留意的狀況
         const clearedAt = Number(clearedSeatsAtMap[seat]) || 0;
         const liveStatus = studentLiveStatusMap[seat];
         const liveSentAt = liveStatus ? (Number(liveStatus.sentAt) || 0) : 0;
@@ -20410,7 +20413,7 @@ ${ruleText}
         const mine = sorted.filter((r) => normKey(getSegUnitInfo(r).key) === viewKey);
         const firsts = mine.map((r) => Number(r.attempts[0].score) || 0);
         const avgOf = (list) => Math.round(list.reduce((n, v) => n + v, 0) / list.length);
-        const recent = firsts.slice(-10);
+        const recent = firsts.slice(-6);
         const rate = recent.length ? avgOf(recent) : null;
         const rateColor = rate === null ? 'text-slate-400' : rate >= 80 ? 'text-emerald-600' : rate >= 60 ? 'text-amber-600' : 'text-rose-600';
         const prog = taskProg[normLockSeat(seat)] || null;
@@ -20465,14 +20468,14 @@ ${ruleText}
           const lamp = v === undefined ? 'off' : v === 100 ? 'ok' : v > 0 ? 'part' : 'no'; // v3.9.3：圓形燈號
           return `<span class="seat-lamp ${lamp}"></span>`;
         }).join('');
-        // 進步：累計 20 題以上，最早 10 題 → 最近 10 題
+        // 進步：累計 12 題以上，最早 6 題 → 最近 6 題
         let trendHtml = '';
-        if (firsts.length >= 20) {
-          const a = avgOf(firsts.slice(0, 10)), d = rate - a;
+        if (firsts.length >= 12) {
+          const a = avgOf(firsts.slice(0, 6)), d = rate - a;
           const [txt, cls] = d >= 5 ? [`📈 進步 ${d}`, 'text-emerald-700'] : d <= -5 ? [`📉 退步 ${-d}`, 'text-rose-600'] : ['➡️ 持平', 'text-slate-600'];
           trendHtml = `<span class="${cls} font-black">${txt}</span><span class="text-slate-500">${a}% → ${rate}%</span>`;
         } else {
-          trendHtml = `<span class="text-slate-400">${firsts.length ? `累計 ${firsts.length} 題` : '還沒有紀錄'}</span><span class="text-slate-400">${firsts.length ? '滿 20 題看進步' : ''}</span>`;
+          trendHtml = `<span class="text-slate-400">${firsts.length ? `累計 ${firsts.length} 題` : '還沒有紀錄'}</span><span class="text-slate-400">${firsts.length ? '滿 12 題看進步' : ''}</span>`;
         }
         // v4.0.4：搶快作答（第一次作答 < 15 秒且答錯）：連續 3 題以上＝搶快亂答（每 3 題算 1 次），零星答錯、前後有答對＝搶快粗心
         let rushCareless = 0, rushGuess = 0;
@@ -20491,10 +20494,10 @@ ${ruleText}
         }
         const boltSvg = '<svg class="rush-bolt" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>';
         const rushHtml = (rushCareless || rushGuess)
-          ? `<div class="flex flex-wrap items-center justify-between gap-x-2 text-xs font-black font-math" title="第一次作答不到 15 秒就答錯：零星答錯、前後有答對＝搶快粗心；連續 3 題答錯＝搶快亂答（每 3 題算 1 次）">
-              ${rushCareless ? `<span class="text-amber-700 whitespace-nowrap">${boltSvg} 搶快粗心 ${rushCareless} 次</span>` : '<span></span>'}
+          ? `<div class="rush-row-wrap" title="第一次作答不到 15 秒就答錯：零星答錯、前後有答對＝搶快粗心；連續 3 題答錯＝搶快亂答（每 3 題算 1 次）"><div class="rush-row flex flex-nowrap items-center justify-between gap-x-1 font-black font-math">
+              ${rushCareless ? `<span class="text-amber-700 whitespace-nowrap">${boltSvg.replace('rush-bolt', 'rush-bolt calm')} 搶快粗心 ${rushCareless} 次</span>` : '<span></span>'}
               ${rushGuess ? `<span class="text-rose-700 whitespace-nowrap">${boltSvg} 搶快亂答 ${rushGuess} 次</span>` : ''}
-            </div>`
+            </div></div>`
           : '';
         // 依其他項目排序時，多顯示那一項的數字；依徽章排序時顯示徽章
         const m = metricsBySeat.get(seat);
@@ -20516,7 +20519,7 @@ ${ruleText}
             </div>
             <div class="grid grid-cols-2 divide-x divide-slate-200 text-center font-math">
               <div class="pr-1"><p class="text-[11px] font-bold text-slate-500">${boardTask ? '進度' : '累計'}</p><div class="whitespace-nowrap leading-tight">${boardTask ? progHtml : progHtml.replace('>第<', '><')}</div></div>
-              <div class="pl-1" title="最近 10 題的首答平均"><p class="text-[11px] font-bold text-slate-500">答對率</p><div class="whitespace-nowrap leading-tight">${rateHtml}</div></div>
+              <div class="pl-1" title="最近 6 題的首答平均"><p class="text-[11px] font-bold text-slate-500">答對率</p><div class="whitespace-nowrap leading-tight">${rateHtml}</div></div>
             </div>
             <div class="flex items-center justify-between" title="最近 10 題第一次作答（左舊右新）：綠燈＝全對、橘燈＝部分對、紅燈＝答錯">${dotsHtml}</div>
             <div class="flex flex-wrap items-center justify-between gap-x-1 text-xs font-bold font-math">${trendHtml}</div>
