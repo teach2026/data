@@ -692,7 +692,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -12494,6 +12494,9 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const allowed = ['seat', 'avg', 'medal', 'count', 'retry', 'switch', 'single', 'weak', 'lock', 'marked']; // v3.2.5：標記 // v3.0.9：鎖定指派 // v2.8.3：待加強；v2.8.5：單一個人
       if (!allowed.includes(sortBy)) return;
       if ((sortBy === 'weak' || sortBy === 'single' || sortBy === 'lock' || sortBy === 'marked') && teacherBoardSortBy !== sortBy) teacherBoardWeakAll = true; // v3.0.0；v3.0.4：單一個人也預設「全部」
+      if (sortBy === 'seat' || sortBy === 'avg') { // v4.0.7：選「座號」「平均」排序時，看板跳到最近一次全班指派的單元
+        try { const t = getClassTaskInfo(); if (t && BOARD_OPS.includes(t.op)) { teacherBoardOperation = t.op; teacherBoardWeakAll = false; } } catch (e) {}
+      }
       teacherBoardSortBy = sortBy;
       updateBoardOpTabsUI(); // v3.0.0：顯示／隱藏「全部」頁籤
       renderExtraPracticeSection();
