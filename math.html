@@ -550,6 +550,7 @@
       align-items: flex-start;
       gap: 0.2rem;
     }
+    #student-side-stats #student-medal-rack > div:first-child > * { flex-wrap: wrap; max-width: 100%; } /* v3.9.2：「我的徽章收藏」不超出卡片 */
     #student-side-stats #student-medal-slots {
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 0.4rem;
@@ -580,6 +581,9 @@
     #btn-too-hard-switch.too-hard-locked { background: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; box-shadow: none !important; pointer-events: none; cursor: not-allowed; filter: grayscale(1); }
     body.div-hint-active #student-workspace-grid.graded-blur { filter: none; opacity: 1; pointer-events: auto; user-select: auto; }
     /* v2.2.1：四則時數字鍵盤變灰（確認完成作答、同步不受影響） */
+    /* v3.9.2：選擇題完全隱藏數字鍵盤區，下方的「我的平均」與徽章區往上移（按座號要改座號時會再出現） */
+    #student-keypad-card.opchoice-lock { display: none !important; }
+    #student-keypad-card.opchoice-lock ~ #student-side-stats { margin-top: 0 !important; padding-top: 0 !important; }
     #student-keypad-card.opchoice-lock .keypad-btn:not(#btn-submit) { background: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; box-shadow: none !important; pointer-events: none; cursor: not-allowed; }
     /* v2.7.7：鎖定任務過關卡片的「恭喜闖關成功！」藍色半透明圓形印章（比照閱讀練功坊的蓋章） */
     .lock-pass-stamp {
@@ -673,7 +677,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.9.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.9.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9235,7 +9239,7 @@
           if (activeQuestion.isOpChoice) {
             // v2.1.8：「四則」選擇題
             if (pillEl) pillEl.textContent = isTextChoiceQuestion(activeQuestion) ? '容量・選擇作答' : '四則・選擇作答';
-            if (instEl) instEl.textContent = isTextChoiceQuestion(activeQuestion) ? '讀完題目，從下面的選項選出正確的答案，再按「確認完成作答」。' : '讀完題目，想想要用加法、減法、乘法還是除法，選一個後按「確認完成作答」。';
+            if (instEl) instEl.textContent = isTextChoiceQuestion(activeQuestion) ? '讀完題目，從下面的選項選出正確的答案，再按「確認作答」。' : '讀完題目，想想要用加法、減法、乘法還是除法，選一個後按「確認作答」。';
           } else {
             if (pillEl) pillEl.textContent = activeQuestion.isWordProblem ? '應用題・數字鍵盤作答' : 'AI 類題・數字鍵盤作答';
             if (instEl) instEl.textContent = '把算式和計算過程寫在紙上，再用數字鍵盤輸入「答」。';
