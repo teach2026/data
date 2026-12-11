@@ -692,7 +692,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1820,6 +1820,8 @@
             </select>
             <span class="pointer-events-none absolute right-2.5 text-emerald-700 text-[10px] font-black">▼</span>
           </div>
+          <!-- v4.0.8：這個單元指派過不同難度時，切換卡片看哪一個難度（預設＝目前全班指派的難度） -->
+          <div id="teacher-board-diff-tabs" class="hidden items-center gap-1" aria-label="看板難度"></div>
           <!-- v2.2.9：「鎖定即時」開關：打開後上方即時統計跟著這裡點選的單元；關閉則跟著老師上方選擇的單元（v2.8.9） -->
           <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs" title="打開：上方即時統計跟著這裡點選的單元；關閉：跟著老師上方選擇的單元">
             <span class="text-xs font-extrabold text-emerald-900 whitespace-nowrap">鎖定即時</span>
@@ -12474,6 +12476,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
     window.setTeacherBoardOperation = function(op) {
       if (!BOARD_OPS.includes(op)) return;
+      if (teacherBoardOperation !== op) teacherBoardDiffPick = null; // v4.0.8：換單元就回到指派的難度
       teacherBoardOperation = op;
       teacherBoardWeakAll = false; // v3.0.0：點了單元就不是「全部」
       renderTeacherDashboard();
@@ -12483,6 +12486,12 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     var teacherBoardWeakAll = true;
     window.setTeacherBoardWeakAll = function() {
       teacherBoardWeakAll = true;
+      renderTeacherDashboard();
+    };
+    // v4.0.8：看板難度（只在同一單元、同一次指派下有效；換單元或重新指派就回到指派的難度）
+    var teacherBoardDiffPick = null;
+    window.setTeacherBoardDiff = function(d) {
+      teacherBoardDiffPick = { op: teacherBoardOperation, d, qid: classQuestion ? classQuestion.id : '' };
       renderTeacherDashboard();
     };
     window.setTeacherBoardOpSelect = function(v) { // v3.0.4：單元下拉選單
@@ -12495,7 +12504,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (!allowed.includes(sortBy)) return;
       if ((sortBy === 'weak' || sortBy === 'single' || sortBy === 'lock' || sortBy === 'marked') && teacherBoardSortBy !== sortBy) teacherBoardWeakAll = true; // v3.0.0；v3.0.4：單一個人也預設「全部」
       if (sortBy === 'seat' || sortBy === 'avg') { // v4.0.7：選「座號」「平均」排序時，看板跳到最近一次全班指派的單元
-        try { const t = getClassTaskInfo(); if (t && BOARD_OPS.includes(t.op)) { teacherBoardOperation = t.op; teacherBoardWeakAll = false; } } catch (e) {}
+        try { const t = getClassTaskInfo(); if (t && BOARD_OPS.includes(t.op)) { teacherBoardOperation = t.op; teacherBoardWeakAll = false; teacherBoardDiffPick = null; } } catch (e) {}
       }
       teacherBoardSortBy = sortBy;
       updateBoardOpTabsUI(); // v3.0.0：顯示／隱藏「全部」頁籤
@@ -19020,6 +19029,8 @@ ${ruleText}
         const want = weakAllOn ? 'all' : teacherBoardOperation;
         if (opSel.value !== want) opSel.value = want;
       }
+      const diffTabs = document.getElementById('teacher-board-diff-tabs'); // v4.0.8：只在座號等一般排序顯示（看板繪製時再決定）
+      if (diffTabs && allMode) { diffTabs.classList.add('hidden'); diffTabs.classList.remove('inline-flex'); }
     }
 
     function renderTeacherDashboard() {
@@ -20238,7 +20249,59 @@ ${ruleText}
       const wordTask = boardTask && boardTask.cat !== boardCat ? boardTask : null;
       const taskProg = boardTask ? getTaskSeatProgress() : {};
       const allRecords = Object.values(allSubmissionsMap)
-        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && (getRecordCategory(r) === boardCat || (wordTask && getSegUnitInfo(r).key === wordTask.key))); // v2.7.9：不含鎖定指派
+        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && (getRecordCategory(r) === boardCat || (wordTask && freeUnitBase(getSegUnitInfo(r).key) === wordTask.base))); // v2.7.9：不含鎖定指派 // v4.0.8：應用題也含其他難度
+
+      // v4.0.8：看板難度：預設＝目前全班指派的難度（沒有指派時＝最近練習的難度）；指派過 2 種以上難度時出現切換按鈕
+      const diffOfKey = (k) => String(k).split('|')[3] || 'easy';
+      const boardNormKey = (k) => (boardTask ? boardTask.norm(k) : k);
+      const taskDiff = boardTask ? diffOfKey(boardTask.key) : '';
+      const diffSet = new Set(taskDiff ? [taskDiff] : []);
+      let latestDiff = '', latestDiffTs = -1;
+      allRecords.forEach((r) => {
+        const k = boardNormKey(getSegUnitInfo(r).key);
+        if (boardTask && freeUnitBase(k) !== boardTask.base) return;
+        const d = diffOfKey(k), ts = Number(r.attempts[0].timestamp) || 0;
+        diffSet.add(d);
+        if (ts >= latestDiffTs) { latestDiffTs = ts; latestDiff = d; }
+      });
+      const diffRank = (d) => { const i = ['easy', 'medium', 'hard'].indexOf(d); return i < 0 ? 9 : i; };
+      const boardDiffs = Array.from(diffSet).sort((a, b) => diffRank(a) - diffRank(b));
+      const pk = teacherBoardDiffPick;
+      const boardDiff = (pk && pk.op === boardCat && pk.qid === (classQuestion ? classQuestion.id : '') && diffSet.has(pk.d)) ? pk.d : (taskDiff || latestDiff);
+      const cardTask = boardTask && boardDiff === taskDiff ? boardTask : null; // 看的不是指派的難度時，卡片不顯示任務進度
+      {
+        const diffTabs = document.getElementById('teacher-board-diff-tabs');
+        if (diffTabs) {
+          const show = boardDiffs.length >= 2;
+          diffTabs.classList.toggle('hidden', !show);
+          diffTabs.classList.toggle('inline-flex', show);
+          diffTabs.innerHTML = show ? boardDiffs.map((d) => `<button type="button" onclick="setTeacherBoardDiff('${d}')" title="${d === taskDiff ? '目前全班指派的難度' : '看這個難度的作答'}"
+            class="px-2.5 py-1 rounded-xl border text-xs sm:text-sm font-extrabold shadow-xs transition-all whitespace-nowrap ${d === boardDiff ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white hover:bg-emerald-50 border-emerald-300 text-emerald-900'}">${DIFFICULTY_LABELS[d] || d}${d === taskDiff ? ' 📢' : ''}</button>`).join('') : '';
+        }
+      }
+      const seatViewCache = new Map();
+      const getSeatView = (seat) => { // 這位學生在看板難度的作答（mine）、其他難度各自的首答（others）
+        if (seatViewCache.has(seat)) return seatViewCache.get(seat);
+        const tsOf = (r) => Number(r.attempts[0].timestamp) || 0;
+        const sorted = (bySeat.get(seat) || []).slice().sort((x, y) => tsOf(x) - tsOf(y));
+        let viewKey = '';
+        if (boardTask) { const p = boardTask.key.split('|'); p[3] = boardDiff; viewKey = p.join('|'); }
+        else { const lastD = sorted.filter((r) => diffOfKey(getSegUnitInfo(r).key) === boardDiff).pop(); viewKey = lastD ? getSegUnitInfo(lastD).key : ''; }
+        const mine = sorted.filter((r) => boardNormKey(getSegUnitInfo(r).key) === viewKey);
+        const baseRef = viewKey || (sorted.length ? boardNormKey(getSegUnitInfo(sorted[sorted.length - 1]).key) : '');
+        const vb = baseRef ? freeUnitBase(baseRef) : '';
+        const others = {};
+        sorted.forEach((r) => {
+          const k = boardNormKey(getSegUnitInfo(r).key);
+          if (!vb || freeUnitBase(k) !== vb) return;
+          const d = diffOfKey(k);
+          if (d === boardDiff) return;
+          (others[d] = others[d] || []).push(Number(r.attempts[0].score) || 0);
+        });
+        const v = { sorted, mine, others, tsOf };
+        seatViewCache.set(seat, v);
+        return v;
+      };
 
       const bySeat = new Map();
       allRecords.forEach((rec) => {
@@ -20316,9 +20379,8 @@ ${ruleText}
       const boardMedalUnit = getBoardMedalUnit(boardCat); // v3.6.7：徽章依全班題目的單元・難度；看板選了別的單元時，用每人最近練習的那一組
       const seatMedalUnit = new Map();
       visibleSeats.forEach((seat) => {
-        const recs = bySeat.get(seat) || [];
-        const st = computeStudentStats(seat, boardCat);
-        const avgVal = st.avg !== null ? st.avg : -1;
+        const recs = getSeatView(seat).mine; // v4.0.8：平均、題數、重答都只算看板難度
+        const avgVal = recs.length ? Math.round(recs.reduce((n, r) => n + (Number(r.attempts[0].score) || 0), 0) / recs.length) : -1;
         const mUnit = boardMedalUnit || getSeatLatestUnit(seat, boardCat);
         seatMedalUnit.set(seat, mUnit);
         const mst = computeStudentStats(seat, mUnit);
@@ -20408,12 +20470,8 @@ ${ruleText}
           )
         );
         // 這張卡片看哪一組：老師派的任務；看板選別的單元時＝他在那個單元最近練習的那一組
-        const tsOf = (r) => Number(r.attempts[0].timestamp) || 0;
-        const sorted = recs.slice().sort((x, y) => tsOf(x) - tsOf(y));
-        const last = sorted[sorted.length - 1];
-        const normKey = (k) => (boardTask ? boardTask.norm(k) : k);
-        const viewKey = boardTask ? boardTask.key : (last ? getSegUnitInfo(last).key : '');
-        const mine = sorted.filter((r) => normKey(getSegUnitInfo(r).key) === viewKey);
+        // v4.0.8：只看看板選的難度（預設＝指派的難度）
+        const { sorted, mine, others: otherDiffScores, tsOf } = getSeatView(seat);
         const firsts = mine.map((r) => Number(r.attempts[0].score) || 0);
         const avgOf = (list) => Math.round(list.reduce((n, v) => n + v, 0) / list.length);
         const recent = firsts.slice(-6);
@@ -20424,22 +20482,22 @@ ${ruleText}
         let isLocked = false;
         try { isLocked = !!lock && !computeLockProgress(seat, lock).allDone; } catch (e) {}
         let pass = { ts: 0, key: '' };
-        try { pass = boardPassOf(seat, sorted); } catch (e) {}
+        try { if (cardTask || !boardTask) pass = boardPassOf(seat, cardTask ? sorted : mine); } catch (e) {}
 
         // 狀態
         let state = 'idle', stateText = '尚未開始';
         if (pass.ts) { state = 'pass'; stateText = '✅ 已過關'; }
         else if (isLocked) { state = 'lock'; stateText = '🔒 鎖定指派'; }
-        else if (boardTask ? (prog && prog.n) : recs.length) { state = 'doing'; stateText = boardTask ? '✏️ 作答中' : `共 ${recs.length} 題`; }
-        else if (boardTask ? isCurrentClassAssigned : isLoggedIn) { stateText = boardTask ? '📩 已收到' : '作答中'; }
+        else if (cardTask ? (prog && prog.n) : mine.length) { state = 'doing'; stateText = cardTask ? '✏️ 作答中' : `共 ${mine.length} 題`; }
+        else if (cardTask ? isCurrentClassAssigned : isLoggedIn) { stateText = cardTask ? '📩 已收到' : '作答中'; }
 
         // 需要留意
         let alertText = '';
-        if (state === 'doing' && boardTask) {
-          const now10 = mine.filter((r) => tsOf(r) >= boardTask.since).map((r) => Number(r.attempts[0].score) || 0);
+        if (state === 'doing' && cardTask) {
+          const now10 = mine.filter((r) => tsOf(r) >= cardTask.since).map((r) => Number(r.attempts[0].score) || 0);
           let miss = 0;
           while (miss < now10.length && now10[now10.length - 1 - miss] < 100) miss += 1;
-          const lastAct = Math.max(boardTask.since, ...sorted.map((r) => Number(r.attempts[r.attempts.length - 1].timestamp) || 0));
+          const lastAct = Math.max(cardTask.since, ...sorted.map((r) => Number(r.attempts[r.attempts.length - 1].timestamp) || 0));
           const stuck = (prog && typeof prog.activeMs === "number") ? Math.floor(prog.activeMs / 60000) : Math.floor((Date.now() - lastAct) / 60000); // v4.0.2：只算學生畫面開著的時間
           if (miss >= 3) alertText = `🆘 連錯 ${miss} 題`;
           else if (prog.live && stuck >= 5) alertText = `⏰ ${stuck} 分鐘沒交卷`;
@@ -20458,7 +20516,7 @@ ${ruleText}
           </button>`;
 
         // 進度
-        const progN = boardTask ? (prog ? prog.n : 0) : mine.length;
+        const progN = cardTask ? (prog ? prog.n : 0) : mine.length;
         const progHtml = progN
           ? `<span class="text-xs font-bold text-slate-500">第</span><span class="text-2xl sm:text-3xl font-black text-slate-800 mx-1">${progN}</span><span class="text-xs font-bold text-slate-500">題</span>`
           : '<span class="text-2xl sm:text-3xl font-black text-slate-300">－</span>';
@@ -20503,6 +20561,11 @@ ${ruleText}
               ${rushGuess ? `<span class="text-rose-700 whitespace-nowrap">${boltSvg} 搶快亂答 ${rushGuess} 次</span>` : ''}
             </div></div>`
           : '';
+        // v4.0.8：其他難度的近 6 題平均（淡灰色小字，只供參考）
+        const otherDiffKeys = Object.keys(otherDiffScores).sort((a, b) => diffRank(a) - diffRank(b));
+        const otherDiffHtml = otherDiffKeys.length
+          ? `<p class="text-[11px] font-bold text-slate-400 text-center leading-snug" title="這位學生在這個單元其他難度的作答（近 6 題首答平均），只供參考">${otherDiffKeys.map((d) => `${DIFFICULTY_LABELS[d] || d}：近6題平均 ${avgOf(otherDiffScores[d].slice(-6))}`).join('・')}</p>`
+          : '';
         // 依其他項目排序時，多顯示那一項的數字；依徽章排序時顯示徽章
         const m = metricsBySeat.get(seat);
         const sortHtml = ({ avg: m.avgVal >= 0 ? `平均 ${m.avgVal} 分` : '', count: `共 ${m.questionCount} 題`, retry: `重答 ${m.retryCount} 次`, switch: `換題 ${m.switchCount} 次` })[teacherBoardSortBy] || '';
@@ -20522,12 +20585,13 @@ ${ruleText}
               <span class="px-2 py-0.5 rounded-full ${skin[3]} text-[11px] font-black shrink-0">${stateText}</span>
             </div>
             <div class="grid grid-cols-2 divide-x divide-slate-200 text-center font-math">
-              <div class="pr-1"><p class="text-[11px] font-bold text-slate-500">${boardTask ? '進度' : '累計'}</p><div class="whitespace-nowrap leading-tight">${boardTask ? progHtml : progHtml.replace('>第<', '><')}</div></div>
+              <div class="pr-1"><p class="text-[11px] font-bold text-slate-500">${cardTask ? '進度' : '累計'}</p><div class="whitespace-nowrap leading-tight">${cardTask ? progHtml : progHtml.replace('>第<', '><')}</div></div>
               <div class="pl-1" title="最近 6 題的首答平均"><p class="text-[11px] font-bold text-slate-500">答對率</p><div class="whitespace-nowrap leading-tight">${rateHtml}</div></div>
             </div>
             <div class="flex items-center justify-between" title="最近 10 題第一次作答（左舊右新）：綠燈＝全對、橘燈＝部分對、紅燈＝答錯">${dotsHtml}</div>
             <div class="flex flex-wrap items-center justify-between gap-x-1 text-xs font-bold font-math">${trendHtml}</div>
             ${rushHtml}
+            ${otherDiffHtml}
             ${alertText ? `<p class="text-xs font-black text-rose-700 bg-rose-100 rounded-lg px-2 py-0.5 text-center">${alertText}</p>` : ''}
             ${sortHtml ? `<p class="text-xs font-black text-emerald-800 text-center">${sortHtml}</p>` : ''}
             ${medalRowHtml}
