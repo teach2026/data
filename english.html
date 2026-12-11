@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>英語徽章王</title>
-  <!-- 英語徽章王 v1.0.0：沿用「數學徽章王」的師生架構（MQTT 跨裝置即時同步、座號、派題、徽章）與「閱讀練功坊」的版面風格 -->
+  <!-- 英語徽章王 v1.1.0：沿用「數學徽章王」的師生架構（MQTT 跨裝置即時同步、座號、派題、徽章）與「閱讀練功坊」的版面風格 -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -47,7 +47,7 @@
         <div class="flex items-center gap-2.5">
           <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-pink-400 via-rose-500 to-orange-400 text-white flex items-center justify-center text-2xl shadow-sm" aria-hidden="true">🦉</div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">英語徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.0.0</span></h1>
+            <h1 class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">英語徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.1.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>正在連線跨裝置同步...
             </p>
@@ -109,7 +109,8 @@
       <p id="idle-sub" class="text-base sm:text-lg font-bold text-slate-500">輸入座號後，等老師指派任務；也可以先自己練習。</p>
       <div class="flex flex-wrap justify-center gap-2 mt-2">
         <button type="button" id="btn-start-task" onclick="startAssignedTask()" class="hidden px-6 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-lg font-black shadow-lg shadow-blue-200 active:scale-95">🚀 開始老師的任務</button>
-        <button type="button" onclick="startSelfPractice()" class="px-6 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-300 text-emerald-800 text-lg font-black active:scale-95">🌱 自己練習 10 題</button>
+        <div class="flex items-center gap-2"><select id="self-unit" onchange="renderStudentHeader()" class="px-3 py-3 rounded-2xl bg-white border-2 border-emerald-300 text-emerald-800 text-base font-black outline-none cursor-pointer"><option value="abc">🔤 字母 ABC</option><option value="phonics">🔈 自然發音</option></select>
+        <button type="button" onclick="startSelfPractice()" class="px-6 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-300 text-emerald-800 text-lg font-black active:scale-95">🌱 自己練習 10 題</button></div>
       </div>
     </section>
 
@@ -153,7 +154,7 @@
         <div class="flex flex-wrap items-center gap-2 ml-auto">
           <select id="t-unit" onchange="onUnitChange()" class="pl-3 pr-3 py-1.5 rounded-xl bg-white text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm outline-none cursor-pointer">
             <option value="abc" selected>🔤 字母 ABC</option>
-            <option value="phonics" disabled>🔈 自然發音（規劃中）</option>
+            <option value="phonics">🔈 自然發音</option>
             <option value="words" disabled>🍎 主題單字（規劃中）</option>
             <option value="spell" disabled>✍️ 拼字練習（規劃中）</option>
             <option value="sentence" disabled>💬 句型對話（規劃中）</option>
@@ -233,14 +234,14 @@
 
 <script>
 /* ======================================================================
-   英語徽章王 v1.0.0
+   英語徽章王 v1.1.0
    整體架構（模組化，之後逐步加入）：
      UNITS 表：每個單元 = { name, icon, types, gen(type, diff, n) }
      目前完成：abc 字母（聽音選字母、大寫配小寫、小寫配大寫、字母順序、首音字母）
      規劃中：phonics 自然發音、words 主題單字、spell 拼字、sentence 句型對話、listen 聽力挑戰
    同步：MQTT（同數學徽章王，免設定），topic = tw_eng_v1/{room}/...
    ====================================================================== */
-const APP_VERSION = 'v1.0.0';
+const APP_VERSION = 'v1.1.0';
 const roomCode = (() => { try { const r = (new URLSearchParams(location.search).get('room') || '').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,16); return r || '301'; } catch(e){ return '301'; } })();
 const TOPIC = `tw_eng_v1/${roomCode}`;
 const LS = (k) => `eng_badge_v1_${roomCode}_${k}`;
@@ -328,7 +329,79 @@ const UNITS = {
     }
   }
 };
-const DIFF_NAME = { easy:'簡單', medium:'中等', hard:'稍難' };
+/* ---------------- 單元：自然發音（v1.1.0） ----------------
+   以三年級常見 CVC 短母音單字為主（子音＋短母音＋子音）
+   簡單：只有短母音 a；中等：a e i o；稍難：a e i o u，誘答更相近 */
+const CVC_WORDS = {
+  a: [['cat','🐱'],['hat','🎩'],['bat','🦇'],['rat','🐀'],['bag','👜'],['map','🗺️'],['cap','🧢'],['van','🚐'],['fan','🪭'],['can','🥫'],['pan','🍳'],['man','👨'],['jam','🍓'],['ram','🐏']],
+  e: [['bed','🛏️'],['red','🟥'],['pen','🖊️'],['hen','🐔'],['ten','🔟'],['net','🥅'],['jet','✈️'],['vet','🩺'],['leg','🦵'],['web','🕸️']],
+  i: [['pig','🐷'],['wig','💇'],['dig','⛏️'],['pin','📌'],['fin','🦈'],['lip','👄'],['zip','🤐'],['six','6️⃣'],['kid','🧒'],['bib','👶']],
+  o: [['dog','🐶'],['log','🪵'],['hog','🐗'],['box','📦'],['fox','🦊'],['pot','🍲'],['hot','🔥'],['dot','⚫'],['mop','🧹'],['top','🔝']],
+  u: [['bus','🚌'],['sun','☀️'],['run','🏃'],['bun','🍞'],['cup','🥤'],['pup','🐕'],['bug','🐛'],['mug','☕'],['hug','🤗'],['rug','🧶'],['nut','🥜'],['hut','🛖']]
+};
+const PHONICS_TYPES = {
+  mix:     { name:'綜合練習' },
+  begin:   { name:'開頭的音', ins:'聽一聽，這個字的「開頭」是哪個字母？' },
+  vowel:   { name:'中間母音', ins:'聽一聽，中間缺的是哪一個母音？' },
+  end:     { name:'結尾的音', ins:'聽一聽，這個字的「結尾」是哪個字母？' },
+  spell:   { name:'聽音拼字', ins:'聽一聽，哪一個是正確的拼法？' },
+  rhyme:   { name:'押韻找朋友', ins:'哪一個字和它押韻（後面的聲音一樣）？' }
+};
+function vowelsFor(diff){ return diff === 'easy' ? ['a'] : diff === 'medium' ? ['a','e','i','o'] : ['a','e','i','o','u']; }
+function cvcPool(diff){ return vowelsFor(diff).flatMap(v => CVC_WORDS[v].map(([w,e]) => ({ w, e, v }))); }
+const CONSONANTS = 'bcdfghjklmnprstvwxz'.split('');
+function letterChoices(ans, n, near){
+  const ds = shuffle((near || '').split('').filter(x => x !== ans && !'aeiou'.includes(x))); // 開頭／結尾題不放母音當誘答
+  for (const x of shuffle(CONSONANTS)) { if (ds.length >= n) break; if (x !== ans && !ds.includes(x)) ds.push(x); }
+  return shuffle([ans, ...ds.slice(0, n)]);
+}
+function genPhonicsQuestion(type, diff){
+  const optN = diff === 'easy' ? 2 : 3;
+  const it = pick(cvcPool(diff)); const w = it.w;
+  const base = { type, ins: PHONICS_TYPES[type].ins, word: w, speak: w };
+  if (type === 'begin') return { ...base, prompt: `${it.e} ＿${w.slice(1)}`, answer: w[0], options: letterChoices(w[0], optN, diff === 'hard' ? (CONFUSE[w[0]] || '') : '') };
+  if (type === 'end')   return { ...base, prompt: `${it.e} ${w.slice(0,2)}＿`, answer: w[2], options: letterChoices(w[2], optN, diff === 'hard' ? (CONFUSE[w[2]] || '') : '') };
+  if (type === 'vowel') {
+    const vs = diff === 'easy' ? ['a','e','i'] : ['a','e','i','o','u'];
+    const others = shuffle(vs.filter(v => v !== it.v)).slice(0, optN);
+    return { ...base, prompt: `${it.e} ${w[0]}＿${w[2]}`, answer: it.v, options: shuffle([it.v, ...others]) };
+  }
+  if (type === 'spell') {
+    // 誘答：換母音、換頭尾子音（可能是不存在的字，練習「聽音辨字」）
+    const cands = new Set();
+    'aeiou'.split('').forEach(v => { if (v !== w[1]) cands.add(w[0] + v + w[2]); });
+    const nearB = (CONFUSE[w[0]] || 'bdp'), nearE = (CONFUSE[w[2]] || 'tdg');
+    nearB.split('').forEach(c => cands.add(c + w.slice(1))); nearE.split('').forEach(c => cands.add(w.slice(0,2) + c));
+    cands.delete(w);
+    let list = [...cands];
+    if (diff === 'easy') list = list.filter(x => x[1] !== w[1]); // 簡單：只換母音（pan / pen / pin），聽起來差異最明顯
+    const opts = shuffle(list).slice(0, optN);
+    return { ...base, prompt: `${it.e} 🎧`, answer: w, options: shuffle([w, ...opts]) };
+  }
+  // rhyme 押韻：找同一字族（後兩個字母相同）
+  const all = Object.values(CVC_WORDS).flat().map(([x,e]) => ({ w:x, e }));
+  const fam = all.filter(o => o.w !== w && o.w.slice(1) === w.slice(1));
+  if (!fam.length) return genPhonicsQuestion('rhyme', diff);
+  const ans = pick(fam).w;
+  const pool = diff === 'hard' ? all.filter(o => o.w.slice(1) !== w.slice(1) && (o.w[1] === w[1] || o.w[2] === w[2])) : all.filter(o => o.w.slice(1) !== w.slice(1));
+  const ds = shuffle(pool).slice(0, optN).map(o => o.w);
+  return { ...base, prompt: `${it.e} ${w}`, answer: ans, speak: w, options: shuffle([ans, ...ds]) };
+}
+UNITS.phonics = {
+  name:'自然發音', icon:'🔈', types: PHONICS_TYPES,
+  gen(type, diff, n){
+    const kinds = ['begin','vowel','end','spell','rhyme'];
+    const out = []; let guard = 0;
+    while (out.length < n && guard++ < 500) {
+      const t = type === 'mix' ? kinds[out.length % kinds.length] : type;
+      const q = genPhonicsQuestion(t, diff);
+      if (out.some(o => o.type === q.type && o.word === q.word) && guard < 400) continue;
+      out.push(q);
+    }
+    return type === 'mix' ? shuffle(out) : out;
+  }
+};
+const DIFF_NAME ={ easy:'簡單', medium:'中等', hard:'稍難' };
 
 /* ---------------- 語音 ---------------- */
 let enVoice = null;
@@ -463,7 +536,7 @@ $('student-seat-input').addEventListener('input', (e) => {
 
 function renderStudentHeader(){
   $('student-seat-input').classList.toggle('seat-attention', !seat);
-  const unit = (session && session.unit) || (currentTask && currentTask.unit) || 'abc';
+  const unit = (session && session.unit) || (currentTask && currentTask.active && currentTask.unit) || $('self-unit').value || 'abc';
   const U = UNITS[unit];
   $('student-unit-tag').textContent = `${U.icon} ${U.name}`;
   $('medal-rack-title').textContent = `${U.name} 徽章區`;
@@ -519,7 +592,7 @@ function startAssignedTask(){
 }
 function startSelfPractice(){
   if (!seat) { showModal('請先輸入座號', '在上方「你的座號」輸入兩位數座號，例如 05。'); return; }
-  const unit = 'abc';
+  const unit = $('self-unit').value || 'abc';
   beginSession({ source:'self', unit, type:'mix', diff:'medium', questions: UNITS[unit].gen('mix','medium',10) });
 }
 function beginSession(s){
@@ -534,19 +607,19 @@ function renderQuestion(){
   $('q-progress-bar').style.width = `${session.idx / session.questions.length * 100}%`;
   $('q-instruction').textContent = q.ins;
   $('q-prompt').innerHTML = esc(q.prompt).replace('＿', '<span class="inline-block w-14 sm:w-20 border-b-8 border-pink-400 mx-1">&nbsp;</span>');
-  $('q-prompt').className = 'font-eng font-bold text-slate-800 min-h-[5rem] flex items-center justify-center gap-3 ' + (q.type === 'order' ? 'text-5xl sm:text-7xl tracking-widest' : 'text-6xl sm:text-8xl');
+  $('q-prompt').className = 'font-eng font-bold text-slate-800 min-h-[5rem] flex items-center justify-center gap-3 ' + (q.type === 'order' ? 'text-5xl sm:text-7xl tracking-widest' : (q.word && q.type !== 'initial' ? 'text-5xl sm:text-7xl' : 'text-6xl sm:text-8xl'));
   $('q-speak-btn').classList.toggle('hidden', q.type === 'order');
   $('q-feedback').textContent = '';
   $('q-options').className = 'grid gap-3 ' + (q.options.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4');
-  $('q-options').innerHTML = q.options.map((o,i) => `<button type="button" data-i="${i}" class="opt-btn font-eng h-24 sm:h-28 rounded-2xl bg-white border-4 border-slate-200 hover:border-blue-300 hover:bg-blue-50 text-5xl sm:text-6xl font-bold text-blue-700 shadow-sm">${esc(o)}</button>`).join('');
+  $('q-options').innerHTML = q.options.map((o,i) => `<button type="button" data-i="${i}" class="opt-btn font-eng h-24 sm:h-28 rounded-2xl bg-white border-4 border-slate-200 hover:border-blue-300 hover:bg-blue-50 ${o.length > 1 ? "text-3xl sm:text-5xl" : "text-5xl sm:text-6xl"} font-bold text-blue-700 shadow-sm">${esc(o)}</button>`).join('');
   $('q-options').querySelectorAll('button').forEach(b => b.onclick = () => answer(+b.dataset.i, b));
   session.locked = false;
-  if (q.type === 'listen' || q.type === 'initial') setTimeout(speakCurrent, 300);
+  if (q.type !== 'order' && q.type !== 'up2low' && q.type !== 'low2up') setTimeout(speakCurrent, 300); // 聽音題自動播放
   publishProgress();
 }
 function speakCurrent(){
   if (!session) return; const q = session.questions[session.idx];
-  speak(q.speak, q.type === 'initial' ? 0.7 : 0.75);
+  speak(q.speak, q.word ? 0.7 : 0.75);
 }
 function answer(i, btn){
   if (session.locked) return; session.locked = true;
@@ -558,7 +631,7 @@ function answer(i, btn){
   const fb = $('q-feedback');
   fb.className = 'min-h-[2rem] text-center text-xl font-black ' + (ok ? 'text-emerald-600' : 'text-rose-600');
   fb.textContent = ok ? pick(['✅ 答對了！Great!','✅ 好棒！Good job!','✅ 正確！Excellent!','✅ 太厲害了！Super!']) : `❌ 正確答案是「${q.answer}」` + (q.word ? `（${q.word}）` : '');
-  if (q.type === 'initial' && q.word) speak(q.word, 0.75); else if (!ok) speak(q.answer.toUpperCase(), 0.75);
+  if (q.word) speak(q.word, 0.75); else if (!ok) speak(q.answer.toUpperCase(), 0.75);
   setTimeout(() => {
     session.idx++;
     if (session.idx >= session.questions.length) finishSession(); else renderQuestion();
