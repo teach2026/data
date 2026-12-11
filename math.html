@@ -686,7 +686,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -16427,6 +16427,41 @@ ${ruleText}
       const prog = computeLockProgress(normLockSeat(seat), cur);
       return cur.tasks.some((t, idx) => getLockTaskKey(t) === getLockTaskKey(sel) && !(prog.tasks[idx] && prog.tasks[idx].passed));
     }
+    // v4.0.3：待加強卡片上已鎖定的鎖頭，按住 1.5 秒＝取消這個單元・難度的鎖定指派
+    var weakLockHoldTimer = 0;
+    var weakLockHoldFired = false;
+    var weakLockHoldBtn = null;
+    window.weakLockHoldStart = function(ev, i) {
+      if (ev) ev.stopPropagation();
+      weakLockHoldEnd();
+      weakLockHoldFired = false;
+      weakLockHoldBtn = ev && ev.currentTarget;
+      if (weakLockHoldBtn) weakLockHoldBtn.classList.add('animate-pulse');
+      weakLockHoldTimer = setTimeout(() => {
+        weakLockHoldTimer = 0;
+        weakLockHoldFired = true;
+        if (weakLockHoldBtn) weakLockHoldBtn.classList.remove('animate-pulse');
+        cancelWeakUnitLock(i);
+      }, 1500);
+    };
+    window.weakLockHoldEnd = function() {
+      if (weakLockHoldTimer) { clearTimeout(weakLockHoldTimer); weakLockHoldTimer = 0; }
+      if (weakLockHoldBtn) { weakLockHoldBtn.classList.remove('animate-pulse'); weakLockHoldBtn = null; }
+    };
+    function cancelWeakUnitLock(i) {
+      const u = weakBoardUnits[i];
+      const sel = u && getWeakUnitLockSel(u);
+      if (!sel) return;
+      const seat = normLockSeat(u.seat);
+      const lock = getSeatLock(seat);
+      if (!lock) return;
+      const prog = computeLockProgress(seat, lock);
+      const idx = lock.tasks.findIndex((t, k) => getLockTaskKey(t) === getLockTaskKey(sel) && !(prog.tasks[k] && prog.tasks[k].passed));
+      if (idx < 0) return;
+      removeLockTask(seat, idx); // 只取消鎖定，作答紀錄保留
+      try { renderTeacherDashboard(); } catch (e) {}
+      showToast(`🔓 已取消 ${getSeatDisplayLabel(seat)} 的「${getLockTaskLabel(sel)}」鎖定指派`);
+    }
     window.quickLockWeakUnit = async function(i) {
       const u = weakBoardUnits[i];
       const sel = getWeakUnitLockSel(u);
@@ -19769,7 +19804,7 @@ ${ruleText}
       bySeatUnit.forEach((m, seat) => {
         const allUnits = Array.from(m.values()).map((u) => {
           const l = u.firsts.slice().sort((a, b) => a.t - b.t);
-          const recent = l.slice(-10);
+          const recent = l.slice(-6); // v4.0.3：待加強看板改看近 6 題
           return {
             ...u,
             total: l.length,
@@ -19811,7 +19846,7 @@ ${ruleText}
         : '';
       const scope = `${WORD_BANK_GRADE_LABEL[grade] || ''}${opFilter ? (OPERATION_LABELS[opFilter] || opFilter) : '各單元'}`;
       const okNote = (okSeats
-        ? `<p class="col-span-full text-center text-xs sm:text-sm font-bold text-emerald-700 py-2">✅ ${weakBoardUnits.length ? '其他 ' : ''}${okSeats} 位學生${escapeLockHtml(scope)}各單元都做滿 ${MIN_PASS_QUESTIONS} 題、近 10 題首答平均都達 ${LOCK_PASS_AVG} 分</p>`
+        ? `<p class="col-span-full text-center text-xs sm:text-sm font-bold text-emerald-700 py-2">✅ ${weakBoardUnits.length ? '其他 ' : ''}${okSeats} 位學生${escapeLockHtml(scope)}各單元都做滿 ${MIN_PASS_QUESTIONS} 題、近 6 題首答平均都達 ${LOCK_PASS_AVG} 分</p>`
         : '') + (skippedUnits // v3.2.6
         ? `<p class="col-span-full text-center text-[11px] sm:text-xs font-bold text-slate-400 -mt-1">另有 ${skippedUnits} 個單元已在鎖定指派過關，或更難的難度已通過（可免），不列入待加強</p>`
         : '');
@@ -19829,7 +19864,7 @@ ${ruleText}
         const lockSel = getWeakUnitLockSel(u); // v3.6.2：座號旁的小鎖（AI類題沒有）
         const locked = lockSel && isWeakUnitLocked(u.seat, lockSel);
         const lockBtn = !lockSel ? '' : locked
-          ? `<button type="button" onclick="event.stopPropagation(); quickLockWeakUnit(${i})" title="已鎖定指派這個單元（還沒過關）"
+          ? `<button type="button" onclick="event.stopPropagation(); if (weakLockHoldFired) { weakLockHoldFired = false; return; } quickLockWeakUnit(${i})" onpointerdown="weakLockHoldStart(event, ${i})" onpointerup="weakLockHoldEnd()" onpointerleave="weakLockHoldEnd()" onpointercancel="weakLockHoldEnd()" oncontextmenu="return false" title="已鎖定指派這個單元（還沒過關）；按住 1.5 秒可取消鎖定" style="touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none"
               class="shrink-0 w-7 h-7 rounded-xl bg-amber-400 text-white text-sm flex items-center justify-center shadow-xs ring-2 ring-amber-200 transition-all active:scale-95">🔒</button>`
           : `<button type="button" onclick="event.stopPropagation(); quickLockWeakUnit(${i})" title="點此直接鎖定指派「${escapeLockHtml(getLockTaskLabel(lockSel))}」給這位學生"
               class="shrink-0 w-7 h-7 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-sm flex items-center justify-center shadow-xs transition-all active:scale-95 opacity-80 hover:opacity-100">🔒</button>`;
@@ -19841,17 +19876,17 @@ ${ruleText}
               <button type="button" onclick="event.stopPropagation(); openStudentDetailModal('${u.seat}')" title="點此看這位學生全部的作答"
                 class="px-2.5 py-0.5 rounded-xl ${isFirstOfSeat ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-emerald-400 hover:bg-emerald-500'} active:scale-95 text-white text-xs sm:text-sm font-black font-math truncate min-w-0 shadow-xs transition-all">${escapeLockHtml(getSeatDisplayLabel(u.seat))}</button>${lockBtn}
               </span>
-              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold min-w-0 truncate">${escapeLockHtml(OPERATION_LABELS[u.cat] || (u.cat === 'ai' ? 'AI類題' : u.cat))}・共 ${u.total} 題</span>
             </div>
             <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(u.label)}</p>
-            <div class="flex items-baseline justify-between gap-1">
+            <div class="flex items-end justify-between gap-1">
               <div class="font-math">
+                <p class="text-[11px] font-bold text-slate-400 leading-tight">近${u.recentN}題平均</p>
                 <span class="text-3xl sm:text-4xl font-black ${colorOf(u.recentAvg)}">${u.recentAvg}</span>
                 <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
               </div>
-              <span class="text-[11px] font-bold text-slate-500 font-math text-right leading-tight">${u.recentN < u.total ? `全部首答平均 <span class="${colorOf(u.allAvg)} font-black">${u.allAvg}</span> 分` : `共 ${u.total} 題`}</span>
+              <span class="text-[11px] font-bold text-slate-500 font-math text-right leading-tight pb-1">${u.recentN < u.total ? `平均 <span class="${colorOf(u.allAvg)} font-black">${u.allAvg}</span> 分` : `共 ${u.total} 題`}</span>
             </div>
-            ${fewQ ? `<p class="text-[11px] font-bold text-amber-600">⏳ 只做 ${u.total} 題，未滿 ${MIN_PASS_QUESTIONS} 題不算通過</p>` : `<p class="text-[11px] font-bold text-slate-400">大字＝${u.recentN < u.total ? "最近 10 題" : `全部 ${u.total} 題`}首答平均</p>`}
+            ${fewQ ? `<p class="text-[11px] font-bold text-amber-600">⏳ 只做 ${u.total} 題，未滿 ${MIN_PASS_QUESTIONS} 題不算通過</p>` : ''}
           </div>`;
       }).join('') + (weakMarkOnly ? '' : okNote); // v3.4.3：只看標記時不顯示「其他幾位都達標」
     }
