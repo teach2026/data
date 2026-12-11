@@ -686,7 +686,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4466,6 +4466,16 @@
     let currentQuestionWrongCount = 0;
     let consecutiveMultErrorCount = 0;
     let currentQuestionLoadedAt = Date.now();
+    // v4.0.2：「幾分鐘沒交卷」只算學生畫面開著的時間（關螢幕、離開瀏覽器時暫停）
+    let activeClockAccum = 0;
+    let activeClockSince = (typeof document !== "undefined" && document.visibilityState === "hidden") ? 0 : Date.now();
+    function resetStudentActiveClock() { activeClockAccum = 0; activeClockSince = document.visibilityState === "hidden" ? 0 : Date.now(); }
+    function getStudentActiveMs() { return activeClockAccum + (activeClockSince ? Date.now() - activeClockSince : 0); }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") { if (activeClockSince) { activeClockAccum += Date.now() - activeClockSince; activeClockSince = 0; } }
+      else if (!activeClockSince) activeClockSince = Date.now();
+      try { broadcastStudentActiveQuestion(); } catch (e) {} // 馬上告訴老師端：暫停／繼續
+    });
     let svgUidCounter = 0;
     let editingOldSeat = '';
     let detailModalSeat = '';
@@ -9542,7 +9552,7 @@
       multHelperMarked.clear();
       multHelperHintRows.clear();
       currentQuestionWrongCount = 0;
-      currentQuestionLoadedAt = Date.now();
+      currentQuestionLoadedAt = Date.now(); resetStudentActiveClock(); // v4.0.2
       if (!options.keepTempMultHelper) {
         tempMultHelperActive = false;
       }
@@ -11289,6 +11299,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     }
 
     function finalizeGradeSubmission(seat, score, errors, customResultMsg = '') {
+      resetStudentActiveClock(); // v4.0.2：交卷後重新計時
       // v17.5：AI 類題的評語與分項得分要顯示在成績視窗（原本未滿分時只顯示除法直式的通用提示）
       const isAiRecordNow = isAiModeRecord(activeQuestion);
       const aiBreakdownHtml = isAiRecordNow ? buildAiBreakdownHtml(lastAiGradeBreakdown) : '';
@@ -18163,6 +18174,7 @@ ${ruleText}
         if (skip(s) || !live || !live.questionId || Date.now() - at > 60000 || at < u.since || String(live.assignedQuestionId || '') !== String(classQuestion.id)) return;
         const x = of(s);
         x.live = true;
+        if (typeof live.activeMs === "number") { x.activeMs = live.activeMs + (live.visible === false ? 0 : Math.max(0, Math.min(60000, Date.now() - at))); x.away = live.visible === false; } // v4.0.2
         if (at > x.ts && !x.ids.has(String(live.questionId)) && (x.ids.size || String(live.questionId) === String(classQuestion.id))) x.n = 1;
       });
       Object.values(bySeat).forEach((x) => { x.n += x.ids.size; });
@@ -20383,7 +20395,7 @@ ${ruleText}
           let miss = 0;
           while (miss < now10.length && now10[now10.length - 1 - miss] < 100) miss += 1;
           const lastAct = Math.max(boardTask.since, ...sorted.map((r) => Number(r.attempts[r.attempts.length - 1].timestamp) || 0));
-          const stuck = Math.floor((Date.now() - lastAct) / 60000);
+          const stuck = (prog && typeof prog.activeMs === "number") ? Math.floor(prog.activeMs / 60000) : Math.floor((Date.now() - lastAct) / 60000); // v4.0.2：只算學生畫面開著的時間
           if (miss >= 3) alertText = `🆘 連錯 ${miss} 題`;
           else if (prog.live && stuck >= 5) alertText = `⏰ ${stuck} 分鐘沒交卷`;
         }
@@ -22505,6 +22517,8 @@ ${ruleText}
         divisor: activeQuestion.divisor || 0,
         questionText: activeQuestion.questionText || '',
         isGraded: !!isGraded,
+        activeMs: getStudentActiveMs(), // v4.0.2：畫面開著的作答時間（關螢幕、離開瀏覽器時暫停）
+        visible: document.visibilityState !== 'hidden',
         sentAt: Date.now()
       };
       studentLiveStatusMap[String(seat)] = payload;
