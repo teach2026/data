@@ -686,7 +686,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.9.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.9.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9553,7 +9553,7 @@
         const fallbackBar = document.getElementById('ai-fallback-answer-bar');
         const modeBadge = document.getElementById('ai-grading-mode-badge');
 
-        if (genNumEl) genNumEl.textContent = q.index || 1;
+        if (genNumEl) genNumEl.textContent = getStudentQuestionNo(q); // v3.9.9：依作答紀錄算第幾題
         if (genTextEl) genTextEl.textContent = q.questionText || `${q.dividend} ÷ ${q.divisor}`;
         if (feedbackBox) {
           feedbackBox.classList.add('hidden');
@@ -17503,7 +17503,35 @@ ${ruleText}
       if (need <= left) return `還要再對 ${need} 題就${goal}`;
       return '加油！只差一點還有延長賽';
     }
+    // v3.9.9：題號＝這次指派（或這項指定任務）已經做過的題數＋1，從作答紀錄算，網頁重新整理也不會跳回 ①
+    function getStudentQuestionNo(q) {
+      const fallback = (q && q.index) || 1;
+      const seat = currentMode === 'student' ? getStudentSeat() : '';
+      if (!seat || !q) return fallback;
+      const since = q.lockId ? 0 : getClassQuestionTime();
+      if (!q.lockId && !since) return fallback;
+      const firstTs = (r) => { const a = r && Array.isArray(r.attempts) ? r.attempts : []; return a.length ? Math.min(...a.map((x) => Number(x.timestamp) || 0)) : 0; };
+      const own = allSubmissionsMap[`${seat}_${q.id}`];
+      const ownTs = own ? firstTs(own) : Infinity;
+      const taskIdx = Number(q.lockTaskIdx) || 0;
+      let n = 0;
+      Object.values(allSubmissionsMap).forEach((r) => {
+        if (!r || String(r.seat) !== String(seat) || r.questionId === q.id) return;
+        if (q.lockId) { if (r.lockId !== q.lockId || (Number(r.lockTaskIdx) || 0) !== taskIdx) return; }
+        else if (r.lockId) return;
+        const t = firstTs(r);
+        if (!t || t < since || t >= ownTs) return;
+        n += 1;
+      });
+      return n + 1;
+    }
+    function refreshStudentQuestionNo() {
+      const el = document.getElementById('ai-gen-q-number');
+      const q = activeQuestion;
+      if (el && q && isGeneralAiQuestion(q)) { const no = String(getStudentQuestionNo(q)); if (el.textContent !== no) el.textContent = no; }
+    }
     function renderStudentSegBanner() {
+      try { refreshStudentQuestionNo(); } catch (e) {} // v3.9.9：作答紀錄從雲端載入後補正題號
       const el = document.getElementById('student-seg-banner');
       if (!el) return;
       const seat = currentMode === 'student' ? getStudentSeat() : '';
