@@ -661,7 +661,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3465,7 +3465,7 @@
       if (rec) return rec;
       const probe = { seat, questionId: q.id, operation: q.isOpChoice ? getChoiceCategory(q) : getQuestionOperation(q), choiceOp: q.choiceOp || '', isOpChoice: !!q.isOpChoice,
         difficulty: q.difficulty, gradeTrack: q.unitGrade || q.gradeTrack || activeGradeTrack || '3a', nineTable: Number(q.nineTable) || 0, questionText: q.questionText || '',
-        questionStyle: q.isOpChoice ? 'choice' : (q.isWordProblem ? 'word' : 'calc'), isAiSimilar: isAiModeRecord(q), lockId: q.lockId || '', attempts: [] };
+        questionStyle: q.isOpChoice ? 'choice' : (q.isWordProblem ? 'word' : 'calc'), isAiSimilar: isAiModeRecord(q), lockId: q.lockId || '', bankScope: q.wordBankUid ? (q.bankScope || '') : '', attempts: [] }; // v3.7.3：題庫題目的年段（和作答紀錄同一組）
       if (getRecordCategory(probe) === 'sub') {
         const g0 = q.unitGrade || q.wordGrade || '';
         probe.subGrade = ['2a', '2b', '3a'].includes(g0) ? g0 : ((Number(q.dividend) || 0) >= 100 ? '3a' : '2a');
@@ -17046,7 +17046,7 @@ ${ruleText}
         const rec = allSubmissionsMap[`${seat}_${q.id}`];
         const probe = rec || { seat, questionId: q.id, operation: q.isOpChoice ? getChoiceCategory(q) : getQuestionOperation(q), choiceOp: q.choiceOp || '', isOpChoice: !!q.isOpChoice,
           difficulty: q.difficulty, gradeTrack: q.unitGrade || q.gradeTrack || activeGradeTrack || '3a', nineTable: Number(q.nineTable) || 0, questionText: q.questionText || '',
-          questionStyle: q.isOpChoice ? 'choice' : (q.isWordProblem ? 'word' : 'calc'), isAiSimilar: isAiModeRecord(q), attempts: [] };
+          questionStyle: q.isOpChoice ? 'choice' : (q.isWordProblem ? 'word' : 'calc'), isAiSimilar: isAiModeRecord(q), bankScope: q.wordBankUid ? (q.bankScope || '') : '', attempts: [] }; // v3.7.3：題庫題目的年段（和作答紀錄同一組，燈號才會亮）
         if (!rec && getRecordCategory(probe) === 'sub') { const g0 = q.unitGrade || q.wordGrade || ''; probe.subGrade = ['2a', '2b', '3a'].includes(g0) ? g0 : ((Number(q.dividend) || 0) >= 100 ? '3a' : '2a'); probe.gradeTrack = probe.subGrade; }
         try { fs = getStudentFreeSeg(seat, { ...probe, attempts: [{ score: 0, timestamp: 0 }] }, !rec && !q.isExtra); } catch (e) { fs = null; }
         if (!fs && getChargeSince() && getRecordUnitInfo(probe).cat !== 'ai') fs = { info: getRecordUnitInfo(probe), seg: [], judge: { state: 'open' } };
