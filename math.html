@@ -4,6 +4,138 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>數學徽章王</title>
+  <!-- v3.7.2：iPad 的 Safari 不准 Gemini 頁面裡的程式直接開即時連線（一開就報錯）→ 改由一個隱藏的中繼頁代為連線。
+       中繼頁就是同一份程式加上 ?wsbridge=1，只做轉送、不顯示畫面。 -->
+  <script>
+  (function () {
+    var OK_URL = /^wss:\/\/(broker\.emqx\.io:8084|broker\.hivemq\.com:8884)\//;
+    if (/[?&]wsbridge=1/.test(location.search) && window.parent !== window) {
+      // ---- 中繼頁 ----
+      try { window.stop(); } catch (e) {}
+      window.__wsBridgePage = true;
+      var host = window.parent, list = {};
+      var post = function (m, tr) { m.__mq = 1; host.postMessage(m, '*', tr || []); };
+      window.addEventListener('message', function (ev) {
+        var d = ev.data;
+        if (ev.source !== host || !d || d.__mq !== 1) return;
+        if (d.t === 'hello') { post({ t: 'ready' }); return; }
+        if (d.t === 'open') {
+          if (!OK_URL.test(d.url) || list[d.id]) return;
+          var w;
+          try { w = new WebSocket(d.url, d.proto); } catch (e) { post({ t: 'close', id: d.id, err: String(e && (e.name || e.message)) }); return; }
+          list[d.id] = w;
+          w.binaryType = 'arraybuffer';
+          w.onopen = function () { post({ t: 'open', id: d.id }); };
+          w.onmessage = function (e) { post({ t: 'msg', id: d.id, data: e.data }); };
+          w.onerror = function () { post({ t: 'error', id: d.id }); };
+          w.onclose = function () { delete list[d.id]; post({ t: 'close', id: d.id }); };
+          return;
+        }
+        var s = list[d.id];
+        if (!s) return;
+        if (d.t === 'send') { try { s.send(d.data); } catch (e) {} }
+        else if (d.t === 'close') { try { s.close(); } catch (e) {} }
+      });
+      post({ t: 'ready' });
+      return;
+    }
+    // ---- 一般頁面 ----
+    var Native = window.WebSocket;
+    var BRIDGE_URL = 'https://raw.githack.com/teach2026/data/main/math.html?wsbridge=1';
+    var info = window.__wsInfo = { err: '', bridge: '' };
+    var threw = false, useBridge = !Native, nativeOk = false, fails = 0;
+    var frame = null, ready = false, queue = [], socks = {}, seq = 0;
+    function dropFrame() {
+      if (frame && frame.parentNode) frame.parentNode.removeChild(frame);
+      frame = null; ready = false; queue = [];
+      Object.keys(socks).forEach(function (k) { socks[k]._end(true); });
+    }
+    function ensureFrame() {
+      if (frame) return;
+      info.bridge = '準備中';
+      var f = frame = document.createElement('iframe');
+      f.style.cssText = 'position:absolute;width:1px;height:1px;left:-9999px;top:0;border:0;opacity:0';
+      f.setAttribute('aria-hidden', 'true');
+      f.src = BRIDGE_URL;
+      f.onload = function () { try { f.contentWindow.postMessage({ __mq: 1, t: 'hello' }, '*'); } catch (e) {} };
+      (document.body || document.documentElement).appendChild(f);
+      setTimeout(function () {
+        if (frame !== f || ready) return;
+        info.bridge = '載入失敗';
+        dropFrame();
+        if (!threw) { useBridge = false; fails = 0; } // 不是被禁止，只是網路不好 → 之後再試直接連
+      }, 15000);
+    }
+    function toFrame(m) {
+      m.__mq = 1;
+      ensureFrame();
+      if (ready) frame.contentWindow.postMessage(m, '*'); else queue.push(m);
+    }
+    window.addEventListener('message', function (ev) {
+      var d = ev.data;
+      if (!frame || ev.source !== frame.contentWindow || !d || d.__mq !== 1) return;
+      if (d.t === 'ready') {
+        ready = true; info.bridge = '已開啟';
+        queue.splice(0).forEach(function (m) { frame.contentWindow.postMessage(m, '*'); });
+        return;
+      }
+      var s = socks[d.id];
+      if (!s) return;
+      if (d.t === 'open') { s.readyState = 1; info.bridge = '已連線'; s._fire('open', {}); }
+      else if (d.t === 'msg') s._fire('message', { data: d.data });
+      else if (d.t === 'error') s._fire('error', {});
+      else if (d.t === 'close') { if (s.readyState === 0) info.bridge = '連不到伺服器' + (d.err ? ' ' + d.err : ''); s._end(false); }
+    });
+    function Sock(url, proto) {
+      this.url = url; this.readyState = 0; this.bufferedAmount = 0; this.binaryType = 'arraybuffer';
+      this._l = {}; this._id = ++seq; socks[this._id] = this;
+      toFrame({ t: 'open', id: this._id, url: url, proto: proto });
+    }
+    Sock.prototype = {
+      addEventListener: function (t, f) { (this._l[t] = this._l[t] || []).push(f); },
+      removeEventListener: function (t, f) { this._l[t] = (this._l[t] || []).filter(function (x) { return x !== f; }); },
+      _fire: function (t, ev) {
+        ev.type = t; ev.target = this;
+        if (typeof this['on' + t] === 'function') this['on' + t](ev);
+        (this._l[t] || []).slice().forEach(function (f) { f(ev); });
+      },
+      _end: function (err) {
+        if (this.readyState === 3) return;
+        this.readyState = 3; delete socks[this._id];
+        if (err) this._fire('error', {});
+        this._fire('close', { code: 1006, reason: '' });
+      },
+      send: function (d) {
+        if (this.readyState !== 1) throw new Error('not open');
+        toFrame({ t: 'send', id: this._id, data: typeof d === 'string' ? d : new Uint8Array(d).slice() });
+      },
+      close: function () {
+        if (this.readyState === 3) return;
+        toFrame({ t: 'close', id: this._id });
+        var me = this;
+        setTimeout(function () { me._end(false); }, 0);
+      }
+    };
+    function Wrapped(url, proto) {
+      if (!OK_URL.test(String(url))) return proto === undefined ? new Native(url) : new Native(url, proto);
+      if (!useBridge) {
+        try {
+          var w = new Native(url, proto), opened = false;
+          w.addEventListener('open', function () { opened = true; nativeOk = true; });
+          w.addEventListener('close', function () { if (!opened && !nativeOk && ++fails >= 3) { useBridge = true; info.err = info.err || '直接連線失敗'; } });
+          return w;
+        } catch (e) { threw = true; useBridge = true; info.err = String((e && (e.name || '')) + ' ' + (e && e.message || '')).trim().slice(0, 60); }
+      }
+      return new Sock(String(url), proto);
+    }
+    document.addEventListener('securitypolicyviolation', function (e) {
+      if (/^wss:/.test(e.blockedURI || '') && !nativeOk) { threw = true; useBridge = true; info.err = 'CSP'; }
+    });
+    if (Native) Wrapped.prototype = Native.prototype;
+    Wrapped.CONNECTING = 0; Wrapped.OPEN = 1; Wrapped.CLOSING = 2; Wrapped.CLOSED = 3;
+    window.WebSocket = Wrapped;
+  })();
+  </script>
   <!-- 載入 Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- 載入 MQTT.js 以支援跨裝置免設定即時同步（WebSockets） -->
@@ -661,7 +793,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2890,12 +3022,14 @@
   <!-- 載入 Firebase SDK 以提供跨裝置雲端即時同步 -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getAuth, initializeAuth, inMemoryPersistence, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, getDoc, setDoc, deleteDoc, deleteField, onSnapshot, collection, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js"; // v2.6.2：加 writeBatch（匯入舊資料分批上傳）
 
     window.__firebaseSdk = {
       initializeApp,
       getAuth,
+      initializeAuth, // v3.7.2
+      inMemoryPersistence,
       signInAnonymously,
       signInWithCustomToken,
       getFirestore,
@@ -21096,6 +21230,11 @@ ${ruleText}
     window.addEventListener('error', (e) => { try { if (!mqttConnected && !syncProblem && e && e.message) syncProblem = `程式錯誤：${String(e.message).slice(0, 60)}`; } catch (x) {} });
     window.addEventListener('unhandledrejection', (e) => { try { if (!mqttConnected && !syncProblem && e && e.reason) syncProblem = `程式錯誤：${String(e.reason.message || e.reason).slice(0, 60)}`; } catch (x) {} });
     setInterval(() => { try { if (!mqttConnected && !cloudSyncEnabled) updateSyncStatusBadge(); } catch (e) {} }, 5000);
+    function getSyncProblemDetail() { // v3.7.2：連不上時多寫一點線索，拍照就看得出原因
+      const i = window.__wsInfo || {};
+      return (i.err ? `｜直連：${i.err}` : '') + (i.bridge ? `｜中繼：${i.bridge}` : '') + (cloudProblem ? `｜雲端：${cloudProblem}` : '');
+    }
+    var cloudProblem = '';
     function updateSyncStatusBadge() {
       const el = document.getElementById('sync-status-text');
       if (!el) return;
@@ -21104,7 +21243,7 @@ ${ruleText}
         el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>雲端即時連線`;
       } else {
         el.className = 'text-xs font-semibold text-amber-600 flex items-center gap-1.5';
-        el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>同機同步中（${escapeLockHtml(syncProblem || '正在連線雲端...')}）`;
+        el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>同機同步中（${escapeLockHtml((syncProblem || '正在連線雲端...') + getSyncProblemDetail())}）`;
       }
     }
 
@@ -22104,7 +22243,7 @@ ${ruleText}
             mqttConnected = false;
             updateSyncStatusBadge();
           });
-        } catch (e) { mqttConnected = false; syncProblem = '連線程式無法啟動'; updateSyncStatusBadge(); }
+        } catch (e) { mqttConnected = false; syncProblem = `連線程式無法啟動：${String((e && (e.message || e.name)) || e).slice(0, 60)}`; updateSyncStatusBadge(); }
       }
 
       connectBroker();
@@ -22123,8 +22262,10 @@ ${ruleText}
     async function initCloudSync() {
       try {
         if (cloudSyncEnabled || !window.__firebaseSdk || typeof __firebase_config === 'undefined' || !__firebase_config) {
+          cloudProblem = (typeof __firebase_config === 'undefined' || !__firebase_config) ? '沒有設定' : '程式庫未載入'; // v3.7.2
           return;
         }
+        cloudProblem = '登入中';
         const {
           initializeApp, getAuth, signInAnonymously, signInWithCustomToken,
           getFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot, collection, getDocs, writeBatch // v2.8.8
@@ -22132,7 +22273,11 @@ ${ruleText}
 
         const config = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
         const app = initializeApp(config);
-        const auth = getAuth(app);
+        // v3.7.2：iPad（Safari）在嵌入頁面裡讀寫登入資料庫可能卡住，改成只放在記憶體
+        let auth = null;
+        const isSafari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg/.test(navigator.userAgent);
+        if (isSafari) { try { auth = window.__firebaseSdk.initializeAuth(app, { persistence: window.__firebaseSdk.inMemoryPersistence }); } catch (e) {} }
+        if (!auth) auth = getAuth(app);
 
         if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
           await signInWithCustomToken(auth, __initial_auth_token);
@@ -22406,6 +22551,7 @@ ${ruleText}
         };
 
         cloudSyncEnabled = true;
+        cloudProblem = '';
         updateSyncStatusBadge();
 
         const handleFirestoreListenerError = (err) => {
@@ -22606,7 +22752,13 @@ ${ruleText}
           });
           if (currentMode === 'teacher') renderExtraPracticeSection();
         }, handleFirestoreListenerError);
-      } catch (e) {}
+      } catch (e) {
+        if (!cloudSyncEnabled) { // v3.7.2：雲端登入失敗 → 記下原因，隔 15 秒再試（最多 5 次）
+          cloudProblem = String((e && (e.code || e.message)) || e).slice(0, 40);
+          initCloudSync.tries = (initCloudSync.tries || 0) + 1;
+          if (initCloudSync.tries < 5) setTimeout(initCloudSync, 15000);
+        }
+      }
     }
 
     window.__onFirebaseSdkReady = function() {
