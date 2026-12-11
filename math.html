@@ -663,7 +663,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.8.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.8.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4434,6 +4434,7 @@
     let currentAiScreenshotBlob = null;
     let aiFallbackAnswerDigits = '';
     let aiFallbackModeActive = false;
+    var choicePassOn = false; // v3.8.5：作答區下方正在顯示「答對」
     var choiceExplainQid = ''; // v3.8.2：正在看解析的題目
     let opChoiceSelected = ''; // v2.1.8：「四則」學生選的運算（add/sub/mul/div）
 
@@ -9377,6 +9378,7 @@
 
     var questionShownAt = 0; // v3.6.6
     function loadQuestionForStudent(q, options = {}) {
+      hideChoiceExplain(); // v3.8.5：換題時收起選擇題的結果面板
       if (pendingTeacherQuestion && (!q || q.lockId || q.id === pendingTeacherQuestion.id)) { pendingTeacherQuestion = null; clearTimeout(pendingSwitchTimer); } // v3.7.7
       pendingTooHardSwitch = null; // v18.3
       hideWordPlusPop(); // v19.9：換題時收起「要不要＋1」小視窗
@@ -9876,6 +9878,7 @@
     // ---------- v3.8.2：選擇題答錯 → 作答區下方顯示解析（和提示對照表），按「下一步」才到「重新作答」 ----------
     function hideChoiceExplain() {
       choiceExplainQid = '';
+      choicePassOn = false;
       const el = document.getElementById('choice-explain-panel');
       if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
     }
@@ -9930,10 +9933,48 @@
         </div>
         <button type="button" onclick="retryFromChoiceExplain()"
           class="retry-quiz-flash self-end px-8 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white text-base sm:text-lg font-black tracking-wide shadow-md transition-all">🔄 重新作答</button>`;
-      el.classList.remove('hidden');
+      el.className = CHOICE_PANEL_CLS + 'bg-white border-rose-300';
       syncOpChoiceUI();
       setTimeout(() => { try { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {} }, 150);
     }
+    // v3.8.5：選擇題答對 → 恭喜和「挑戰下一題」直接放在作答區下方，不切換畫面
+    const CHOICE_PANEL_CLS = 'rounded-2xl border-2 p-3.5 sm:p-5 shadow-sm flex flex-col gap-3 ';
+    function showChoicePass() {
+      const el = document.getElementById('choice-explain-panel');
+      const q = activeQuestion;
+      if (!el || !q) { window.confirmResultModal(); return; }
+      ['result-banner', 'ai-grading-feedback-box'].forEach((id) => { const x = document.getElementById(id); if (x) x.classList.add('hidden'); });
+      setGradedBlur(false);
+      choiceExplainQid = q.id;
+      choicePassOn = true;
+      el.className = CHOICE_PANEL_CLS + 'bg-emerald-50/95 border-emerald-300 text-emerald-900';
+      el.innerHTML = `
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <span class="text-4xl sm:text-5xl shrink-0">🎉</span>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-baseline gap-1.5 font-math whitespace-nowrap">
+              <span class="text-base sm:text-lg font-extrabold opacity-85">本次得分：</span>
+              <span class="text-4xl sm:text-5xl font-black leading-none">100</span>
+              <span class="text-base sm:text-lg font-bold opacity-85">分</span>
+            </div>
+            <p class="text-sm sm:text-lg font-extrabold mt-1.5 leading-snug">太棒了！答對了！</p>
+          </div>
+          <button type="button" onclick="nextFromChoicePass()"
+            class="challenge-next-flash shrink-0 ml-auto px-7 py-3.5 rounded-2xl bg-gradient-to-r from-rose-500 via-pink-600 to-orange-500 hover:from-rose-600 hover:via-pink-700 hover:to-orange-600 active:scale-95 text-white text-base sm:text-lg font-black tracking-wide transition-all">✨ 挑戰下一題</button>
+        </div>`;
+      syncOpChoiceUI();
+      setTimeout(() => { try { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {} }, 150);
+    }
+    window.nextFromChoicePass = function() {
+      if (!choicePassOn) return; // 連按兩下只換一題
+      choicePassOn = false;
+      const qid = activeQuestion ? activeQuestion.id : '';
+      Promise.resolve(window.startExtraQuestion()).catch(() => {}).then(() => {
+        if (activeQuestion && activeQuestion.id === qid && isGraded) { choicePassOn = true; return; } // 沒有下一題，按鈕留著
+        hideChoiceExplain();
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+      });
+    };
     // v3.8.3：看完解析按「重新作答」，直接回到作答畫面（不再經過得分列）
     window.retryFromChoiceExplain = function() {
       hideChoiceExplain();
@@ -10839,7 +10880,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     };
 
     window.submitQuiz = async function() {
-      if (choiceExplainQid) return; // v3.8.3：正在看解析，不重複交卷
+      if (choiceExplainQid && isGraded && activeQuestion && activeQuestion.id === choiceExplainQid) return; // v3.8.3：正在看解析，不重複交卷
       if (!activeQuestion) {
         showToast('⏳ 目前尚未指派題目，請等待老師指派後再作答！');
         return;
@@ -11272,7 +11313,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         }
 
         // v2.3.8：【三上四則專用】答對也不跳出滿分視窗，直接進到下方「挑戰下一題」那一步（煙火、徽章動畫照常）
-        if (isGrade3aOpChoice(activeQuestion)) window.confirmResultModal();
+        if (isGrade3aOpChoice(activeQuestion)) showChoicePass(); // v3.8.5：留在作答區
       } else {
         currentQuestionWrongCount += 1;
         const isMeasureQ = isMeasureQuestion(activeQuestion);
