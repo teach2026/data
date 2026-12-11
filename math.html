@@ -663,7 +663,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.8.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.8.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -15083,6 +15083,7 @@ ${ruleText}
       wordQ.teacherOwnerId = currentTeacherOwnerToken;
       wordQ.taskInfo = { op, grade: teacherGradeTrack, style: isChoiceOnlyUnit(op, teacherGradeTrack) ? 'choice' : 'word', difficulty, qid: wordQ.id }; // v3.7.7
       classQuestion = wordQ;
+      showSeatBoardAfterDispatch(); // v3.8.1
       if (BOARD_OPS.includes(op)) teacherBoardOperation = op; // v2.2.3：派應用題時看板（和錯題診斷）也切到該單元
       teacherSettings.teacherOwnerId = currentTeacherOwnerToken;
       teacherSettings.teacherSessionId = tabClientId;
@@ -17602,6 +17603,7 @@ ${ruleText}
       newQ.taskInfo = { ...getTeacherLockTaskSelection(), qid: newQ.id }; // v3.7.7
       classQuestion = newQ;
       teacherBoardOperation = currentOperation;
+      showSeatBoardAfterDispatch(); // v3.8.1
       teacherSettings.teacherOwnerId = currentTeacherOwnerToken;
       teacherSettings.teacherSessionId = tabClientId;
       saveLocalState();
@@ -17651,34 +17653,56 @@ ${ruleText}
       });
       return n;
     }
-    // v3.8.0：進度最快的學生（這次指派之後，做到第幾題；題數相同時，先做到的排前面）
-    function getFastestSeatInfo() {
-      if (!getClassTaskInfo()) return null;
-      const sentAt = Math.max(Number(classQuestion.dispatchedAt) || 0, Number(classQuestion.createdAt) || 0);
-      const base = freeUnitBase(getSegUnitInfo(makeUnitProbeFromQuestion(classQuestion)).key);
+    // v3.8.1：一般指派送出後，即時看板切到「座號」排序
+    function showSeatBoardAfterDispatch() {
+      teacherBoardSortBy = 'seat';
+      teacherBoardWeakAll = false;
+    }
+    // v3.8.1：目前任務是哪一組（年段・單元・題型・難度）；九九「混合」不分是幾的乘法
+    function getClassTaskUnit() {
+      const t = getClassTaskInfo();
+      if (!t) return null;
+      const mix = t.op === TIMES_OP && !(Number(t.table) >= 2);
+      const norm = (k) => (mix ? String(k).split('|').slice(0, 4).join('|') : String(k));
+      const probe = makeUnitProbeFromQuestion(classQuestion);
+      const key = norm(getSegUnitInfo(probe).key);
+      return { op: t.op, key, cat: getRecordCategory(probe), norm, base: freeUnitBase(key),
+        since: Math.max(Number(classQuestion.dispatchedAt) || 0, Number(classQuestion.createdAt) || 0) };
+    }
+    // v3.8.0／v3.8.1：這次指派之後，每位學生做到第幾題
+    function getTaskSeatProgress() {
+      const u = getClassTaskUnit();
       const bySeat = {};
+      if (!u) return bySeat;
       const skip = (s) => isSeatOutOfClass(s) || isSeatGridHidden(s);
+      const of = (s) => bySeat[s] || (bySeat[s] = { seat: s, ids: new Set(), n: 0, ts: 0, live: false });
       Object.values(allSubmissionsMap).forEach((r) => {
         if (!r || r.lockId || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
         const ts = Number(r.attempts[0].timestamp) || 0;
-        if (ts < sentAt || (r.questionId !== classQuestion.id && freeUnitBase(getSegUnitInfo(r).key) !== base)) return;
+        if (ts < u.since || (r.questionId !== classQuestion.id && freeUnitBase(u.norm(getSegUnitInfo(r).key)) !== u.base)) return;
         const s = normLockSeat(r.seat);
         if (skip(s)) return;
-        const x = bySeat[s] || (bySeat[s] = { seat: s, ids: new Set(), n: 0, ts: 0 });
+        const x = of(s);
         x.ids.add(String(r.questionId));
         x.ts = Math.max(x.ts, ts);
       });
-      // 已經翻到下一題、還沒交卷的也算到那一題
-      Object.values(bySeat).forEach((x) => {
-        x.n = x.ids.size;
-        const live = studentLiveStatusMap[x.seat];
+      // 題目已經在畫面上、還沒交卷的也算到那一題
+      Object.entries(studentLiveStatusMap).forEach(([k, live]) => {
+        const s = normLockSeat(k);
         const at = live ? Number(live.sentAt) || 0 : 0;
-        if (at > x.ts && Date.now() - at < 60000 && live.questionId && !x.ids.has(String(live.questionId)) && String(live.assignedQuestionId || '') === String(classQuestion.id)) x.n += 1;
+        if (skip(s) || !live || !live.questionId || Date.now() - at > 60000 || at < u.since || String(live.assignedQuestionId || '') !== String(classQuestion.id)) return;
+        const x = of(s);
+        x.live = true;
+        if (at > x.ts && !x.ids.has(String(live.questionId)) && (x.ids.size || String(live.questionId) === String(classQuestion.id))) x.n = 1;
       });
-      const list = Object.values(bySeat).sort((a, b) => b.n - a.n || a.ts - b.ts);
-      return list[0] || null;
+      Object.values(bySeat).forEach((x) => { x.n += x.ids.size; });
+      return bySeat;
     }
-    function renderClassTaskExtras(firstQuestionText) {
+    // 進度最快的學生（題數相同時，先做到的排前面；還沒交過卷的不算）
+    function getFastestSeatInfo() {
+      if (!getClassTaskInfo()) return null;
+      return Object.values(getTaskSeatProgress()).filter((x) => x.ids.size).sort((a, b) => b.n - a.n || a.ts - b.ts)[0] || null;
+    }    function renderClassTaskExtras(firstQuestionText) {
       const qEl = document.getElementById('teacher-first-question');
       const fEl = document.getElementById('teacher-fastest-seat');
       const task = getClassTaskInfo();
@@ -17710,6 +17734,9 @@ ${ruleText}
     }
     window.onAssignTaskClick = function() {
       if (isMenuSameAsClassTask()) { // 同一個任務：不出新題，只補送給還沒收到的學生
+        showSeatBoardAfterDispatch(); // v3.8.1
+        if (BOARD_OPS.includes(getClassTaskInfo().op)) teacherBoardOperation = getClassTaskInfo().op;
+        renderTeacherDashboard();
         broadcastTeacherState(false, false);
         showToast('📢 這個任務已經指派中，已補送給還沒收到的學生');
         return;
@@ -19679,8 +19706,11 @@ ${ruleText}
       const opName = OPERATION_LABELS[boardCat] || '除法';
       const opSym = OPERATION_SYMBOLS[boardCat] || '÷';
 
+      const boardTask = (() => { try { const u = getClassTaskUnit(); return u && u.op === boardCat ? u : null; } catch (e) { return null; } })(); // v3.8.1：看板正在看老師派的任務
+      const wordTask = boardTask && boardTask.cat !== boardCat ? boardTask : null;
+      const taskProg = boardTask ? getTaskSeatProgress() : {};
       const allRecords = Object.values(allSubmissionsMap)
-        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && getRecordCategory(r) === boardCat); // v2.7.9：不含鎖定指派
+        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && (getRecordCategory(r) === boardCat || (wordTask && getSegUnitInfo(r).key === wordTask.key))); // v2.7.9：不含鎖定指派
 
       const bySeat = new Map();
       allRecords.forEach((rec) => {
@@ -19831,118 +19861,128 @@ ${ruleText}
       Object.values(allSubmissionsMap).forEach((r) => { if (r && r.seat !== undefined) seatsWithAnyRecord.add(String(parseInt(r.seat, 10) || r.seat)); });
       Object.values(easySwitchEventsMap).forEach((ev) => { if (ev && ev.seat !== undefined) seatsWithAnyRecord.add(String(parseInt(ev.seat, 10) || ev.seat)); });
       let boardPassOf = () => ({ ts: 0, key: '' }); // v3.7.5：「過關」章
-      try { boardPassOf = makeBoardPassChecker(boardCat); } catch (e) {}
+      try { boardPassOf = makeBoardPassChecker(boardTask ? boardTask.cat : boardCat); } catch (e) {}
       const boardStampRecent = [];
       const boardCardHtmls = sortedSeats.map((seat) => { // v2.8.3：先產生卡片，待加強排序時插入安全區分隔線
         const recs = bySeat.get(seat) || [];
         const seatLabel = getSeatDisplayLabel(seat) + (isMarkedSeat(seat) ? ' 🚩' : ''); // v3.2.5：標記
 
-        if (recs.length === 0) {
-          const clearedAt = Number(clearedSeatsAtMap[seat]) || 0;
-          const liveStatus = studentLiveStatusMap[seat];
-          const liveSentAt = liveStatus ? (Number(liveStatus.sentAt) || 0) : 0;
-          const isLoggedIn = !!(liveStatus && liveSentAt > clearedAt && !liveStatus.isGraded && (liveStatus.questionText || (liveStatus.dividend && liveStatus.divisor)));
-          const currentQCode = getQuestionConfirmCode(classQuestion);
-          const isCurrentClassAssigned = !!(
-            classQuestion && (
-              (currentQCode && teacherAckedByConfirmCode[currentQCode] && teacherAckedByConfirmCode[currentQCode].seats.has(seat)) ||
-              (classQuestion.id && teacherAssignedRecordsMap[seat] && teacherAssignedRecordsMap[seat].has(classQuestion.id))
-            )
-          );
-          const statusTagHtml = isLoggedIn
-            ? `<span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[11px] font-bold shrink-0">${isCurrentClassAssigned ? '已派題作答中' : '已登入作答中'}</span>`
-            : isCurrentClassAssigned
-              ? `<span class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-700 text-[11px] font-bold shrink-0">已確認收題</span>`
-              : `<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-bold shrink-0">尚未作答</span>`;
-          const liveOpSym = liveStatus ? (OPERATION_SYMBOLS[liveStatus.operation] || '÷') : opSym;
-          const liveTitle = liveStatus && liveStatus.questionText
-            ? liveStatus.questionText.slice(0, 18)
-            : (liveStatus ? `${formatQuestionExpr(liveStatus, liveOpSym)}` : '');
-          const statusDescHtml = isLoggedIn
-            ? `<p class="text-xs font-extrabold text-blue-700 font-math mt-0.5 truncate">正在作答：${liveTitle}</p>`
-            : `<p class="text-xs font-bold text-slate-400 mt-0.5">尚無${opName}作答紀錄</p>`;
-          // v2.2.8：有登入（作答中／已確認收題）或在任何單元有作答紀錄的座號，點座號改開「修改學生座號／刪除紀錄」視窗；完全沒紀錄的才直接隱藏
-          const hasSeatActivity = isLoggedIn || isCurrentClassAssigned || seatsWithAnyRecord.has(seat);
-          const seatBtnHtml = hasSeatActivity
-            ? `<button type="button" onclick="openEditSeatModal(event, '${seat}')" title="點此可修改座號或刪除紀錄"
-                  class="px-2.5 py-0.5 rounded-xl bg-slate-400 hover:bg-slate-500 active:scale-95 text-white text-xs sm:text-sm font-black font-math inline-flex items-center gap-1 shadow-xs transition-all cursor-pointer truncate max-w-[65%]">
-                  <span class="truncate">${seatLabel}</span>
-                  <span class="text-[10px] opacity-85 shrink-0">✎</span>
-                </button>`
-            : `<button type="button" onclick="hideAbsentSeat(event, '${seat}')" title="點此可將 ${seatLabel} 暫時隱藏"
-                  class="px-2.5 py-0.5 rounded-xl bg-slate-400 hover:bg-slate-500 active:scale-95 text-white text-xs sm:text-sm font-black font-math inline-flex items-center gap-1 shadow-xs transition-all cursor-pointer truncate max-w-[65%]">
-                  <span class="truncate">${seatLabel}</span>
-                </button>`;
+        // v3.8.1：新版卡片：做到第幾題、答對率（最近 10 題首答平均）、最近 10 題對錯、進步情況、需要留意的狀況
+        const clearedAt = Number(clearedSeatsAtMap[seat]) || 0;
+        const liveStatus = studentLiveStatusMap[seat];
+        const liveSentAt = liveStatus ? (Number(liveStatus.sentAt) || 0) : 0;
+        const isLoggedIn = !!(liveStatus && liveSentAt > clearedAt && !liveStatus.isGraded && (liveStatus.questionText || (liveStatus.dividend && liveStatus.divisor)));
+        const currentQCode = getQuestionConfirmCode(classQuestion);
+        const isCurrentClassAssigned = !!(
+          classQuestion && (
+            (currentQCode && teacherAckedByConfirmCode[currentQCode] && teacherAckedByConfirmCode[currentQCode].seats.has(seat)) ||
+            (classQuestion.id && teacherAssignedRecordsMap[seat] && teacherAssignedRecordsMap[seat].has(classQuestion.id))
+          )
+        );
+        // 這張卡片看哪一組：老師派的任務；看板選別的單元時＝他在那個單元最近練習的那一組
+        const tsOf = (r) => Number(r.attempts[0].timestamp) || 0;
+        const sorted = recs.slice().sort((x, y) => tsOf(x) - tsOf(y));
+        const last = sorted[sorted.length - 1];
+        const normKey = (k) => (boardTask ? boardTask.norm(k) : k);
+        const viewKey = boardTask ? boardTask.key : (last ? getSegUnitInfo(last).key : '');
+        const mine = sorted.filter((r) => normKey(getSegUnitInfo(r).key) === viewKey);
+        const firsts = mine.map((r) => Number(r.attempts[0].score) || 0);
+        const avgOf = (list) => Math.round(list.reduce((n, v) => n + v, 0) / list.length);
+        const recent = firsts.slice(-10);
+        const rate = recent.length ? avgOf(recent) : null;
+        const rateColor = rate === null ? 'text-slate-400' : rate >= 80 ? 'text-emerald-600' : rate >= 60 ? 'text-amber-600' : 'text-rose-600';
+        const prog = taskProg[normLockSeat(seat)] || null;
+        const lock = getSeatLock(seat);
+        let isLocked = false;
+        try { isLocked = !!lock && !computeLockProgress(seat, lock).allDone; } catch (e) {}
+        let pass = { ts: 0, key: '' };
+        try { pass = boardPassOf(seat, sorted); } catch (e) {}
 
-          return `
-            <div role="button" tabindex="0" onclick="openStudentDetailModal('${seat}')"
-              class="cursor-pointer text-left rounded-2xl p-3.5 bg-slate-100/90 hover:bg-slate-200/70 border-2 border-slate-300 shadow-sm transition-all active:scale-[0.98] flex flex-col justify-between gap-1.5">
-              <div class="flex items-center justify-between gap-1">
-                ${seatBtnHtml}
-                ${statusTagHtml}
-              </div>
-              ${statusDescHtml}
-              <div class="flex items-baseline justify-between gap-1">
-                <div class="font-math">
-                  <span class="text-3xl sm:text-4xl font-black text-slate-400">--</span>
-                  <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
-                </div>
-                <span class="text-[11px] font-bold text-slate-400 font-math">平均 -- 分</span>
-              </div>
-            </div>
-          `;
+        // 狀態
+        let state = 'idle', stateText = '尚未開始';
+        if (pass.ts) { state = 'pass'; stateText = '✅ 已過關'; }
+        else if (isLocked) { state = 'lock'; stateText = '🔒 鎖定指派'; }
+        else if (boardTask ? (prog && prog.n) : recs.length) { state = 'doing'; stateText = boardTask ? '✏️ 作答中' : `共 ${recs.length} 題`; }
+        else if (boardTask ? isCurrentClassAssigned : isLoggedIn) { stateText = boardTask ? '📩 已收到' : '作答中'; }
+
+        // 需要留意
+        let alertText = '';
+        if (state === 'doing' && boardTask) {
+          const now10 = mine.filter((r) => tsOf(r) >= boardTask.since).map((r) => Number(r.attempts[0].score) || 0);
+          let miss = 0;
+          while (miss < now10.length && now10[now10.length - 1 - miss] < 100) miss += 1;
+          const lastAct = Math.max(boardTask.since, ...sorted.map((r) => Number(r.attempts[r.attempts.length - 1].timestamp) || 0));
+          const stuck = Math.floor((Date.now() - lastAct) / 60000);
+          if (miss >= 3) alertText = `🆘 連錯 ${miss} 題`;
+          else if (prog.live && stuck >= 5) alertText = `⏰ ${stuck} 分鐘沒交卷`;
         }
+        const skin = alertText ? ['bg-rose-50/60 hover:bg-rose-50', 'border-rose-300', 'bg-rose-500 hover:bg-rose-600', 'bg-rose-100 text-rose-700']
+          : state === 'pass' ? ['bg-white hover:bg-emerald-50/70', 'border-emerald-300', 'bg-emerald-600 hover:bg-emerald-700', 'bg-emerald-100 text-emerald-800']
+          : state === 'doing' ? ['bg-white hover:bg-sky-50/70', 'border-sky-300', 'bg-sky-600 hover:bg-sky-700', 'bg-sky-100 text-sky-800']
+          : state === 'lock' ? ['bg-amber-50/60 hover:bg-amber-50', 'border-amber-300', 'bg-amber-500 hover:bg-amber-600', 'bg-amber-100 text-amber-800']
+          : ['bg-slate-100/90 hover:bg-slate-200/70', 'border-slate-300', 'bg-slate-400 hover:bg-slate-500', 'bg-slate-200 text-slate-600'];
 
-        let latestRec = recs[0];
-        let latestAttempt = latestRec.attempts[latestRec.attempts.length - 1];
-        recs.forEach((r) => {
-          const att = r.attempts[r.attempts.length - 1];
-          if ((att.timestamp || 0) >= (latestAttempt.timestamp || 0)) {
-            latestRec = r;
-            latestAttempt = att;
-          }
-        });
+        // v2.2.8：有登入或在任何單元有作答紀錄的座號，點座號開「修改學生座號／刪除紀錄」視窗；完全沒紀錄的才直接隱藏
+        const hasSeatActivity = recs.length > 0 || isLoggedIn || isCurrentClassAssigned || seatsWithAnyRecord.has(seat);
+        const seatBtnHtml = `<button type="button" onclick="${hasSeatActivity ? 'openEditSeatModal' : 'hideAbsentSeat'}(event, '${seat}')" title="${hasSeatActivity ? '點此可修改座號或刪除紀錄' : `點此可將 ${seatLabel} 暫時隱藏`}"
+            class="px-2.5 py-0.5 rounded-xl ${skin[2]} active:scale-95 text-white text-sm sm:text-base font-black font-math inline-flex items-center gap-1 shadow-xs transition-all cursor-pointer truncate min-w-0">
+            <span class="truncate">${seatLabel}</span>${hasSeatActivity ? '<span class="text-[10px] opacity-85 shrink-0">✎</span>' : ''}
+          </button>`;
 
-        const stuAvg = getStudentOverallFirstAvg(seat, boardCat);
-        const scoreColor = latestAttempt.score === 100 ? 'text-emerald-600' : latestAttempt.score >= 70 ? 'text-blue-600' : 'text-rose-600';
-        const medalRowHtml = renderStudentCardMedalRow(seat, seatMedalUnit.get(seat) || getBoardMedalUnit(boardCat) || getSeatLatestUnit(seat, boardCat)); // v3.6.7
-        const doneLabel = latestRec.questionText
-          ? latestRec.questionText.slice(0, 18)
-          : `${formatQuestionExpr(latestRec, opSym)}`;
+        // 進度
+        const progN = boardTask ? (prog ? prog.n : 0) : mine.length;
+        const progHtml = progN
+          ? `<span class="text-xs font-bold text-slate-500">第</span><span class="text-2xl sm:text-3xl font-black text-slate-800 mx-1">${progN}</span><span class="text-xs font-bold text-slate-500">題</span>`
+          : '<span class="text-2xl sm:text-3xl font-black text-slate-300">－</span>';
+        const rateHtml = rate === null
+          ? '<span class="text-2xl sm:text-3xl font-black text-slate-300">－</span>'
+          : `<span class="text-2xl sm:text-3xl font-black ${rateColor}">${rate}</span><span class="text-xs font-bold text-slate-500 ml-0.5">%</span>`;
+        // 最近 10 題：首答 100 分＝綠、部分對＝黃、0 分＝紅；左舊右新
+        const dotsHtml = Array.from({ length: 10 }, (_, i) => {
+          const v = recent[i];
+          const cls = v === undefined ? 'bg-slate-200/80' : v === 100 ? 'bg-emerald-500' : v > 0 ? 'bg-amber-400' : 'bg-rose-500';
+          return `<span class="h-2 flex-1 rounded-full ${cls}"></span>`;
+        }).join('');
+        // 進步：累計 20 題以上，最早 10 題 → 最近 10 題
+        let trendHtml = '';
+        if (firsts.length >= 20) {
+          const a = avgOf(firsts.slice(0, 10)), d = rate - a;
+          const [txt, cls] = d >= 5 ? [`📈 進步 ${d}`, 'text-emerald-700'] : d <= -5 ? [`📉 退步 ${-d}`, 'text-rose-600'] : ['➡️ 持平', 'text-slate-600'];
+          trendHtml = `<span class="${cls} font-black">${txt}</span><span class="text-slate-500">${a}% → ${rate}%</span>`;
+        } else {
+          trendHtml = `<span class="text-slate-400">${firsts.length ? `累計 ${firsts.length} 題` : '還沒有紀錄'}</span><span class="text-slate-400">${firsts.length ? '滿 20 題看進步' : ''}</span>`;
+        }
+        // 依其他項目排序時，多顯示那一項的數字；依徽章排序時顯示徽章
+        const m = metricsBySeat.get(seat);
+        const sortHtml = ({ avg: m.avgVal >= 0 ? `平均 ${m.avgVal} 分` : '', count: `共 ${m.questionCount} 題`, retry: `重答 ${m.retryCount} 次`, switch: `換題 ${m.switchCount} 次` })[teacherBoardSortBy] || '';
+        const medalRowHtml = teacherBoardSortBy === 'medal' && recs.length
+          ? renderStudentCardMedalRow(seat, seatMedalUnit.get(seat) || getBoardMedalUnit(boardCat) || getSeatLatestUnit(seat, boardCat)) : ''; // v3.6.7
         let passStampHtml = ''; // v3.7.5：老師指派的單元已經過關 → 蓋「過關」章
-        try {
-          const ps = boardPassOf(seat, recs);
-          if (ps.ts) {
-            const sk = `board|${seat}|${ps.key}|${ps.ts}`;
-            passStampHtml = `<span class="lock-pass-stamp board-pass-stamp${lockBoardStampPlayed.has(sk) ? '' : ' stamp-pending'}" style="${getLockStampPoseStyle(sk, boardStampRecent)}" data-stamp-key="${encodeURIComponent(sk)}"><span>過關</span><span class="stamp-icon">👍</span></span>`;
-          }
-        } catch (e) {}
+        if (pass.ts) {
+          const sk = `board|${seat}|${pass.key}|${pass.ts}`;
+          passStampHtml = `<span class="lock-pass-stamp board-pass-stamp${lockBoardStampPlayed.has(sk) ? '' : ' stamp-pending'}" style="${getLockStampPoseStyle(sk, boardStampRecent)}" data-stamp-key="${encodeURIComponent(sk)}"><span>過關</span><span class="stamp-icon">👍</span></span>`;
+        }
 
         return `
           <div role="button" tabindex="0" onclick="openStudentDetailModal('${seat}')"
-            class="relative overflow-hidden cursor-pointer text-left rounded-2xl p-3.5 bg-white hover:bg-emerald-50/70 border-2 border-emerald-300 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col justify-between gap-1.5">
+            class="relative overflow-hidden cursor-pointer text-left rounded-2xl p-3 ${skin[0]} border-2 ${skin[1]} shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col gap-2">
             <div class="flex items-center justify-between gap-1">
-              <button type="button" onclick="openEditSeatModal(event, '${seat}')" title="點此可修改誤輸入的座號"
-                class="px-2.5 py-0.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs sm:text-sm font-black font-math inline-flex items-center gap-1 shadow-xs transition-all truncate max-w-[68%]">
-                <span class="truncate">${seatLabel}</span>
-                <span class="text-[10px] opacity-85 shrink-0">✎</span>
-              </button>
-              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold shrink-0">共 ${recs.length} 題</span>
+              ${seatBtnHtml}
+              <span class="px-2 py-0.5 rounded-full ${skin[3]} text-[11px] font-black shrink-0">${stateText}</span>
             </div>
-            <p class="text-xs font-bold text-slate-400 font-math mt-0.5 truncate">剛完成：${doneLabel}</p>
-            <div class="flex items-baseline justify-between gap-1">
-              <div class="font-math">
-                <span class="text-3xl sm:text-4xl font-black ${scoreColor}">${latestAttempt.score}</span>
-                <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
-              </div>
-              <span class="text-[11px] font-bold text-slate-400 font-math">平均 ${stuAvg !== null ? stuAvg : '--'} 分</span>
+            <div class="grid grid-cols-2 divide-x divide-slate-200 text-center font-math">
+              <div class="pr-1"><p class="text-[11px] font-bold text-slate-500">${boardTask ? '進度' : '累計'}</p><div class="whitespace-nowrap leading-tight">${boardTask ? progHtml : progHtml.replace('>第<', '><')}</div></div>
+              <div class="pl-1" title="最近 10 題的首答平均"><p class="text-[11px] font-bold text-slate-500">答對率</p><div class="whitespace-nowrap leading-tight">${rateHtml}</div></div>
             </div>
+            <div class="flex gap-1" title="最近 10 題第一次作答（左舊右新）：綠＝全對、黃＝部分對、紅＝0 分">${dotsHtml}</div>
+            <div class="flex flex-wrap items-center justify-between gap-x-1 text-xs font-bold font-math">${trendHtml}</div>
+            ${alertText ? `<p class="text-xs font-black text-rose-700 bg-rose-100 rounded-lg px-2 py-0.5 text-center">${alertText}</p>` : ''}
+            ${sortHtml ? `<p class="text-xs font-black text-emerald-800 text-center">${sortHtml}</p>` : ''}
             ${medalRowHtml}
             ${passStampHtml}
           </div>
         `;
-      });
-      const boardDividerHtml = (label, tone = 'emerald') => `
+      });      const boardDividerHtml = (label, tone = 'emerald') => `
           <div class="col-span-full flex items-center gap-3 my-1">
             <div class="flex-1 border-t-2 border-dashed border-${tone}-300"></div>
             <span class="px-3 py-1 rounded-full bg-${tone}-50 border border-${tone}-300 text-${tone}-700 text-xs sm:text-sm font-black whitespace-nowrap">${label}</span>
