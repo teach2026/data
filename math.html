@@ -663,7 +663,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2913,7 +2913,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc, deleteDoc, deleteField, onSnapshot, collection, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js"; // v2.6.2：加 writeBatch（匯入舊資料分批上傳）
+    import { getFirestore, doc, getDoc, setDoc, deleteDoc, deleteField, onSnapshot, collection, getDocs, writeBatch, query, where, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js"; // v2.6.2：加 writeBatch（匯入舊資料分批上傳）
 
     window.__firebaseSdk = {
       initializeApp,
@@ -2929,6 +2929,7 @@
       onSnapshot,
       collection,
       getDocs,
+      query, where, serverTimestamp, Timestamp, // v3.7.9
       writeBatch // v2.8.8：補上（v2.6.2 起匯入上傳一直缺這個，導致匯入資料傳不上雲端）
     };
     if (typeof window.__onFirebaseSdkReady === 'function') {
@@ -4864,6 +4865,7 @@
     let pendingMqttSubmissions = [];
     let cloudSyncEnabled = false;
     let cloudApi = null;
+    var recCloudWm = 0; // v3.7.9：作答紀錄已經從雲端讀到哪個時間
     let toastTimer = null;
     let encourageTimer = null;
     let encourageHideTimer = null;
@@ -5316,6 +5318,7 @@
     function purgeTransferredSeat(seat) {
       const s = String(parseInt(seat, 10) || seat);
       const { keysToDelete, switchIdsToDelete } = clearSeatRecordsLocally(s);
+      recCloud.remove(keysToDelete); // v3.7.9
       if (cloudSyncEnabled && cloudApi) {
         if (typeof cloudApi.reassignSeatRecords === 'function' && keysToDelete.length) cloudApi.reassignSeatRecords(keysToDelete, []);
         if (typeof cloudApi.clearSeatSwitchEvents === 'function') cloudApi.clearSeatSwitchEvents(s, switchIdsToDelete);
@@ -18745,6 +18748,7 @@ ${ruleText}
 
       const normalizedTarget = String(parseInt(targetSeat, 10) || targetSeat);
       const { keysToDelete, switchIdsToDelete } = clearSeatRecordsLocally(normalizedTarget);
+      recCloud.remove(keysToDelete); // v3.7.9
       saveLocalState();
       if (cloudSyncEnabled && cloudApi) {
         if (typeof cloudApi.reassignSeatRecords === 'function') {
@@ -18830,7 +18834,10 @@ ${ruleText}
       removeHiddenSeat(newSeat);
       teacherSettings.hiddenSeatsMap = { ...hiddenSeatsMap };
 
+      updatedRecords.forEach((r) => { delete r.cn; }); // v3.7.9：換到新座號，雲端重新存
       saveLocalState();
+      recCloud.remove(keysToDelete);
+      if (updatedRecords.length && recCloud.isReady()) recCloud.uploadMany(updatedRecords);
       if (cloudSyncEnabled && cloudApi) {
         if (typeof cloudApi.reassignSeatRecords === 'function') {
           cloudApi.reassignSeatRecords(keysToDelete, updatedRecords);
@@ -19106,6 +19113,7 @@ ${ruleText}
     function wipeLockCardRecords(seat, lock, idx) {
       const keys = getLockCardRecordKeys(seat, lock, idx);
       keys.forEach((k) => { delete allSubmissionsMap[k]; });
+      recCloud.remove(keys); // v3.7.9
       const a = getLockAssignments()[seat];
       const tid = lock.taskIds[idx];
       if (a && a.carry && a.carry[tid]) { // 之前接續帶過來的分數也一起清掉
@@ -20217,12 +20225,15 @@ ${ruleText}
     window.confirmClearAll = function() {
       const targetQuestionId = classQuestion ? classQuestion.id : '';
       if (targetQuestionId) {
+        const goneKeys = []; // v3.7.9
         Object.keys(allSubmissionsMap).forEach((k) => {
           const rec = allSubmissionsMap[k];
           if (rec && !rec.isExtra && rec.questionId === targetQuestionId) {
             delete allSubmissionsMap[k];
+            goneKeys.push(k);
           }
         });
+        recCloud.remove(goneKeys);
       }
       saveLocalState();
       if (cloudSyncEnabled && cloudApi && targetQuestionId) {
@@ -20460,6 +20471,7 @@ ${ruleText}
       try { localStorage.removeItem(WORD_BANK_STUDENT_PROGRESS_STORAGE); clearStudentResume(); } catch (e) {}
       saveLocalState();
       importedGuard = { until: 0, recs: {} }; // v2.8.6
+      recCloud.clearAll(); // v3.7.9
       if (cloudSyncEnabled && cloudApi) {
         cloudApi.clearAllRoomSubmissions();
       }
@@ -20722,6 +20734,7 @@ ${ruleText}
       savePriorityTeacherConfig();
       importedGuard = { until: 0, recs: {} }; // v2.8.6
       saveLocalState();
+      recCloud.clearAll(); // v3.7.9
       if (cloudSyncEnabled && cloudApi) {
         cloudApi.clearAllRoomSubmissions();
         if (typeof cloudApi.pushPriorityConfig === 'function') {
@@ -21049,6 +21062,7 @@ ${ruleText}
           if (!rec || !rec.seat || !rec.questionId || !Array.isArray(rec.attempts)) return;
           if (isSeatOutOfClass(rec.seat)) return; // v3.0.6：匯入備份也不收轉學生
           const normalizedKey = `${rec.seat}_${rec.questionId}`;
+          delete rec.cn; // v3.7.9：重新存到雲端
           allSubmissionsMap[normalizedKey] = rec;
           importedRecordCount += 1;
         });
@@ -21120,6 +21134,9 @@ ${ruleText}
           } else if (res && res.ok) {
             showToast(`✅ 已還原 ${importedRecordCount} 筆，並上傳雲端完成（${res.uploaded} 筆）`);
           }
+        } else if (recCloud.isReady()) { // v3.7.9
+          const res = await recCloud.uploadMany(Object.values(allSubmissionsMap));
+          showToast(res.ok ? `✅ 已還原 ${importedRecordCount} 筆，並存到雲端完成（${res.uploaded} 筆）` : `⚠️ 已還原 ${importedRecordCount} 筆，雲端還沒存完（${res.uploaded}／${res.total} 筆），之後會自動補存`);
         } else {
           // v3.3.7：只有作答紀錄留在這台電腦；座號設定、標記、題庫、老師設定另外存到兩台同步伺服器（之後會顯示 ☁️）
           if (importedRecordCount > 0) showToast(`⚠️ 已還原 ${importedRecordCount} 筆作答紀錄，但目前沒有連上雲端，作答紀錄只在這台電腦`);
@@ -21199,6 +21216,7 @@ ${ruleText}
           shareUrlRecordsMap,
           allSubmissionsMap,
           easySwitchEventsMap,
+          recCloudWm, // v3.7.9
           hiddenSeatsMap,
           confirmCodeCounter,
           usedConfirmCodesArr: Array.from(usedConfirmCodes).slice(-300),
@@ -21263,6 +21281,7 @@ ${ruleText}
         }
         if (data.allSubmissionsMap && typeof data.allSubmissionsMap === 'object') {
           allSubmissionsMap = data.allSubmissionsMap;
+          recCloudWm = Number(data.recCloudWm) || 0; // v3.7.9
           try { dropTransferredRecordsLocally(); } catch (e) {} // v3.0.6
         }
         if (data.easySwitchEventsMap && typeof data.easySwitchEventsMap === 'object') {
@@ -21387,7 +21406,7 @@ ${ruleText}
       if (!el) return;
       if (cloudSyncEnabled || mqttConnected) {
         el.className = 'text-xs font-semibold text-emerald-600 flex items-center gap-1.5';
-        el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>雲端即時連線`;
+        el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>雲端即時連線${currentMode === 'teacher' && recCloud.isSaving() ? '・作答已存雲端' : ''}`;
       } else {
         el.className = 'text-xs font-semibold text-amber-600 flex items-center gap-1.5';
         el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>同機同步中（${escapeLockHtml(syncProblem || '正在連線雲端...')}）`;
@@ -21880,6 +21899,7 @@ ${ruleText}
       if (cloudSyncEnabled && cloudApi) {
         cloudApi.pushSubmission(subPayload);
       }
+      recCloud.onSubmission(subPayload); // v3.7.9
     }
 
     function broadcastMedalUnlock(seat, tier, category = 'div') {
@@ -22897,8 +22917,299 @@ ${ruleText}
       } catch (e) {}
     }
 
+    // ===== v3.7.9：作答紀錄存到老師自己的 Google 雲端資料庫（不論從 Gemini 或備用網址打開都是同一份） =====
+    //   為了不超過免費額度（每天寫 2 萬、讀 5 萬次），只在「有作答」時才寫，不跟著每 5 秒的心跳寫；
+    //   老師端：打開時只讀上次之後新增的（換新電腦才全部讀一次）；學生端：輸入座號時只讀自己座號的。
+    //   每題一份：{ s:座號, j:這題的作答（文字）, e:場次, t:伺服器時間, d:1＝已刪除 }；清空時記在 recmeta（場次）。
+    const REC_CLOUD_CONFIG = {
+      apiKey: 'AIzaSyDURFuSTw6AgNzeXvjgE6pq8f3XkHxkjVo',
+      authDomain: 'math-badge.firebaseapp.com',
+      projectId: 'math-badge',
+      storageBucket: 'math-badge.firebasestorage.app',
+      messagingSenderId: '572301103879',
+      appId: '1:572301103879:web:8e189900f95c2737062ba2'
+    };
+    var recCloud = (function () {
+      const S = { ready: false, starting: false, pauseUntil: 0, warned: false, busy: false, fs: null, db: null, col: null, metaRef: null,
+        metaSeen: false, metaTime: 0, unsubSubs: null, unsubMeta: null, fullDone: false, seatDone: {}, seatBusy: false, clearAt: 0 };
+      const LINK_KEY = `badge_rec_linked_${roomCode}`;
+      const CLR_KEY = `badge_rec_clear_${roomCode}`;
+      const DEL_KEY = `badge_rec_del_${roomCode}`;
+      const refOf = (k) => S.fs.doc(S.col, encodeURIComponent(k));
+      const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms || 15000))]);
+      const usable = () => S.ready && Date.now() > S.pauseUntil;
+      const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+      const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+      function fail(err) {
+        const code = String((err && (err.code || err.message)) || err || '');
+        const full = /resource-exhausted|quota/i.test(code);
+        S.pauseUntil = Date.now() + (full ? 30 : 2) * 60 * 1000;
+        if (full && !S.warned && currentMode === 'teacher') { S.warned = true; showToast(`⚠️ ${describeCloudError(code)}，作答紀錄先存在這台電腦，之後會自動補存`); }
+        updateSyncStatusBadge();
+      }
+      function allBefore(rec, ts) {
+        const a = (rec && rec.attempts) || [];
+        return ts > 0 && a.length > 0 && a.every((x) => (Number(x && x.timestamp) || 0) < ts);
+      }
+      function dataOf(rec) {
+        const { cn, ...clean } = rec;
+        return { s: String(rec.seat), j: JSON.stringify(clean), e: sessionEpoch, t: S.fs.serverTimestamp() };
+      }
+      // 把雲端的一題放進這台裝置；回傳伺服器時間
+      function applyDoc(d) {
+        const x = d.data() || {};
+        const t = x.t && typeof x.t.toMillis === 'function' ? x.t.toMillis() : 0;
+        let key = ''; try { key = decodeURIComponent(d.id); } catch (e) { return t; }
+        if (x.d) { if (!importedGuard.recs[key] || Date.now() > importedGuard.until) delete allSubmissionsMap[key]; return t; }
+        let rec = null; try { rec = JSON.parse(x.j); } catch (e) {}
+        if (!rec || !rec.seat || !rec.questionId || !Array.isArray(rec.attempts)) return t;
+        if (isRecordBeforeReset({ ...rec, sessionEpoch: x.e })) return t;
+        if (currentMode === 'student' && getEpochTime(x.e) < S.metaTime && allBefore(rec, S.metaTime)) return t;
+        mergeRecordIntoMap({ ...rec, allAttempts: rec.attempts });
+        const local = allSubmissionsMap[key];
+        if (local) local.cn = Math.max(Number(local.cn) || 0, rec.attempts.length); // cn：雲端已有幾次作答
+        return t;
+      }
+      function quietMedals(seats) { // 讀回來的舊徽章不要再放一次煙火
+        seats.forEach((s) => { try { getSeatStatsUnits(s).forEach((u) => u.stats.unlockedMedals.forEach((tier) => announcedMedalKeys.add(`${s}_${u.unit}_${tier}_${sessionEpoch}`))); } catch (e) {} });
+      }
+      async function put(key) {
+        const rec = allSubmissionsMap[key];
+        if (!rec || !usable()) return false;
+        const n = (rec.attempts || []).length;
+        await limit(S.fs.setDoc(refOf(key), dataOf(rec)));
+        rec.cn = Math.max(Number(rec.cn) || 0, n);
+        return true;
+      }
+      // 學生交卷：馬上存一份（失敗也沒關係，之後 reconcile 會補）
+      function onSubmission(p) {
+        if (!p || !p.seat || !p.questionId) return;
+        put(`${p.seat}_${p.questionId}`).catch(() => {});
+      }
+      // 刪除：記在這台裝置，連上就送（雲端留一個「已刪除」記號，其他電腦也會跟著刪）
+      function remove(keys) {
+        if (!keys || !keys.length) return;
+        let list = []; try { list = JSON.parse(lsGet(DEL_KEY) || '[]'); } catch (e) {}
+        lsSet(DEL_KEY, JSON.stringify([...new Set([...list, ...keys])]));
+        flushDeletes();
+      }
+      async function flushDeletes() {
+        if (!usable()) return;
+        let list = []; try { list = JSON.parse(lsGet(DEL_KEY) || '[]'); } catch (e) {}
+        list = list.filter((k) => !allSubmissionsMap[k]); // 刪掉後又作答的，不刪
+        lsSet(DEL_KEY, '[]');
+        try {
+          for (let i = 0; i < list.length; i += 400) {
+            const b = S.fs.writeBatch(S.db);
+            list.slice(i, i + 400).forEach((k) => b.set(refOf(k), { s: String(k).split('_')[0], d: 1, j: '', e: sessionEpoch, t: S.fs.serverTimestamp() }));
+            await limit(b.commit(), 30000);
+          }
+        } catch (e) {
+          let now = []; try { now = JSON.parse(lsGet(DEL_KEY) || '[]'); } catch (x) {}
+          lsSet(DEL_KEY, JSON.stringify([...new Set([...now, ...list])]));
+          fail(e);
+        }
+      }
+      async function uploadMany(records) {
+        const list = (records || []).filter((r) => r && r.seat && r.questionId && Array.isArray(r.attempts));
+        let uploaded = 0;
+        try {
+          if (!usable()) throw new Error('unavailable');
+          for (let i = 0; i < list.length; i += 200) {
+            const part = list.slice(i, i + 200);
+            const b = S.fs.writeBatch(S.db);
+            const ns = part.map((r) => r.attempts.length);
+            part.forEach((r) => b.set(refOf(`${r.seat}_${r.questionId}`), dataOf(r)));
+            await limit(b.commit(), 40000);
+            part.forEach((r, k) => { r.cn = Math.max(Number(r.cn) || 0, ns[k]); });
+            uploaded += part.length;
+          }
+          return { ok: true, uploaded, total: list.length };
+        } catch (e) {
+          fail(e);
+          return { ok: false, uploaded, total: list.length, error: String((e && (e.code || e.message)) || e) };
+        }
+      }
+      // 清空所有記錄：記下新場次，並刪掉清空前的資料
+      async function clearAll() {
+        S.clearAt = Date.now();
+        recCloudWm = 0;
+        lsSet(DEL_KEY, '[]');
+        lsSet(CLR_KEY, '1');
+        if (!usable()) return; // 沒連上：下次連上時再清
+        try {
+          const epoch = sessionEpoch;
+          await limit(S.fs.setDoc(S.metaRef, { epoch, t: S.fs.serverTimestamp() }));
+          S.metaTime = getEpochTime(epoch);
+          const snaps = await limit(S.fs.getDocs(S.col), 40000);
+          const refs = [];
+          snaps.forEach((d) => {
+            const x = d.data() || {};
+            if (x.e === epoch) return;
+            let rec = null; try { rec = x.j ? JSON.parse(x.j) : null; } catch (e) {}
+            if (!rec || allBefore(rec, S.metaTime)) refs.push(d.ref);
+          });
+          for (let i = 0; i < refs.length; i += 400) {
+            const b = S.fs.writeBatch(S.db);
+            refs.slice(i, i + 400).forEach((r) => b.delete(r));
+            await limit(b.commit(), 40000);
+          }
+          if (sessionEpoch === epoch) lsSet(CLR_KEY, '');
+        } catch (e) { fail(e); }
+      }
+      function stopTeacher() {
+        if (S.unsubSubs) { try { S.unsubSubs(); } catch (e) {} S.unsubSubs = null; }
+        S.fullDone = false;
+      }
+      function startTeacherListen() {
+        if (S.unsubSubs) return;
+        if (!Object.keys(allSubmissionsMap).length) recCloudWm = 0;
+        const q = recCloudWm > 0 ? S.fs.query(S.col, S.fs.where('t', '>', S.fs.Timestamp.fromMillis(recCloudWm - 10 * 60 * 1000))) : S.col;
+        S.unsubSubs = S.fs.onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+          if (currentMode !== 'teacher') return;
+          const first = !S.fullDone;
+          if (first && snap.metadata.fromCache) return; // 還沒真的連上
+          const docs = (first ? snap.docs : snap.docChanges({ includeMetadataChanges: true }).filter((c) => c.type !== 'removed').map((c) => c.doc)).filter((d) => !d.metadata.hasPendingWrites);
+          if (!first && !docs.length) return;
+          const work = () => {
+            const before = Object.keys(allSubmissionsMap).length;
+            const seats = new Set();
+            docs.forEach((d) => {
+              const t = applyDoc(d);
+              if (t > recCloudWm) recCloudWm = t;
+              const s = (d.data() || {}).s; if (s) seats.add(String(s));
+            });
+            if (first) { S.fullDone = true; quietMedals(seats); updateSyncStatusBadge(); }
+            if (!docs.length) return;
+            saveLocalState();
+            renderTeacherDashboard();
+            const added = Object.keys(allSubmissionsMap).length - before;
+            if (first && added > 0) showToast(`☁️ 已從雲端讀回 ${added} 題作答紀錄`);
+          };
+          if (first) work(); else setTimeout(work, 4000); // 平常由即時頻道先收到（會播徽章動畫），雲端這份晚一點補
+        }, (e) => { stopTeacher(); fail(e); });
+      }
+      // 場次（清空）同步：老師端
+      function handleMeta(epoch) {
+        const linked = lsGet(LINK_KEY) === '1';
+        const mt = getEpochTime(epoch), lt = getEpochTime(sessionEpoch);
+        S.metaTime = mt;
+        lsSet(LINK_KEY, '1');
+        if (!linked) { // 這個瀏覽器第一次接上雲端：一筆都不刪，只把場次統一，兩邊的作答合在一起
+          if (epoch) { sessionEpoch = epoch; saveLocalState(); }
+          else S.fs.setDoc(S.metaRef, { epoch: sessionEpoch, t: S.fs.serverTimestamp() }).catch(() => {});
+          return;
+        }
+        if (mt > lt) { // 別台電腦按了「清空所有記錄」
+          sessionEpoch = epoch;
+          Object.keys(allSubmissionsMap).forEach((k) => { if (allBefore(allSubmissionsMap[k], mt)) delete allSubmissionsMap[k]; });
+          if (classQuestion && (Number(classQuestion.dispatchedAt) || Number(classQuestion.createdAt) || 0) < mt) classQuestion = null;
+          recCloudWm = 0;
+          stopTeacher();
+          saveLocalState();
+          renderTeacherDashboard();
+        }
+      }
+      async function loadSeat(seat) {
+        if (S.seatBusy) return;
+        const lk = `badge_rec_seat_${roomCode}_${seat}`;
+        if (Date.now() - (Number(lsGet(lk)) || 0) < 30 * 60 * 1000) { S.seatDone[seat] = true; return; } // 半小時內讀過就不重讀
+        S.seatBusy = true;
+        try {
+          const snaps = await limit(S.fs.getDocs(S.fs.query(S.col, S.fs.where('s', '==', String(seat)))), 20000);
+          if (snaps.metadata && snaps.metadata.fromCache) return;
+          if (currentMode !== 'student') return;
+          snaps.forEach((d) => applyDoc(d));
+          S.seatDone[seat] = true;
+          lsSet(lk, String(Date.now()));
+          quietMedals([seat]);
+          saveLocalState();
+          updateStudentPersonalStats();
+          renderStudentMedalRack(0);
+          updateNavButtonsUI();
+        } catch (e) { fail(e); } finally { S.seatBusy = false; }
+      }
+      // 這台裝置有、雲端還沒有的作答 → 補存
+      var lastReconcile = 0;
+      async function reconcile() {
+        if (S.busy || !usable() || Date.now() - lastReconcile < 30000) return;
+        const teacher = currentMode === 'teacher';
+        const seat = teacher ? '' : getStudentSeat();
+        if (teacher ? !S.fullDone : (!seat || !S.seatDone[seat])) return;
+        lastReconcile = Date.now();
+        const keys = Object.keys(allSubmissionsMap).filter((k) => {
+          const r = allSubmissionsMap[k];
+          if (!r || !r.seat || !r.questionId || !Array.isArray(r.attempts) || r.attempts.length <= (Number(r.cn) || 0)) return false;
+          if (!teacher) return normLockSeat(r.seat) === normLockSeat(seat) && !allBefore(r, S.metaTime);
+          return r.attempts.every((a) => Date.now() - (Number(a.timestamp) || 0) > 30000); // 剛交的由學生自己存
+        }).slice(0, teacher ? 200 : 50);
+        if (!keys.length) return;
+        S.busy = true;
+        try {
+          const snaps = await limit(Promise.all(keys.map((k) => S.fs.getDoc(refOf(k)))), 30000);
+          snaps.forEach((d, i) => { // 老師已經刪掉、又沒有新作答的 → 這台也刪
+            if (!d.exists()) return;
+            const x = d.data() || {};
+            const dt = x.t && x.t.toMillis ? x.t.toMillis() : 0;
+            if (!x.d || allBefore(allSubmissionsMap[keys[i]], dt)) applyDoc(d);
+          });
+          const need = keys.map((k) => allSubmissionsMap[k]).filter((r) => r && r.attempts.length > (Number(r.cn) || 0));
+          if (need.length) { const res = await uploadMany(need); if (res.ok && keys.length >= (teacher ? 200 : 50)) lastReconcile = Date.now() - 25000; }
+          saveLocalState();
+        } catch (e) { fail(e); } finally { S.busy = false; }
+      }
+      async function start() {
+        if (S.ready || S.starting || Date.now() < S.pauseUntil || !window.__firebaseSdk) return;
+        S.starting = true;
+        try {
+          S.fs = window.__firebaseSdk;
+          const app = S.app || (S.app = S.fs.initializeApp(REC_CLOUD_CONFIG, 'badge-records'));
+          const auth = S.fs.getAuth(app);
+          if (typeof auth.authStateReady === 'function') await limit(auth.authStateReady(), 15000);
+          if (!auth.currentUser) await limit(S.fs.signInAnonymously(auth), 20000);
+          S.db = S.fs.getFirestore(app);
+          S.col = S.fs.collection(S.db, 'artifacts', 'math-badge', 'public', 'data', `subs_${roomCode}`);
+          S.metaRef = S.fs.doc(S.db, 'artifacts', 'math-badge', 'public', 'data', `recmeta_${roomCode}`, 'main');
+          S.ready = true;
+          tick();
+        } catch (e) { S.pauseUntil = Date.now() + 3 * 60 * 1000; } finally { S.starting = false; }
+      }
+      function tick() {
+        try {
+          if (!S.ready) { start(); return; }
+          if (!usable()) return;
+          if (currentMode === 'teacher') {
+            if (!S.unsubMeta) {
+              S.unsubMeta = S.fs.onSnapshot(S.metaRef, { includeMetadataChanges: true }, (snap) => {
+                if (snap.metadata.fromCache || snap.metadata.hasPendingWrites || currentMode !== 'teacher') return;
+                try { handleMeta(snap.exists() ? String((snap.data() || {}).epoch || '') : ''); } catch (e) {}
+                S.metaSeen = true;
+                startTeacherListen();
+              }, (e) => { S.unsubMeta = null; fail(e); });
+            }
+            if (S.metaSeen) startTeacherListen();
+            if (S.metaSeen && lsGet(CLR_KEY) === '1' && getEpochTime(sessionEpoch) >= S.metaTime && Date.now() - S.clearAt > 60000) clearAll(); // 上次清空時沒連上雲端
+            flushIfNeeded();
+          } else {
+            if (S.unsubSubs) stopTeacher();
+            if (S.unsubMeta) { try { S.unsubMeta(); } catch (e) {} S.unsubMeta = null; S.metaSeen = false; }
+            if (!S.studentMeta) {
+              S.studentMeta = true;
+              S.fs.getDoc(S.metaRef).then((d) => { S.metaTime = d.exists() ? getEpochTime((d.data() || {}).epoch) : 0; S.studentMetaOk = true; tick(); }).catch(() => { S.studentMeta = false; });
+            }
+            const seat = getStudentSeat();
+            if (S.studentMetaOk && seat && !S.seatDone[seat]) loadSeat(seat);
+          }
+          reconcile();
+        } catch (e) {}
+      }
+      function flushIfNeeded() { const v = lsGet(DEL_KEY); if (v && v !== '[]') flushDeletes(); }
+      return { start, tick, onSubmission, remove, uploadMany, clearAll, isReady: usable, isSaving: () => usable() && S.fullDone, _state: S };
+    })();
+
     window.__onFirebaseSdkReady = function() {
       initCloudSync();
+      recCloud.start(); // v3.7.9
     };
 
     // ==========================================
@@ -22997,6 +23308,7 @@ ${ruleText}
       initBroadcastChannel();
       initMqttSync();
       initCloudSync();
+      setInterval(() => recCloud.tick(), 5000); // v3.7.9：作答紀錄雲端保存
 
       if (isTeacherSession) {
         switchMode('teacher');
