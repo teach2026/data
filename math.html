@@ -663,7 +663,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.8.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.8.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1411,6 +1411,8 @@
                 <button type="button" id="op-choice-mul" onclick="selectOpChoice('mul')" class="h-14 sm:h-16 rounded-2xl border-2 bg-white border-slate-200 text-slate-700 text-xl sm:text-2xl font-black shadow-sm active:scale-95 transition-all">× 乘法</button>
                 <button type="button" id="op-choice-div" onclick="selectOpChoice('div')" class="h-14 sm:h-16 rounded-2xl border-2 bg-white border-slate-200 text-slate-700 text-xl sm:text-2xl font-black shadow-sm active:scale-95 transition-all">÷ 除法</button>
               </div>
+              <!-- v3.8.2：答錯時的解析，按「下一步」才到重新作答 -->
+              <div id="choice-explain-panel" class="hidden rounded-2xl bg-white border-2 border-rose-300 p-3.5 sm:p-5 shadow-sm flex flex-col gap-3"></div>
             </div>
           </div>
         </div>
@@ -4240,6 +4242,7 @@
     }
     function syncOpChoiceUI() {
       const q = activeQuestion;
+      if (!isGraded || !q || q.id !== choiceExplainQid) hideChoiceExplain(); // v3.8.2：重新作答或換題就收起解析
       renderOpChoiceButtons();
       const isText = isTextChoiceQuestion(q);
       getChoiceKeys(q).forEach((c) => {
@@ -4431,6 +4434,7 @@
     let currentAiScreenshotBlob = null;
     let aiFallbackAnswerDigits = '';
     let aiFallbackModeActive = false;
+    var choiceExplainQid = ''; // v3.8.2：正在看解析的題目
     let opChoiceSelected = ''; // v2.1.8：「四則」學生選的運算（add/sub/mul/div）
 
     let teacherSettings = {
@@ -9824,6 +9828,74 @@
       renderStudentCells();
     };
 
+    // ---------- v3.8.2：選擇題答錯 → 作答區下方顯示解析（和提示對照表），按「下一步」才到「重新作答」 ----------
+    function hideChoiceExplain() {
+      choiceExplainQid = '';
+      const el = document.getElementById('choice-explain-panel');
+      if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
+    }
+    // 學生選的容量大約有多少（拿對照表裡的東西比一比）
+    function capMl(text) {
+      const m = String(text || '').trim().match(/^(\d+(?:\.\d+)?)\s*(毫升|公升|mL|ml|L|l)$/);
+      return m ? Number(m[1]) * (/毫升|ml/i.test(m[2]) ? 1 : 1000) : NaN;
+    }
+    function describeCapAmount(text) {
+      const m = String(text || '').trim().match(/^(\d+(?:\.\d+)?)\s*(毫升|公升|mL|ml|L|l)$/);
+      if (!m) return '';
+      const v = Number(m[1]) * (/毫升|ml/i.test(m[2]) ? 1 : 1000);
+      const refs = [[5, '喝藥水的小湯匙', '匙'], [100, '養樂多', '瓶'], [600, '超商的瓶裝飲料', '瓶'], [1000, '大盒的鮮奶', '盒'], [10000, '打掃用的水桶', '桶'], [200000, '裝滿水的浴缸', '缸']];
+      const ok = refs.filter((r) => v / r[0] >= 0.5).sort((a, b) => Math.abs(Math.log(v / a[0])) - Math.abs(Math.log(v / b[0])));
+      if (!ok.length) return '比「喝藥水的小湯匙」還要少';
+      const [ml, name, unit] = ok[0];
+      const r = v / ml;
+      if (r <= 1.5) return `大約是 1 ${unit}「${name}」那麼多`;
+      return r > 20 ? `比 20 ${unit}「${name}」還要多` : `大約是 ${Math.round(r)} ${unit}「${name}」那麼多`;
+    }
+    function showChoiceExplain() {
+      const el = document.getElementById('choice-explain-panel');
+      const q = activeQuestion;
+      if (!el || !q) { window.confirmResultModal(); return; }
+      ['result-banner', 'ai-grading-feedback-box'].forEach((id) => { const x = document.getElementById(id); if (x) x.classList.add('hidden'); });
+      setGradedBlur(false);
+      choiceExplainQid = q.id;
+      const isText = isTextChoiceQuestion(q);
+      const op = isText ? getChoiceCategory(q) : MIX_OP;
+      const tip = getConceptTip(op);
+      const lines = [];
+      let picked = '';
+      if (isText) {
+        picked = q.choiceOptions[Number(opChoiceSelected) - 1] || '';
+        const kind = classifyCapChoiceError(picked, q.choiceOptions[Number(q.choiceAnswer) - 1] || '');
+        const much = op === 'cap' ? describeCapAmount(picked) : '';
+        if (much) lines.push(`「${picked}」${much}。想想看，題目裡的東西${capMl(picked) < capMl(q.choiceOptions[Number(q.choiceAnswer) - 1]) ? '只有這麼少嗎？' : '有這麼多嗎？'}`);
+        const hint = { unit: '數字可以，但「公升」和「毫升」弄混了。先想：這個東西一隻手拿得起來嗎？小小的就用毫升。', amount: '單位選對了，但數字差太多。', both: '先想單位（大還是小），再想數字。' }[kind] || (op === 'cap' && /\d/.test(picked + q.questionText) ? '先把單位換成一樣的再比：1 公升＝1000 毫升。' : '再讀一次題目，想想生活中的經驗，用下面的表比一比。');
+        if (hint) lines.push(hint);
+      } else {
+        picked = OPERATION_LABELS[opChoiceSelected] || '';
+        const mean = { add: '「加法」是把東西合起來，變多了。', sub: '「減法」是拿走一些剩多少，或比一比差多少。', mul: '「乘法」是每份一樣多，有好幾份，求全部。', div: '「除法」是把全部平分，或每幾個裝一份。' }[opChoiceSelected];
+        if (mean) lines.push(`你選的${mean}`);
+        lines.push('再讀一次題目：最後在問什麼？跟你選的一樣嗎？');
+      }
+      el.innerHTML = `
+        <p class="text-lg sm:text-2xl font-black text-rose-700">❌ 答案不是「${escChoiceText(picked)}」</p>
+        <div class="rounded-2xl bg-rose-50 border-2 border-rose-200 px-3.5 py-2.5 text-base sm:text-xl font-bold text-slate-800 leading-relaxed">${lines.map((t) => `<p>👉 ${escChoiceText(t)}</p>`).join('')}</div>
+        <div class="rounded-2xl bg-amber-50 border-2 border-amber-300 p-3 flex flex-col gap-2">
+          <p class="text-base sm:text-lg font-black text-amber-900 text-center">💡 ${op === 'cap' ? '容量對照表' : escChoiceText(tip.title.replace('？', ''))}：${escChoiceText(tip.key)}</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">${tip.rows.map(([ic, a, b]) => `<div class="flex items-center gap-2 rounded-xl bg-white border border-amber-200 px-3 py-1.5"><span class="text-xl shrink-0">${ic}</span><span class="flex-1 flex flex-wrap items-baseline justify-between gap-x-2 text-sm sm:text-base"><span class="font-bold text-slate-700">${escChoiceText(a)}</span><span class="font-black text-amber-800">${escChoiceText(b)}</span></span></div>`).join('')}</div>
+        </div>
+        <button type="button" onclick="nextChoiceExplain()"
+          class="retry-quiz-flash self-end px-8 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white text-base sm:text-lg font-black tracking-wide shadow-md transition-all">下一步 ➜</button>`;
+      el.classList.remove('hidden');
+      syncOpChoiceUI();
+      setTimeout(() => { try { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {} }, 150);
+    }
+    window.nextChoiceExplain = function() {
+      hideChoiceExplain();
+      setGradedBlur(true);
+      window.confirmResultModal();
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+    };
+
     window.confirmResultModal = function() {
       const banner = document.getElementById('result-banner');
       if (banner) banner.classList.add('hidden');
@@ -10721,6 +10793,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     };
 
     window.submitQuiz = async function() {
+      if (choiceExplainQid) { window.nextChoiceExplain(); return; } // v3.8.2：正在看解析，不重複交卷
       if (!activeQuestion) {
         showToast('⏳ 目前尚未指派題目，請等待老師指派後再作答！');
         return;
@@ -11289,7 +11362,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
 
         // v2.3.7：【三上四則專用】題目很簡單，答錯不跳出批改解析視窗，直接進到下方「重新作答」那一步（等同自動按「確定」）
         if (isGrade3aOpChoice(activeQuestion)) {
-          window.confirmResultModal();
+          showChoiceExplain(); // v3.8.2：先留在題目畫面看解析，按「下一步」才到重新作答
           return;
         }
 
