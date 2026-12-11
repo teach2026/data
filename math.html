@@ -663,7 +663,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2479,6 +2479,7 @@
         <button type="button" onclick="closeBankAiConfirm(false)" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
         <button type="button" onclick="closeBankAiConfirm(true)" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">改用 AI 出題</button>
       </div>
+      <button type="button" onclick="importFromBankAiConfirm()" class="mt-3 w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-sm transition-all">📥 匯入題庫檔</button><!-- v3.7.6 -->
     </div>
   </div>
 
@@ -2549,7 +2550,13 @@
       <div id="center-alert-icon" class="w-20 h-20 mx-auto rounded-3xl bg-amber-100 flex items-center justify-center text-5xl mb-3 shadow-inner">✏️</div>
       <h3 id="center-alert-title" class="text-2xl sm:text-3xl font-black text-rose-600">提醒</h3>
       <p id="center-alert-subtitle" class="text-base sm:text-lg font-bold text-slate-600 mt-2.5 leading-relaxed"></p>
-      <button type="button" onclick="closeCenterAlert()"
+      <!-- v3.7.6：沒有題庫時，直接在這裡匯入 -->
+      <div id="center-alert-bank-row" class="hidden mt-6 grid grid-cols-2 gap-3">
+        <button type="button" onclick="closeCenterAlert()" class="py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-black text-lg transition-all">取消</button>
+        <button type="button" id="center-alert-bank-go" onclick="onBankPromptGo()" class="py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">📥 匯入題庫檔</button>
+      </div>
+      <input type="file" id="center-alert-bank-file" accept=".xlsx,.xls" class="hidden" onchange="onBankPromptFile(this)" />
+      <button type="button" id="center-alert-ok" onclick="closeCenterAlert()"
         class="mt-6 w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">
         我知道了
       </button>
@@ -5465,8 +5472,51 @@
       document.getElementById('center-alert-title').textContent = title;
       document.getElementById('center-alert-subtitle').textContent = subtitle;
       centerAlertCallback = typeof onClose === 'function' ? onClose : null;
+      document.getElementById('center-alert-ok').classList.remove('hidden'); // v3.7.6：一般提醒只有「我知道了」
+      document.getElementById('center-alert-bank-row').classList.add('hidden');
       document.getElementById('center-alert-modal').classList.remove('hidden');
     }
+    // v3.7.6：派題時題庫沒有題目 → 提醒視窗直接放「取消／📥 匯入題庫檔」；匯入成功後變成「取消／» 指派題目」
+    var bankPromptCtx = null;   // { op, grade, difficulty, label }
+    var bankPromptGo = 'import';
+    var lastBankImportNote = '';
+    function showBankPrompt(title, subtitle, ctx, go, icon) {
+      showCenterAlert(icon || '📥', title, subtitle);
+      bankPromptCtx = ctx;
+      bankPromptGo = go || 'import';
+      document.getElementById('center-alert-ok').classList.add('hidden');
+      document.getElementById('center-alert-bank-row').classList.remove('hidden');
+      document.getElementById('center-alert-bank-go').textContent = bankPromptGo === 'dispatch' ? '» 指派題目' : '📥 匯入題庫檔';
+    }
+    window.onBankPromptGo = function() {
+      if (bankPromptGo === 'dispatch') { closeCenterAlert(); window.nextClassQuestion(); return; }
+      document.getElementById('center-alert-bank-file').click();
+    };
+    window.onBankPromptFile = async function(inputEl) {
+      if (!inputEl || !inputEl.files || !inputEl.files[0]) return; // 沒選檔案：視窗留著
+      const ctx = bankPromptCtx;
+      closeCenterAlert();
+      lastBankImportNote = '';
+      await importWordBankFile(inputEl);
+      const note = lastBankImportNote.split('\n')[0];
+      if (!ctx || note.startsWith('已取消')) { if (note) showToast(note); return; }
+      if (note.startsWith('✅')) {
+        const usable = getWordBankMatches(ctx.op, ctx.grade, ctx.difficulty)
+          .filter((it) => !isChoiceOnlyUnit(ctx.op, ctx.grade) || ctx.op === MIX_OP || (Array.isArray(it.options) && it.options.length));
+        if (usable.length) showBankPrompt('匯入完成！', `${note.replace(/^✅\s*/, '')}。「${ctx.label}」現在有 ${usable.length} 題，要馬上指派嗎？`, ctx, 'dispatch', '✅');
+        else showBankPrompt(`還是沒有「${ctx.label}」的題目`, `${note.replace(/^✅\s*/, '')}。但這份檔案裡沒有這個年段、單元、難度的題目，可以再選其他檔案。`, ctx);
+        return;
+      }
+      showBankPrompt('沒有匯入成功', note.replace(/^⚠️\s*/, '') || '請確認檔案內容後再試一次。', ctx);
+    };
+    window.importFromBankAiConfirm = function() {
+      bankAiImporting = true;
+      closeBankAiConfirm(false);
+      const grade = teacherGradeTrack;
+      bankPromptCtx = { op: currentOperation, grade, difficulty: currentDifficulty, label: `${WORD_BANK_GRADE_LABEL[grade] || grade}・${OPERATION_LABELS[currentOperation] || currentOperation}・${DIFFICULTY_LABELS[currentDifficulty] || currentDifficulty}` };
+      document.getElementById('center-alert-bank-file').click();
+    };
+    var bankAiImporting = false;
 
     window.closeCenterAlert = function() {
       document.getElementById('center-alert-modal').classList.add('hidden');
@@ -14358,6 +14408,7 @@ ${ruleText}
     }
 
     function renderWordBankSettings(extraMsg = '') {
+      if (extraMsg) lastBankImportNote = String(extraMsg); // v3.7.6
       const list = loadWordBank();
       const badge = document.getElementById('setting-word-bank-badge');
       const status = document.getElementById('setting-word-bank-status');
@@ -14883,19 +14934,20 @@ ${ruleText}
       const isCapChoiceUnit = isChoiceOnlyUnit(op, teacherGradeTrack) && op !== MIX_OP;
       if (isCapChoiceUnit && (!bankPick || !Array.isArray(bankPick.item.options))) {
         const scopeLabel = `三上・容量・${DIFFICULTY_LABELS[difficulty] || difficulty}`;
-        showCenterAlert('📥', bankExhausted ? `「${scopeLabel}」的題目都派過了` : `題庫裡沒有「${scopeLabel}」的選擇題`,
+        showBankPrompt(bankExhausted ? `「${scopeLabel}」的題目都派過了` : `題庫裡沒有「${scopeLabel}」的選擇題`,
           bankExhausted
-            ? '想從第 1 題重新派，可到「設定」按「重設派題紀錄」，或改選其他難度。'
-            : '三上容量是選擇題，請先到「設定」→「📥 匯入題庫檔」匯入三上容量題庫（要有「選項1」「選項2」…欄，「答案」填第幾個選項）。');
+            ? '可以匯入新的題庫；想從第 1 題重新派，可到「設定」按「重設派題紀錄」，或改選其他難度。'
+            : '三上容量是選擇題，請匯入三上容量題庫（要有「選項1」「選項2」…欄，「答案」填第幾個選項）。',
+          { op, grade: teacherGradeTrack, difficulty, label: scopeLabel }); // v3.7.6
         return;
       }
       // v20.8：有匯入題庫、但沒有符合這個年段＋單元＋難度的題目時，先問老師要不要改用 AI 出題
       // v2.1.7：這台電腦還沒匯入題庫時，也先問老師要不要改用 AI 出題
       if (!bankPick && loadWordBank().length === 0) {
-        const useAiNoBank = await askBankAiConfirm('這台電腦還沒有匯入應用題題庫（可到「設定」→「📥 匯入題庫檔」匯入）。');
+        const useAiNoBank = await askBankAiConfirm('這台電腦還沒有匯入應用題題庫。');
         if (myToken !== wordDispatchToken) return;
         if (!useAiNoBank) {
-          showToast('已取消派題，可以先匯入題庫後再派');
+          if (bankAiImporting) bankAiImporting = false; else showToast('已取消派題，可以先匯入題庫後再派');
           return;
         }
       } else if (!bankPick) {
@@ -14908,7 +14960,7 @@ ${ruleText}
         const useAi = await askBankAiConfirm(desc);
         if (myToken !== wordDispatchToken) return;
         if (!useAi) {
-          showToast('已取消派題，可以改選難度或匯入題庫後再派');
+          if (bankAiImporting) bankAiImporting = false; else showToast('已取消派題，可以改選難度或匯入題庫後再派');
           return;
         }
       }
