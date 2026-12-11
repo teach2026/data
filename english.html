@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>英語徽章王</title>
+  <!-- 英語徽章王 v1.0.0：沿用「數學徽章王」的師生架構（MQTT 跨裝置即時同步、座號、派題、徽章）與「閱讀練功坊」的版面風格 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Andika:wght@400;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', 'Noto Sans TC', sans-serif; -webkit-tap-highlight-color: rgba(0,0,0,0); user-select: none; -webkit-user-select: none; }
+    input, textarea, select { user-select: text; -webkit-user-select: text; }
+    /* 英文字母用 Andika（小學生易讀字型：a、g 為手寫形狀） */
+    .font-eng { font-family: 'Andika', 'Inter', sans-serif; }
+    .hdr-btn { display:inline-flex; align-items:center; justify-content:center; gap:.3rem; min-width:7.2rem; padding:.45rem .8rem; border-radius:.75rem; font-size:.875rem; font-weight:800; box-shadow:0 1px 2px rgba(0,0,0,.08); transition:all .15s; white-space:nowrap; }
+    .hdr-btn:active { transform: scale(.96); }
+    .opt-btn { transition: transform .12s, background-color .15s, box-shadow .15s; }
+    .opt-btn:active { transform: scale(.96); }
+    .opt-correct { background:#f0fdf4 !important; border-color:#4ade80 !important; color:#15803d !important; box-shadow: 0 0 0 4px rgba(74,222,128,.35); }
+    .opt-wrong { background:#fff1f2 !important; border-color:#fda4af !important; color:#e11d48 !important; }
+    @keyframes seatAttentionFlash { 0%,100%{background-color:#fef3c7;border-color:#f59e0b;transform:scale(1);} 50%{background-color:#ffe4e6;border-color:#f43f5e;transform:scale(1.06);} }
+    .seat-attention { animation: seatAttentionFlash .95s ease-in-out infinite; }
+    @keyframes popIn { 0%{opacity:0;transform:scale(.4) rotate(-8deg);} 60%{opacity:1;transform:scale(1.15);} 100%{transform:scale(1);} }
+    .pop-in { animation: popIn .55s ease-out both; }
+    @keyframes shake { 0%,100%{transform:translateX(0);} 25%{transform:translateX(-8px);} 75%{transform:translateX(8px);} }
+    .shake { animation: shake .3s ease-in-out 2; }
+    @keyframes raysSpin { to { transform: rotate(360deg); } }
+    .rays { background: repeating-conic-gradient(rgba(253,224,71,.35) 0 10deg, transparent 10deg 20deg); animation: raysSpin 12s linear infinite; }
+    @keyframes floatUp { 0%{opacity:0;transform:translateY(20px);} 15%{opacity:1;transform:translateY(0);} 85%{opacity:1;} 100%{opacity:0;transform:translateY(-20px);} }
+    .toast-float { animation: floatUp 3.2s ease-in-out forwards; }
+    @keyframes cosmic { 0%{background-position:0% 50%;} 100%{background-position:200% 50%;} }
+    .cosmic-aurora-bg { background-size:200% 200%; animation: cosmic 3s linear infinite; }
+    .seat-cell { transition: all .2s; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- ==================== 頂部導覽列 ==================== -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200 shadow-sm">
+    <div class="max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2.5 sm:gap-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-pink-400 via-rose-500 to-orange-400 text-white flex items-center justify-center text-2xl shadow-sm" aria-hidden="true">🦉</div>
+          <div class="flex flex-wrap items-baseline gap-2.5">
+            <h1 class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">英語徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.0.0</span></h1>
+            <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
+              <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>正在連線跨裝置同步...
+            </p>
+          </div>
+        </div>
+        <div id="header-seat-bar" class="flex items-center gap-1.5 pl-2.5 sm:pl-4 border-l border-slate-200">
+          <label for="student-seat-input" class="text-xs sm:text-sm font-extrabold text-slate-700 whitespace-nowrap">你的座號：</label>
+          <input type="text" id="student-seat-input" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="--"
+            class="seat-attention w-16 sm:w-20 px-2 py-1 rounded-xl border-2 border-blue-200 outline-none text-center text-base sm:text-lg font-black text-blue-700 bg-blue-50/40" />
+          <span class="text-xs sm:text-sm font-bold text-slate-500">號</span>
+        </div>
+      </div>
+      <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
+        <button type="button" id="btn-teacher-share" onclick="openShareModal()" class="hidden px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold bg-blue-600 hover:bg-blue-700 active:scale-95 text-white shadow-sm">📱 分享</button>
+        <button type="button" id="btn-teacher-fx" onclick="toggleTeacherFx()" class="hidden px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 shadow-sm">🎆 特效</button>
+        <button type="button" id="btn-teacher-settings" onclick="openSettingsModal()" class="hidden px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold bg-slate-800 hover:bg-slate-700 active:scale-95 text-white shadow-sm">⚙️ 設定</button>
+        <button type="button" id="btn-mode-student" onclick="switchMode('student')" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all bg-white text-blue-700 shadow-sm">✏️ 學生端</button>
+        <button type="button" id="btn-mode-teacher" onclick="askTeacherMode()" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:text-slate-900 flex items-center gap-1.5">
+          <span>🖥️ 教師端</span><span id="nav-submit-badge" class="px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-black leading-none">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 學生端 ==================== -->
+  <main id="view-student" class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-3 sm:py-4 flex flex-col gap-3">
+    <div class="flex flex-col md:flex-row items-stretch gap-3 sm:gap-4">
+      <div class="shrink-0 flex items-center justify-between gap-5 sm:gap-7 px-4 sm:px-6 py-2.5 sm:py-3 rounded-2xl bg-indigo-50/95 border border-indigo-200 shadow-sm">
+        <div class="flex flex-col items-start">
+          <div class="flex items-center gap-1.5">
+            <span class="text-sm sm:text-base font-black text-indigo-800">我的平均</span>
+            <span id="student-avg-count" class="text-[11px] sm:text-xs font-bold text-slate-500">(0次)</span>
+          </div>
+          <span id="student-unit-tag" class="mt-1 px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] sm:text-[11px] font-black">🔤 字母 ABC</span>
+          <span id="student-streak-badge" class="hidden mt-1 px-2 py-0.5 rounded-full text-[11px] font-black bg-orange-100 text-orange-700"></span>
+        </div>
+        <div class="flex items-baseline">
+          <span id="student-avg-value" class="text-5xl sm:text-6xl font-black text-indigo-700 leading-none tracking-tight">--</span>
+          <span class="text-base sm:text-lg font-extrabold text-indigo-500 ml-1">分</span>
+        </div>
+      </div>
+      <section class="flex-1 bg-white/95 rounded-2xl px-3.5 sm:px-5 py-2.5 shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-row sm:flex-col items-center sm:items-start justify-between gap-1 shrink-0">
+          <div class="flex items-center gap-1.5">
+            <span class="text-base sm:text-lg">🏅</span>
+            <span id="medal-rack-title" class="text-xs sm:text-sm font-black text-slate-800">字母 ABC 徽章區</span>
+            <span id="medal-earned-count" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">0 / 6 枚</span>
+          </div>
+          <span id="medal-perfect-progress" class="text-[11px] font-bold text-slate-500">已累積 0 次 100 分</span>
+        </div>
+        <div id="student-medal-slots" class="grid grid-cols-6 gap-1.5 sm:gap-2 flex-1 w-full"></div>
+      </section>
+    </div>
+
+    <!-- 待機／結果列 -->
+    <section id="student-idle-card" class="bg-white rounded-2xl p-6 sm:p-10 shadow-md border border-slate-200 flex flex-col items-center text-center gap-3">
+      <div class="text-6xl">🦉</div>
+      <h2 id="idle-title" class="text-2xl sm:text-3xl font-black text-slate-800">請先輸入座號</h2>
+      <p id="idle-sub" class="text-base sm:text-lg font-bold text-slate-500">輸入座號後，等老師指派任務；也可以先自己練習。</p>
+      <div class="flex flex-wrap justify-center gap-2 mt-2">
+        <button type="button" id="btn-start-task" onclick="startAssignedTask()" class="hidden px-6 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-lg font-black shadow-lg shadow-blue-200 active:scale-95">🚀 開始老師的任務</button>
+        <button type="button" onclick="startSelfPractice()" class="px-6 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-300 text-emerald-800 text-lg font-black active:scale-95">🌱 自己練習 10 題</button>
+      </div>
+    </section>
+
+    <!-- 作答卡 -->
+    <section id="student-question-card" class="hidden bg-white rounded-2xl p-4 sm:p-6 shadow-md border border-slate-200 flex flex-col gap-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span id="q-task-tag" class="px-3 py-1 rounded-full bg-blue-100 text-blue-800 text-xs sm:text-sm font-black">老師任務</span>
+          <span id="q-type-tag" class="px-3 py-1 rounded-full bg-pink-100 text-pink-700 text-xs sm:text-sm font-black">聽音選字母</span>
+        </div>
+        <span id="q-progress" class="text-sm sm:text-base font-black text-slate-500">第 1 / 10 題</span>
+      </div>
+      <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden"><div id="q-progress-bar" class="h-full bg-gradient-to-r from-pink-400 to-orange-400 transition-all" style="width:0%"></div></div>
+      <div class="flex flex-col items-center gap-3 py-2">
+        <p id="q-instruction" class="text-lg sm:text-xl font-black text-slate-700 text-center">聽一聽，是哪一個字母？</p>
+        <div id="q-prompt" class="font-eng text-6xl sm:text-8xl font-bold text-slate-800 min-h-[5rem] flex items-center justify-center gap-3"></div>
+        <button type="button" id="q-speak-btn" onclick="speakCurrent()" class="px-5 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-900 text-lg font-black active:scale-95">🔊 再聽一次</button>
+      </div>
+      <div id="q-options" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+      <p id="q-feedback" class="min-h-[2rem] text-center text-xl font-black"></p>
+    </section>
+
+    <!-- 作答結果 -->
+    <section id="student-result-card" class="hidden bg-white rounded-2xl p-5 sm:p-8 shadow-md border border-slate-200 flex flex-col items-center gap-3 text-center">
+      <div id="result-emoji" class="text-6xl pop-in">🎉</div>
+      <div class="flex items-baseline gap-1"><span id="result-score" class="text-7xl font-black text-indigo-700">100</span><span class="text-2xl font-extrabold text-indigo-500">分</span></div>
+      <p id="result-msg" class="text-xl font-black text-slate-700"></p>
+      <div id="result-wrong-list" class="w-full max-w-xl flex flex-col gap-2"></div>
+      <div class="flex flex-wrap justify-center gap-2 mt-2">
+        <button type="button" id="btn-retry-wrong" onclick="retryWrong()" class="hidden px-5 py-3 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-300 text-rose-700 text-base font-black active:scale-95">🔁 錯題再練</button>
+        <button type="button" onclick="backToIdle()" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-base font-black shadow-lg shadow-blue-200 active:scale-95">回到首頁</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 教師端 ==================== -->
+  <main id="view-teacher" class="hidden flex-1 max-w-6xl w-full mx-auto px-4 py-5 space-y-4">
+    <section class="bg-gradient-to-r from-pink-500 via-rose-500 to-orange-400 text-white rounded-2xl px-5 sm:px-6 py-4 sm:py-5 shadow-md flex flex-col gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-white text-xs sm:text-sm font-black">📢 目前全班任務</span>
+        <div class="flex flex-wrap items-center gap-2 ml-auto">
+          <select id="t-unit" onchange="onUnitChange()" class="pl-3 pr-3 py-1.5 rounded-xl bg-white text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm outline-none cursor-pointer">
+            <option value="abc" selected>🔤 字母 ABC</option>
+            <option value="phonics" disabled>🔈 自然發音（規劃中）</option>
+            <option value="words" disabled>🍎 主題單字（規劃中）</option>
+            <option value="spell" disabled>✍️ 拼字練習（規劃中）</option>
+            <option value="sentence" disabled>💬 句型對話（規劃中）</option>
+            <option value="listen" disabled>🎧 聽力挑戰（規劃中）</option>
+          </select>
+          <select id="t-type" class="pl-3 pr-3 py-1.5 rounded-xl bg-white text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm outline-none cursor-pointer"></select>
+          <select id="t-diff" class="pl-3 pr-3 py-1.5 rounded-xl bg-white text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm outline-none cursor-pointer">
+            <option value="easy">簡單</option><option value="medium" selected>中等</option><option value="hard">稍難</option>
+          </select>
+          <select id="t-count" class="pl-3 pr-3 py-1.5 rounded-xl bg-white text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm outline-none cursor-pointer">
+            <option value="5">5 題</option><option value="10" selected>10 題</option><option value="15">15 題</option><option value="20">20 題</option>
+          </select>
+          <button type="button" onclick="assignTask()" class="hdr-btn bg-emerald-600 hover:bg-emerald-500 text-white">» 指派任務</button>
+          <button type="button" onclick="endTask()" class="hdr-btn bg-white/90 hover:bg-white text-rose-700">⏹ 收回任務</button>
+        </div>
+      </div>
+      <span id="t-task-label" class="block text-2xl sm:text-4xl font-black tracking-wide drop-shadow-sm">尚未指派任務</span>
+      <span id="t-task-sub" class="block text-lg sm:text-2xl font-bold text-white/95">請選擇單元、題型、難度後按「指派任務」</span>
+    </section>
+
+    <section class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200"><div class="text-xs font-black text-slate-500">已送出</div><div class="text-3xl font-black text-blue-700"><span id="st-sub">0</span><span class="text-base text-slate-400"> / <span id="st-total">0</span></span></div></div>
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200"><div class="text-xs font-black text-slate-500">作答中</div><div id="st-doing" class="text-3xl font-black text-amber-600">0</div></div>
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200"><div class="text-xs font-black text-slate-500">本次平均</div><div class="text-3xl font-black text-indigo-700"><span id="st-avg">--</span><span class="text-base text-slate-400"> 分</span></div></div>
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200"><div class="text-xs font-black text-slate-500">100 分人數</div><div id="st-perfect" class="text-3xl font-black text-emerald-600">0</div></div>
+    </section>
+
+    <section class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h3 class="text-lg font-black text-slate-800">👥 全班作答看板</h3>
+        <div class="flex items-center gap-2">
+          <select id="t-board-view" onchange="renderBoard()" class="px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-extrabold text-slate-700 cursor-pointer">
+            <option value="now">顯示：本次任務</option><option value="avg">顯示：累計平均</option><option value="medal">顯示：徽章</option>
+          </select>
+          <button type="button" onclick="exportExcel()" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs sm:text-sm font-extrabold">📥 匯出 Excel</button>
+        </div>
+      </div>
+      <div id="t-board" class="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-10 gap-2"></div>
+    </section>
+
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200">
+        <h3 class="text-lg font-black text-slate-800 mb-2">🔍 錯題診斷（本次任務）</h3>
+        <div id="t-diag" class="flex flex-col gap-1.5 text-sm"><p class="text-slate-400 font-bold">指派任務後，這裡會列出每一題的答對率。</p></div>
+      </div>
+      <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200">
+        <h3 class="text-lg font-black text-slate-800 mb-2">✨ 精彩瞬間</h3>
+        <div id="t-feed" class="flex flex-col gap-1.5 text-sm max-h-72 overflow-y-auto"><p class="text-slate-400 font-bold">學生拿到徽章、100 分會出現在這裡。</p></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 共用彈窗 ==================== -->
+  <div id="app-modal" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md p-6 flex flex-col gap-4 pop-in">
+      <h3 id="app-modal-title" class="text-xl font-black text-slate-800"></h3>
+      <div id="app-modal-body" class="text-base font-bold text-slate-600"></div>
+      <div id="app-modal-btns" class="flex justify-end gap-2"></div>
+    </div>
+  </div>
+
+  <!-- 徽章慶祝 -->
+  <div id="medal-overlay" class="hidden fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4" onclick="closeMedalOverlay()">
+    <div class="relative w-full max-w-md">
+      <div class="absolute -inset-24 rays rounded-full"></div>
+      <div class="relative bg-white rounded-3xl shadow-2xl p-8 flex flex-col items-center text-center gap-3 pop-in">
+        <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-sm font-black" id="medal-ov-kicker">🎉 解鎖新徽章</span>
+        <div id="medal-ov-icon" class="w-28 h-28 rounded-3xl flex items-center justify-center text-7xl shadow-lg border-4"></div>
+        <div id="medal-ov-name" class="text-3xl font-black text-slate-800"></div>
+        <p id="medal-ov-sub" class="text-lg font-bold text-slate-600"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 教師端浮動提示 -->
+  <div id="toast-wrap" class="fixed top-20 left-1/2 -translate-x-1/2 z-[55] flex flex-col items-center gap-2 pointer-events-none"></div>
+
+<script>
+/* ======================================================================
+   英語徽章王 v1.0.0
+   整體架構（模組化，之後逐步加入）：
+     UNITS 表：每個單元 = { name, icon, types, gen(type, diff, n) }
+     目前完成：abc 字母（聽音選字母、大寫配小寫、小寫配大寫、字母順序、首音字母）
+     規劃中：phonics 自然發音、words 主題單字、spell 拼字、sentence 句型對話、listen 聽力挑戰
+   同步：MQTT（同數學徽章王，免設定），topic = tw_eng_v1/{room}/...
+   ====================================================================== */
+const APP_VERSION = 'v1.0.0';
+const roomCode = (() => { try { const r = (new URLSearchParams(location.search).get('room') || '').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,16); return r || '301'; } catch(e){ return '301'; } })();
+const TOPIC = `tw_eng_v1/${roomCode}`;
+const LS = (k) => `eng_badge_v1_${roomCode}_${k}`;
+const clientId = `eng_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load = (k, d) => { try { const v = localStorage.getItem(LS(k)); return v ? JSON.parse(v) : d; } catch(e){ return d; } };
+const save = (k, v) => { try { localStorage.setItem(LS(k), JSON.stringify(v)); } catch(e){} };
+const shuffle = (a) => { a = a.slice(); for (let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; };
+const pick = (a) => a[Math.floor(Math.random()*a.length)];
+
+/* ---------------- 單元：字母 ABC ---------------- */
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+const PHONICS_WORDS = {
+  A:['apple','🍎'], B:['bear','🐻'], C:['cat','🐱'], D:['dog','🐶'], E:['egg','🥚'], F:['fish','🐟'], G:['grapes','🍇'],
+  H:['hat','🎩'], I:['insect','🐜'], J:['juice','🧃'], K:['kite','🪁'], L:['lion','🦁'], M:['monkey','🐒'], N:['nose','👃'],
+  O:['octopus','🐙'], P:['pig','🐷'], Q:['queen','👸'], R:['rabbit','🐰'], S:['sun','☀️'], T:['tiger','🐯'], U:['umbrella','☂️'],
+  V:['van','🚐'], W:['watch','⌚'], X:['x-ray','🩻'], Y:['yo-yo','🪀'], Z:['zebra','🦓']
+};
+// 容易混淆的字母（稍難用來當誘答）
+const CONFUSE = { b:'dpq', d:'bpq', p:'qbd', q:'pdb', m:'nw', n:'mhu', u:'vnw', v:'uwy', w:'vmu', i:'jl', j:'il', l:'ij', h:'nk', a:'oe', e:'ac', o:'ac', c:'oe', g:'qj', y:'vg', f:'tk', t:'fl', k:'hx', s:'zc', z:'sx', r:'nv', x:'kz' };
+
+const ABC_TYPES = {
+  mix:     { name:'綜合練習' },
+  listen:  { name:'聽音選字母', ins:'聽一聽，是哪一個字母？' },
+  up2low:  { name:'大寫配小寫', ins:'找出這個大寫字母的小寫。' },
+  low2up:  { name:'小寫配大寫', ins:'找出這個小寫字母的大寫。' },
+  order:   { name:'字母順序', ins:'空格裡應該是哪一個字母？' },
+  initial: { name:'首音字母', ins:'聽一聽，這個字是哪個字母開頭？' }
+};
+function letterPool(diff){ return diff === 'easy' ? LETTERS.slice(0,13) : LETTERS; }
+function distractors(L, diff, n, lower){
+  const pool = letterPool(diff).filter(x => x !== L);
+  let ds = [];
+  if (diff === 'hard') {
+    const c = (CONFUSE[L.toLowerCase()] || '').toUpperCase().split('').filter(x => x !== L);
+    ds = shuffle(c).slice(0, n);
+  }
+  for (const x of shuffle(pool)) { if (ds.length >= n) break; if (!ds.includes(x)) ds.push(x); }
+  return ds.map(x => lower ? x.toLowerCase() : x);
+}
+function genAbcQuestion(type, diff){
+  const optN = diff === 'easy' ? 2 : 3; // 簡單 3 選 1，其他 4 選 1
+  const pool = letterPool(diff);
+  if (type === 'listen') {
+    const L = pick(pool); const lower = diff === 'hard' && Math.random() < .5;
+    const ans = lower ? L.toLowerCase() : L;
+    return { type, ins: ABC_TYPES.listen.ins + (lower ? '（小寫）' : ''), prompt:'🎧', speak: L, answer: ans, options: shuffle([ans, ...distractors(L, diff, optN, lower)]) };
+  }
+  if (type === 'up2low') { const L = pick(pool); return { type, ins: ABC_TYPES.up2low.ins, prompt: L, speak: L, answer: L.toLowerCase(), options: shuffle([L.toLowerCase(), ...distractors(L, diff, optN, true)]) }; }
+  if (type === 'low2up') { const L = pick(pool); return { type, ins: ABC_TYPES.low2up.ins, prompt: L.toLowerCase(), speak: L, answer: L, options: shuffle([L, ...distractors(L, diff, optN, false)]) }; }
+  if (type === 'order') {
+    const span = diff === 'easy' ? 13 : 26; const len = diff === 'easy' ? 3 : 4;
+    const start = Math.floor(Math.random() * (span - len + 1)); const seq = LETTERS.slice(start, start + len);
+    const hole = diff === 'easy' ? len - 1 : Math.floor(Math.random() * len);
+    const lower = diff === 'hard' && Math.random() < .5;
+    const show = seq.map((x,i) => i === hole ? '＿' : (lower ? x.toLowerCase() : x)).join(' ');
+    const L = seq[hole]; const ans = lower ? L.toLowerCase() : L;
+    // 誘答優先用前後鄰近的字母
+    const near = LETTERS.filter((x,i) => Math.abs(i - LETTERS.indexOf(L)) <= 3 && x !== L && !seq.includes(x));
+    let ds = shuffle(near).slice(0, optN).map(x => lower ? x.toLowerCase() : x);
+    if (ds.length < optN) ds = ds.concat(distractors(L, diff, optN - ds.length, lower).filter(x => !ds.includes(x)));
+    return { type, ins: ABC_TYPES.order.ins, prompt: show, speak: seq.join(', '), speakSkipHole: true, answer: ans, options: shuffle([ans, ...ds]) };
+  }
+  // initial 首音字母
+  const L = pick(pool.filter(x => x !== 'X')); const [word, emoji] = PHONICS_WORDS[L];
+  const lower = diff !== 'easy';
+  const ans = lower ? L.toLowerCase() : L;
+  return { type: 'initial', ins: ABC_TYPES.initial.ins, prompt: emoji, word, speak: word, answer: ans, options: shuffle([ans, ...distractors(L, diff, optN, lower)]) };
+}
+const UNITS = {
+  abc: {
+    name:'字母 ABC', icon:'🔤', types: ABC_TYPES,
+    gen(type, diff, n){
+      const kinds = ['listen','up2low','low2up','order','initial'];
+      const out = []; let guard = 0;
+      while (out.length < n && guard++ < 500) {
+        const t = type === 'mix' ? kinds[out.length % kinds.length] : type;
+        const q = genAbcQuestion(t, diff);
+        const key = q.type + q.answer + q.prompt;
+        if (out.some(o => o.type + o.answer + o.prompt === key) && guard < 400) continue;
+        out.push(q);
+      }
+      return type === 'mix' ? shuffle(out) : out;
+    }
+  }
+};
+const DIFF_NAME = { easy:'簡單', medium:'中等', hard:'稍難' };
+
+/* ---------------- 語音 ---------------- */
+let enVoice = null;
+function pickVoice(){ const vs = speechSynthesis.getVoices(); enVoice = vs.find(v => /en-US/i.test(v.lang) && /female|samantha|zira|google us/i.test(v.name)) || vs.find(v => /^en/i.test(v.lang)) || null; }
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function speak(text, rate = 0.8){
+  if (!('speechSynthesis' in window) || !text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = rate; if (enVoice) u.voice = enVoice;
+  speechSynthesis.speak(u);
+}
+
+/* ---------------- 徽章（同數學徽章王：累積 100 分次數） ---------------- */
+const MEDAL_TIERS = [
+  { tier:1, name:'銅牌徽章', short:'銅牌', req:'2次', icon:'🥉', target:2,  streak:false, bg:'bg-gradient-to-br from-amber-600 via-orange-500 to-amber-700 border-amber-300 text-white' },
+  { tier:2, name:'銀牌徽章', short:'銀牌', req:'5次', icon:'🥈', target:5,  streak:false, bg:'bg-gradient-to-br from-slate-300 via-slate-100 to-slate-400 border-slate-400 text-slate-900' },
+  { tier:3, name:'金牌徽章', short:'金牌', req:'9次', icon:'🥇', target:9,  streak:false, bg:'bg-gradient-to-br from-yellow-300 via-amber-400 to-yellow-500 border-yellow-200 text-amber-950' },
+  { tier:4, name:'金皇冠徽章', short:'金皇冠', req:'14次', icon:'👑', target:14, streak:false, bg:'bg-gradient-to-br from-amber-300 via-yellow-400 to-rose-500 border-yellow-200 text-white' },
+  { tier:5, name:'鑽石徽章', short:'鑽石', req:'20次', icon:'💎', target:20, streak:false, bg:'bg-gradient-to-br from-cyan-300 via-sky-500 to-indigo-600 border-cyan-200 text-white' },
+  { tier:6, name:'超級鑽石徽章', short:'超鑽', req:'連10', icon:'🌟', target:10, streak:true, bg:'bg-gradient-to-br from-fuchsia-500 via-cyan-400 to-amber-300 border-white text-white cosmic-aurora-bg' }
+];
+function emptyProgress(){ return { perfect:0, streak:0, best:0, scores:[], medals:[] }; }
+function evalMedals(p){
+  const newly = [];
+  for (const m of MEDAL_TIERS) {
+    if (p.medals.includes(m.tier)) continue;
+    const ok = m.streak ? p.best >= m.target : p.perfect >= m.target;
+    if (ok) { p.medals.push(m.tier); newly.push(m.tier); }
+  }
+  return newly;
+}
+function applyScore(p, score){
+  p.scores.push(score);
+  if (score === 100) { p.perfect++; p.streak++; p.best = Math.max(p.best, p.streak); } else p.streak = 0;
+  return evalMedals(p);
+}
+
+/* ---------------- 共用彈窗（不使用 alert/confirm） ---------------- */
+function showModal(title, html, buttons){
+  $('app-modal-title').textContent = title; $('app-modal-body').innerHTML = html;
+  const wrap = $('app-modal-btns'); wrap.innerHTML = '';
+  (buttons || [{ text:'知道了', primary:true }]).forEach(b => {
+    const el = document.createElement('button'); el.type = 'button'; el.textContent = b.text;
+    el.className = b.primary ? 'px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-black shadow-lg shadow-blue-200 active:scale-95'
+      : (b.danger ? 'px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black active:scale-95' : 'px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black active:scale-95');
+    el.onclick = () => { const keep = b.onClick && b.onClick() === false; if (!keep) closeModal(); };
+    wrap.appendChild(el);
+  });
+  $('app-modal').classList.remove('hidden');
+}
+function closeModal(){ $('app-modal').classList.add('hidden'); }
+
+/* ---------------- 模式切換 ---------------- */
+let mode = 'student';
+function askTeacherMode(){
+  if (mode === 'teacher') return;
+  showModal('🖥️ 切換到教師端', '確定要切換到教師端嗎？（學生請按「取消」）', [ { text:'取消' }, { text:'切換', primary:true, onClick: () => switchMode('teacher') } ]);
+}
+function switchMode(m){
+  mode = m; save('mode', m);
+  const t = m === 'teacher';
+  $('view-teacher').classList.toggle('hidden', !t); $('view-student').classList.toggle('hidden', t);
+  $('header-seat-bar').classList.toggle('hidden', t);
+  ['btn-teacher-share','btn-teacher-fx','btn-teacher-settings'].forEach(id => $(id).classList.toggle('hidden', !t));
+  $('btn-mode-teacher').className = 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-1.5 ' + (t ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900');
+  $('btn-mode-student').className = 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all ' + (!t ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900');
+  if (t) { renderTeacher(); } else { renderStudentHeader(); }
+}
+
+/* ======================================================================
+   MQTT 同步
+   ====================================================================== */
+let mqttClient = null, mqttConnected = false;
+const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+let brokerIdx = 0;
+function setSync(ok, text){
+  const el = $('sync-status-text');
+  el.className = 'text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ' + (ok ? 'text-emerald-600' : 'text-amber-600');
+  el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full ${ok ? 'bg-emerald-500' : 'bg-amber-500'} animate-pulse"></span>${text}`;
+}
+function connectMqtt(){
+  if (typeof mqtt === 'undefined') { setSync(false, '同步元件載入失敗'); return; }
+  try { if (mqttClient) mqttClient.end(true); } catch(e){}
+  const url = BROKERS[brokerIdx % BROKERS.length];
+  mqttClient = mqtt.connect(url, { clientId, clean:true, reconnectPeriod:4000, connectTimeout:8000, timerVariant:'native' });
+  let failTimer = setTimeout(() => { if (!mqttConnected) { brokerIdx++; connectMqtt(); } }, 10000);
+  mqttClient.on('connect', () => {
+    clearTimeout(failTimer); mqttConnected = true; setSync(true, `即時同步中（班級 ${roomCode}）`);
+    mqttClient.subscribe([`${TOPIC}/state`, `${TOPIC}/submissions`, `${TOPIC}/progress`, `${TOPIC}/medals`], { qos:1 });
+    flushPending();
+  });
+  mqttClient.on('close', () => { mqttConnected = false; setSync(false, '重新連線中...'); });
+  mqttClient.on('message', (topic, buf) => {
+    let msg; try { msg = JSON.parse(buf.toString()); } catch(e){ return; }
+    if (msg.senderId === clientId) return;
+    const kind = topic.split('/').pop();
+    if (kind === 'state') onTeacherState(msg);
+    else if (kind === 'submissions' && mode === 'teacher') onSubmission(msg);
+    else if (kind === 'progress' && mode === 'teacher') onProgress(msg);
+    else if (kind === 'medals' && mode === 'teacher') onMedalMsg(msg);
+  });
+}
+let pending = load('pending', []);
+function publish(kind, obj, retain = false){
+  const msg = { ...obj, senderId: clientId };
+  if (mqttClient && mqttConnected) { try { mqttClient.publish(`${TOPIC}/${kind}`, JSON.stringify(msg), { qos:1, retain }); return; } catch(e){} }
+  if (kind === 'submissions') { pending.push(msg); save('pending', pending); }
+}
+function flushPending(){
+  if (!pending.length) return;
+  const list = pending; pending = []; save('pending', pending);
+  list.forEach(m => { try { mqttClient.publish(`${TOPIC}/submissions`, JSON.stringify(m), { qos:1 }); } catch(e){ pending.push(m); } });
+  save('pending', pending);
+}
+
+/* ======================================================================
+   學生端
+   ====================================================================== */
+let seat = load('seat', '');
+let currentTask = null;           // 老師派的任務
+let session = null;               // 目前作答 { source, taskId, unit, type, diff, questions, idx, results }
+let doneTasks = load('doneTasks', {});
+let stuProgress = load(`progress_${seat}`, {});
+function getProg(unit){ if (!stuProgress[unit]) stuProgress[unit] = emptyProgress(); return stuProgress[unit]; }
+
+$('student-seat-input').value = seat;
+$('student-seat-input').addEventListener('input', (e) => {
+  const v = e.target.value.replace(/\D/g,'').slice(0,2); e.target.value = v;
+  if (v.length === 2 && v !== '00') { seat = v; save('seat', seat); stuProgress = load(`progress_${seat}`, {}); doneTasks = load('doneTasks', {}); e.target.blur(); renderStudentHeader(); renderIdle(); }
+  else { seat = ''; renderStudentHeader(); renderIdle(); }
+});
+
+function renderStudentHeader(){
+  $('student-seat-input').classList.toggle('seat-attention', !seat);
+  const unit = (session && session.unit) || (currentTask && currentTask.unit) || 'abc';
+  const U = UNITS[unit];
+  $('student-unit-tag').textContent = `${U.icon} ${U.name}`;
+  $('medal-rack-title').textContent = `${U.name} 徽章區`;
+  const p = seat ? getProg(unit) : emptyProgress();
+  const avg = p.scores.length ? Math.round(p.scores.reduce((a,b)=>a+b,0) / p.scores.length) : null;
+  $('student-avg-value').textContent = avg == null ? '--' : avg;
+  $('student-avg-count').textContent = `(${p.scores.length}次)`;
+  $('medal-earned-count').textContent = `${p.medals.length} / 6 枚`;
+  $('medal-perfect-progress').textContent = `已累積 ${p.perfect} 次 100 分` + (p.streak ? `，連續 ${p.streak} 次` : '');
+  const sb = $('student-streak-badge');
+  if (p.streak >= 2) { sb.textContent = `🔥 連續 ${p.streak} 次 100 分`; sb.classList.remove('hidden'); } else sb.classList.add('hidden');
+  $('student-medal-slots').innerHTML = MEDAL_TIERS.map(m => {
+    const got = p.medals.includes(m.tier);
+    return got
+      ? `<div title="${m.name}" class="aspect-square rounded-xl border-2 shadow-sm flex flex-col items-center justify-center ${m.bg}"><span class="text-xl sm:text-2xl">${m.icon}</span><span class="text-[10px] font-black">${m.short}</span></div>`
+      : `<div title="${m.name}：累積 ${m.req} 100 分" class="aspect-square rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 flex flex-col items-center justify-center text-slate-300"><span class="text-lg grayscale opacity-50">${m.icon}</span><span class="text-[10px] font-black text-slate-400">${m.req}</span></div>`;
+  }).join('');
+}
+
+function showStudentCard(which){
+  ['student-idle-card','student-question-card','student-result-card'].forEach(id => $(id).classList.toggle('hidden', id !== which));
+}
+function renderIdle(){
+  if (session) return;
+  showStudentCard('student-idle-card');
+  const btn = $('btn-start-task');
+  if (!seat) { $('idle-title').textContent = '請先輸入座號'; $('idle-sub').textContent = '在上方輸入你的兩位數座號（例如 05）。'; btn.classList.add('hidden'); return; }
+  if (currentTask && currentTask.active) {
+    const done = doneTasks[currentTask.id];
+    const U = UNITS[currentTask.unit];
+    if (done != null) { $('idle-title').textContent = `✅ 任務完成：${done} 分`; $('idle-sub').textContent = '等老師派下一個任務，或先自己練習。'; btn.classList.add('hidden'); }
+    else { $('idle-title').textContent = `📢 老師派任務了！`; $('idle-sub').textContent = `${U.icon} ${U.name}｜${U.types[currentTask.type].name}｜${DIFF_NAME[currentTask.diff]}｜${currentTask.questions.length} 題`; btn.classList.remove('hidden'); }
+  } else { $('idle-title').textContent = `${seat} 號，準備好了！`; $('idle-sub').textContent = '等老師指派任務；也可以先自己練習。'; btn.classList.add('hidden'); }
+}
+
+function onTeacherState(msg){
+  if (msg.type !== 'STATE') return;
+  currentTask = msg.task || null;
+  if (mode === 'teacher') return;
+  // 正在做自己練習、或正在做同一個任務：不打斷
+  if (session && session.source === 'task' && (!currentTask || session.taskId !== currentTask.id || !currentTask.active)) {
+    // 老師換任務／收回：如果還沒做完就回首頁
+    if (!currentTask || !currentTask.active) { session = null; showModal('⏹ 老師已收回任務', '這次任務已經結束囉！', [{ text:'好', primary:true }]); }
+    else { session = null; }
+  }
+  renderStudentHeader(); renderIdle();
+}
+
+function startAssignedTask(){
+  if (!seat) return;
+  if (!currentTask || !currentTask.active) return;
+  beginSession({ source:'task', taskId: currentTask.id, unit: currentTask.unit, type: currentTask.type, diff: currentTask.diff, questions: currentTask.questions });
+}
+function startSelfPractice(){
+  if (!seat) { showModal('請先輸入座號', '在上方「你的座號」輸入兩位數座號，例如 05。'); return; }
+  const unit = 'abc';
+  beginSession({ source:'self', unit, type:'mix', diff:'medium', questions: UNITS[unit].gen('mix','medium',10) });
+}
+function beginSession(s){
+  session = { ...s, idx:0, results:[], locked:false };
+  renderStudentHeader(); showStudentCard('student-question-card'); renderQuestion();
+}
+function renderQuestion(){
+  const q = session.questions[session.idx]; const U = UNITS[session.unit];
+  $('q-task-tag').textContent = session.source === 'task' ? '📢 老師任務' : (session.source === 'retry' ? '🔁 錯題再練' : '🌱 自己練習');
+  $('q-type-tag').textContent = U.types[q.type].name;
+  $('q-progress').textContent = `第 ${session.idx + 1} / ${session.questions.length} 題`;
+  $('q-progress-bar').style.width = `${session.idx / session.questions.length * 100}%`;
+  $('q-instruction').textContent = q.ins;
+  $('q-prompt').innerHTML = esc(q.prompt).replace('＿', '<span class="inline-block w-14 sm:w-20 border-b-8 border-pink-400 mx-1">&nbsp;</span>');
+  $('q-prompt').className = 'font-eng font-bold text-slate-800 min-h-[5rem] flex items-center justify-center gap-3 ' + (q.type === 'order' ? 'text-5xl sm:text-7xl tracking-widest' : 'text-6xl sm:text-8xl');
+  $('q-speak-btn').classList.toggle('hidden', q.type === 'order');
+  $('q-feedback').textContent = '';
+  $('q-options').className = 'grid gap-3 ' + (q.options.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4');
+  $('q-options').innerHTML = q.options.map((o,i) => `<button type="button" data-i="${i}" class="opt-btn font-eng h-24 sm:h-28 rounded-2xl bg-white border-4 border-slate-200 hover:border-blue-300 hover:bg-blue-50 text-5xl sm:text-6xl font-bold text-blue-700 shadow-sm">${esc(o)}</button>`).join('');
+  $('q-options').querySelectorAll('button').forEach(b => b.onclick = () => answer(+b.dataset.i, b));
+  session.locked = false;
+  if (q.type === 'listen' || q.type === 'initial') setTimeout(speakCurrent, 300);
+  publishProgress();
+}
+function speakCurrent(){
+  if (!session) return; const q = session.questions[session.idx];
+  speak(q.speak, q.type === 'initial' ? 0.7 : 0.75);
+}
+function answer(i, btn){
+  if (session.locked) return; session.locked = true;
+  const q = session.questions[session.idx]; const choice = q.options[i]; const ok = choice === q.answer;
+  session.results.push({ q, choice, ok });
+  const btns = $('q-options').querySelectorAll('button');
+  btns.forEach(b => { if (q.options[+b.dataset.i] === q.answer) b.classList.add('opt-correct'); });
+  if (!ok) { btn.classList.add('opt-wrong','shake'); }
+  const fb = $('q-feedback');
+  fb.className = 'min-h-[2rem] text-center text-xl font-black ' + (ok ? 'text-emerald-600' : 'text-rose-600');
+  fb.textContent = ok ? pick(['✅ 答對了！Great!','✅ 好棒！Good job!','✅ 正確！Excellent!','✅ 太厲害了！Super!']) : `❌ 正確答案是「${q.answer}」` + (q.word ? `（${q.word}）` : '');
+  if (q.type === 'initial' && q.word) speak(q.word, 0.75); else if (!ok) speak(q.answer.toUpperCase(), 0.75);
+  setTimeout(() => {
+    session.idx++;
+    if (session.idx >= session.questions.length) finishSession(); else renderQuestion();
+  }, ok ? 900 : 1900);
+}
+function publishProgress(){
+  if (!seat || !session || session.source !== 'task') return;
+  publish('progress', { type:'PROGRESS', seat, taskId: session.taskId, idx: session.idx, total: session.questions.length, correct: session.results.filter(r=>r.ok).length });
+}
+function finishSession(){
+  const total = session.questions.length; const correct = session.results.filter(r => r.ok).length;
+  const score = Math.round(correct / total * 100);
+  let newly = [];
+  if (session.source === 'task' || session.source === 'self') {
+    const p = getProg(session.unit); newly = applyScore(p, score); save(`progress_${seat}`, stuProgress);
+  }
+  if (session.source === 'task') {
+    doneTasks[session.taskId] = score; save('doneTasks', doneTasks);
+    publish('submissions', { type:'SUBMISSION', seat, taskId: session.taskId, unit: session.unit, score, correct, total, time: Date.now(),
+      answers: session.results.map(r => ({ ok: r.ok, choice: r.choice })), medals: getProg(session.unit).medals });
+  }
+  newly.forEach(t => publish('medals', { type:'MEDAL', seat, unit: session.unit, tier: t }));
+  $('q-progress-bar').style.width = '100%';
+  const last = session; session = null; lastSession = last;
+  renderStudentHeader();
+  showStudentCard('student-result-card');
+  $('result-score').textContent = score;
+  $('result-emoji').textContent = score === 100 ? '🏆' : score >= 80 ? '🎉' : score >= 60 ? '💪' : '🌱';
+  $('result-emoji').classList.remove('pop-in'); void $('result-emoji').offsetWidth; $('result-emoji').classList.add('pop-in');
+  $('result-msg').textContent = score === 100 ? '全部答對！Perfect！' : score >= 80 ? `答對 ${correct} / ${total} 題，很棒喔！` : `答對 ${correct} / ${total} 題，再練習一下會更好！`;
+  const wrong = last.results.filter(r => !r.ok);
+  $('result-wrong-list').innerHTML = wrong.length ? `<div class="text-left text-sm font-black text-slate-500">錯題回顧（按一下可以聽）</div>` + wrong.map(r =>
+    `<button type="button" onclick="speak('${esc(r.q.word || r.q.answer.toUpperCase()).replace(/'/g,"")}',0.75)" class="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-left">
+      <span class="text-sm font-black text-slate-600">${esc(UNITS[last.unit].types[r.q.type].name)}：<span class="font-eng text-xl text-slate-800">${esc(r.q.prompt)}</span></span>
+      <span class="font-eng text-lg font-bold"><span class="text-rose-500 line-through mr-2">${esc(r.choice)}</span><span class="text-emerald-600">${esc(r.q.answer)}</span> 🔊</span></button>`).join('') : '';
+  $('btn-retry-wrong').classList.toggle('hidden', !wrong.length);
+  if (newly.length) queueMedals(newly.map(t => ({ tier:t, who:'你' })));
+}
+let lastSession = null;
+function retryWrong(){
+  if (!lastSession) return;
+  const qs = lastSession.results.filter(r => !r.ok).map(r => ({ ...r.q, options: shuffle(r.q.options) }));
+  if (!qs.length) return;
+  beginSession({ source:'retry', unit: lastSession.unit, type: lastSession.type, diff: lastSession.diff, questions: qs });
+}
+function backToIdle(){ session = null; renderStudentHeader(); renderIdle(); }
+
+/* ---------------- 徽章慶祝動畫（學生、教師共用） ---------------- */
+let medalQueue = [], medalRunning = false, medalTimer = null;
+function queueMedals(items){ medalQueue.push(...items); if (!medalRunning) nextMedal(); }
+function nextMedal(){
+  const it = medalQueue.shift(); if (!it) { medalRunning = false; return; }
+  medalRunning = true; const m = MEDAL_TIERS.find(x => x.tier === it.tier);
+  $('medal-ov-kicker').textContent = it.who === '你' ? '🎉 解鎖新徽章' : `🎉 ${it.who} 號解鎖新徽章`;
+  $('medal-ov-icon').className = `w-28 h-28 rounded-3xl flex items-center justify-center text-7xl shadow-lg border-4 ${m.bg}`;
+  $('medal-ov-icon').textContent = m.icon; $('medal-ov-name').textContent = m.name;
+  $('medal-ov-sub').textContent = m.streak ? `連續 ${m.target} 次 100 分，零失誤！` : `累積 ${m.target} 次 100 分！`;
+  $('medal-overlay').classList.remove('hidden');
+  clearTimeout(medalTimer); medalTimer = setTimeout(closeMedalOverlay, 2800 + m.tier * 500);
+}
+function closeMedalOverlay(){ clearTimeout(medalTimer); $('medal-overlay').classList.add('hidden'); setTimeout(nextMedal, 300); }
+
+/* ======================================================================
+   教師端
+   ====================================================================== */
+let tTask = load('tTask', null);                 // 目前任務（含題目）
+let tRecords = load('tRecords', {});             // { taskId: { seat: submission } }
+let tTaskList = load('tTaskList', []);           // 任務歷史 [{id, unit, type, diff, n, time}]
+let tProgress = {};                              // 即時作答進度（不存）
+let tMedals = load('tMedals', {});               // { seat: { unit: [tiers] } }
+let settings = load('settings', { seatCount: 30, fx: true });
+
+function fillTypeSelect(){
+  const U = UNITS[$('t-unit').value];
+  $('t-type').innerHTML = Object.entries(U.types).map(([k,v]) => `<option value="${k}">${v.name}</option>`).join('');
+}
+function onUnitChange(){ fillTypeSelect(); }
+function assignTask(){
+  const unit = $('t-unit').value, type = $('t-type').value, diff = $('t-diff').value, n = +$('t-count').value;
+  const doAssign = () => {
+    const id = `T${Date.now().toString(36)}`;
+    tTask = { id, unit, type, diff, active:true, time: Date.now(), questions: UNITS[unit].gen(type, diff, n) };
+    tTaskList.push({ id, unit, type, diff, n, time: tTask.time }); save('tTaskList', tTaskList);
+    tRecords[id] = {}; save('tRecords', tRecords); tProgress = {};
+    save('tTask', tTask); broadcastState(); renderTeacher();
+    toast('📢 任務已派出！', 'bg-emerald-600');
+  };
+  if (tTask && tTask.active && Object.keys(tRecords[tTask.id] || {}).length < seatList().length) {
+    showModal('📢 派新任務', '目前的任務還有人沒送出，確定要直接派新任務嗎？', [{ text:'取消' }, { text:'派新任務', primary:true, onClick: doAssign }]);
+  } else doAssign();
+}
+function endTask(){
+  if (!tTask || !tTask.active) return;
+  showModal('⏹ 收回任務', '收回後，還沒送出的學生就不能再作答這次任務。確定嗎？', [{ text:'取消' }, { text:'收回', danger:true, onClick: () => { tTask.active = false; save('tTask', tTask); broadcastState(); renderTeacher(); } }]);
+}
+function broadcastState(){ publish('state', { type:'STATE', task: tTask, time: Date.now() }, true); }
+function seatList(){ return Array.from({ length: settings.seatCount }, (_, i) => String(i + 1).padStart(2, '0')); }
+
+function onSubmission(msg){
+  if (msg.type !== 'SUBMISSION') return;
+  if (!tRecords[msg.taskId]) tRecords[msg.taskId] = {};
+  const isNew = !tRecords[msg.taskId][msg.seat];
+  if (!isNew) return; // 只記第一次
+  tRecords[msg.taskId][msg.seat] = msg; save('tRecords', tRecords);
+  delete tProgress[msg.seat];
+  if (msg.score === 100) feed(`🏆 ${msg.seat} 號 100 分！`);
+  if (settings.fx && msg.score === 100 && tTask && msg.taskId === tTask.id) toast(`🏆 ${msg.seat} 號 全對！`, 'bg-amber-500');
+  renderTeacher();
+}
+function onProgress(msg){
+  if (!tTask || msg.taskId !== tTask.id) return;
+  tProgress[msg.seat] = msg; renderBoard(); renderStats();
+}
+function onMedalMsg(msg){
+  if (!tMedals[msg.seat]) tMedals[msg.seat] = {};
+  const arr = tMedals[msg.seat][msg.unit] = tMedals[msg.seat][msg.unit] || [];
+  if (arr.includes(msg.tier)) return; arr.push(msg.tier); save('tMedals', tMedals);
+  const m = MEDAL_TIERS.find(x => x.tier === msg.tier);
+  feed(`${m.icon} ${msg.seat} 號 獲得「${m.name}」（${UNITS[msg.unit]?.name || msg.unit}）`);
+  if (settings.fx) queueMedals([{ tier: msg.tier, who: msg.seat }]);
+  renderBoard();
+}
+let feedItems = load('feed', []);
+function feed(text){
+  feedItems.unshift({ text, time: Date.now() }); feedItems = feedItems.slice(0, 50); save('feed', feedItems); renderFeed();
+}
+function renderFeed(){
+  $('t-feed').innerHTML = feedItems.length ? feedItems.map(f => `<div class="flex justify-between gap-2 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-100"><span class="font-bold text-slate-700">${esc(f.text)}</span><span class="text-xs text-slate-400 font-bold whitespace-nowrap">${new Date(f.time).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'})}</span></div>`).join('')
+    : '<p class="text-slate-400 font-bold">學生拿到徽章、100 分會出現在這裡。</p>';
+}
+function toast(text, cls){
+  const el = document.createElement('div');
+  el.className = `toast-float px-5 py-2.5 rounded-2xl text-white text-lg font-black shadow-xl ${cls}`; el.textContent = text;
+  $('toast-wrap').appendChild(el); setTimeout(() => el.remove(), 3300);
+}
+
+function seatAvg(s){
+  const scores = []; tTaskList.forEach(t => { const r = tRecords[t.id]?.[s]; if (r) scores.push(r.score); });
+  return scores.length ? Math.round(scores.reduce((a,b)=>a+b,0) / scores.length) : null;
+}
+function scoreColor(sc){ return sc === 100 ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : sc >= 80 ? 'bg-blue-50 border-blue-200 text-blue-700' : sc >= 60 ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-rose-50 border-rose-200 text-rose-700'; }
+function renderBoard(){
+  const view = $('t-board-view').value; const recs = tTask ? (tRecords[tTask.id] || {}) : {};
+  $('t-board').innerHTML = seatList().map(s => {
+    let body = '<span class="text-slate-300 text-sm font-black">—</span>', cls = 'bg-slate-50 border-slate-200 text-slate-400';
+    if (view === 'now') {
+      const r = recs[s], p = tProgress[s];
+      if (r) { body = `<span class="text-2xl font-black">${r.score}</span>`; cls = scoreColor(r.score); }
+      else if (p) { body = `<span class="text-xs font-black">作答中</span><span class="text-sm font-black">${p.idx}/${p.total}</span>`; cls = 'bg-amber-50 border-amber-300 text-amber-700 animate-pulse'; }
+    } else if (view === 'avg') {
+      const a = seatAvg(s); if (a != null) { body = `<span class="text-2xl font-black">${a}</span>`; cls = scoreColor(a); }
+    } else {
+      const tiers = Object.values(tMedals[s] || {}).flat(); const top = tiers.length ? Math.max(...tiers) : 0;
+      if (top) { const m = MEDAL_TIERS.find(x => x.tier === top); body = `<span class="text-2xl">${m.icon}</span><span class="text-[10px] font-black">${tiers.length} 枚</span>`; cls = 'bg-white border-amber-300 text-amber-800'; }
+    }
+    return `<div class="seat-cell aspect-square rounded-xl border-2 flex flex-col items-center justify-center ${cls}"><span class="text-[11px] font-black text-slate-500">${s}</span>${body}</div>`;
+  }).join('');
+}
+function renderStats(){
+  const recs = tTask ? Object.values(tRecords[tTask.id] || {}) : [];
+  $('st-sub').textContent = recs.length; $('st-total').textContent = settings.seatCount;
+  $('st-doing').textContent = Object.keys(tProgress).length;
+  $('st-avg').textContent = recs.length ? Math.round(recs.reduce((a,r)=>a+r.score,0) / recs.length) : '--';
+  $('st-perfect').textContent = recs.filter(r => r.score === 100).length;
+  $('nav-submit-badge').textContent = recs.length;
+}
+function renderDiag(){
+  if (!tTask) return;
+  const recs = Object.values(tRecords[tTask.id] || {});
+  if (!recs.length) { $('t-diag').innerHTML = '<p class="text-slate-400 font-bold">還沒有人送出。</p>'; return; }
+  const U = UNITS[tTask.unit];
+  const rows = tTask.questions.map((q, i) => {
+    const ans = recs.map(r => r.answers?.[i]).filter(Boolean); const ok = ans.filter(a => a.ok).length; const rate = Math.round(ok / ans.length * 100);
+    const wrongs = {}; ans.filter(a => !a.ok).forEach(a => wrongs[a.choice] = (wrongs[a.choice] || 0) + 1);
+    const wtxt = Object.entries(wrongs).sort((a,b)=>b[1]-a[1]).map(([c,n]) => `<span class="font-eng">${esc(c)}</span>×${n}`).join('、');
+    return { i, q, rate, wtxt };
+  }).sort((a,b) => a.rate - b.rate);
+  $('t-diag').innerHTML = rows.map(r => `<div class="flex items-center gap-2 px-3 py-1.5 rounded-lg ${r.rate < 60 ? 'bg-rose-50 border border-rose-200' : 'bg-slate-50 border border-slate-100'}">
+      <span class="w-8 text-xs font-black text-slate-400">第${r.i+1}</span>
+      <span class="flex-1 font-bold text-slate-700">${esc(U.types[r.q.type].name)}：<span class="font-eng text-lg">${esc(r.q.word || r.q.prompt)}</span> → <span class="font-eng text-emerald-700 text-lg">${esc(r.q.answer)}</span>${r.wtxt ? `<span class="ml-2 text-xs text-rose-600">誤選 ${r.wtxt}</span>` : ''}</span>
+      <span class="w-14 text-right font-black ${r.rate < 60 ? 'text-rose-600' : 'text-emerald-600'}">${r.rate}%</span></div>`).join('');
+}
+function renderTeacher(){
+  if (tTask) {
+    const U = UNITS[tTask.unit];
+    $('t-task-label').textContent = `${U.icon} ${U.name}｜${U.types[tTask.type].name}` + (tTask.active ? '' : '（已收回）');
+    $('t-task-sub').textContent = `${DIFF_NAME[tTask.diff]}｜${tTask.questions.length} 題｜第 1 題：${tTask.questions[0].word || tTask.questions[0].prompt}`;
+  }
+  renderStats(); renderBoard(); renderDiag(); renderFeed();
+}
+function toggleTeacherFx(){
+  settings.fx = !settings.fx; save('settings', settings);
+  $('btn-teacher-fx').className = `px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold active:scale-95 shadow-sm ${settings.fx ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950' : 'bg-slate-300 text-slate-600'}`;
+}
+function openSettingsModal(){
+  showModal('⚙️ 設定', `
+    <label class="flex items-center justify-between gap-3 mb-3">全班人數
+      <input id="set-seat-count" type="number" min="1" max="40" value="${settings.seatCount}" class="w-24 px-3 py-1.5 rounded-xl border-2 border-slate-200 text-center font-black"></label>
+    <p class="text-sm text-slate-500">班級代碼：<b class="text-slate-700">${esc(roomCode)}</b>（網址加 ?room=代碼 可分不同班）</p>
+    <button type="button" onclick="clearTeacherData()" class="mt-4 w-full px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-black">🗑️ 清除本機成績紀錄</button>`,
+    [{ text:'取消' }, { text:'儲存', primary:true, onClick: () => { const n = Math.max(1, Math.min(40, +$('set-seat-count').value || 30)); settings.seatCount = n; save('settings', settings); renderTeacher(); } }]);
+}
+function clearTeacherData(){
+  showModal('🗑️ 清除成績紀錄', '會刪除這台電腦上所有任務紀錄、徽章紀錄與精彩瞬間，而且無法復原。建議先匯出 Excel。確定要清除嗎？', [{ text:'取消' }, { text:'確定清除', danger:true, onClick: () => {
+    tRecords = {}; tTaskList = []; tMedals = {}; feedItems = []; tProgress = {};
+    ['tRecords','tTaskList','tMedals','feed'].forEach(k => localStorage.removeItem(LS(k))); renderTeacher(); } }]);
+}
+function studentUrl(){ const u = new URL(location.href); u.search = `?room=${encodeURIComponent(roomCode)}`; u.hash = ''; return u.toString(); }
+function openShareModal(){
+  const url = studentUrl();
+  showModal('📱 分享給學生', `<div class="flex flex-col items-center gap-3"><div id="share-qr" class="p-3 bg-white rounded-2xl border border-slate-200"></div>
+    <p class="text-sm break-all text-slate-600 text-center">${esc(url)}</p></div>`, [{ text:'關閉', primary:true }]);
+  try { new QRCode($('share-qr'), { text: url, width: 240, height: 240 }); } catch(e) { $('share-qr').textContent = 'QR Code 載入失敗'; }
+}
+function exportExcel(){
+  if (typeof XLSX === 'undefined') { showModal('匯出失敗', 'Excel 元件沒有載入，請檢查網路後重新整理。'); return; }
+  if (!tTaskList.length) { showModal('沒有資料', '還沒有任何任務紀錄。'); return; }
+  const header = ['座號', ...tTaskList.map((t, i) => `${i+1}.${UNITS[t.unit]?.name}-${UNITS[t.unit]?.types[t.type]?.name}(${DIFF_NAME[t.diff]})`), '平均', '徽章數'];
+  const rows = seatList().map(s => [s, ...tTaskList.map(t => tRecords[t.id]?.[s]?.score ?? ''), seatAvg(s) ?? '', Object.values(tMedals[s] || {}).flat().length]);
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '成績');
+  const d = new Date(); XLSX.writeFile(wb, `英語徽章王成績_${roomCode}_${d.getMonth()+1}月${d.getDate()}日.xlsx`);
+}
+
+/* ---------------- 啟動 ---------------- */
+fillTypeSelect();
+toggleTeacherFx(); toggleTeacherFx(); // 依設定套用按鈕樣式
+switchMode(load('mode', 'student'));
+renderStudentHeader(); renderIdle();
+connectMqtt();
+// 教師端定時重送狀態（保留訊息），新加入的學生一定收得到
+setInterval(() => { if (mode === 'teacher' && tTask && mqttConnected) broadcastState(); }, 30000);
+</script>
+</body>
+</html>
