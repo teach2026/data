@@ -582,6 +582,9 @@
     .choice-ref-grid.ref-one { grid-template-columns: minmax(0, 1fr); }
     .choice-ref-grid.ref-small .choice-ref-row { padding-left: .5rem; padding-right: .5rem; }
     .choice-ref-grid.ref-small .choice-ref-row > span:last-child { font-size: .875rem; column-gap: .5rem; }
+    /* v4.0.4：學生卡片「搶快粗心／搶快亂答」的紅色閃爍閃電 */
+    @keyframes rushBoltBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+    .rush-bolt { display: inline-block; width: 0.95em; height: 0.95em; vertical-align: -0.12em; color: #e11d48; animation: rushBoltBlink 1s ease-in-out infinite; }
     /* v3.9.4：容量對照表依容量由小到大，先排左欄（由上而下）再排右欄 */
     @media (min-width: 640px) { .choice-ref-grid.ref-colflow:not(.ref-one) { grid-auto-flow: column; grid-template-rows: repeat(var(--ref-rows, 3), auto); } }
     /* v3.9.7：左欄（小湯匙、養樂多、瓶裝飲料）的數字和單位稍微右移 */
@@ -686,7 +689,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -19876,6 +19879,7 @@ ${ruleText}
               <button type="button" onclick="event.stopPropagation(); openStudentDetailModal('${u.seat}')" title="點此看這位學生全部的作答"
                 class="px-2.5 py-0.5 rounded-xl ${isFirstOfSeat ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-emerald-400 hover:bg-emerald-500'} active:scale-95 text-white text-xs sm:text-sm font-black font-math truncate min-w-0 shadow-xs transition-all">${escapeLockHtml(getSeatDisplayLabel(u.seat))}</button>${lockBtn}
               </span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold shrink-0">共 ${u.total} 題</span>
             </div>
             <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(u.label)}</p>
             <div class="flex items-end justify-between gap-1">
@@ -20470,6 +20474,28 @@ ${ruleText}
         } else {
           trendHtml = `<span class="text-slate-400">${firsts.length ? `累計 ${firsts.length} 題` : '還沒有紀錄'}</span><span class="text-slate-400">${firsts.length ? '滿 20 題看進步' : ''}</span>`;
         }
+        // v4.0.4：搶快作答（第一次作答 < 15 秒且答錯）：連續 3 題以上＝搶快亂答（每 3 題算 1 次），零星答錯、前後有答對＝搶快粗心
+        let rushCareless = 0, rushGuess = 0;
+        {
+          const seq = mine.map((r) => ({ s: Number(r.attempts[0].score) || 0, d: Number(r.attempts[0].dur) || 0 }));
+          const isFastWrong = (x) => x && x.s < 100 && x.d > 0 && x.d < RUSH_MS;
+          for (let i = 0; i < seq.length;) {
+            if (!isFastWrong(seq[i])) { i += 1; continue; }
+            let j = i;
+            while (j < seq.length && isFastWrong(seq[j])) j += 1;
+            const len = j - i;
+            if (len >= RUSH_RUN) rushGuess += Math.floor(len / RUSH_RUN);
+            else if ((seq[i - 1] && seq[i - 1].s === 100) || (seq[j] && seq[j].s === 100)) rushCareless += len;
+            i = j;
+          }
+        }
+        const boltSvg = '<svg class="rush-bolt" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>';
+        const rushHtml = (rushCareless || rushGuess)
+          ? `<div class="flex flex-wrap items-center justify-between gap-x-2 text-xs font-black font-math" title="第一次作答不到 15 秒就答錯：零星答錯、前後有答對＝搶快粗心；連續 3 題答錯＝搶快亂答（每 3 題算 1 次）">
+              ${rushCareless ? `<span class="text-amber-700 whitespace-nowrap">${boltSvg} 搶快粗心 ${rushCareless} 次</span>` : '<span></span>'}
+              ${rushGuess ? `<span class="text-rose-700 whitespace-nowrap">${boltSvg} 搶快亂答 ${rushGuess} 次</span>` : ''}
+            </div>`
+          : '';
         // 依其他項目排序時，多顯示那一項的數字；依徽章排序時顯示徽章
         const m = metricsBySeat.get(seat);
         const sortHtml = ({ avg: m.avgVal >= 0 ? `平均 ${m.avgVal} 分` : '', count: `共 ${m.questionCount} 題`, retry: `重答 ${m.retryCount} 次`, switch: `換題 ${m.switchCount} 次` })[teacherBoardSortBy] || '';
@@ -20494,6 +20520,7 @@ ${ruleText}
             </div>
             <div class="flex items-center justify-between" title="最近 10 題第一次作答（左舊右新）：綠燈＝全對、橘燈＝部分對、紅燈＝答錯">${dotsHtml}</div>
             <div class="flex flex-wrap items-center justify-between gap-x-1 text-xs font-bold font-math">${trendHtml}</div>
+            ${rushHtml}
             ${alertText ? `<p class="text-xs font-black text-rose-700 bg-rose-100 rounded-lg px-2 py-0.5 text-center">${alertText}</p>` : ''}
             ${sortHtml ? `<p class="text-xs font-black text-emerald-800 text-center">${sortHtml}</p>` : ''}
             ${medalRowHtml}
