@@ -7,7 +7,8 @@
   <!-- 載入 Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- 載入 MQTT.js 以支援跨裝置免設定即時同步（WebSockets） -->
-  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <!-- v3.7.0：改用 4.3.7：新版（5.x）用到較舊 iPad 不支援的語法與背景計時器，iPad 會一直停在「正在連線」 -->
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js"></script>
   <!-- 載入 SheetJS 以支援老師端一鍵匯出 Excel (.xlsx) 測驗報表 -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <!-- 載入 QRCode 產生器函式庫以將網址即時轉為高解析度 QRCode -->
@@ -660,7 +661,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.6.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2549,6 +2550,20 @@
       <button type="button" onclick="closeCenterAlert()"
         class="mt-6 w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">
         我知道了
+      </button>
+    </div>
+  </div>
+
+  <!-- v3.7.0：觀念提示卡（沒有更基礎的題目可以補底時） -->
+  <div id="concept-tip-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeConceptTip()">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-4 border-amber-400 text-center flex flex-col max-h-[92vh]">
+      <div class="w-14 h-14 mx-auto rounded-3xl bg-amber-100 flex items-center justify-center text-3xl mb-1.5 shadow-inner shrink-0">💡</div>
+      <h3 id="concept-tip-title" class="text-2xl font-black text-indigo-700 shrink-0">觀念提示卡</h3>
+      <p id="concept-tip-intro" class="text-sm sm:text-base font-bold text-slate-600 mt-1 leading-relaxed shrink-0"></p>
+      <div id="concept-tip-body" class="mt-3 flex flex-col gap-2 text-left overflow-y-auto"></div>
+      <button type="button" onclick="closeConceptTip()"
+        class="mt-4 w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all shrink-0">
+        我看懂了，再挑戰一次
       </button>
     </div>
   </div>
@@ -16345,6 +16360,10 @@ ${ruleText}
         const names = [];
         const info = (e.divErr && DIV3A_ERR_INFO[e.divErr]) || (e.mulErr && MUL3A_ERR_INFO[e.mulErr]);
         if (info) names.push(info.short);
+        else if (e.capChoiceErr && DIAGNOSIS_CONFIG_BY_OP.capChoice) { // v3.7.0：容量選擇題的錯因
+          const d = DIAGNOSIS_CONFIG_BY_OP.capChoice[{ unit: 'card1', amount: 'card2', both: 'card3', item: 'card4' }[e.capChoiceErr]];
+          if (d) names.push(d.title);
+        } else if (e.pickedOp && OPERATION_LABELS[e.pickedOp]) names.push(`誤選${OPERATION_LABELS[e.pickedOp]}`); // v3.7.0：四則
         else {
           if (e.copyError) names.push('抄寫錯誤');
           if (e.quotientError) names.push('估商錯誤');
@@ -16449,6 +16468,58 @@ ${ruleText}
       if (next.requireStreak) return `${next.icon} 再連續 ${Math.max(1, next.target - st.currentPerfectStreak)} 題第一次就 100 分，就拿到${next.shortLabel}`;
       return `${next.icon} 再 ${Math.max(1, next.target - st.perfectCount)} 題第一次就 100 分，就拿到${next.shortLabel}`;
     }
+    // ==================== v3.7.0：觀念提示卡 ====================
+    //   單元已經是最簡單、沒有更基礎的題目可以派充能卡時：第一次沒達標 → 給學生看觀念提示卡再挑戰；
+    //   第二次還沒達標 → 通知老師（需要老師協助），學生仍可繼續練習。
+    const CONCEPT_TIPS = {
+      cap: { title: '公升和毫升', key: '小東西用「毫升（mL）」，大東西用「公升（L）」。1 公升＝1000 毫升',
+        rows: [['🥄', '喝藥水的小湯匙', '大約 5 毫升'], ['🧴', '一瓶養樂多', '大約 100 毫升'], ['🥤', '超商的瓶裝飲料', '大約 600 毫升'], ['🥛', '大盒的鮮奶', '大約 1 公升（1000 毫升）'], ['🪣', '打掃用的水桶', '大約 10 公升'], ['🛁', '裝滿水的浴缸', '大約 200 公升']],
+        tips: { unit: '你常常把「公升」和「毫升」弄混。先想：這個東西一隻手拿得起來嗎？小小的就用毫升。', amount: '你的單位選對了，但數字差太多。跟養樂多（100 毫升）或大盒鮮奶（1 公升）比一比，是大還是小？', both: '先想單位（大還是小），再想數字（跟養樂多、鮮奶比一比）。', item: '比大小前，先換成一樣的單位：1 公升＝1000 毫升，別只看數字大不大。' } },
+      len: { title: '長度的單位', key: '1 公分＝10 毫米，1 公尺＝100 公分',
+        rows: [['💳', '一張卡片的厚度', '大約 1 毫米'], ['☝️', '一根手指頭的寬', '大約 1 公分'], ['✏️', '一枝新鉛筆', '大約 18 公分'], ['🧍', '張開雙手的長度', '大約 130 公分']],
+        tips: { '': '計算時，毫米跟毫米算、公分跟公分算。毫米滿 10 就換成 1 公分；不夠減，就拿 1 公分換成 10 毫米。' } },
+      area: { title: '面積的單位', key: '1 平方公分＝邊長 1 公分的正方形那麼大',
+        rows: [['💅', '一片大拇指的指甲', '大約 1 平方公分'], ['🔲', '先看一排有幾格', '再看有幾排'], ['✖️', '一排的格數 × 排數', '就是全部的格數']],
+        tips: { '': '不滿一格的，兩個半格可以合成 1 格。' } },
+      mix: { title: '要用哪一種算法？', key: '先找：題目最後在問什麼？',
+        rows: [['➕', '合起來、一共、增加', '用加法'], ['➖', '剩下多少、相差多少', '用減法'], ['✖️', '每份一樣多，有好幾份', '用乘法'], ['➗', '平分，或每幾個裝一份', '用除法']],
+        tips: { '': '把題目用自己的話說一次，再想東西是「變多、變少，還是分成一樣多」。' } },
+      times: { title: '九九乘法', key: '乘法就是「一樣多的數，加好幾次」',
+        rows: [['🔁', '3 × 4', '3＋3＋3＋3＝12'], ['🪜', '忘記 7 × 6？從 7 × 5＝35 開始', '35 再加 7＝42'], ['🔄', '7 × 3 背不出來', '換成 3 × 7，答案一樣']],
+        tips: { '': '先想一句你會背的，再加一次或減一次就好。' } },
+      add: { title: '直式加法', key: '從個位開始加，滿 10 就進 1',
+        rows: [['1️⃣', '個位先加：7＋5＝12', '寫 2，進 1'], ['2️⃣', '再加十位', '記得加上進位的 1']],
+        tips: { '': '進位的 1 要寫在十位上面，才不會忘記。' } },
+      sub: { title: '直式減法', key: '從個位開始減，不夠減就跟十位借 1（變成 10）',
+        rows: [['1️⃣', '42－17：個位 2 不夠減 7', '跟十位借 1，變成 12－7＝5'], ['2️⃣', '十位的 4 借走 1', '剩 3，3－1＝2'], ['✅', '答案', '25']],
+        tips: { '': '借走 1 以後，十位要記得少 1。' } }
+    };
+    // 這一組（單元・難度）沒達標時，是不是只能用觀念提示卡（沒有更基礎的充能卡可派）
+    function getConceptTipOp(unitKey, items) {
+      const usel = getWeakUnitLockSel({ key: unitKey });
+      if (!usel || !CONCEPT_TIPS[usel.op] || chargeSelLayer1(usel, items || [])) return '';
+      return usel.op;
+    }
+    function countFailsSincePass(events) {
+      let n = 0;
+      (events || []).forEach((ev) => { n = ev.type === 'passed' ? 0 : n + 1; });
+      return n;
+    }
+    window.openConceptTip = function(op, intro, items) {
+      const tip = CONCEPT_TIPS[op];
+      if (!tip) return;
+      const kind = mostCommonValue((items || []).filter((x) => x.s < 100 && x.rec).map((x) => ((x.rec.attempts[0] || {}).errors || {}).capChoiceErr)) || '';
+      const hint = (kind && tip.tips[kind]) || tip.tips[''] || '';
+      document.getElementById('concept-tip-title').textContent = `觀念提示卡：${tip.title}`;
+      const introEl = document.getElementById('concept-tip-intro');
+      introEl.textContent = intro || '';
+      introEl.classList.toggle('hidden', !intro);
+      document.getElementById('concept-tip-body').innerHTML = `<p class="rounded-2xl bg-amber-50 border-2 border-amber-300 px-3 py-2 text-base font-black text-amber-900 text-center leading-relaxed">${escapeLockHtml(tip.key)}</p>`
+        + `<div class="flex flex-col gap-1">${tip.rows.map(([ic, a, b]) => `<div class="flex items-center gap-2.5 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5"><span class="text-xl shrink-0">${ic}</span><span class="text-sm sm:text-base font-bold text-slate-700 flex-1">${escapeLockHtml(a)}</span><span class="text-sm sm:text-base font-black text-blue-700 text-right">${escapeLockHtml(b)}</span></div>`).join('')}</div>`
+        + (hint ? `<p class="rounded-2xl bg-sky-50 border-2 border-sky-300 px-3 py-2 text-sm sm:text-base font-bold text-sky-900 leading-relaxed">👉 ${escapeLockHtml(hint)}</p>` : '');
+      document.getElementById('concept-tip-modal').classList.remove('hidden');
+    };
+    window.closeConceptTip = function() { document.getElementById('concept-tip-modal').classList.add('hidden'); };
     function checkChargeAssignments() {
       if (!getChargeSince()) { // 第一次執行：從現在開始算一般作答的分段（以前的紀錄不追溯）
         teacherSettings.lockChargeSince = Date.now();
@@ -16506,6 +16577,10 @@ ${ruleText}
         const seedRes = pick ? buildLockTaskSeed(pick.sel) : null;
         if (seedRes && seedRes.error) pick = null;
         const who = getSeatDisplayLabel(g.seat);
+        if (getConceptTipOp(g.info.key, f.items) && countFailsSincePass(g.events) < 2) { // v3.7.0：第一次沒達標 → 學生先看觀念提示卡，還不用老師協助
+          notes.push(`💡 ${who}「${g.info.label}」未達標 → 先看觀念提示卡再挑戰`);
+          return;
+        }
         if (pick && auto) {
           addChargeTaskToSeat(g.seat, pick.sel, seedRes.seed, { layer: 1, parent: '', track: pick.track, cause: pick.cause || '', reason: f.reason, from: 'free', unitLabel: g.info.label });
           notes.push(`${who}「${g.info.label}」${CARD_FAIL_REASON[f.reason] || '未達標'} → ⚡ ${getLockTaskLabel(pick.sel)}（第 1 層${pick.cause ? `・${pick.cause}` : ''}）`);
@@ -16515,7 +16590,7 @@ ${ruleText}
             causes: summarizeFailCauses(f.items), sel: pick ? pick.sel : null, track: pick ? pick.track : '', cause: pick ? (pick.cause || '') : '', ts: Date.now() });
           teacherSettings.chargeSuggest = list.slice(-60);
           saveLockData({ ...getLockAssignments() });
-          notes.push(pick ? `${who}「${g.info.label}」未達標 → 建議補底：${getLockTaskLabel(pick.sel)}` : `🙋 ${who}「${g.info.label}」未達標，沒有更簡單的階梯，需要老師協助`);
+          notes.push(pick ? `${who}「${g.info.label}」未達標 → 建議補底：${getLockTaskLabel(pick.sel)}` : `🙋 ${who}「${g.info.label}」未達標，看過提示還是有困難，需要老師協助`);
         }
       });
       if (handledChanged) { saveAutoLockHandled(handled); saveLocalState(); }
@@ -16841,7 +16916,9 @@ ${ruleText}
           showCenterAlert('🎉', '本單元達標！', `「${fs.info.label}」最近 ${last.length} 題答對 ${last.filter((x) => x === 100).length} 題，太棒了！接下來是「自由挑戰」，想做幾題就做幾題，多拿一些徽章吧！`);
         } else {
           const m = { early: '前面幾題比較卡，沒關係！', rush: '連續幾題答得太快又答錯了。', switch: '連續換了 3 次題目。', nine: '你很努力了！' }[ev.reason] || '你很努力了！';
-          showCenterAlert('💪', '這個單元先暫停一下', `${m}老師會幫你安排「⚡ 基礎充能卡」，先把基礎練穩，再回來挑戰！`);
+          const tipOp = getConceptTipOp(fs.info.key, ev.seg); // v3.7.0：沒有更基礎的充能卡 → 觀念提示卡
+          if (tipOp) openConceptTip(tipOp, countFailsSincePass(fs.events) < 2 ? `${m}先看看下面的提示，再挑戰 6 題！` : `${m}老師會來幫你。等老師的時候，可以看提示繼續練習喔！`, ev.seg);
+          else showCenterAlert('💪', '這個單元先暫停一下', `${m}老師會幫你安排「⚡ 基礎充能卡」，先把基礎練穩，再回來挑戰！`);
         }
         return;
       }
@@ -16889,8 +16966,10 @@ ${ruleText}
       el.classList.toggle('justify-end', !!fs.isFree);
       const scores = fs.seg.map((x) => x.s);
       const inExt = fs.judge.state === 'ext';
+      const tipOp = !fs.isFree && countFailsSincePass(fs.events) ? getConceptTipOp(fs.info.key, (fs.lastEvent || {}).seg) : ''; // v3.7.0
+      const tipBtn = tipOp ? `<button type="button" onclick="openConceptTip('${tipOp}')" class="px-2.5 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-800 text-xs sm:text-sm font-black whitespace-nowrap active:scale-95 transition-all">💡 看提示</button>` : '';
       const html = fs.isFree ? `<span class="inline-flex flex-wrap items-center gap-x-2 px-3 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-xs sm:text-sm font-black text-emerald-700"><span class="whitespace-nowrap">✅ 已達標・自由挑戰</span><span class="text-amber-700">${escapeLockHtml(getFreeMedalHint(seat, fs.info.key))}</span></span>` : `<span class="text-sm sm:text-base font-black text-sky-900">📈 本單元：${escapeLockHtml(fs.info.label)}</span>
-        <span class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white border border-sky-300 text-xs sm:text-sm font-black text-sky-800 whitespace-nowrap">${buildSegDotsHtml(scores, inExt)}<span>${escapeLockHtml(getSegHintText(scores, inExt, true))}</span></span>`;
+        <span class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white border border-sky-300 text-xs sm:text-sm font-black text-sky-800 whitespace-nowrap">${buildSegDotsHtml(scores, inExt)}<span>${escapeLockHtml(getSegHintText(scores, inExt, true))}</span></span>`.replace('</span>\n', `</span>${tipBtn}\n`);
       if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
       el.classList.remove('hidden');
     }
@@ -18999,7 +19078,7 @@ ${ruleText}
             </div>
             <p class="text-xs font-bold text-slate-600 leading-snug">一般作答：${escapeLockHtml(x.unitLabel || '')}</p>
             <p class="text-[11px] font-black text-amber-800">${escapeLockHtml(CARD_FAIL_REASON[x.reason] || '未達標')}${causes.length ? `・卡住：${escapeLockHtml(causes.join('、'))}` : ''}</p>
-            ${x.sel ? `<p class="text-[11px] font-bold text-orange-700">⚡ ${escapeLockHtml(getLockTaskLabel(x.sel))}（第 1 層）</p>` : '<p class="text-[11px] font-bold text-slate-400">這個單元沒有更簡單的階梯，請老師個別指導</p>'}
+            ${x.sel ? `<p class="text-[11px] font-bold text-orange-700">⚡ ${escapeLockHtml(getLockTaskLabel(x.sel))}（第 1 層）</p>` : '<p class="text-[11px] font-bold text-slate-400">沒有更基礎的題目可派，請老師個別指導</p>'}
             <div class="flex flex-wrap gap-1.5 mt-0.5">
               ${x.sel ? btn('bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white', `dispatchChargeSuggest('${escapeLockHtml(x.id)}')`, '⚡ 派充能卡') : ''}
               ${btn('bg-slate-100 hover:bg-slate-200 text-slate-600', `dismissChargeSuggest('${escapeLockHtml(x.id)}')`, x.sel ? '略過' : '知道了')}
@@ -20913,6 +20992,11 @@ ${ruleText}
       allSubmissionsMap[key].attempts.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
     }
 
+    // v3.7.0：連不上時，在標題旁顯示原因（方便找出 iPad 連不上的原因）
+    var syncProblem = '';
+    window.addEventListener('error', (e) => { try { if (!mqttConnected && !syncProblem && e && e.message) syncProblem = `程式錯誤：${String(e.message).slice(0, 60)}`; } catch (x) {} });
+    window.addEventListener('unhandledrejection', (e) => { try { if (!mqttConnected && !syncProblem && e && e.reason) syncProblem = `程式錯誤：${String(e.reason.message || e.reason).slice(0, 60)}`; } catch (x) {} });
+    setInterval(() => { try { if (!mqttConnected && !cloudSyncEnabled) updateSyncStatusBadge(); } catch (e) {} }, 5000);
     function updateSyncStatusBadge() {
       const el = document.getElementById('sync-status-text');
       if (!el) return;
@@ -20921,7 +21005,7 @@ ${ruleText}
         el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>雲端即時連線`;
       } else {
         el.className = 'text-xs font-semibold text-amber-600 flex items-center gap-1.5';
-        el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>同機同步中（正在連線雲端...）`;
+        el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>同機同步中（${escapeLockHtml(syncProblem || '正在連線雲端...')}）`;
       }
     }
 
@@ -21742,12 +21826,18 @@ ${ruleText}
 
     function initMqttSync() {
       if (typeof mqtt === 'undefined') { // v3.6.9：連線程式庫沒載到 → 改從備用網址載入，再連線
-        const urls = ['https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', 'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js'];
+        const urls = ['https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js', 'https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js'];
         const tries = (initMqttSync.tries = (initMqttSync.tries || 0) + 1);
         const s = document.createElement('script');
+        const again = () => { // v3.7.0：載到了卻不能用，也要換下一個網址再試
+          if (typeof mqtt !== 'undefined') { initMqttSync(); return; }
+          syncProblem = '連線程式載入失敗';
+          updateSyncStatusBadge();
+          if (tries < 60) setTimeout(initMqttSync, 4000);
+        };
         s.src = urls[(tries - 1) % urls.length];
-        s.onload = () => { if (typeof mqtt !== 'undefined') initMqttSync(); };
-        s.onerror = () => { updateSyncStatusBadge(); if (tries < 20) setTimeout(initMqttSync, 5000); };
+        s.onload = again;
+        s.onerror = again;
         document.head.appendChild(s);
         return;
       }
@@ -21775,6 +21865,7 @@ ${ruleText}
 
           mqttClient.on('connect', () => {
             mqttConnected = true;
+            syncProblem = ''; // v3.7.0
             updateSyncStatusBadge();
             mqttClient.subscribe([
               GLOBAL_PERSIST_SHARE_TOPIC,
@@ -21900,8 +21991,9 @@ ${ruleText}
             } catch (e) {}
           });
 
-          mqttClient.on('error', () => {
+          mqttClient.on('error', (err) => {
             if (thisClient !== mqttClient) return;
+            syncProblem = `伺服器拒絕連線${err && err.code ? `（${err.code}）` : ''}`; // v3.7.0
             mqttConnected = false;
             updateSyncStatusBadge();
             brokerIdx += 1;
@@ -21909,10 +22001,11 @@ ${ruleText}
 
           mqttClient.on('close', () => {
             if (thisClient !== mqttClient) return; // v3.6.9：已換新連線，舊連線關閉不算斷線
+            if (!syncProblem) syncProblem = '連不到伺服器，請檢查網路'; // v3.7.0
             mqttConnected = false;
             updateSyncStatusBadge();
           });
-        } catch (e) { mqttConnected = false; updateSyncStatusBadge(); }
+        } catch (e) { mqttConnected = false; syncProblem = '連線程式無法啟動'; updateSyncStatusBadge(); }
       }
 
       connectBroker();
