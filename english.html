@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>英語徽章王</title>
-  <!-- 英語徽章王 v1.1.0：沿用「數學徽章王」的師生架構（MQTT 跨裝置即時同步、座號、派題、徽章）與「閱讀練功坊」的版面風格 -->
+  <!-- 英語徽章王 v1.2.0：沿用「數學徽章王」的師生架構（MQTT 跨裝置即時同步、座號、派題、徽章）與「閱讀練功坊」的版面風格 -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -47,7 +47,7 @@
         <div class="flex items-center gap-2.5">
           <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-pink-400 via-rose-500 to-orange-400 text-white flex items-center justify-center text-2xl shadow-sm" aria-hidden="true">🦉</div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">英語徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.1.0</span></h1>
+            <h1 class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">英語徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.2.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>正在連線跨裝置同步...
             </p>
@@ -234,14 +234,14 @@
 
 <script>
 /* ======================================================================
-   英語徽章王 v1.1.0
+   英語徽章王 v1.2.0
    整體架構（模組化，之後逐步加入）：
      UNITS 表：每個單元 = { name, icon, types, gen(type, diff, n) }
      目前完成：abc 字母（聽音選字母、大寫配小寫、小寫配大寫、字母順序、首音字母）
      規劃中：phonics 自然發音、words 主題單字、spell 拼字、sentence 句型對話、listen 聽力挑戰
    同步：MQTT（同數學徽章王，免設定），topic = tw_eng_v1/{room}/...
    ====================================================================== */
-const APP_VERSION = 'v1.1.0';
+const APP_VERSION = 'v1.2.0';
 const roomCode = (() => { try { const r = (new URLSearchParams(location.search).get('room') || '').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,16); return r || '301'; } catch(e){ return '301'; } })();
 const TOPIC = `tw_eng_v1/${roomCode}`;
 const LS = (k) => `eng_badge_v1_${roomCode}_${k}`;
@@ -329,7 +329,7 @@ const UNITS = {
     }
   }
 };
-/* ---------------- 單元：自然發音（v1.1.0） ----------------
+/* ---------------- 單元：自然發音（v1.2.0） ----------------
    以三年級常見 CVC 短母音單字為主（子音＋短母音＋子音）
    簡單：只有短母音 a；中等：a e i o；稍難：a e i o u，誘答更相近 */
 const CVC_WORDS = {
@@ -458,7 +458,7 @@ function closeModal(){ $('app-modal').classList.add('hidden'); }
 let mode = 'student';
 function askTeacherMode(){
   if (mode === 'teacher') return;
-  showModal('🖥️ 切換到教師端', '確定要切換到教師端嗎？（學生請按「取消」）', [ { text:'取消' }, { text:'切換', primary:true, onClick: () => switchMode('teacher') } ]);
+  switchMode('teacher'); // v1.2.0：直接切換，不再跳確認視窗
 }
 function switchMode(m){
   mode = m; save('mode', m);
