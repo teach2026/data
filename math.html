@@ -663,7 +663,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.8.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.8.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -5477,15 +5477,60 @@
         .replace(/[^0-9]/g, '');
     }
 
+    // v3.8.4：提示文字會遮住按鈕時，自動往上移到沒有按鈕的位置（畫面捲動、按鈕出現時也會跟著避開）
+    const TOAST_BASE = 20;
+    var toastBottom = TOAST_BASE, toastAvoidTimer = null;
+    function getToastObstacles(left, right) {
+      const vw = window.innerWidth, vh = window.innerHeight, out = [];
+      document.querySelectorAll('button, [onclick], input, select, textarea, a[href], [role="button"]').forEach((el) => {
+        if (el.disabled) return;
+        const r = el.getBoundingClientRect();
+        const x1 = Math.max(0, r.left), x2 = Math.min(vw, r.right), y1 = Math.max(0, r.top), y2 = Math.min(vh, r.bottom);
+        if (x2 - x1 < 4 || y2 - y1 < 4 || x2 <= left || x1 >= right) return;
+        if (r.width * r.height > vw * vh * 0.35) return; // 整片的底板不算按鈕
+        const hit = document.elementFromPoint((x1 + x2) / 2, (y1 + y2) / 2);
+        if (!hit || !(el === hit || el.contains(hit) || hit.contains(el))) return; // 看不到、被視窗蓋住的不算
+        const main = el.id === 'btn-submit' || el.id === 'ai-floating-submit' || /retry-quiz-flash|challenge-next-flash/.test(el.className || '');
+        out.push({ x1, x2, y1, y2, w: main ? 20 : 1 });
+      });
+      return out;
+    }
+    function placeToast() {
+      const container = document.getElementById('toast-container');
+      const textEl = document.getElementById('toast-text');
+      if (!container || !textEl) return;
+      const t = textEl.getBoundingClientRect();
+      const vh = window.innerHeight, GAP = 14; // 留一點距離，也避開按鈕外圈的光暈
+      const obs = getToastObstacles(t.left - GAP, t.right + GAP);
+      const cost = (b) => {
+        const y2 = vh - b + GAP, y1 = vh - b - t.height - GAP;
+        return obs.reduce((s, o) => s + Math.max(0, Math.min(y2, o.y2) - Math.max(y1, o.y1)) * Math.max(0, Math.min(t.right + GAP, o.x2) - Math.max(t.left - GAP, o.x1)) * o.w, 0);
+      };
+      const now = cost(toastBottom);
+      if (now === 0) return;
+      let best = toastBottom, bestCost = now;
+      for (let b = TOAST_BASE; b + t.height <= vh - 8; b += 8) {
+        const v = cost(b);
+        if (v < bestCost) { best = b; bestCost = v; }
+        if (v === 0) break;
+      }
+      if (bestCost === 0 || bestCost < now * 0.7) { toastBottom = best; container.style.bottom = best + 'px'; }
+    }
+
     function showToast(msg) {
       const container = document.getElementById('toast-container');
       const textEl = document.getElementById('toast-text');
       if (!container || !textEl) return;
       textEl.textContent = msg;
+      if (container.classList.contains('opacity-0')) { toastBottom = TOAST_BASE; container.style.bottom = TOAST_BASE + 'px'; } // v3.8.4：每次從下方原位開始找
+      placeToast();
+      clearInterval(toastAvoidTimer);
+      toastAvoidTimer = setInterval(placeToast, 150);
       container.classList.remove('opacity-0', 'translate-y-4');
       container.classList.add('opacity-100', 'translate-y-0');
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
+        clearInterval(toastAvoidTimer);
         container.classList.add('opacity-0', 'translate-y-4');
         container.classList.remove('opacity-100', 'translate-y-0');
       }, 2400);
