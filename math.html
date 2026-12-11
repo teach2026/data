@@ -663,7 +663,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2262,7 +2262,7 @@
         <div class="w-11 h-11 rounded-2xl bg-rose-500 text-slate-950 flex items-center justify-center text-2xl shrink-0 shadow-sm">🗑️</div>
         <div class="min-w-0 flex-1">
           <div class="text-base font-black text-rose-900">清空所有記錄</div>
-          <p class="text-xs font-semibold text-rose-700/85 mt-0.5 leading-relaxed">將所有出題題號重置並清空所有學生作答與額外練習記錄，連同所有學生的鎖定指派（任務卡片、補強練習紀錄與補強之星）也一併清空</p>
+          <p class="text-xs font-semibold text-rose-700/85 mt-0.5 leading-relaxed">清空所有題庫（連同雲端）、所有學生作答與額外練習記錄，以及所有學生的鎖定指派（任務卡片、補強練習紀錄與補強之星）。學生標記和所有設定都會保留</p>
         </div>
       </button>
     </div>
@@ -2461,7 +2461,7 @@
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-rose-200 text-center">
       <div class="w-14 h-14 mx-auto rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-3xl mb-3">🗑️</div>
       <h3 class="text-xl font-black text-slate-800">確定要清空所有記錄？</h3>
-      <p class="text-sm text-slate-500 mt-2">此操作將會清空<span class="font-bold text-rose-600">所有出題進度</span>與<span class="font-bold text-rose-600">全班學生作答記錄</span>（含額外練習），以及<span class="font-bold text-rose-600">所有學生的鎖定指派</span>（任務卡片、補強練習紀錄與補強之星），恢復為等待老師指派狀態，無法復原。</p>
+      <p class="text-sm text-slate-500 mt-2">此操作將會清空<span class="font-bold text-rose-600">所有題庫</span>（連同雲端，其他電腦也會清除）、<span class="font-bold text-rose-600">所有出題進度</span>與<span class="font-bold text-rose-600">全班學生作答記錄</span>（含額外練習），以及<span class="font-bold text-rose-600">所有學生的鎖定指派</span>（任務卡片、補強練習紀錄與補強之星），恢復為等待老師指派狀態，無法復原。<br><span class="font-bold text-emerald-700">學生標記和所有設定都會保留。</span></p>
       <div class="mt-6 grid grid-cols-2 gap-3">
         <button type="button" onclick="closeResetAllModal()" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
         <button type="button" onclick="confirmResetAllRecords()" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">確定清空全部</button>
@@ -10061,7 +10061,7 @@
     function getDurableKeys() {
       return [WORD_BANK_STORAGE, WORD_MATERIAL_STORAGE, WORD_BANK_PROGRESS_STORAGE, WORD_BANK_USED_STORAGE,
         getSeatMarkStoreKey(), getSeatSetupStoreKey(), getLockStoreKey(),
-        WORD_BANK_GROUP_TS_STORAGE, WORD_MATERIAL_TS_STORAGE]; // v3.3.5
+        WORD_BANK_GROUP_TS_STORAGE, WORD_MATERIAL_TS_STORAGE, WORD_BANK_RESET_AT_STORAGE]; // v3.3.5；v3.7.8
     }
     // 打開網頁後：localStorage 有的 → 同步一份到 IndexedDB（舊版本存的題庫也會被備份）；localStorage 沒有的 → 從 IndexedDB 補回來
     async function restoreDurableStore() {
@@ -14087,6 +14087,8 @@ ${ruleText}
       remoteBankTs[key] = Math.max(Number(remoteBankTs[key]) || 0, rts);
       const groups = getLocalBankGroups();
       const tsMap = loadBankGroupTs();
+      const resetAt = getBankResetAt(); // v3.7.8：清空所有記錄之前的舊題庫，不讀回來，並把雲端那份也清掉
+      if (rts < resetAt && !(Number(tsMap[key]) >= resetAt)) { tsMap[key] = resetAt; saveBankGroupTs(tsMap); pushBankIfNewer(); return; }
       if (rts <= getLocalBankGroupTs(key, groups, tsMap)) { pushBankIfNewer(); return; }
       const items = Array.isArray(data.items) ? data.items.filter((it) => it && it.question && it.answer) : [];
       const others = loadWordBank().filter((it) => `${it.grade}|${it.op}` !== key);
@@ -14122,7 +14124,7 @@ ${ruleText}
           const bts = Number(bTs[k]) || 1;
           if (!(groups[k] || []).length || bts > getLocalBankGroupTs(k, groups, tsMap)) {
             list = list.filter((it) => `${it.grade}|${it.op}` !== k).concat(items);
-            tsMap[k] = bts; n += items.length;
+            tsMap[k] = Math.max(bts, (Number(tsMap[k]) || 0) + 1, getBankResetAt() + 1); n += items.length; // v3.7.8：清空過再匯入備份，時間要比清空新，才不會又被當成舊題庫清掉
           }
         });
         if (n) { saveWordBank(list); saveBankGroupTs(tsMap); }
@@ -14871,6 +14873,28 @@ ${ruleText}
       renderWordBankSettings(`已刪除「${name}」題庫（${items.length} 題），其他單元的題庫保留。`);
       try { renderLockAssignModal(); } catch (e) {}
     };
+    // v3.7.8：「清空所有記錄」時，所有題庫（這台電腦＋雲端）一起清空。
+    //   記下清空的時間：之後雲端若還有更早的題庫（例如清空時沒網路、這台還沒讀過的單元），一律當作已清空，不會跑回來。
+    const WORD_BANK_RESET_AT_STORAGE = 'math_badge_word_bank_reset_at_v1';
+    function getBankResetAt() { return Number(durableGetItem(WORD_BANK_RESET_AT_STORAGE)) || 0; }
+    function clearAllBanksForReset() {
+      const tsMap = loadBankGroupTs();
+      const keys = [...new Set([...Object.keys(getLocalBankGroups()), ...Object.keys(tsMap), ...Object.keys(remoteBankTs)])];
+      const now = Math.max(Date.now(), getBankResetAt() + 1, ...keys.map((k) => Math.max(Number(tsMap[k]) || 0, Number(remoteBankTs[k]) || 0) + 1));
+      keys.forEach((k) => { tsMap[k] = now; });
+      durableSetItem(WORD_BANK_RESET_AT_STORAGE, String(now));
+      saveBankGroupTs(tsMap);
+      durableRemoveItem(WORD_BANK_STORAGE);
+      durableRemoveItem(WORD_BANK_USED_STORAGE);
+      durableRemoveItem(WORD_BANK_PROGRESS_STORAGE);
+      renderWordBankSettings('已清空所有題庫。');
+      try { renderLockAssignNoBankWarn(); } catch (e) {}
+      if (keys.length) {
+        pushBankToCloud(keys, false, '').then((ok) => {
+          if (!ok) showToast('⚠️ 這台電腦的題庫已清空，但暫時連不到雲端，稍後會自動再清一次');
+        }).catch(() => {});
+      }
+    }
     window.clearWordBank = function() {
       const clearedKeys = Object.keys(getLocalBankGroups()); // v3.3.5：清除前記下有哪些年段＋單元
       try {
@@ -20426,9 +20450,14 @@ ${ruleText}
         localStorage.setItem(`div_quiz_lock_pass_notified_v1_${roomCode}`, '[]');
         lockAssignSelectedSeats = new Set();
         lockListExpandedSeats.clear();
+        teacherSettings.chargeSuggest = []; // v3.7.8：待加強的建議、「需要老師協助」也是從作答來的，一起清空
         saveLockData({}, true);
         renderLockAssignModal();
       } catch (e) {}
+      // v3.7.8：題庫（這台電腦＋雲端）、這台裝置的題庫練習進度、正在等待的 AI 出題
+      try { cancelPendingWordDispatch(); } catch (e) {}
+      try { clearAllBanksForReset(); } catch (e) {}
+      try { localStorage.removeItem(WORD_BANK_STUDENT_PROGRESS_STORAGE); clearStudentResume(); } catch (e) {}
       saveLocalState();
       importedGuard = { until: 0, recs: {} }; // v2.8.6
       if (cloudSyncEnabled && cloudApi) {
@@ -20438,7 +20467,7 @@ ${ruleText}
       closeSettingsModal();
       renderTeacherDashboard();
       broadcastTeacherState(true, false);
-      showToast('🗑️ 已清空所有記錄，目前恢復為等待老師指派題目狀態！');
+      showToast('🗑️ 已清空所有題庫與作答記錄，學生標記和設定都保留！');
     };
 
     function getShareUrl() {
@@ -21271,6 +21300,13 @@ ${ruleText}
       }
     }
 
+    // v3.7.8：清空之前的舊作答（場次較舊、而且全部作答時間都在這次清空之前）→ 不收
+    function isRecordBeforeReset(rec) {
+      const cur = getEpochTime(sessionEpoch);
+      if (!rec || !rec.sessionEpoch || !cur || getEpochTime(rec.sessionEpoch) >= cur) return false;
+      const atts = [...(Array.isArray(rec.allAttempts) ? rec.allAttempts : []), ...(Array.isArray(rec.attempts) ? rec.attempts : []), rec.attempt].filter(Boolean);
+      return atts.length > 0 && atts.every((a) => (Number(a.timestamp) || 0) > 0 && Number(a.timestamp) < cur);
+    }
     function mergeRecordIntoMap(payload) {
       if (!payload || !payload.seat || !payload.questionId) return;
       if (isSeatOutOfClass(payload.seat)) return; // v3.0.6：轉學生的作答不再儲存
@@ -21426,6 +21462,7 @@ ${ruleText}
         }
         sessionEpoch = state.sessionEpoch;
         clearStudentResume(); // v3.6.8
+        try { localStorage.removeItem(WORD_BANK_STUDENT_PROGRESS_STORAGE); } catch (e) {} // v3.7.8
         allSubmissionsMap = {};
         easySwitchEventsMap = {};
         studentLiveStatusMap = {};
@@ -22036,6 +22073,7 @@ ${ruleText}
           }
         }
       } else if (data.type === 'SUBMISSION') {
+        if (isRecordBeforeReset(data)) return; // v3.7.8
         const subCategory = getRecordCategory(data);
         const subUnit = getRecordStatsUnit(data); // v3.6.7：徽章每個單元・難度各自累積
         const prevStats = computeStudentStats(data.seat, subUnit);
@@ -22774,7 +22812,7 @@ ${ruleText}
           snapshot.docChanges().forEach((change) => {
             if (change.type === 'added' || change.type === 'modified') {
               const rec = change.doc.data();
-              if (!rec || !rec.seat || !rec.questionId) return;
+              if (!rec || !rec.seat || !rec.questionId || isRecordBeforeReset(rec)) return; // v3.7.8
               const recCat = getRecordStatsUnit(rec); // v3.6.7：徽章每個單元・難度各自累積
               const prevStats = computeStudentStats(rec.seat, recCat);
               const prevUnlocked = new Set(prevStats.unlockedMedals);
