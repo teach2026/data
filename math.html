@@ -663,7 +663,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.8.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1605,12 +1605,16 @@
       <span id="teacher-question-label" class="block text-left text-2xl sm:text-4xl font-black font-math tracking-wide text-white drop-shadow-sm">
         尚未指派任務
       </span>
+      <!-- v3.8.0：派下去的第 1 題，讓學生核對自己有沒有同步到 -->
+      <span id="teacher-first-question" class="hidden block text-left text-lg sm:text-2xl font-bold font-math tracking-wide text-white leading-relaxed"></span>
       <span id="teacher-question-badge" class="block text-left text-lg sm:text-2xl font-bold font-math tracking-wide text-white/95 leading-relaxed">
         請選擇題型後按「指派任務」
       </span>
       <!-- v3.1.6：兩個開關，顯示／隱藏下方「即時統計」與「錯題類型即時診斷」；每次打開網頁都預設隱藏 -->
       <!-- v3.1.7：改成一般按鈕（不顯示開關圖），按一下打開、再按一下隱藏；打開時按鈕變白底並加 ✓ -->
-      <div class="flex flex-wrap items-center justify-end gap-2"><!-- v3.2.0：間距和上排一樣，左右對齊 -->
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <!-- v3.8.0：進度最快的學生 -->
+        <span id="teacher-fastest-seat" class="hidden mr-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-white text-sm sm:text-lg font-black tracking-wide"></span><!-- v3.2.0：間距和上排一樣，左右對齊 -->
         <button type="button" id="teacher-stats-section-toggle" aria-pressed="false" onclick="toggleTeacherTopSection('stats')" title="顯示／隱藏：即時統計、精彩瞬間、累計平均"
           class="hdr-btn hdr-toggle">📊 即時統計</button>
         <button type="button" id="teacher-diag-section-toggle" aria-pressed="false" onclick="toggleTeacherTopSection('diag')" title="顯示／隱藏：錯題類型即時診斷"
@@ -17647,6 +17651,51 @@ ${ruleText}
       });
       return n;
     }
+    // v3.8.0：進度最快的學生（這次指派之後，做到第幾題；題數相同時，先做到的排前面）
+    function getFastestSeatInfo() {
+      if (!getClassTaskInfo()) return null;
+      const sentAt = Math.max(Number(classQuestion.dispatchedAt) || 0, Number(classQuestion.createdAt) || 0);
+      const base = freeUnitBase(getSegUnitInfo(makeUnitProbeFromQuestion(classQuestion)).key);
+      const bySeat = {};
+      const skip = (s) => isSeatOutOfClass(s) || isSeatGridHidden(s);
+      Object.values(allSubmissionsMap).forEach((r) => {
+        if (!r || r.lockId || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
+        const ts = Number(r.attempts[0].timestamp) || 0;
+        if (ts < sentAt || (r.questionId !== classQuestion.id && freeUnitBase(getSegUnitInfo(r).key) !== base)) return;
+        const s = normLockSeat(r.seat);
+        if (skip(s)) return;
+        const x = bySeat[s] || (bySeat[s] = { seat: s, ids: new Set(), n: 0, ts: 0 });
+        x.ids.add(String(r.questionId));
+        x.ts = Math.max(x.ts, ts);
+      });
+      // 已經翻到下一題、還沒交卷的也算到那一題
+      Object.values(bySeat).forEach((x) => {
+        x.n = x.ids.size;
+        const live = studentLiveStatusMap[x.seat];
+        const at = live ? Number(live.sentAt) || 0 : 0;
+        if (at > x.ts && Date.now() - at < 60000 && live.questionId && !x.ids.has(String(live.questionId)) && String(live.assignedQuestionId || '') === String(classQuestion.id)) x.n += 1;
+      });
+      const list = Object.values(bySeat).sort((a, b) => b.n - a.n || a.ts - b.ts);
+      return list[0] || null;
+    }
+    function renderClassTaskExtras(firstQuestionText) {
+      const qEl = document.getElementById('teacher-first-question');
+      const fEl = document.getElementById('teacher-fastest-seat');
+      const task = getClassTaskInfo();
+      if (qEl && firstQuestionText !== undefined) {
+        const txt = task ? String(firstQuestionText || '').replace(/\s*\n\s*/g, ' ').trim() : '';
+        qEl.textContent = txt ? `第 1 題：${txt}` : '';
+        qEl.classList.toggle('hidden', !txt);
+      }
+      if (fEl) {
+        let best = null;
+        try { best = getFastestSeatInfo(); } catch (e) {}
+        fEl.textContent = best ? `🏃 進度最快：${best.seat} 號・第 ${best.n} 題` : '';
+        fEl.classList.toggle('hidden', !best);
+        fEl.classList.toggle('inline-flex', !!best);
+      }
+    }
+    setInterval(() => { try { if (currentMode === 'teacher' && document.visibilityState === 'visible') renderClassTaskExtras(); } catch (e) {} }, 3000);
     function getClassTaskStatusText() {
       const n = getClassTaskCounts();
       return `作答中 ${n.doing} 人・已過關 ${n.passed} 人・尚未開始 ${n.idle} 人${n.locked ? `・鎖定指派 ${n.locked} 人` : ''}`;
@@ -18454,12 +18503,14 @@ ${ruleText}
             }
           }
         }
+        const firstQuestionText = bodyText; // v3.8.0
         const taskInfo = getClassTaskInfo(); // v3.7.7：顯示任務和人數，不顯示第幾題
         if (taskInfo) {
           labelText = getClassTaskLabel(taskInfo);
           try { bodyText = getClassTaskStatusText(); } catch (e) { bodyText = ''; }
         }
         renderAssignTaskButton();
+        renderClassTaskExtras(firstQuestionText); // v3.8.0
         if (labelEl) {
           labelEl.textContent = labelText;
           badgeEl.textContent = bodyText;
