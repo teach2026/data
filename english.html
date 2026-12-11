@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>英語徽章王</title>
-  <!-- 英語徽章王 v1.2.0：沿用「數學徽章王」的師生架構（MQTT 跨裝置即時同步、座號、派題、徽章）與「閱讀練功坊」的版面風格 -->
+  <!-- 英語徽章王 v1.3.0：沿用「數學徽章王」的師生架構（MQTT 跨裝置即時同步、座號、派題、徽章）與「閱讀練功坊」的版面風格 -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -47,7 +47,7 @@
         <div class="flex items-center gap-2.5">
           <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-pink-400 via-rose-500 to-orange-400 text-white flex items-center justify-center text-2xl shadow-sm" aria-hidden="true">🦉</div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">英語徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.2.0</span></h1>
+            <h1 class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">英語徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v1.3.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>正在連線跨裝置同步...
             </p>
@@ -109,7 +109,7 @@
       <p id="idle-sub" class="text-base sm:text-lg font-bold text-slate-500">輸入座號後，等老師指派任務；也可以先自己練習。</p>
       <div class="flex flex-wrap justify-center gap-2 mt-2">
         <button type="button" id="btn-start-task" onclick="startAssignedTask()" class="hidden px-6 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-lg font-black shadow-lg shadow-blue-200 active:scale-95">🚀 開始老師的任務</button>
-        <div class="flex items-center gap-2"><select id="self-unit" onchange="renderStudentHeader()" class="px-3 py-3 rounded-2xl bg-white border-2 border-emerald-300 text-emerald-800 text-base font-black outline-none cursor-pointer"><option value="abc">🔤 字母 ABC</option><option value="phonics">🔈 自然發音</option></select>
+        <div class="flex items-center gap-2"><select id="self-unit" onchange="renderStudentHeader()" class="px-3 py-3 rounded-2xl bg-white border-2 border-emerald-300 text-emerald-800 text-base font-black outline-none cursor-pointer"><option value="abc">🔤 字母 ABC</option><option value="abc:trace">✍️ 字母描寫</option><option value="phonics">🔈 自然發音</option></select>
         <button type="button" onclick="startSelfPractice()" class="px-6 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-300 text-emerald-800 text-lg font-black active:scale-95">🌱 自己練習 10 題</button></div>
       </div>
     </section>
@@ -130,6 +130,16 @@
         <button type="button" id="q-speak-btn" onclick="speakCurrent()" class="px-5 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-900 text-lg font-black active:scale-95">🔊 再聽一次</button>
       </div>
       <div id="q-options" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+      <!-- v1.3.0：字母描寫（四線格） -->
+      <div id="q-trace" class="hidden flex flex-col items-center gap-3">
+        <div class="w-full max-w-xl rounded-2xl border-4 border-slate-200 bg-white overflow-hidden shadow-sm">
+          <canvas id="trace-canvas" class="block w-full touch-none cursor-crosshair" style="aspect-ratio: 5 / 3;"></canvas>
+        </div>
+        <div class="flex flex-wrap justify-center gap-2">
+          <button type="button" onclick="traceClear()" class="px-5 py-3 rounded-2xl bg-pink-50 hover:bg-pink-100 border-2 border-pink-200 text-pink-700 text-lg font-black active:scale-95">🧽 重寫</button>
+          <button type="button" id="trace-done-btn" onclick="traceSubmit()" class="px-6 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-lg font-black shadow-lg shadow-blue-200 active:scale-95">✅ 寫好了</button>
+        </div>
+      </div>
       <p id="q-feedback" class="min-h-[2rem] text-center text-xl font-black"></p>
     </section>
 
@@ -234,14 +244,14 @@
 
 <script>
 /* ======================================================================
-   英語徽章王 v1.2.0
+   英語徽章王 v1.3.0
    整體架構（模組化，之後逐步加入）：
      UNITS 表：每個單元 = { name, icon, types, gen(type, diff, n) }
      目前完成：abc 字母（聽音選字母、大寫配小寫、小寫配大寫、字母順序、首音字母）
      規劃中：phonics 自然發音、words 主題單字、spell 拼字、sentence 句型對話、listen 聽力挑戰
    同步：MQTT（同數學徽章王，免設定），topic = tw_eng_v1/{room}/...
    ====================================================================== */
-const APP_VERSION = 'v1.2.0';
+const APP_VERSION = 'v1.3.0';
 const roomCode = (() => { try { const r = (new URLSearchParams(location.search).get('room') || '').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,16); return r || '301'; } catch(e){ return '301'; } })();
 const TOPIC = `tw_eng_v1/${roomCode}`;
 const LS = (k) => `eng_badge_v1_${roomCode}_${k}`;
@@ -270,7 +280,8 @@ const ABC_TYPES = {
   up2low:  { name:'大寫配小寫', ins:'找出這個大寫字母的小寫。' },
   low2up:  { name:'小寫配大寫', ins:'找出這個小寫字母的大寫。' },
   order:   { name:'字母順序', ins:'空格裡應該是哪一個字母？' },
-  initial: { name:'首音字母', ins:'聽一聽，這個字是哪個字母開頭？' }
+  initial: { name:'首音字母', ins:'聽一聽，這個字是哪個字母開頭？' },
+  trace:   { name:'字母描寫', ins:'沿著灰色字母，用手指描寫一次。' }
 };
 function letterPool(diff){ return diff === 'easy' ? LETTERS.slice(0,13) : LETTERS; }
 function distractors(L, diff, n, lower){
@@ -306,6 +317,12 @@ function genAbcQuestion(type, diff){
     if (ds.length < optN) ds = ds.concat(distractors(L, diff, optN - ds.length, lower).filter(x => !ds.includes(x)));
     return { type, ins: ABC_TYPES.order.ins, prompt: show, speak: seq.join(', '), speakSkipHole: true, answer: ans, options: shuffle([ans, ...ds]) };
   }
+  if (type === 'trace') {
+    // v1.3.0 字母描寫：簡單＝大寫 A–M；中等＝大小寫 A–Z；稍難＝小寫、灰色提示字很淡
+    const L = pick(pool); const lower = diff === 'hard' ? true : (diff === 'medium' ? Math.random() < .5 : false);
+    const ch = lower ? L.toLowerCase() : L;
+    return { type, ins: ABC_TYPES.trace.ins, prompt: ch, speak: L, answer: ch, options: [], faint: diff === 'hard' };
+  }
   // initial 首音字母
   const L = pick(pool.filter(x => x !== 'X')); const [word, emoji] = PHONICS_WORDS[L];
   const lower = diff !== 'easy';
@@ -329,7 +346,7 @@ const UNITS = {
     }
   }
 };
-/* ---------------- 單元：自然發音（v1.2.0） ----------------
+/* ---------------- 單元：自然發音（v1.3.0） ----------------
    以三年級常見 CVC 短母音單字為主（子音＋短母音＋子音）
    簡單：只有短母音 a；中等：a e i o；稍難：a e i o u，誘答更相近 */
 const CVC_WORDS = {
@@ -458,7 +475,7 @@ function closeModal(){ $('app-modal').classList.add('hidden'); }
 let mode = 'student';
 function askTeacherMode(){
   if (mode === 'teacher') return;
-  switchMode('teacher'); // v1.2.0：直接切換，不再跳確認視窗
+  switchMode('teacher'); // v1.3.0：直接切換，不再跳確認視窗
 }
 function switchMode(m){
   mode = m; save('mode', m);
@@ -536,7 +553,7 @@ $('student-seat-input').addEventListener('input', (e) => {
 
 function renderStudentHeader(){
   $('student-seat-input').classList.toggle('seat-attention', !seat);
-  const unit = (session && session.unit) || (currentTask && currentTask.active && currentTask.unit) || $('self-unit').value || 'abc';
+  const unit = (session && session.unit) || (currentTask && currentTask.active && currentTask.unit) || $('self-unit').value.split(':')[0] || 'abc';
   const U = UNITS[unit];
   $('student-unit-tag').textContent = `${U.icon} ${U.name}`;
   $('medal-rack-title').textContent = `${U.name} 徽章區`;
@@ -592,8 +609,8 @@ function startAssignedTask(){
 }
 function startSelfPractice(){
   if (!seat) { showModal('請先輸入座號', '在上方「你的座號」輸入兩位數座號，例如 05。'); return; }
-  const unit = $('self-unit').value || 'abc';
-  beginSession({ source:'self', unit, type:'mix', diff:'medium', questions: UNITS[unit].gen('mix','medium',10) });
+  const [unit, t] = ($('self-unit').value || 'abc').split(':'); const type = t || 'mix'; // v1.3.0：abc:trace＝字母描寫
+  beginSession({ source:'self', unit, type, diff:'medium', questions: UNITS[unit].gen(type,'medium', type === 'trace' ? 6 : 10) });
 }
 function beginSession(s){
   session = { ...s, idx:0, results:[], locked:false };
@@ -614,6 +631,9 @@ function renderQuestion(){
   $('q-options').innerHTML = q.options.map((o,i) => `<button type="button" data-i="${i}" class="opt-btn font-eng h-24 sm:h-28 rounded-2xl bg-white border-4 border-slate-200 hover:border-blue-300 hover:bg-blue-50 ${o.length > 1 ? "text-3xl sm:text-5xl" : "text-5xl sm:text-6xl"} font-bold text-blue-700 shadow-sm">${esc(o)}</button>`).join('');
   $('q-options').querySelectorAll('button').forEach(b => b.onclick = () => answer(+b.dataset.i, b));
   session.locked = false;
+  const isTrace = q.type === 'trace';
+  $('q-options').classList.toggle('hidden', isTrace); $('q-trace').classList.toggle('hidden', !isTrace);
+  if (isTrace) { $('q-instruction').textContent = `${q.ins}（${/[a-z]/.test(q.answer) ? '小寫' : '大寫'} ${q.answer}）`; session.traceTries = 0; setupTrace(q); }
   if (q.type !== 'order' && q.type !== 'up2low' && q.type !== 'low2up') setTimeout(speakCurrent, 300); // 聽音題自動播放
   publishProgress();
 }
@@ -636,6 +656,93 @@ function answer(i, btn){
     session.idx++;
     if (session.idx >= session.questions.length) finishSession(); else renderQuestion();
   }, ok ? 900 : 1900);
+}
+/* ---------------- v1.3.0 字母描寫 ----------------
+   四線格：第 1 線（大寫頂）、第 2 線（小寫頂）、第 3 線（底線）、第 4 線（g、y 的尾巴）
+   批改：把標準字母畫在看不見的畫布上，比對「字母有多少被描到」與「筆跡有多少在字母上」 */
+const TRACE = { W: 500, H: 300, pen: 16, strokes: [], cur: null, q: null };
+function traceLines(){ const H = TRACE.H, l1 = H*0.18, l3 = H*0.66; return [l1, l3 - (l3 - l1)*0.76, l3, H*0.88]; } // 第 2 線對齊 Andika 小寫高度
+function traceFontSize(){ const [l1,,l3] = traceLines(); return (l3 - l1) / 0.72; } // Andika 大寫高約 0.72em
+function drawLetterOn(ctx, ch, mode){
+  const [,,l3] = traceLines(); ctx.font = `700 ${traceFontSize()}px Andika, Inter, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  if (mode === 'fill') { ctx.fillText(ch, TRACE.W/2, l3); }
+  else if (mode === 'fat') { ctx.lineWidth = TRACE.pen * 2.2; ctx.lineJoin = 'round'; ctx.strokeText(ch, TRACE.W/2, l3); ctx.fillText(ch, TRACE.W/2, l3); }
+}
+function setupTrace(q){
+  TRACE.q = q; TRACE.strokes = []; TRACE.cur = null;
+  const cv = $('trace-canvas'); const dpr = window.devicePixelRatio || 1;
+  cv.width = TRACE.W * dpr; cv.height = TRACE.H * dpr;
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const go = () => traceRedraw();
+  if (document.fonts && document.fonts.load) document.fonts.load(`700 ${traceFontSize()}px Andika`).then(go, go); else go();
+  go();
+  if (!cv.dataset.bound) {
+    cv.dataset.bound = '1';
+    const pos = (e) => { const r = cv.getBoundingClientRect(); return [ (e.clientX - r.left) / r.width * TRACE.W, (e.clientY - r.top) / r.height * TRACE.H ]; };
+    cv.addEventListener('pointerdown', (e) => { if (!session || session.locked) return; e.preventDefault(); cv.setPointerCapture(e.pointerId); TRACE.cur = [pos(e)]; TRACE.strokes.push(TRACE.cur); traceRedraw(); });
+    cv.addEventListener('pointermove', (e) => { if (!TRACE.cur) return; e.preventDefault(); TRACE.cur.push(pos(e)); traceRedraw(); });
+    const end = () => { TRACE.cur = null; };
+    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end); cv.addEventListener('pointerleave', end);
+  }
+}
+function strokePath(ctx, strokes, width, color){
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  strokes.forEach(s => {
+    if (s.length === 1) { ctx.beginPath(); ctx.arc(s[0][0], s[0][1], width/2, 0, Math.PI*2); ctx.fill(); return; }
+    ctx.beginPath(); ctx.moveTo(s[0][0], s[0][1]); s.slice(1).forEach(p => ctx.lineTo(p[0], p[1])); ctx.stroke();
+  });
+}
+function traceRedraw(okColor){
+  const cv = $('trace-canvas'); const ctx = cv.getContext('2d'); const q = TRACE.q; if (!q) return;
+  ctx.clearRect(0, 0, TRACE.W, TRACE.H); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, TRACE.W, TRACE.H);
+  // 四線格：第 3 線（底線）用紅色，和國小英文簿一樣
+  traceLines().forEach((y, i) => {
+    ctx.beginPath(); ctx.setLineDash(i === 1 ? [8, 8] : []); ctx.lineWidth = 2;
+    ctx.strokeStyle = i === 2 ? '#fda4af' : '#93c5fd'; ctx.moveTo(10, y); ctx.lineTo(TRACE.W - 10, y); ctx.stroke();
+  });
+  ctx.setLineDash([]);
+  // 灰色提示字母（稍難較淡）＋虛線外框
+  ctx.save(); ctx.globalAlpha = q.faint ? 0.12 : 0.22; ctx.fillStyle = '#64748b'; drawLetterOn(ctx, q.answer, 'fill'); ctx.restore();
+  if (!q.faint) { ctx.save(); ctx.setLineDash([6, 6]); ctx.lineWidth = 2; ctx.strokeStyle = '#94a3b8'; ctx.font = `700 ${traceFontSize()}px Andika, Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.strokeText(q.answer, TRACE.W/2, traceLines()[2]); ctx.restore(); }
+  strokePath(ctx, TRACE.strokes, TRACE.pen, okColor || '#2563eb');
+}
+function traceClear(){ if (!session || session.locked) return; TRACE.strokes = []; TRACE.cur = null; $('q-feedback').textContent = ''; traceRedraw(); }
+function traceScore(){
+  const mk = () => { const c = document.createElement('canvas'); c.width = TRACE.W; c.height = TRACE.H; return c.getContext('2d', { willReadFrequently: true }); };
+  const core = mk(); core.fillStyle = '#000'; drawLetterOn(core, TRACE.q.answer, 'fill');
+  const fat = mk(); fat.fillStyle = '#000'; fat.strokeStyle = '#000'; drawLetterOn(fat, TRACE.q.answer, 'fat');
+  const ink = mk(); strokePath(ink, TRACE.strokes, TRACE.pen, '#000');
+  const inkFat = mk(); strokePath(inkFat, TRACE.strokes, TRACE.pen * 2.6, '#000');
+  const A = (c) => c.getImageData(0, 0, TRACE.W, TRACE.H).data;
+  const dCore = A(core), dFat = A(fat), dInk = A(ink), dInkFat = A(inkFat);
+  let coreN = 0, coreHit = 0, inkN = 0, inkIn = 0;
+  for (let y = 0; y < TRACE.H; y += 3) for (let x = 0; x < TRACE.W; x += 3) {
+    const i = (y * TRACE.W + x) * 4 + 3;
+    if (dCore[i] > 100) { coreN++; if (dInkFat[i] > 0) coreHit++; }
+    if (dInk[i] > 100) { inkN++; if (dFat[i] > 0) inkIn++; }
+  }
+  return { cover: coreN ? coreHit / coreN : 0, precise: inkN ? inkIn / inkN : 0 };
+}
+function traceSubmit(){
+  if (!session || session.locked) return;
+  const q = session.questions[session.idx]; const fb = $('q-feedback');
+  if (!TRACE.strokes.length) { fb.className = 'min-h-[2rem] text-center text-xl font-black text-amber-600'; fb.textContent = '✏️ 先用手指沿著灰色字母寫寫看！'; return; }
+  const s = traceScore(); const ok = s.cover >= 0.82 && s.precise >= 0.72; // 字母要描到八成以上
+  session.traceTries++;
+  if (!ok && session.traceTries < 2) {
+    fb.className = 'min-h-[2rem] text-center text-xl font-black text-amber-600';
+    fb.textContent = s.cover < 0.82 ? '💪 還有地方沒描到，再寫一次！' : '💪 要沿著灰色字母寫，不要寫出去喔！';
+    $('q-trace').firstElementChild.classList.add('shake'); setTimeout(() => $('q-trace').firstElementChild.classList.remove('shake'), 700);
+    TRACE.strokes = []; traceRedraw(); return;
+  }
+  session.locked = true;
+  session.results.push({ q, choice: ok ? q.answer : '未描好', ok });
+  traceRedraw(ok ? '#16a34a' : '#e11d48');
+  fb.className = 'min-h-[2rem] text-center text-xl font-black ' + (ok ? 'text-emerald-600' : 'text-rose-600');
+  fb.textContent = ok ? pick(['✅ 寫得真漂亮！Great!','✅ 好棒！Good job!','✅ 太厲害了！Super!']) : '📝 下次要沿著灰色字母慢慢寫喔！';
+  speak(q.speak, 0.75);
+  setTimeout(() => { session.idx++; if (session.idx >= session.questions.length) finishSession(); else renderQuestion(); }, ok ? 1100 : 1900);
 }
 function publishProgress(){
   if (!seat || !session || session.source !== 'task') return;
