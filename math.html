@@ -566,6 +566,8 @@
     /* v2.2.7：【三上四則】錯題診斷的「更換題目」格變灰 */
     #diag-card5-box.diag-card-disabled { background: #f1f5f9 !important; border-color: #cbd5e1 !important; filter: grayscale(1); opacity: .7; }
     #diag-card5-box.diag-card-disabled, #diag-card5-box.diag-card-disabled * { color: #94a3b8 !important; }
+    /* v3.9.1：交卷後顯示結果面板時，收起「確認作答」 */
+    #choice-explain-panel:not(.hidden) + #op-choice-submit-row { display: none; }
     /* v3.8.7：選擇題解析：容易看錯的問法（同閱讀練功坊的否定題標示） */
     .choice-trap-word { color: #DC2626; background: #FEE2E2; border-bottom: 3px solid #EF4444; padding: 0 8px; border-radius: 6px; font-weight: 900; font-size: 1.15em; }
     /* v3.8.6：選擇題解析的對照表 */
@@ -671,7 +673,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.9.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.9.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1421,6 +1423,13 @@
               </div>
               <!-- v3.8.2：答錯時的解析，按「下一步」才到重新作答 -->
               <div id="choice-explain-panel" class="hidden rounded-2xl bg-white border-2 border-rose-300 p-3.5 sm:p-5 shadow-sm flex flex-col gap-3"></div>
+              <!-- v3.9.1：離選項近的「確認作答」（功能同右邊的「確認完成作答」），交卷後由結果面板取代 -->
+              <div id="op-choice-submit-row" class="flex justify-end px-3.5 sm:px-5 py-2">
+                <button type="button" tabindex="-1" id="btn-choice-submit" onclick="submitQuiz()"
+                  class="touch-manipulation px-8 sm:px-10 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white text-base sm:text-lg font-black shadow-lg shadow-blue-200 transition-all flex items-center justify-center gap-2">
+                  <span>✅ 確認作答</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -2576,7 +2585,7 @@
     <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border-4 border-amber-400 text-center">
       <div id="center-alert-icon" class="w-20 h-20 mx-auto rounded-3xl bg-amber-100 flex items-center justify-center text-5xl mb-3 shadow-inner">✏️</div>
       <h3 id="center-alert-title" class="text-2xl sm:text-3xl font-black text-rose-600">提醒</h3>
-      <p id="center-alert-subtitle" class="text-base sm:text-lg font-bold text-slate-600 mt-2.5 leading-relaxed"></p>
+      <p id="center-alert-subtitle" class="w-fit max-w-full mx-auto text-left text-base sm:text-lg font-bold text-slate-600 mt-2.5 leading-relaxed"></p>
       <!-- v3.7.6：沒有題庫時，直接在這裡匯入 -->
       <div id="center-alert-bank-row" class="hidden mt-6 grid grid-cols-2 gap-3">
         <button type="button" onclick="closeCenterAlert()" class="py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-black text-lg transition-all">取消</button>
@@ -4443,6 +4452,7 @@
     let currentAiScreenshotBlob = null;
     let aiFallbackAnswerDigits = '';
     let aiFallbackModeActive = false;
+    var choicePanelShownAt = 0;
     var choicePassOn = false; // v3.8.5：作答區下方正在顯示「答對」
     var choiceExplainQid = ''; // v3.8.2：正在看解析的題目
     let opChoiceSelected = ''; // v2.1.8：「四則」學生選的運算（add/sub/mul/div）
@@ -5500,7 +5510,7 @@
         if (r.width * r.height > vw * vh * 0.35) return; // 整片的底板不算按鈕
         const hit = document.elementFromPoint((x1 + x2) / 2, (y1 + y2) / 2);
         if (!hit || !(el === hit || el.contains(hit) || hit.contains(el))) return; // 看不到、被視窗蓋住的不算
-        const main = el.id === 'btn-submit' || el.id === 'ai-floating-submit' || /retry-quiz-flash|challenge-next-flash/.test(el.className || '');
+        const main = el.id === 'btn-submit' || el.id === 'btn-choice-submit' || el.id === 'ai-floating-submit' || /retry-quiz-flash|challenge-next-flash/.test(el.className || '');
         out.push({ x1, x2, y1, y2, w: main ? 20 : 1 });
       });
       return out;
@@ -9971,6 +9981,7 @@
       ['result-banner', 'ai-grading-feedback-box'].forEach((id) => { const x = document.getElementById(id); if (x) x.classList.add('hidden'); });
       setGradedBlur(false);
       choiceExplainQid = q.id;
+      choicePanelShownAt = Date.now(); // v3.9.1：避免連點兩下「確認作答」時誤按到同位置的按鈕
       const isText = isTextChoiceQuestion(q);
       const op = isText ? getChoiceCategory(q) : MIX_OP;
       const tip = getConceptTip(op);
@@ -10018,6 +10029,7 @@
       ['result-banner', 'ai-grading-feedback-box'].forEach((id) => { const x = document.getElementById(id); if (x) x.classList.add('hidden'); });
       setGradedBlur(false);
       choiceExplainQid = q.id;
+      choicePanelShownAt = Date.now(); // v3.9.1：避免連點兩下「確認作答」時誤按到同位置的按鈕
       choicePassOn = true;
       el.className = CHOICE_PANEL_CLS + 'bg-emerald-50/95 border-emerald-300 text-emerald-900';
       el.innerHTML = `
@@ -10038,7 +10050,7 @@
       setTimeout(() => { try { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {} }, 150);
     }
     window.nextFromChoicePass = function() {
-      if (!choicePassOn) return; // 連按兩下只換一題
+      if (!choicePassOn || Date.now() - choicePanelShownAt < 600) return; // 連按兩下只換一題
       choicePassOn = false;
       const qid = activeQuestion ? activeQuestion.id : '';
       Promise.resolve(window.startExtraQuestion()).catch(() => {}).then(() => {
@@ -10049,6 +10061,7 @@
     };
     // v3.8.3：看完解析按「重新作答」，直接回到作答畫面（不再經過得分列）
     window.retryFromChoiceExplain = function() {
+      if (Date.now() - choicePanelShownAt < 600) return; // v3.9.1
       hideChoiceExplain();
       doodleStrokes = [];
       window.resetStudentQuiz();
