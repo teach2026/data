@@ -663,7 +663,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -920,7 +920,7 @@
             等待老師指派中...
           </p>
           <p class="text-xs sm:text-sm font-bold text-slate-500 max-w-md leading-relaxed">
-            請先在上方輸入你的兩位數座號，老師按下「指派題目」後，題目就會自動出現在這裡喔！
+            請先在上方輸入你的兩位數座號，老師按下「指派任務」後，題目就會自動出現在這裡喔！
           </p>
         </div>
 
@@ -1481,7 +1481,7 @@
     <section class="bg-gradient-to-r from-sky-500 via-blue-500 to-indigo-600 text-white rounded-2xl px-5 sm:px-6 py-4 sm:py-5 shadow-md flex flex-col gap-2">
      <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-3">
-        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-white text-xs sm:text-sm font-black tracking-wide">📢 目前全班題目</span>
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-white text-xs sm:text-sm font-black tracking-wide">📢 目前全班任務</span>
       </div>
       <div class="flex flex-wrap items-center gap-2 shrink-0 ml-auto">
         <!-- v18.9：年段下拉式選單（同學生端的年段選單），放在題型左側 -->
@@ -1563,9 +1563,9 @@
         <!-- v2.7.3：「指派題目」下方加「指派設定」（和右邊「鎖定清單」同樣掛在按鈕下方） -->
         <div class="relative inline-flex">
           <!-- v3.1.7：此區六個按鈕同樣大小（hdr-btn），不顯示人數 -->
-          <button type="button" onclick="askBeforeClassDispatch()"
+          <button type="button" id="assign-task-btn" onclick="onAssignTaskClick()"
             class="hdr-btn bg-emerald-600 hover:bg-emerald-500 text-white">
-            » 指派題目
+            » 指派任務
           </button>
           <button type="button" onclick="openAssignSettingsModal()"
             class="hdr-btn absolute top-full right-0 mt-1.5 z-20 bg-white/90 hover:bg-white text-emerald-800">
@@ -1603,10 +1603,10 @@
       </div>
      </div>
       <span id="teacher-question-label" class="block text-left text-2xl sm:text-4xl font-black font-math tracking-wide text-white drop-shadow-sm">
-        尚未指派題目
+        尚未指派任務
       </span>
       <span id="teacher-question-badge" class="block text-left text-lg sm:text-2xl font-bold font-math tracking-wide text-white/95 leading-relaxed">
-        請選擇題型後按「指派題目」
+        請選擇題型後按「指派任務」
       </span>
       <!-- v3.1.6：兩個開關，顯示／隱藏下方「即時統計」與「錯題類型即時診斷」；每次打開網頁都預設隱藏 -->
       <!-- v3.1.7：改成一般按鈕（不顯示開關圖），按一下打開、再按一下隱藏；打開時按鈕變白底並加 ✓ -->
@@ -2526,6 +2526,19 @@
           <span class="block text-xs font-bold text-slate-500 mt-1 leading-relaxed">依「過關機制規則 1.0」：每張卡 6 題（答對 5 題，或平均 83 分以上且至少答對 3 題）過關；只差一點再給 3 題延長賽（最多 9 題）。前 4 題全錯、連續快速答錯，或一般作答第 9 題仍未達標、連續換題 3 次，就進入補底：<br>・同一種錯因 3 次以上 → 先備技能卡（例：除法乘法背錯 → 那個除數的九九乘法・中等；忘記退位 → 二上二位數減法・中等）<br>・其他 → 同單元降一階難度；已是簡單就到前一個年段<br>最多自動 2 層，第二層也沒過就請老師協助（鎖定指派看板最上方紅燈）。<br>關閉時不自動派卡，只顯示「建議補底」，由老師點一下才派。</span>
         </span>
       </label>
+      <!-- v3.7.7：全班重新開始目前的任務（按下後先確認） -->
+      <div class="mt-3 p-3 rounded-2xl border-2 border-amber-200 bg-amber-50/70">
+        <span class="block text-base font-black text-slate-800">🔄 全班重新開始</span>
+        <span class="block text-xs font-bold text-slate-500 mt-1 leading-relaxed">目前任務：<span id="restart-task-label" class="text-amber-700">—</span><br>全班從新的題目重新做起，重新計算過關（作答紀錄和徽章都保留）。</span>
+        <button type="button" id="restart-task-btn" onclick="askRestartTask(true)" class="mt-2 w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed">全班重新開始</button>
+        <div id="restart-task-confirm" class="hidden mt-2">
+          <p class="text-sm font-black text-rose-600 text-center">確定要讓全班重新開始嗎？</p>
+          <div class="mt-2 grid grid-cols-2 gap-3">
+            <button type="button" onclick="askRestartTask(false)" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+            <button type="button" onclick="restartClassTask()" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">確定</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -5486,7 +5499,7 @@
       bankPromptGo = go || 'import';
       document.getElementById('center-alert-ok').classList.add('hidden');
       document.getElementById('center-alert-bank-row').classList.remove('hidden');
-      document.getElementById('center-alert-bank-go').textContent = bankPromptGo === 'dispatch' ? '» 指派題目' : '📥 匯入題庫檔';
+      document.getElementById('center-alert-bank-go').textContent = bankPromptGo === 'dispatch' ? '» 指派任務' : '📥 匯入題庫檔';
     }
     window.onBankPromptGo = function() {
       if (bankPromptGo === 'dispatch') { closeCenterAlert(); window.nextClassQuestion(); return; }
@@ -9308,6 +9321,7 @@
 
     var questionShownAt = 0; // v3.6.6
     function loadQuestionForStudent(q, options = {}) {
+      if (pendingTeacherQuestion && (!q || q.lockId || q.id === pendingTeacherQuestion.id)) { pendingTeacherQuestion = null; clearTimeout(pendingSwitchTimer); } // v3.7.7
       pendingTooHardSwitch = null; // v18.3
       hideWordPlusPop(); // v19.9：換題時收起「要不要＋1」小視窗
       clearDivisionHint(); // v17.9：換題時關掉錯誤提示動畫
@@ -9878,6 +9892,7 @@
     };
 
     window.manualSwitchToEasierQuestion = function() {
+      if (pendingTeacherQuestion && activeQuestion && !activeQuestion.lockId && switchToPendingTask()) return; // v3.7.7
       if (isNoSwitchQuestion(activeQuestion)) return; // v2.2.6：【三上四則】不能換題；v2.3.0：減法計算題也不能換題
       const seat = getStudentSeat();
       const prevQ = activeQuestion;
@@ -11126,13 +11141,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         showToast(mqttConnected || cloudSyncEnabled ? '✅ 100 分！成績已即時傳送給老師！' : '✅ 100 分！成績已暫存，連線後自動同步');
 
         if (pendingTeacherQuestion) {
-          const nextQ = pendingTeacherQuestion;
-          pendingTeacherQuestion = null;
           clearTimeout(pendingSwitchTimer);
-          pendingSwitchTimer = setTimeout(() => {
-            showToast(`📢 自動切換至老師新題目：全班第 ${nextQ.index} 題`);
-            loadQuestionForStudent(nextQ, { autoStart: !!getStudentSeat() });
-          }, newlyUnlocked.length > 0 ? 3500 : 1800);
+          pendingSwitchTimer = setTimeout(() => { if (pendingTeacherQuestion) switchToPendingTask(); }, newlyUnlocked.length > 0 ? 3500 : 1800); // v3.7.7
         }
 
         // v2.3.8：【三上四則專用】答對也不跳出滿分視窗，直接進到下方「挑戰下一題」那一步（煙火、徽章動畫照常）
@@ -11326,6 +11336,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         showToast('📢 老師指定任務結束了，回到全班題目！');
         return;
       }
+      if (pendingTeacherQuestion && switchToPendingTask()) return; // v3.7.7：老師換了新任務
       try { checkFreeSegNotice(seat, prevQ); } catch (e) {} // v3.6.6：一般作答達標／延長賽／暫停提醒
 
       // v17.2：老師派的是 AI 類題時，「下一題」接著出同批 Gemini 準備好的類題，不再退回一般除法題
@@ -12065,6 +12076,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         const shown = isMix ? 'choice' : isTimes ? 'fill' : currentQuestionStyle; // v3.4.7
         if (styleSel.value !== shown) styleSel.value = shown;
       }
+      renderAssignTaskButton(); // v3.7.7
     }
 
     // v18.9：教師端年段選單（三上：2位數÷1位數；三下：3位數÷1位數），影響之後指派的除法計算題
@@ -12075,7 +12087,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       teacherNineTable = (v === 'mix' || Number(v) === 1) ? 'mix' : (Number(v) || 'mix'); // v3.5.0：沒有 1 的乘法了
       const sel = document.getElementById('teacher-nine-table-select');
       if (sel) sel.value = String(teacherNineTable);
-      showToast(`已切換為「${teacherNineTable === 'mix' ? '九九乘法（混合）' : `${teacherNineTable} 的乘法`}」，請按「指派題目」派出`);
+      showToast(`已切換為「${teacherNineTable === 'mix' ? '九九乘法（混合）' : `${teacherNineTable} 的乘法`}」，請按「指派任務」派出`);
     };
     window.setTeacherGradeTrack = function(track) {
       const sel = document.getElementById('teacher-grade-select');
@@ -12090,16 +12102,16 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (!isNineGrade(track) && currentOperation === TIMES_OP) { currentOperation = 'mul'; teacherBoardOperation = 'mul'; }
       updateDifficultyButtonsUI(); // v2.3.9：三上容量只出選擇題，換年段時更新「計算題」選項
       try { renderTeacherDashboard(); } catch (e) {}
-      if (currentOperation === 'sub' && (track === '2a' || track === '2b' || track === '3a')) { showToast(track === '2a' ? '📙 已切換為「二上：二位數減法」，下一題指派時生效' : track === '2b' ? '📙 已切換為「二下：三位數減法」，下一題指派時生效' : '📗 已切換為「三上：三位數減法」，下一題指派時生效'); return; } // v3.4.2；v3.5.6 二下
+      if (currentOperation === 'sub' && (track === '2a' || track === '2b' || track === '3a')) { showToast(track === '2a' ? '📙 已切換為「二上：二位數減法」，請按「指派任務」派出' : track === '2b' ? '📙 已切換為「二下：三位數減法」，請按「指派任務」派出' : '📗 已切換為「三上：三位數減法」，請按「指派任務」派出'); return; } // v3.4.2；v3.5.6 二下
       showToast(isNineGrade(track)
-        ? `📙 已切換為「${track === '2a' ? '二上' : '二下'}：九九乘法」，可以選幾的乘法，下一題指派時生效`
-        : (track === '3b' ? '📘 已切換為「三下：3位數 ÷ 1位數」，下一題指派時生效' : '📗 已切換為「三上：2位數 ÷ 1位數」，下一題指派時生效'));
+        ? `📙 已切換為「${track === '2a' ? '二上' : '二下'}：九九乘法」，可以選幾的乘法，請按「指派任務」派出`
+        : (track === '3b' ? '📘 已切換為「三下：3位數 ÷ 1位數」，請按「指派任務」派出' : '📗 已切換為「三上：2位數 ÷ 1位數」，請按「指派任務」派出'));
     };
 
     window.setDifficulty = function(diff) {
       currentDifficulty = diff;
       updateDifficultyButtonsUI();
-      showToast(`已切換下一題難度為「${DIFFICULTY_LABELS[diff]}」`);
+      showToast(`已切換難度為「${DIFFICULTY_LABELS[diff]}」，請按「指派任務」派出`);
     };
 
     window.setOperation = function(op) {
@@ -12115,8 +12127,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       updateDifficultyButtonsUI();
       renderTeacherDashboard();
       showToast(op === MIX_OP
-        ? '已切換為「四則」：選擇題，學生判斷要用加、減、乘、除哪一種，請按「指派題目」派出'
-        : (isChoiceOnlyUnit(op, teacherGradeTrack) ? '已切換為「三上容量」：選擇題，從題庫出題，學生選出正確答案，請按「指派題目」派出' : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派題目」派出`)); // v2.3.9
+        ? '已切換為「四則」：選擇題，學生判斷要用加、減、乘、除哪一種，請按「指派任務」派出'
+        : (isChoiceOnlyUnit(op, teacherGradeTrack) ? '已切換為「三上容量」：選擇題，從題庫出題，學生選出正確答案，請按「指派任務」派出' : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派任務」派出`)); // v2.3.9
     };
 
     window.setTeacherBoardOperation = function(op) {
@@ -13446,7 +13458,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         if (currentOperation === TIMES_OP) {
           currentQuestionStyle = 'calc';
           if (sel1) sel1.value = 'fill';
-          showToast(style === 'fill' ? '已切換為「填充題」：學生直接填答案，請按「指派題目」派出' : '「九九乘法」只能出填充題喔！');
+          showToast(style === 'fill' ? '已切換為「填充題」：學生直接填答案，請按「指派任務」派出' : '「九九乘法」只能出填充題喔！');
         } else {
           if (sel1) sel1.value = getStyleSelValue(currentOperation);
           showToast('只有「九九乘法」可以出填充題喔！');
@@ -13473,8 +13485,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const sel = document.getElementById('teacher-style-select');
       if (sel && sel.value !== currentQuestionStyle) sel.value = currentQuestionStyle;
       showToast(currentQuestionStyle === 'word'
-        ? '已切換為「應用題」：學生用格子作答，請按「指派題目」派出'
-        : '已切換為「計算題」：學生用數字鍵盤作答，請按「指派題目」派出');
+        ? '已切換為「應用題」：學生用格子作答，請按「指派任務」派出'
+        : '已切換為「計算題」：學生用數字鍵盤作答，請按「指派任務」派出');
     };
 
     const WORD_NAMES = ['小明', '小美', '小華', '阿傑', '小安', '小芳', '小宇', '小晴'];
@@ -14998,7 +15010,7 @@ ${ruleText}
           made = await generateMeasureWordProblemWithGemini(op, difficulty);
           if (myToken !== wordDispatchToken) return; // v19.4：已被新的派題取消
           if (!made) {
-            showToast(`⚠️ AI 出題失敗，請再按一次「指派題目」（${lastGeminiErrorMsg || '請檢查金鑰'}）`);
+            showToast(`⚠️ AI 出題失敗，請再按一次「指派任務」（${lastGeminiErrorMsg || '請檢查金鑰'}）`);
             return;
           }
         } else {
@@ -15038,6 +15050,7 @@ ${ruleText}
       wordQ.dispatchSeq = prevSeq + 1;
       wordQ.dispatchedAt = nowTs;
       wordQ.teacherOwnerId = currentTeacherOwnerToken;
+      wordQ.taskInfo = { op, grade: teacherGradeTrack, style: isChoiceOnlyUnit(op, teacherGradeTrack) ? 'choice' : 'word', difficulty, qid: wordQ.id }; // v3.7.7
       classQuestion = wordQ;
       if (BOARD_OPS.includes(op)) teacherBoardOperation = op; // v2.2.3：派應用題時看板（和錯題診斷）也切到該單元
       teacherSettings.teacherOwnerId = currentTeacherOwnerToken;
@@ -15045,9 +15058,7 @@ ${ruleText}
       saveLocalState();
       renderTeacherDashboard();
       broadcastTeacherState(false, false);
-      showToast(bankPick
-        ? `📢 已從題庫指派${WORD_BANK_GRADE_LABEL[teacherGradeTrack] || ''}${OPERATION_LABELS[op] || ''}應用題（${WORD_BANK_DIFF_LABEL[difficulty] || ''}・第 ${bankPick.item.no} 題），學生用格子作答！`
-        : `📢 已指派${OPERATION_LABELS[op] || ''}應用題，學生用格子作答！`);
+      showToast(`📢 已指派任務：${getClassTaskLabel(wordQ.taskInfo)}${bankPick ? '（從題庫出題）' : ''}`); // v3.7.7
 
       // 長度、面積、容量：「下一題」類題在背景請 Gemini 準備，準備好後隨心跳補給學生
       if (isMeasureOp && !bankPick) {
@@ -16847,6 +16858,12 @@ ${ruleText}
     window.openAssignSettingsModal = function() {
       const chk = document.getElementById('auto-lock-enabled-chk');
       if (chk) chk.checked = isAutoLockEnabled();
+      { // v3.7.7
+        const t = getClassTaskInfo();
+        document.getElementById('restart-task-label').textContent = t ? getClassTaskLabel(t) : '尚未指派任務';
+        document.getElementById('restart-task-btn').disabled = !t;
+        askRestartTask(false);
+      }
       const m = document.getElementById('assign-settings-modal');
       if (m) m.classList.remove('hidden');
     };
@@ -17551,6 +17568,7 @@ ${ruleText}
       newQ.dispatchSeq = prevSeq + 1;
       newQ.dispatchedAt = nowTs;
       newQ.teacherOwnerId = currentTeacherOwnerToken;
+      newQ.taskInfo = { ...getTeacherLockTaskSelection(), qid: newQ.id }; // v3.7.7
       classQuestion = newQ;
       teacherBoardOperation = currentOperation;
       teacherSettings.teacherOwnerId = currentTeacherOwnerToken;
@@ -17558,11 +17576,104 @@ ${ruleText}
       saveLocalState();
       renderTeacherDashboard();
       broadcastTeacherState(false, false);
-      const opSym = getQuestionOpSymbol(newQ);
-      const opName = OPERATION_LABELS[currentOperation] || '除法';
-      showToast(`📢 已指派${opName}第 ${newQ.index} 題：${formatQuestionExpr(newQ, opSym)}`);
+      showToast(`📢 已指派任務：${getClassTaskLabel(newQ.taskInfo)}`); // v3.7.7
     };
 
+    // ---------- v3.7.7：老師派的是「任務」（年段・單元・題型・難度），不是某一題 ----------
+    function getClassTaskInfo() {
+      const t = classQuestion && classQuestion.taskInfo;
+      return t && t.op && t.qid === classQuestion.id ? t : null; // 雲端合併可能留著上一題的 taskInfo，編號要對得上才算
+    }
+    function getClassTaskLabel(t) {
+      if (!t) return '';
+      const g = WORD_BANK_GRADE_LABEL[t.grade] || t.grade;
+      const d = DIFFICULTY_LABELS[t.difficulty] || t.difficulty;
+      return t.op === TIMES_OP ? `${g}・${getNineTableLabel(t.table)}・填充題（${d}）` : `${g}・${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}（${d}）`;
+    }
+    function isMenuSameAsClassTask() {
+      const t = getClassTaskInfo();
+      return !!t && getLockTaskKey(t) === getLockTaskKey(getTeacherLockTaskSelection());
+    }
+    // 作答中／已過關／尚未開始／鎖定指派 各幾人（只算這次指派之後的作答）
+    function getClassTaskCounts() {
+      const rosterSeats = Object.keys(normalizeStudentRoster(teacherSettings.studentRoster));
+      const seats = new Set(rosterSeats.map(String));
+      if (!rosterSeats.length) for (let s = 1; s <= (getClassLastSeat() || 15); s++) seats.add(String(s));
+      const sentAt = Math.max(Number(classQuestion.dispatchedAt) || 0, Number(classQuestion.createdAt) || 0);
+      const probe = makeUnitProbeFromQuestion(classQuestion);
+      const base = freeUnitBase(getSegUnitInfo(probe).key);
+      const started = new Set();
+      Object.values(allSubmissionsMap).forEach((r) => {
+        if (!r || r.lockId || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
+        const s = normLockSeat(r.seat);
+        if (r.questionId === classQuestion.id || ((Number(r.attempts[0].timestamp) || 0) >= sentAt && freeUnitBase(getSegUnitInfo(r).key) === base)) { started.add(s); seats.add(s); }
+      });
+      const passOf = makeBoardPassChecker(getRecordCategory(probe));
+      const n = { doing: 0, passed: 0, idle: 0, locked: 0 };
+      seats.forEach((s) => {
+        if (isSeatOutOfClass(s) || isSeatGridHidden(s)) return;
+        const lock = getSeatLock(s);
+        if (lock && !computeLockProgress(s, lock).allDone) n.locked += 1;
+        else if (passOf(s, []).ts) n.passed += 1;
+        else if (started.has(s)) n.doing += 1;
+        else n.idle += 1;
+      });
+      return n;
+    }
+    function getClassTaskStatusText() {
+      const n = getClassTaskCounts();
+      return `作答中 ${n.doing} 人・已過關 ${n.passed} 人・尚未開始 ${n.idle} 人${n.locked ? `・鎖定指派 ${n.locked} 人` : ''}`;
+    }
+    function renderAssignTaskButton() {
+      const btn = document.getElementById('assign-task-btn');
+      if (!btn) return;
+      const same = isMenuSameAsClassTask();
+      btn.textContent = same ? '✓ 指派中' : '» 指派任務';
+      btn.title = same ? '目前就是這個任務：再按一次只會補送給還沒收到的學生' : '把選單選的任務派給全班';
+      btn.className = same ? 'hdr-btn bg-white/90 hover:bg-white text-emerald-700' : 'hdr-btn bg-emerald-600 hover:bg-emerald-500 text-white';
+    }
+    window.onAssignTaskClick = function() {
+      if (isMenuSameAsClassTask()) { // 同一個任務：不出新題，只補送給還沒收到的學生
+        broadcastTeacherState(false, false);
+        showToast('📢 這個任務已經指派中，已補送給還沒收到的學生');
+        return;
+      }
+      window.askBeforeClassDispatch();
+    };
+    window.askRestartTask = function(open) {
+      const t = getClassTaskInfo();
+      if (open && t && !isMenuSameAsClassTask()) { showToast('上方選單和目前任務不同，要換任務請直接按「» 指派任務」'); return; }
+      document.getElementById('restart-task-btn').classList.toggle('hidden', !!open);
+      document.getElementById('restart-task-confirm').classList.toggle('hidden', !open);
+    };
+    window.restartClassTask = function() {
+      closeAssignSettingsModal();
+      if (!isMenuSameAsClassTask()) return;
+      window.askBeforeClassDispatch();
+    };
+
+    function applyClassQuestionScope(q) {
+      if (q.difficulty) currentDifficulty = q.difficulty;
+      // v20.8：應用題、AI 類題的 operation 是「ai」，不可拿來當目前單元（否則下拉選單跳到 AI類題、題庫也抽不到）；應用題改用它的單元 wordOp
+      { const qOp = (q.isWordProblem && ALL_OPS.includes(q.wordOp)) ? q.wordOp : q.operation; if (ALL_OPS.includes(qOp)) currentOperation = qOp; }
+    }
+    // v3.7.7：手上這一題已經動筆（填了答案、寫了手寫、答錯過、或正在看結果）就算「做到一半」
+    function shouldFinishCurrentFirst(q) {
+      if (currentMode !== 'student' || !activeQuestion || !activeQuestion.id || activeQuestion.id === q.id || activeQuestion.lockId) return false;
+      if (!getStudentSeat() || !isStudentAnsweringStarted) return false;
+      return hasStudentTypedAnswer() || isGraded || currentQuestionWrongCount > 0 || !!aiFallbackAnswerDigits || doodleStrokes.length > 0;
+    }
+    function switchToPendingTask() {
+      const q = pendingTeacherQuestion;
+      pendingTeacherQuestion = null;
+      clearTimeout(pendingSwitchTimer);
+      if (!q || isStudentLockActive()) return false;
+      applyClassQuestionScope(q);
+      loadQuestionForStudent(q, { autoStart: !!getStudentSeat() });
+      updateMultHelperVisibility();
+      showToast(`📢 換成老師的新任務${q.taskInfo && q.taskInfo.qid === q.id ? `：${getClassTaskLabel(q.taskInfo)}` : ''}`);
+      return true;
+    }
     function applyIncomingClassQuestion(q, force = false, meta = {}) {
       if (!q || !q.id) return;
       const seat = getStudentSeat();
@@ -17632,12 +17743,10 @@ ${ruleText}
       }
 
       classQuestion = q;
+      // v3.7.7：換新任務時，學生手上這一題已經動筆 → 先做完這一題再換（按「同步」時馬上換）
+      const holdForCurrent = !isManualSync && shouldFinishCurrentFirst(q);
       // v2.1.7：教師端的難度、題型以老師自己在選單選的為準，不被同步回來的題目改掉
-      if (currentMode !== 'teacher') {
-        if (q.difficulty) currentDifficulty = q.difficulty;
-        // v20.8：應用題、AI 類題的 operation 是「ai」，不可拿來當目前單元（否則下拉選單跳到 AI類題、題庫也抽不到）；應用題改用它的單元 wordOp
-        { const qOp = (q.isWordProblem && ALL_OPS.includes(q.wordOp)) ? q.wordOp : q.operation; if (ALL_OPS.includes(qOp)) currentOperation = qOp; }
-      }
+      if (currentMode !== 'teacher' && !holdForCurrent) applyClassQuestionScope(q);
 
       if (currentMode === 'teacher') {
         renderTeacherDashboard();
@@ -17714,6 +17823,14 @@ ${ruleText}
       }
       handledQuestionIds.add(q.id);
       lastLoadedTeacherQuestionId = q.id;
+
+      if (holdForCurrent) { // v3.7.7
+        pendingTeacherQuestion = q;
+        confirmQuestionAssignedToTeacher(q.id, incomingCode);
+        showToast('📢 老師派了新任務，做完這一題就會換過去！');
+        if (isGraded && isStudentQuestionSolved(seat, activeQuestion.id)) pendingSwitchTimer = setTimeout(() => { if (pendingTeacherQuestion) switchToPendingTask(); }, 1800);
+        return;
+      }
 
       [
         'new-question-modal',
@@ -18287,8 +18404,8 @@ ${ruleText}
         let labelText = '';
         let bodyText = '';
         if (!classQuestion) {
-          labelText = '尚未指派題目';
-          bodyText = '請選擇題型後按「指派題目」';
+          labelText = '尚未指派任務';
+          bodyText = '請選擇題型後按「指派任務」';
         } else {
           const diffLabel = DIFFICULTY_LABELS[classQuestion.difficulty] || '簡單';
           const opName = classQuestion.nineTable ? getNineTableLabel(classQuestion.nineTableMode || classQuestion.nineTable) : (OPERATION_LABELS[getQuestionOperation(classQuestion)] || '除法'); // v2.7.9：九九乘法顯示幾的乘法
@@ -18310,6 +18427,12 @@ ${ruleText}
             }
           }
         }
+        const taskInfo = getClassTaskInfo(); // v3.7.7：顯示任務和人數，不顯示第幾題
+        if (taskInfo) {
+          labelText = getClassTaskLabel(taskInfo);
+          try { bodyText = getClassTaskStatusText(); } catch (e) { bodyText = ''; }
+        }
+        renderAssignTaskButton();
         if (labelEl) {
           labelEl.textContent = labelText;
           badgeEl.textContent = bodyText;
@@ -20590,7 +20713,7 @@ ${ruleText}
       closeImportRosterModal();
       closeExportImportModal();
       if (count > 0) {
-        showToast(`✅ 已匯入 ${count} 位學生名單並清空舊紀錄，請按「指派題目」開始出題！`);
+        showToast(`✅ 已匯入 ${count} 位學生名單並清空舊紀錄，請按「指派任務」開始出題！`);
       } else {
         showToast('✅ 已清空名單與所有作答紀錄！');
       }
@@ -22791,6 +22914,10 @@ ${ruleText}
       loadQuestionForStudent(classQuestion || null);
       // v2.4.5：每 1.5 秒檢查一次是否要接續題庫進度（座號輸入完成、雲端作答紀錄同步到、收到老師題目時都會接上）
       setInterval(() => { if (!tryRestoreStudentQuestion()) tryResumeStudentBankProgress(); }, 1500); // v3.6.8
+      ['teacher-grade-select', 'teacher-operation-select', 'teacher-nine-table-select', 'teacher-style-select', 'teacher-difficulty-select'].forEach((id) => { // v3.7.7：選單一改，按鈕馬上跟著變
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', () => setTimeout(renderAssignTaskButton, 0));
+      });
       setInterval(checkStudentLockTask, 1500); // v2.5.2：鎖定指派（學生端）
       setInterval(tickTeacherLockAssignments, 5000); // v2.5.2：鎖定指派（教師端進度、完成後自動解除）
       updateMultHelperVisibility();
