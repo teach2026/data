@@ -661,7 +661,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10978,6 +10978,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       }
       if (activeQuestion.switchedFrom) submissionPayload.switchedFrom = String(activeQuestion.switchedFrom); // v3.6.6：換題換到的題目
 
+      if (activeQuestion.isWordProblem && activeQuestion.wordOp) { // v3.7.4：應用題記下單元、年段（燈號分組用）
+        submissionPayload.wordOp = String(activeQuestion.wordOp);
+        submissionPayload.wordGrade = String(activeQuestion.wordGrade || '');
+      }
+
       removeHiddenSeat(seat);
       mergeRecordIntoMap(submissionPayload);
       saveLocalState();
@@ -16434,7 +16439,20 @@ ${ruleText}
       saveLockData(all);
     }
     // 一般作答（不含鎖定指派、AI類題）：依「年段・單元・題型・難度（九九＝同一個表）」分組，從 since 之後依作答順序排好
-    function getFreeSegGroups(seatFilter, since) {
+    // v3.7.4：應用題也有燈號：應用題的紀錄仍歸在「AI類題」（統計、徽章不變），燈號改用「年段・單元・應用題・難度」分組。
+    //   只給學生端燈號、達標用；老師端派充能卡不看應用題。真正的 AI 類題（沒有單元）不顯示。
+    function getSegUnitInfo(r) {
+      const info = getRecordUnitInfo(r);
+      if (info.cat !== 'ai' || !r || r.isAiSimilar && !r.segOp && !r.bankScope) return info;
+      const scope = String(r.bankScope || '').split('|');
+      const op = r.segOp || scope[0] || '';
+      if (!ALL_OPS.includes(op) && !MEASURE_OPS.includes(op)) return info;
+      const g = r.segGrade || scope[1] || '';
+      const d = r.difficulty || 'easy';
+      const gl = WORD_BANK_GRADE_LABEL[g] || '';
+      return { key: [`word_${op}`, gl ? g : '', 'word', d, ''].join('|'), label: `${gl ? gl + '・' : ''}${OPERATION_LABELS[op] || op}・應用題・${DIFFICULTY_LABELS[d] || d}`, cat: `word_${op}`, isWord: true, statsKey: info.key };
+    }
+    function getFreeSegGroups(seatFilter, since, withWord) {
       const sw = new Set();
       Object.values(easySwitchEventsMap || {}).forEach((ev) => { if (ev && ev.seat && ev.questionId) sw.add(`${normLockSeat(ev.seat)}|${ev.questionId}`); });
       const groups = new Map();
@@ -16443,7 +16461,7 @@ ${ruleText}
         const s = normLockSeat(r.seat);
         if (seatFilter && s !== normLockSeat(seatFilter)) return;
         if ((Number(r.attempts[0].timestamp) || 0) <= since) return;
-        const info = getRecordUnitInfo(r);
+        const info = withWord ? getSegUnitInfo(r) : getRecordUnitInfo(r); // v3.7.4
         if (info.cat === 'ai') return;
         const k = `${s}|${info.key}`;
         if (!groups.has(k)) groups.set(k, { seat: s, info, items: [] });
@@ -16983,9 +17001,9 @@ ${ruleText}
     function getStudentFreeSeg(seat, rec, isNewDispatch) {
       const since = getChargeSince();
       if (!since || !rec || rec.lockId) return null;
-      const info = getRecordUnitInfo(rec);
+      const info = getSegUnitInfo(rec); // v3.7.4
       if (info.cat === 'ai') return null;
-      const run = runFreeSegs(getFreeSegGroups(seat, since), isNewDispatch ? info.cat : ''); // v3.6.9
+      const run = runFreeSegs(getFreeSegGroups(seat, since, true), isNewDispatch ? info.cat : ''); // v3.6.9
       const isFree = run.isFree(normLockSeat(seat), info.key);
       const g = run.out.get(`${normLockSeat(seat)}|${info.key}`);
       if (!g) return isFree ? { info, events: [], seg: [], tail: [], judge: { state: 'open', rush: 0, rushAt: -1 }, lastTs: 0, lastEvent: null, isFree } : null;
@@ -17007,6 +17025,7 @@ ${ruleText}
           showCenterAlert('🎉', '本單元達標！', `「${fs.info.label}」最近 ${last.length} 題答對 ${last.filter((x) => x === 100).length} 題，太棒了！接下來是「自由挑戰」，想做幾題就做幾題，多拿一些徽章吧！`);
         } else {
           const m = { early: '前面幾題比較卡，沒關係！', rush: '連續幾題答得太快又答錯了。', switch: '連續換了 3 次題目。', nine: '你很努力了！' }[ev.reason] || '你很努力了！';
+          if (fs.info.isWord) { showCenterAlert('💪', '先停一下，想一想', `${m}把題目多讀一遍，圈出重要的數字和問題，再挑戰 6 題！`); return; } // v3.7.4：應用題不派充能卡
           const tipOp = getConceptTipOp(fs.info.key, ev.seg); // v3.7.0：沒有更基礎的充能卡 → 觀念提示卡
           if (tipOp) openConceptTip(tipOp, countFailsSincePass(fs.events) < 2 ? `${m}先看看下面的提示，再挑戰 6 題！` : `${m}老師會來幫你。等老師的時候，可以看提示繼續練習喔！`, ev.seg);
           else showCenterAlert('💪', '這個單元先暫停一下', `${m}老師會幫你安排「⚡ 基礎充能卡」，先把基礎練穩，再回來挑戰！`);
@@ -17046,10 +17065,10 @@ ${ruleText}
         const rec = allSubmissionsMap[`${seat}_${q.id}`];
         const probe = rec || { seat, questionId: q.id, operation: q.isOpChoice ? getChoiceCategory(q) : getQuestionOperation(q), choiceOp: q.choiceOp || '', isOpChoice: !!q.isOpChoice,
           difficulty: q.difficulty, gradeTrack: q.unitGrade || q.gradeTrack || activeGradeTrack || '3a', nineTable: Number(q.nineTable) || 0, questionText: q.questionText || '',
-          questionStyle: q.isOpChoice ? 'choice' : (q.isWordProblem ? 'word' : 'calc'), isAiSimilar: isAiModeRecord(q), bankScope: q.wordBankUid ? (q.bankScope || '') : '', attempts: [] }; // v3.7.3：題庫題目的年段（和作答紀錄同一組，燈號才會亮）
+          questionStyle: q.isOpChoice ? 'choice' : (q.isWordProblem ? 'word' : 'calc'), isAiSimilar: isAiModeRecord(q), bankScope: q.wordBankUid ? (q.bankScope || '') : '', segOp: q.isWordProblem ? (q.wordOp || '') : '', segGrade: q.isWordProblem ? (q.wordGrade || '') : '', attempts: [] }; // v3.7.3：題庫題目的年段（和作答紀錄同一組，燈號才會亮）
         if (!rec && getRecordCategory(probe) === 'sub') { const g0 = q.unitGrade || q.wordGrade || ''; probe.subGrade = ['2a', '2b', '3a'].includes(g0) ? g0 : ((Number(q.dividend) || 0) >= 100 ? '3a' : '2a'); probe.gradeTrack = probe.subGrade; }
         try { fs = getStudentFreeSeg(seat, { ...probe, attempts: [{ score: 0, timestamp: 0 }] }, !rec && !q.isExtra); } catch (e) { fs = null; }
-        if (!fs && getChargeSince() && getRecordUnitInfo(probe).cat !== 'ai') fs = { info: getRecordUnitInfo(probe), seg: [], judge: { state: 'open' } };
+        if (!fs && getChargeSince() && getSegUnitInfo(probe).cat !== 'ai') fs = { info: getSegUnitInfo(probe), seg: [], judge: { state: 'open' } };
       }
       if (!fs) { el.classList.add('hidden'); return; }
       // v3.6.9：達標後收起進度圓點，只留「自由挑戰」小標籤
@@ -17057,9 +17076,9 @@ ${ruleText}
       el.classList.toggle('justify-end', !!fs.isFree);
       const scores = fs.seg.map((x) => x.s);
       const inExt = fs.judge.state === 'ext';
-      const tipOp = !fs.isFree && countFailsSincePass(fs.events) ? getConceptTipOp(fs.info.key, (fs.lastEvent || {}).seg) : ''; // v3.7.0
+      const tipOp = !fs.isFree && !fs.info.isWord && countFailsSincePass(fs.events) ? getConceptTipOp(fs.info.key, (fs.lastEvent || {}).seg) : ''; // v3.7.0
       const tipBtn = tipOp ? `<button type="button" onclick="openConceptTip('${tipOp}')" class="px-2.5 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-800 text-xs sm:text-sm font-black whitespace-nowrap active:scale-95 transition-all">💡 看提示</button>` : '';
-      const html = fs.isFree ? `<span class="inline-flex flex-wrap items-center gap-x-2 px-3 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-xs sm:text-sm font-black text-emerald-700"><span class="whitespace-nowrap">✅ 已達標・自由挑戰</span><span class="text-amber-700">${escapeLockHtml(getFreeMedalHint(seat, fs.info.key))}</span></span>` : `<span class="text-sm sm:text-base font-black text-sky-900">📈 本單元：${escapeLockHtml(fs.info.label)}</span>
+      const html = fs.isFree ? `<span class="inline-flex flex-wrap items-center gap-x-2 px-3 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-xs sm:text-sm font-black text-emerald-700"><span class="whitespace-nowrap">✅ 已達標・自由挑戰</span><span class="text-amber-700">${escapeLockHtml(getFreeMedalHint(seat, fs.info.statsKey || fs.info.key))}</span></span>` : `<span class="text-sm sm:text-base font-black text-sky-900">📈 本單元：${escapeLockHtml(fs.info.label)}</span>
         <span class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white border border-sky-300 text-xs sm:text-sm font-black text-sky-800 whitespace-nowrap">${buildSegDotsHtml(scores, inExt)}<span>${escapeLockHtml(getSegHintText(scores, inExt, true))}</span></span>`.replace('</span>\n', `</span>${tipBtn}\n`);
       if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
       el.classList.remove('hidden');
@@ -21057,6 +21076,13 @@ ${ruleText}
       }
       if (payload.questionStyle && !allSubmissionsMap[key].questionStyle) { // v2.7.1
         allSubmissionsMap[key].questionStyle = String(payload.questionStyle);
+      }
+      if (payload.wordOp && payload.wordGrade !== undefined && !allSubmissionsMap[key].segOp) { // v3.7.4：另用 segOp／segGrade 存，不影響原本的分類
+        allSubmissionsMap[key].segOp = String(payload.wordOp);
+        allSubmissionsMap[key].segGrade = String(payload.wordGrade || '');
+      } else if (payload.segOp && !allSubmissionsMap[key].segOp) {
+        allSubmissionsMap[key].segOp = String(payload.segOp);
+        allSubmissionsMap[key].segGrade = String(payload.segGrade || '');
       }
       if (payload.bankUid && !allSubmissionsMap[key].bankUid) {
         allSubmissionsMap[key].bankUid = payload.bankUid;
