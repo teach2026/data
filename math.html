@@ -686,7 +686,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -720,8 +720,14 @@
       <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
         <div id="grade-track-dropdown-wrap" class="relative inline-flex items-center">
           <!-- v2.2.0：學生端年段選單暫時停用（灰色、不能點），按鈕先保留 -->
+          <!-- v4.0.1：年段選單改成「單元」選單（鎖定指派＝橘黃色可選、過關＝灰色蓋章、一般指派＝自動跳到指派的單元） -->
+          <button type="button" id="student-unit-btn" onclick="toggleStudentUnitMenu(event)" aria-haspopup="true" aria-label="選擇單元"
+            class="inline-flex items-center gap-1 pl-3 pr-2 py-1.5 rounded-xl border text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap max-w-[11rem] sm:max-w-[16rem] bg-slate-300 text-slate-500 border-slate-300 cursor-not-allowed">
+            <span id="student-unit-btn-label" class="truncate">單元</span><span class="text-[10px] font-black shrink-0">▼</span>
+          </button>
+          <div id="student-unit-menu" class="hidden absolute right-0 top-full mt-1.5 z-50 w-64 sm:w-72 max-h-[70vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-2 flex flex-col gap-1.5"></div>
           <select id="grade-track-select" onchange="switchGradeTrack(this.value)" aria-label="選擇年段" disabled title="年段由老師派題決定"
-            class="appearance-none cursor-not-allowed pl-3 pr-7 py-1.5 rounded-xl bg-slate-300 text-slate-500 border border-slate-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            class="hidden appearance-none cursor-not-allowed pl-3 pr-7 py-1.5 rounded-xl bg-slate-300 text-slate-500 border border-slate-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
             <option value="3a" class="bg-white text-slate-800 font-bold">三上</option>
             <option value="3b" class="bg-white text-slate-800 font-bold">三下</option>
             <option value="4a" disabled class="bg-slate-100 text-slate-400">四上</option>
@@ -731,7 +737,6 @@
             <option value="6a" disabled class="bg-slate-100 text-slate-400">六上</option>
             <option value="6b" disabled class="bg-slate-100 text-slate-400">六下</option>
           </select>
-          <span class="pointer-events-none absolute right-2 text-slate-500 text-[10px] font-black">▼</span>
         </div>
 
         <button type="button" id="btn-teacher-share" onclick="handleTeacherShareClick()"
@@ -9241,6 +9246,7 @@
       if (gradeSelect && gradeSelect.value !== activeGradeTrack) {
         gradeSelect.value = activeGradeTrack;
       }
+      try { renderStudentUnitPicker(); } catch (e) {} // v4.0.1：單元選單跟著題目更新
 
       const measureWorkspace = document.getElementById('measure-workspace');
       if (measureWorkspace) measureWorkspace.classList.toggle('hidden', !isMeasureQuestion(activeQuestion));
@@ -16959,8 +16965,8 @@ ${ruleText}
       const st = computeStudentStats(seat, `u:${unitKey}`);
       const next = MEDAL_TIERS.find((m) => !st.unlockedMedals.includes(m.tier));
       if (!next) return '🎉 這個單元的徽章全部拿到了！';
-      if (next.requireStreak) return `${next.icon} 再連續 ${Math.max(1, next.target - st.currentPerfectStreak)} 題第一次就 100 分，就拿到${next.shortLabel}`;
-      return `${next.icon} 再 ${Math.max(1, next.target - st.perfectCount)} 題第一次就 100 分，就拿到${next.shortLabel}`;
+      if (next.requireStreak) return `${next.icon} 再連續 ${Math.max(1, next.target - st.currentPerfectStreak)} 題首答 100 可獲得${next.shortLabel}`;
+      return `${next.icon} 再 ${Math.max(1, next.target - st.perfectCount)} 題首答 100 可獲得${next.shortLabel}`;
     }
     // ==================== v3.7.0：觀念提示卡 ====================
     //   單元已經是最簡單、沒有更基礎的題目可以派充能卡時：第一次沒達標 → 給學生看觀念提示卡再挑戰；
@@ -17530,8 +17536,132 @@ ${ruleText}
       const q = activeQuestion;
       if (el && q && isGeneralAiQuestion(q)) { const no = String(getStudentQuestionNo(q)); if (el.textContent !== no) el.textContent = no; }
     }
+    // ---------- v4.0.1：學生端「單元」選單（取代原本的年段選單） ----------
+    //   鎖定指派：目前這一項＝橘黃色可選；排隊中＝淡橘色不能選；過關＝灰色蓋章不能選
+    //   一般指派：自動跳到老師派的單元（白色、可選，沒有橘黃色底色）；都沒有＝灰色不能點
+    function getStudentUnitLabelOfQuestion(q) {
+      try { return getRecordUnitInfo(makeUnitProbeFromQuestion(q)).label; } catch (e) { return ''; }
+    }
+    function getStudentUnitPickerState() {
+      const seat = currentMode === 'student' ? getStudentSeat() : '';
+      const q = activeQuestion;
+      const st = { seat, q, lockItems: [], classItem: null, lockOpen: false, curLockIdx: -1 };
+      if (!seat) return st;
+      const lock = getSeatLock(seat);
+      if (lock && Array.isArray(lock.tasks)) {
+        const prog = computeLockProgress(seat, lock);
+        st.lockOpen = !prog.allDone;
+        st.curLockIdx = prog.allDone ? -1 : prog.currentIdx;
+        lock.tasks.forEach((t, i) => {
+          const tp = prog.tasks[i] || {};
+          st.lockItems.push({
+            idx: i, label: getStudentCardLabel(t), passed: !!tp.passed, cur: i === st.curLockIdx,
+            blocked: i === st.curLockIdx && !!tp.blocked,
+            active: !!(q && q.lockId === lock.lockId && (Number(q.lockTaskIdx) || 0) === i)
+          });
+        });
+      }
+      if (classQuestion && classQuestion.id) {
+        st.classItem = { label: getStudentUnitLabelOfQuestion(classQuestion), canPick: !st.lockOpen, active: !!(q && !q.lockId) };
+      }
+      return st;
+    }
+    function renderStudentUnitPicker() {
+      const btn = document.getElementById('student-unit-btn');
+      const labelEl = document.getElementById('student-unit-btn-label');
+      if (!btn || !labelEl) return;
+      const st = getStudentUnitPickerState();
+      const base = 'inline-flex items-center gap-1 pl-3 pr-2 py-1.5 rounded-xl border text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap max-w-[11rem] sm:max-w-[16rem] ';
+      let look = 'bg-slate-300 text-slate-500 border-slate-300 cursor-not-allowed';
+      let label = '單元';
+      let enabled = false;
+      const curLock = st.lockItems.find((it) => it.active) || (st.lockOpen && !(st.q && !st.q.lockId) ? st.lockItems.find((it) => it.cur) : null);
+      if (curLock) {
+        look = 'bg-gradient-to-r from-amber-400 to-orange-500 text-white border-orange-400 hover:from-amber-500 hover:to-orange-600 cursor-pointer';
+        label = curLock.label; enabled = true;
+      } else if (st.q && !st.q.lockId) {
+        look = 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50 cursor-pointer';
+        label = getStudentUnitLabelOfQuestion(st.q) || '單元'; enabled = true;
+      } else if (st.classItem || st.lockItems.length) {
+        look = 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50 cursor-pointer';
+        enabled = true;
+      }
+      const cls = base + look;
+      if (btn.className !== cls) btn.className = cls;
+      if (labelEl.textContent !== label) labelEl.textContent = label;
+      btn.title = label;
+      btn.dataset.enabled = enabled ? '1' : '';
+      btn.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+      if (!enabled) closeStudentUnitMenu();
+      else if (!document.getElementById('student-unit-menu').classList.contains('hidden')) buildStudentUnitMenu();
+    }
+    function buildStudentUnitMenu() {
+      const menu = document.getElementById('student-unit-menu');
+      if (!menu) return;
+      const st = getStudentUnitPickerState();
+      const row = (inner, cls, onclick) => onclick
+        ? `<button type="button" onclick="${onclick}" class="w-full text-left px-3 py-2 rounded-xl border-2 text-sm font-black flex items-center justify-between gap-2 transition-all ${cls}">${inner}</button>`
+        : `<div class="w-full text-left px-3 py-2 rounded-xl border-2 text-sm font-black flex items-center justify-between gap-2 cursor-not-allowed ${cls}" aria-disabled="true">${inner}</div>`;
+      const tag = (txt, cls) => `<span class="shrink-0 text-[11px] font-black px-2 py-0.5 rounded-lg ${cls}">${txt}</span>`;
+      const name = (txt) => `<span class="min-w-0 leading-snug">${escapeLockHtml(txt)}</span>`;
+      const parts = [];
+      const pending = st.lockItems.filter((it) => !it.passed).reverse(); // 和任務卡片一樣：最新指派的排最前面
+      const passed = st.lockItems.filter((it) => it.passed).reverse();
+      if (st.lockItems.length) parts.push('<div class="px-1 pt-0.5 text-[11px] font-black text-slate-400">🔒 老師指定任務</div>');
+      pending.forEach((it) => {
+        if (it.cur) {
+          const t = it.active ? tag('作答中', 'bg-white/90 text-orange-600') : it.blocked ? tag('暫停中', 'bg-white/90 text-orange-600') : tag('▶ 開始', 'bg-white/90 text-orange-600');
+          parts.push(row(name(it.label) + t, 'bg-gradient-to-r from-amber-400 to-orange-500 text-white border-orange-400 hover:from-amber-500 hover:to-orange-600', it.active || it.blocked ? 'closeStudentUnitMenu()' : `pickStudentUnit('lock', ${it.idx})`));
+        } else {
+          parts.push(row(name(it.label) + tag('排隊中', 'bg-white text-amber-700 border border-amber-300'), 'bg-amber-50 text-amber-800 border-amber-200', ''));
+        }
+      });
+      passed.forEach((it) => {
+        parts.push(row(name(it.label) + tag('✓ 已過關', 'bg-slate-500/80 text-white'), 'bg-slate-100 text-slate-400 border-slate-200', ''));
+      });
+      if (st.classItem) {
+        parts.push('<div class="px-1 pt-1 text-[11px] font-black text-slate-400">📢 老師派的題目</div>');
+        const c = st.classItem;
+        if (c.canPick) parts.push(row(name(c.label) + (c.active ? tag('作答中', 'bg-sky-100 text-sky-700') : ''), `bg-white text-slate-800 ${c.active ? 'border-sky-400' : 'border-slate-200 hover:bg-slate-50'}`, c.active ? 'closeStudentUnitMenu()' : "pickStudentUnit('class', -1)"));
+        else parts.push(row(name(c.label) + tag('先完成指定任務', 'bg-white text-slate-400 border border-slate-200'), 'bg-slate-100 text-slate-400 border-slate-200', ''));
+      }
+      if (!parts.length) parts.push('<div class="px-3 py-2 text-sm font-bold text-slate-400">老師還沒有指派單元</div>');
+      const html = parts.join('');
+      if (menu.dataset.html !== html) { menu.dataset.html = html; menu.innerHTML = html; }
+    }
+    function closeStudentUnitMenu() {
+      const menu = document.getElementById('student-unit-menu');
+      if (menu) menu.classList.add('hidden');
+    }
+    window.closeStudentUnitMenu = closeStudentUnitMenu;
+    window.toggleStudentUnitMenu = function(ev) {
+      if (ev) ev.stopPropagation();
+      const btn = document.getElementById('student-unit-btn');
+      const menu = document.getElementById('student-unit-menu');
+      if (!btn || !menu || btn.dataset.enabled !== '1') return;
+      if (!menu.classList.contains('hidden')) { closeStudentUnitMenu(); return; }
+      buildStudentUnitMenu();
+      menu.classList.remove('hidden');
+    };
+    window.pickStudentUnit = function(kind, idx) {
+      closeStudentUnitMenu();
+      const q = activeQuestion;
+      if (kind === 'lock') {
+        if (q && q.lockId && (Number(q.lockTaskIdx) || 0) === idx) return;
+        startLockTaskFromBoard(idx);
+      } else {
+        if (q && !q.lockId) return;
+        backToClassFromLockBoard();
+      }
+      try { renderStudentUnitPicker(); } catch (e) {}
+    };
+    document.addEventListener('click', (ev) => {
+      const wrap = document.getElementById('grade-track-dropdown-wrap');
+      if (wrap && !wrap.contains(ev.target)) closeStudentUnitMenu();
+    });
     function renderStudentSegBanner() {
       try { refreshStudentQuestionNo(); } catch (e) {} // v3.9.9：作答紀錄從雲端載入後補正題號
+      try { renderStudentUnitPicker(); } catch (e) {} // v4.0.1
       const el = document.getElementById('student-seg-banner');
       if (!el) return;
       const seat = currentMode === 'student' ? getStudentSeat() : '';
@@ -17715,6 +17845,7 @@ ${ruleText}
       const lock = seat ? getSeatLock(seat) : null;
       const show = !!(lock && !activeQuestion);
       studentLockBoardShown = show;
+      try { renderStudentUnitPicker(); } catch (e) {} // v4.0.1
       if (!show) {
         board.classList.add('hidden');
         studentLockBoardHtml = '';
