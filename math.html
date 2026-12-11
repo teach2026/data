@@ -624,6 +624,8 @@
     .lock-pass-stamp.full-score-stamp > span:first-child { line-height: 1; margin-top: 4px; }
     /* v2.9.9：💯 盡量放大（不碰到圈線，留一點空間） */
     .lock-pass-stamp.full-score-stamp .stamp-icon { font-size: 62px; line-height: 1; margin: -2px 0 0 0; opacity: 0.5; }
+    .lock-pass-stamp.board-pass-stamp { font-size: 26px; letter-spacing: 0.12em; } /* v3.7.5：即時看板「過關」章 */
+    .lock-pass-stamp.board-pass-stamp .stamp-icon { font-size: 22px; }
     .lock-pass-stamp.stamp-pending { opacity: 0; }
     .lock-pass-stamp.stamp-go { animation: lockStampDown 0.5s cubic-bezier(0.3, 0, 0.6, 1) both; }
     @keyframes lockStampDown {
@@ -661,7 +663,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3465,7 +3467,7 @@
       if (rec) return rec;
       const probe = { seat, questionId: q.id, operation: q.isOpChoice ? getChoiceCategory(q) : getQuestionOperation(q), choiceOp: q.choiceOp || '', isOpChoice: !!q.isOpChoice,
         difficulty: q.difficulty, gradeTrack: q.unitGrade || q.gradeTrack || activeGradeTrack || '3a', nineTable: Number(q.nineTable) || 0, questionText: q.questionText || '',
-        questionStyle: q.isOpChoice ? 'choice' : (q.isWordProblem ? 'word' : 'calc'), isAiSimilar: isAiModeRecord(q), lockId: q.lockId || '', bankScope: q.wordBankUid ? (q.bankScope || '') : '', attempts: [] }; // v3.7.3：題庫題目的年段（和作答紀錄同一組）
+        questionStyle: q.isOpChoice ? 'choice' : (q.isWordProblem ? 'word' : 'calc'), isAiSimilar: isAiModeRecord(q), lockId: q.lockId || '', bankScope: q.wordBankUid ? (q.bankScope || '') : '', segOp: q.isWordProblem ? (q.wordOp || '') : '', segGrade: q.isWordProblem ? (q.wordGrade || '') : '', attempts: [] }; // v3.7.3：題庫題目的年段（和作答紀錄同一組）
       if (getRecordCategory(probe) === 'sub') {
         const g0 = q.unitGrade || q.wordGrade || '';
         probe.subGrade = ['2a', '2b', '3a'].includes(g0) ? g0 : ((Number(q.dividend) || 0) >= 100 ? '3a' : '2a');
@@ -16513,6 +16515,40 @@ ${ruleText}
       });
       return { out, isFree: (seat, key) => freeKey.has(`${seat}|${key}`) || freeBase.has(`${seat}|${freeUnitBase(key)}`) };
     }
+    // v3.7.5：即時看板「過關」章：老師指派的單元・難度，學生已經達標（和學生端「已達標・自由挑戰」同一套判斷）。
+    //   看板的單元＝老師目前指派的單元 → 看目前指派的這一組；老師重新派題之後要再達標才蓋。
+    //   看板選別的單元 → 看這位學生在那個單元最近練習的那一組。
+    //   回傳 (seat, recs) => 過關時間（0＝還沒過關）
+    function makeBoardPassChecker(boardCat) {
+      const since = getChargeSince();
+      if (!since) return () => ({ ts: 0, key: '' });
+      const run = runFreeSegs(getFreeSegGroups(null, since, true));
+      let cqInfo = null, cqTime = 0;
+      if (classQuestion && classQuestion.id) {
+        const probe = makeUnitProbeFromQuestion(classQuestion);
+        if (getRecordCategory(probe) === boardCat) {
+          cqInfo = getSegUnitInfo(probe);
+          cqTime = Math.max(Number(classQuestion.dispatchedAt) || 0, Number(classQuestion.createdAt) || 0);
+        }
+      }
+      return (seat, recs) => {
+        const s = normLockSeat(seat);
+        let info = cqInfo;
+        if (!info) {
+          let best = null;
+          recs.forEach((r) => { if (!best || (Number(r.attempts[0].timestamp) || 0) >= (Number(best.attempts[0].timestamp) || 0)) best = r; });
+          info = best ? getSegUnitInfo(best) : null;
+        }
+        if (!info || info.cat === 'ai' || !run.isFree(s, info.key)) return { ts: 0, key: '' };
+        const base = freeUnitBase(info.key);
+        let ts = 0;
+        run.out.forEach((g) => {
+          if (g.seat !== s || freeUnitBase(g.info.key) !== base) return;
+          g.events.forEach((ev) => { if (ev.type === 'passed') ts = Math.max(ts, ev.ts); });
+        });
+        return { ts: cqInfo && ts < cqTime ? 0 : ts, key: info.key };
+      };
+    }
     function getFreeMedalHint(seat, unitKey) {
       const st = computeStudentStats(seat, `u:${unitKey}`);
       const next = MEDAL_TIERS.find((m) => !st.unlockedMedals.includes(m.tier));
@@ -19536,6 +19572,9 @@ ${ruleText}
       const seatsWithAnyRecord = new Set();
       Object.values(allSubmissionsMap).forEach((r) => { if (r && r.seat !== undefined) seatsWithAnyRecord.add(String(parseInt(r.seat, 10) || r.seat)); });
       Object.values(easySwitchEventsMap).forEach((ev) => { if (ev && ev.seat !== undefined) seatsWithAnyRecord.add(String(parseInt(ev.seat, 10) || ev.seat)); });
+      let boardPassOf = () => ({ ts: 0, key: '' }); // v3.7.5：「過關」章
+      try { boardPassOf = makeBoardPassChecker(boardCat); } catch (e) {}
+      const boardStampRecent = [];
       const boardCardHtmls = sortedSeats.map((seat) => { // v2.8.3：先產生卡片，待加強排序時插入安全區分隔線
         const recs = bySeat.get(seat) || [];
         const seatLabel = getSeatDisplayLabel(seat) + (isMarkedSeat(seat) ? ' 🚩' : ''); // v3.2.5：標記
@@ -19612,10 +19651,18 @@ ${ruleText}
         const doneLabel = latestRec.questionText
           ? latestRec.questionText.slice(0, 18)
           : `${formatQuestionExpr(latestRec, opSym)}`;
+        let passStampHtml = ''; // v3.7.5：老師指派的單元已經過關 → 蓋「過關」章
+        try {
+          const ps = boardPassOf(seat, recs);
+          if (ps.ts) {
+            const sk = `board|${seat}|${ps.key}|${ps.ts}`;
+            passStampHtml = `<span class="lock-pass-stamp board-pass-stamp${lockBoardStampPlayed.has(sk) ? '' : ' stamp-pending'}" style="${getLockStampPoseStyle(sk, boardStampRecent)}" data-stamp-key="${encodeURIComponent(sk)}"><span>過關</span><span class="stamp-icon">👍</span></span>`;
+          }
+        } catch (e) {}
 
         return `
           <div role="button" tabindex="0" onclick="openStudentDetailModal('${seat}')"
-            class="cursor-pointer text-left rounded-2xl p-3.5 bg-white hover:bg-emerald-50/70 border-2 border-emerald-300 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col justify-between gap-1.5">
+            class="relative overflow-hidden cursor-pointer text-left rounded-2xl p-3.5 bg-white hover:bg-emerald-50/70 border-2 border-emerald-300 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col justify-between gap-1.5">
             <div class="flex items-center justify-between gap-1">
               <button type="button" onclick="openEditSeatModal(event, '${seat}')" title="點此可修改誤輸入的座號"
                 class="px-2.5 py-0.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs sm:text-sm font-black font-math inline-flex items-center gap-1 shadow-xs transition-all truncate max-w-[68%]">
@@ -19633,6 +19680,7 @@ ${ruleText}
               <span class="text-[11px] font-bold text-slate-400 font-math">平均 ${stuAvg !== null ? stuAvg : '--'} 分</span>
             </div>
             ${medalRowHtml}
+            ${passStampHtml}
           </div>
         `;
       });
@@ -19657,6 +19705,7 @@ ${ruleText}
       }
       boardDividers.sort((a, b) => b.idx - a.idx).forEach((d) => boardCardHtmls.splice(d.idx, 0, d.html));
       grid.innerHTML = boardCardHtmls.join('');
+      setupLockBoardStampObserver(grid); // v3.7.5：「過關」章捲進畫面才蓋下去
     }
 
     function updateAvgBoosterData() {
