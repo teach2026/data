@@ -566,6 +566,12 @@
     /* v2.2.7：【三上四則】錯題診斷的「更換題目」格變灰 */
     #diag-card5-box.diag-card-disabled { background: #f1f5f9 !important; border-color: #cbd5e1 !important; filter: grayscale(1); opacity: .7; }
     #diag-card5-box.diag-card-disabled, #diag-card5-box.diag-card-disabled * { color: #94a3b8 !important; }
+    /* v3.8.6：選擇題解析的對照表 */
+    .choice-ref-grid.ref-fit { grid-template-columns: max-content minmax(0, 1fr); }
+    .choice-ref-grid.ref-fit .choice-ref-row > span:last-child { flex-wrap: nowrap; white-space: nowrap; column-gap: 1rem; }
+    .choice-ref-grid.ref-one { grid-template-columns: minmax(0, 1fr); }
+    .choice-ref-grid.ref-small .choice-ref-row { padding-left: .5rem; padding-right: .5rem; }
+    .choice-ref-grid.ref-small .choice-ref-row > span:last-child { font-size: .875rem; column-gap: .5rem; }
     /* v2.2.6：【三上四則】「這題太難，請換題」變灰不能用 */
     #btn-too-hard-switch.too-hard-locked { background: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; box-shadow: none !important; pointer-events: none; cursor: not-allowed; filter: grayscale(1); }
     body.div-hint-active #student-workspace-grid.graded-blur { filter: none; opacity: 1; pointer-events: auto; user-select: auto; }
@@ -663,7 +669,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.8.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.8.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9001,7 +9007,7 @@
         return;
       }
       const hasValidSeat = !!getStudentSeat();
-      const shouldHideHeader = hasValidSeat && isStudentAnsweringStarted && !isSeatInputActive && !isGraded && !!activeQuestion;
+      const shouldHideHeader = hasValidSeat && isStudentAnsweringStarted && !isSeatInputActive && !isGraded && !!activeQuestion && !activeQuestion.isOpChoice; // v3.8.6：選擇題作答區很空，標題列一直顯示
       header.classList.toggle('hidden', shouldHideHeader);
     }
 
@@ -9899,6 +9905,18 @@
       if (r <= 1.5) return `大約是 1 ${unit}「${name}」那麼多`;
       return r > 20 ? `比 20 ${unit}「${name}」還要多` : `大約是 ${Math.round(r)} ${unit}「${name}」那麼多`;
     }
+    // v3.8.6：對照表左欄縮到剛好、多的寬度給右欄，每一項都排成一行；放不下才縮小字或改回原本的排法
+    function fitChoiceRefGrid() {
+      const g = document.querySelector('#choice-explain-panel .choice-ref-grid');
+      if (!g) return;
+      g.classList.remove('ref-fit', 'ref-small', 'ref-one');
+      if (!window.matchMedia('(min-width: 640px)').matches) return;
+      const over = () => g.scrollWidth > g.clientWidth + 1 || [...g.children].some((r) => r.scrollWidth > r.clientWidth + 1);
+      g.classList.add('ref-fit');
+      if (over()) g.classList.add('ref-small');
+      if (over()) { g.classList.remove('ref-fit', 'ref-small'); g.classList.toggle('ref-one', g.clientWidth < 440); }
+    }
+    window.addEventListener('resize', fitChoiceRefGrid);
     function showChoiceExplain() {
       const el = document.getElementById('choice-explain-panel');
       const q = activeQuestion;
@@ -9928,12 +9946,13 @@
         <p class="text-lg sm:text-2xl font-black text-rose-700">❌ 答案不是「${escChoiceText(picked)}」</p>
         <div class="rounded-2xl bg-rose-50 border-2 border-rose-200 px-3.5 py-2.5 text-base sm:text-xl font-bold text-slate-800 leading-relaxed">${lines.map((t) => `<p>👉 ${escChoiceText(t)}</p>`).join('')}</div>
         <div class="rounded-2xl bg-amber-50 border-2 border-amber-300 p-3 flex flex-col gap-2">
-          <p class="text-base sm:text-lg font-black text-amber-900 text-center">💡 ${op === 'cap' ? '容量對照表' : escChoiceText(tip.title.replace('？', ''))}：${escChoiceText(tip.key)}</p>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">${tip.rows.map(([ic, a, b]) => `<div class="flex items-center gap-2 rounded-xl bg-white border border-amber-200 px-3 py-1.5"><span class="text-xl shrink-0">${ic}</span><span class="flex-1 flex flex-wrap items-baseline justify-between gap-x-2 text-sm sm:text-base"><span class="font-bold text-slate-700">${escChoiceText(a)}</span><span class="font-black text-amber-800">${escChoiceText(b)}</span></span></div>`).join('')}</div>
+          <p class="text-base sm:text-lg font-black text-amber-900 text-center" style="text-wrap:balance">💡 ${op === 'cap' ? '容量對照表' : escChoiceText(tip.title.replace('？', ''))}：${escChoiceText(tip.key)}</p>
+          <div class="choice-ref-grid grid grid-cols-1 sm:grid-cols-2 gap-1.5">${tip.rows.map(([ic, a, b]) => `<div class="choice-ref-row flex items-center gap-2 rounded-xl bg-white border border-amber-200 px-3 py-1.5"><span class="text-xl shrink-0">${ic}</span><span class="flex-1 flex flex-wrap items-baseline justify-between gap-x-2 text-sm sm:text-base"><span class="font-bold text-slate-700">${escChoiceText(a)}</span><span class="font-black text-amber-800">${escChoiceText(b)}</span></span></div>`).join('')}</div>
         </div>
         <button type="button" onclick="retryFromChoiceExplain()"
           class="retry-quiz-flash self-end px-8 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white text-base sm:text-lg font-black tracking-wide shadow-md transition-all">🔄 重新作答</button>`;
       el.className = CHOICE_PANEL_CLS + 'bg-white border-rose-300';
+      fitChoiceRefGrid();
       syncOpChoiceUI();
       setTimeout(() => { try { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {} }, 150);
     }
