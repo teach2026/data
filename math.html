@@ -661,7 +661,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.7.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -16341,15 +16341,49 @@ ${ruleText}
       return s;
     }
     const CHARGE_DIFF_DOWN = { hard: 'medium', medium: 'easy' };
+    // v3.7.1：自動判定「現在有沒有更基礎的題目可派」。程式接上新的補底階梯，或老師匯入新的題庫（例如二上、二下容量）之後，
+    //   不用改設定，下一次沒達標就會自動派充能卡；真的沒有才用觀念提示卡。
+    //   老師端把「題庫有哪些單元・年段・難度」放進 teacherSettings.chargeBankHave 一起同步，學生端才會跟老師端判斷一樣。
+    var chargeBankHaveAt = 0;
+    function refreshChargeBankHave() {
+      if (currentMode !== 'teacher' || Date.now() - chargeBankHaveAt < 30000) return;
+      chargeBankHaveAt = Date.now();
+      const list = Array.from(new Set(loadWordBank().map((it) => `${it.op}|${it.grade}|${it.difficulty}`))).sort();
+      if (JSON.stringify(list) === JSON.stringify(teacherSettings.chargeBankHave || null)) return;
+      teacherSettings.chargeBankHave = list;
+      saveLocalState();
+      broadcastTeacherState(false, true);
+    }
+    function chargeBankHas(op, grade, difficulty, ifUnknown) {
+      const list = teacherSettings.chargeBankHave;
+      return Array.isArray(list) ? list.includes(`${op}|${grade}|${difficulty}`) : ifUnknown;
+    }
+    function isChargeSelAvailable(sel) { // 長度、面積、容量的應用題／選擇題一定要有題庫；其他單元內建就能出題
+      if (!sel) return false;
+      if (sel.style === 'calc' || !MEASURE_OPS.includes(sel.op)) return true;
+      return chargeBankHas(sel.op, sel.grade, sel.difficulty, true);
+    }
+    function lowerGradeBankSel(t, diffs) { // 題庫裡有沒有同一單元、更低年段的題目
+      if (t.style === 'calc' || t.op === MIX_OP) return null;
+      const grades = ['2a', '2b', '3a', '3b', '4a', '4b', '5a', '5b', '6a', '6b'];
+      for (let i = grades.indexOf(t.grade) - 1; i >= 0; i--) {
+        if (!WORD_BANK_GRADE_LABEL[grades[i]]) continue;
+        const d = diffs.find((x) => chargeBankHas(t.op, grades[i], x, false));
+        if (d) return { op: t.op, grade: grades[i], style: isChoiceOnlyUnit(t.op, grades[i]) ? 'choice' : 'word', difficulty: d };
+      }
+      return null;
+    }
     function chargeSelLayer1(t, items) {
       const a = pickChargeTrackA(t, items);
       if (a) return { ...a, track: 'A' };
       const d = CHARGE_DIFF_DOWN[t.difficulty];
-      const sel = d ? stripChargeSel(t, d) : prevGradeChargeSel(t, items, 'medium'); // 跨到前一個年段：第一層用中等
+      const list = d ? [stripChargeSel(t, d), ...(d === 'medium' ? [stripChargeSel(t, 'easy')] : [])] : [prevGradeChargeSel(t, items, 'medium')]; // 跨到前一個年段：第一層用中等
+      const sel = list.find(isChargeSelAvailable) || lowerGradeBankSel(t, ['medium', 'easy', 'hard']);
       return sel ? { sel, track: 'B', cause: '' } : null;
     }
     function chargeSelLayer2(t, items) { // 第二層：再下一階，而且至少降到簡單
-      const sel = t.difficulty !== 'easy' ? stripChargeSel(t, 'easy') : prevGradeChargeSel(t, items, 'easy');
+      const one = t.difficulty !== 'easy' ? stripChargeSel(t, 'easy') : prevGradeChargeSel(t, items, 'easy');
+      const sel = isChargeSelAvailable(one) ? one : lowerGradeBankSel(t, ['easy', 'medium']);
       return sel ? { sel, track: 'B', cause: '' } : null;
     }
     function summarizeFailCauses(items) { // 卡住最多次的 1～2 個錯因
@@ -16497,7 +16531,7 @@ ${ruleText}
     // 這一組（單元・難度）沒達標時，是不是只能用觀念提示卡（沒有更基礎的充能卡可派）
     function getConceptTipOp(unitKey, items) {
       const usel = getWeakUnitLockSel({ key: unitKey });
-      if (!usel || !CONCEPT_TIPS[usel.op] || chargeSelLayer1(usel, items || [])) return '';
+      if (!usel || chargeSelLayer1(usel, items || [])) return ''; // 有充能卡可派
       return usel.op;
     }
     function countFailsSincePass(events) {
@@ -16505,9 +16539,14 @@ ${ruleText}
       (events || []).forEach((ev) => { n = ev.type === 'passed' ? 0 : n + 1; });
       return n;
     }
+    // v3.7.1：還沒有專屬提示的單元（例如以後新增的），用這張通用的
+    function getConceptTip(op) {
+      return CONCEPT_TIPS[op] || { title: OPERATION_LABELS[op] || '解題小幫手', key: '慢慢來，一步一步想清楚再作答',
+        rows: [['👀', '把題目讀兩遍', '圈出重要的數字和單位'], ['❓', '題目最後在問什麼？', '用自己的話說一次'], ['✏️', '畫圖或寫算式', '一步一步做'], ['🔍', '寫完再檢查', '答案合理嗎？']],
+        tips: { '': '想不出來沒關係，可以舉手問老師。' } };
+    }
     window.openConceptTip = function(op, intro, items) {
-      const tip = CONCEPT_TIPS[op];
-      if (!tip) return;
+      const tip = getConceptTip(op);
       const kind = mostCommonValue((items || []).filter((x) => x.s < 100 && x.rec).map((x) => ((x.rec.attempts[0] || {}).errors || {}).capChoiceErr)) || '';
       const hint = (kind && tip.tips[kind]) || tip.tips[''] || '';
       document.getElementById('concept-tip-title').textContent = `觀念提示卡：${tip.title}`;
@@ -16520,14 +16559,51 @@ ${ruleText}
       document.getElementById('concept-tip-modal').classList.remove('hidden');
     };
     window.closeConceptTip = function() { document.getElementById('concept-tip-modal').classList.add('hidden'); };
+    function pushChargeSuggest(entry) { // v3.7.1
+      const list = toLockArray(teacherSettings.chargeSuggest).filter((x) => x && !(normLockSeat(x.seat) === entry.seat && x.unitKey === entry.unitKey));
+      list.push({ id: `cs_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, ts: Date.now(), ...entry });
+      teacherSettings.chargeSuggest = list.slice(-60);
+    }
+    // v3.7.1：「需要老師協助」裡的學生，如果現在有更基礎的題目了（新增單元、匯入題庫），就自動派充能卡；已經達標的就拿掉
+    function upgradeChargeSuggests(auto, notes) {
+      const list = toLockArray(teacherSettings.chargeSuggest);
+      if (!list.some((x) => x && !x.sel && !String(x.unitKey).startsWith('lock|'))) return;
+      const run = runFreeSegs(getFreeSegGroups(null, getChargeSince()));
+      let changed = false;
+      const jobs = [];
+      const next = list.filter((x) => {
+        if (!x || x.sel || String(x.unitKey).startsWith('lock|') || isSeatOutOfClass(x.seat)) return true;
+        const seat = normLockSeat(x.seat);
+        if (run.isFree(seat, x.unitKey)) { changed = true; return false; }
+        const usel = getWeakUnitLockSel({ key: x.unitKey });
+        const g = run.out.get(`${seat}|${x.unitKey}`);
+        const failed = g ? g.events.filter((ev) => ev.type === 'failed') : [];
+        const pick = usel ? chargeSelLayer1(usel, failed.length ? failed[failed.length - 1].seg : []) : null;
+        const res = pick ? buildLockTaskSeed(pick.sel) : null;
+        if (!pick || res.error) return true;
+        changed = true;
+        if (auto) { jobs.push({ x, seat, pick, seed: res.seed }); return false; }
+        x.sel = pick.sel; x.track = pick.track; x.cause = pick.cause || '';
+        return true;
+      });
+      if (!changed) return;
+      teacherSettings.chargeSuggest = next;
+      if (!jobs.length) saveLockData({ ...getLockAssignments() });
+      jobs.forEach(({ x, seat, pick, seed }) => {
+        addChargeTaskToSeat(seat, pick.sel, seed, { layer: 1, parent: '', track: pick.track, cause: pick.cause || '', reason: x.reason || '', from: 'free', unitLabel: x.unitLabel || '' });
+        notes.push(`${getSeatDisplayLabel(seat)}「${x.unitLabel || ''}」有充能卡可用了 → ⚡ ${getLockTaskLabel(pick.sel)}`);
+      });
+    }
     function checkChargeAssignments() {
       if (!getChargeSince()) { // 第一次執行：從現在開始算一般作答的分段（以前的紀錄不追溯）
         teacherSettings.lockChargeSince = Date.now();
         saveLockData({ ...getLockAssignments() });
         return;
       }
+      refreshChargeBankHave(); // v3.7.1
       const auto = isAutoLockEnabled();
       const notes = [];
+      upgradeChargeSuggests(auto, notes); // v3.7.1：之前沒有充能卡可派、現在有了 → 派給學生
       // 1) 卡片（老師鎖定、充能卡）這一段沒過 → 派下一層充能卡，或請老師協助
       Object.keys(getLockAssignments()).forEach((s) => {
         if (isSeatOutOfClass(s)) return;
@@ -16548,6 +16624,21 @@ ${ruleText}
         if (seedRes && seedRes.error) pick = null;
         const who = getSeatDisplayLabel(s);
         const label = getLockTaskLabel(t);
+        if (!pick && layer < 2 && !hadChild) { // v3.7.1：沒有更基礎的題目 → 觀念提示卡，這張卡從第 1 題重新挑戰；第二次起同時通知老師
+          const all = { ...getLockAssignments() };
+          const raw = all[s];
+          const tipped = { ...((raw.tipped && typeof raw.tipped === 'object') ? raw.tipped : {}) };
+          const again = !!tipped[tid];
+          const nowTs = Date.now();
+          tipped[tid] = nowTs;
+          if (again) {
+            pushChargeSuggest({ seat: normLockSeat(s), unitKey: `lock|${tid}`, unitLabel: label, from: 'card', reason, causes: summarizeFailCauses(items), sel: null, track: '', cause: '' });
+            notes.push(`🙋 ${who}「${label}」看過提示還是有困難，需要老師協助`);
+          } else notes.push(`💡 ${who}「${label}」沒過 → 先看觀念提示卡再挑戰`);
+          all[s] = { ...raw, tipped, retry: { ...((raw.retry && typeof raw.retry === 'object') ? raw.retry : {}), [tid]: Math.max(nowTs, Number(tp.lastFail.endTs) + 1) } };
+          saveLockData(all);
+          return;
+        }
         if (pick && auto) {
           addChargeTaskToSeat(s, pick.sel, seedRes.seed, { layer: layer + 1, parent: tid, track: pick.track, cause: pick.cause || '', reason, from: (t.charge && t.charge.from) || 'card' });
           notes.push(`${who}「${label}」${CARD_FAIL_REASON[reason] || '沒過'} → ⚡ ${getLockTaskLabel(pick.sel)}（第 ${layer + 1} 層${pick.cause ? `・${pick.cause}` : ''}）`);
@@ -16577,7 +16668,7 @@ ${ruleText}
         const seedRes = pick ? buildLockTaskSeed(pick.sel) : null;
         if (seedRes && seedRes.error) pick = null;
         const who = getSeatDisplayLabel(g.seat);
-        if (getConceptTipOp(g.info.key, f.items) && countFailsSincePass(g.events) < 2) { // v3.7.0：第一次沒達標 → 學生先看觀念提示卡，還不用老師協助
+        if (!pick && countFailsSincePass(g.events) < 2) { // v3.7.0：第一次沒達標 → 學生先看觀念提示卡，還不用老師協助
           notes.push(`💡 ${who}「${g.info.label}」未達標 → 先看觀念提示卡再挑戰`);
           return;
         }
@@ -17265,6 +17356,14 @@ ${ruleText}
           }
           renderStudentLockBoard();
           return;
+        }
+        if (lock.tipped && typeof lock.tipped === 'object' && document.getElementById('concept-tip-modal').classList.contains('hidden')) { // v3.7.1：鎖定卡片沒過、沒有充能卡可派 → 觀念提示卡
+          const ti = lock.taskIds.findIndex((tid) => lock.tipped[tid] && !lockAckKeys.has(`${lock.lockId}|${tid}|tip|${lock.tipped[tid]}`));
+          if (ti >= 0) {
+            ackLockKey(`${lock.lockId}|${lock.taskIds[ti]}|tip|${lock.tipped[lock.taskIds[ti]]}`);
+            const tp = computeLockProgress(seat, lock).tasks[ti];
+            if (tp && !tp.passed) openConceptTip(lock.tasks[ti].op, '先看看下面的提示，再從第 1 題挑戰這張卡片！', tp.lastFail ? tp.lastFail.items : []);
+          }
         }
         if (q && q.lockId === lock.lockId) { renderStudentLockBoard(); return; }
         if (q && (isGraded || hasStudentTypedAnswer())) return; // 正在作答或看成績：等按「挑戰下一題」再進任務
@@ -19076,7 +19175,7 @@ ${ruleText}
               <span class="px-2.5 py-0.5 rounded-xl bg-amber-500 text-white text-xs sm:text-sm font-black truncate max-w-[60%]">${escapeLockHtml(getSeatDisplayLabel(x.seat))}${isMarkedSeat(x.seat) ? ' 🚩' : ''}</span>
               <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-black shrink-0">${x.sel ? '💡 建議補底' : '🙋 需要老師協助'}</span>
             </div>
-            <p class="text-xs font-bold text-slate-600 leading-snug">一般作答：${escapeLockHtml(x.unitLabel || '')}</p>
+            <p class="text-xs font-bold text-slate-600 leading-snug">${x.from === 'card' ? '鎖定指派' : '一般作答'}：${escapeLockHtml(x.unitLabel || '')}</p>
             <p class="text-[11px] font-black text-amber-800">${escapeLockHtml(CARD_FAIL_REASON[x.reason] || '未達標')}${causes.length ? `・卡住：${escapeLockHtml(causes.join('、'))}` : ''}</p>
             ${x.sel ? `<p class="text-[11px] font-bold text-orange-700">⚡ ${escapeLockHtml(getLockTaskLabel(x.sel))}（第 1 層）</p>` : '<p class="text-[11px] font-bold text-slate-400">沒有更基礎的題目可派，請老師個別指導</p>'}
             <div class="flex flex-wrap gap-1.5 mt-0.5">
