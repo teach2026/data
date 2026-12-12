@@ -696,7 +696,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.1.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.1.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -11721,6 +11721,10 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         showCenterAlert('🌱', `我們先換成${L(plan.diff)}的題目練習吧！`, '這些題目現在對你有一點難，先把基礎練穩，等一下還有機會再挑戰喔！', () => run(plan.diff, false));
         return;
       }
+      if (plan.popup === 'rush') { // v4.1.1：連續搶快答錯：不降階、不派充能卡，只提醒
+        showCenterAlert('🐢', '慢慢看題目，想清楚再作答', '剛剛連續幾題答得太快又答錯了。把題目多讀一遍，圈出重要的數字，再作答，一定可以的！', () => run(plan.diff, false));
+        return;
+      }
       if (plan.popup === 'pout') {
         try { playSuccessSound(); } catch (e) {}
         showCenterAlert('🎉', '練習成功！回到正式題目', `你已經連續答對 ${ADJ_PRACTICE_EXIT} 題了！接下來的題目會正式計分，加油！`, () => run('easy', false));
@@ -17268,6 +17272,7 @@ ${ruleText}
         if (handled.has(hk)) return;
         run.fails.forEach((ff) => handled.add(`chg|${g.seat}|${g.info.key}|${ff.endTs}`));
         handledChanged = true;
+        { const fDiff = String(g.info.key).split('|')[3]; if (f.reason === 'rush' || fDiff === 'medium' || fDiff === 'hard') return; } // v4.1.1：一般指派只有「簡單」沒達標才派充能卡；連續搶快答錯只提醒，不派
         if (Date.now() - f.endTs > 30 * 60 * 1000) return; // 太久以前的（例如老師端剛打開）不補派
         const usel = getWeakUnitLockSel({ key: g.info.key });
         if (!usel) return;
@@ -17620,10 +17625,13 @@ ${ruleText}
           showCenterAlert('🎉', '本單元達標！', `「${fs.info.label}」最近 ${last.length} 題答對 ${last.filter((x) => x === 100).length} 題，太棒了！接下來是「自由挑戰」，想做幾題就做幾題，多拿一些徽章吧！`);
         } else {
           const m = { early: '前面幾題比較卡，沒關係！', rush: '連續幾題答得太快又答錯了。', switch: '連續換了 3 次題目。', nine: '你很努力了！' }[ev.reason] || '你很努力了！';
+          if (ev.reason === 'rush') { showCenterAlert('🐢', '慢慢看題目，想清楚再作答', '剛剛連續幾題答得太快又答錯了。把題目多讀一遍，圈出重要的數字，再作答，一定可以的！'); return; } // v4.1.1：搶快答錯只提醒
           if (fs.info.isWord) { showCenterAlert('💪', '先停一下，想一想', `${m}把題目多讀一遍，圈出重要的數字和問題，再挑戰 6 題！`); return; } // v3.7.4：應用題不派充能卡
+          const lvl = String(fs.info.key).split('|')[3];
+          if (lvl === 'medium' || lvl === 'hard') { showCenterAlert('💪', '先停一下，想一想', `${m}把題目多讀一遍，再繼續挑戰！`); return; } // v4.1.1：稍難、中等不派充能卡（會自動降階）
           const tipOp = getConceptTipOp(fs.info.key, ev.seg); // v3.7.0：沒有更基礎的充能卡 → 觀念提示卡
           if (tipOp) openConceptTip(tipOp, countFailsSincePass(fs.events) < 2 ? `${m}先看看下面的提示，再挑戰 6 題！` : `${m}老師會來幫你。等老師的時候，可以看提示繼續練習喔！`, ev.seg);
-          else showCenterAlert('💪', '這個單元先暫停一下', `${m}老師會幫你安排「⚡ 基礎充能卡」，先把基礎練穩，再回來挑戰！`);
+          else showCenterAlert('💪', '已經通知老師了', `${m}先繼續練習；老師可能會幫你換成更基礎的「⚡ 基礎充能卡」，先把基礎練穩喔！`); // v4.1.1：充能卡真的派出才會切換
         }
         return;
       }
@@ -17675,7 +17683,17 @@ ${ruleText}
         .sort((a, b) => (Number(a.attempts[0].timestamp) || 0) - (Number(b.attempts[0].timestamp) || 0));
       const st = { orig, level: orig, judge: [], judged: false, down: {}, adjusted: {}, practice: false, practiceN: 0, pRun: 0, pScores: [],
         needPractice: '', lvlItems: [], passedLevel: false, events: [], lastTs: 0 };
-      const enterLevel = (d) => { st.level = d; st.judge = []; st.judged = false; st.lvlItems = []; st.passedLevel = false; };
+      const enterLevel = (d) => { st.level = d; st.judge = []; st.judged = false; st.lvlItems = []; st.passedLevel = false; st.seg = []; };
+      st.seg = [];
+      const swSet = new Set(); // v4.1.1：「這題太難，請換題」換掉的題目（分段判斷用）
+      Object.values(easySwitchEventsMap || {}).forEach((ev) => { if (ev && ev.seat && ev.questionId) swSet.add(`${normLockSeat(ev.seat)}|${ev.questionId}`); });
+      const goDown = (ts, why) => {
+        const from = st.level, to = ADJ_ORDER[adjRank(from) - 1];
+        st.down[from] = (st.down[from] || 0) + 1;
+        st.adjusted[from] = true;
+        st.events.push({ t: 'down', from, to, ts, why });
+        enterLevel(to);
+      };
       recs.forEach((r) => {
         const a = r.attempts[0];
         const sc = Number(a.score) || 0, dur = Number(a.dur) || 0, ts = Number(a.timestamp) || 0;
@@ -17701,16 +17719,19 @@ ${ruleText}
           const wrong = (k) => st.judge.slice(0, k).filter((x) => x < 100).length;
           if ((n <= 3 && wrong(3) >= 2) || (n <= 5 && wrong(5) >= 3)) {
             if (st.level === 'easy') { st.needPractice = 'A'; st.judged = true; }
-            else {
-              const from = st.level, to = ADJ_ORDER[adjRank(from) - 1];
-              st.down[from] = (st.down[from] || 0) + 1;
-              st.adjusted[from] = true;
-              st.events.push({ t: 'down', from, to, ts });
-              enterLevel(to);
-            }
+            else goDown(ts, 'start');
             return;
           }
           if (n >= 5) st.judged = true;
+        }
+        // v4.1.1：分段判斷（每 6 題一段）：稍難、中等沒達標 → 降一階（不派充能卡）；連續搶快答錯 → 只提醒；簡單照原本規則（充能卡）
+        st.seg.push({ s: sc, dur, sw: swSet.has(`${s}|${r.questionId}`) });
+        const j = judgeCardSeg(st.seg);
+        if (j.state === 'passed') st.seg = [];
+        else if (j.state === 'failed') {
+          st.seg = [];
+          if (j.reason === 'rush' || (j.reason === 'early' && st.level !== 'easy')) st.events.push({ t: 'rush', ts });
+          else if (st.level !== 'easy') { goDown(ts, 'seg'); return; }
         }
         if (!st.passedLevel && adjRank(st.level) < adjRank(orig)) {
           const last6 = st.lvlItems.slice(-6);
@@ -17723,7 +17744,7 @@ ${ruleText}
     }
     // 難度軌跡（老師看）：稍難 ↓ 中等 ↑ 稍難 ✓
     function formatAdjTrail(st, passed) {
-      if (!st || !st.events.some((e) => e.t !== 'pass')) return '';
+      if (!st || !st.events.some((e) => e.t !== 'pass' && e.t !== 'rush')) return '';
       const L = (d) => DIFFICULTY_LABELS[d] || d;
       let s = L(st.orig);
       st.events.forEach((e) => {
@@ -17769,6 +17790,7 @@ ${ruleText}
       if (st.needPractice) return { ...plan, diff: 'easy', practice: true, popup: justAnswered ? 'pin' : '' };
       const lastEv = st.events[st.events.length - 1];
       if (justAnswered && lastEv && lastEv.ts === st.lastTs && lastEv.t === 'down') return { ...plan, popup: 'down' };
+      if (justAnswered && lastEv && lastEv.ts === st.lastTs && lastEv.t === 'rush') return { ...plan, popup: 'rush' }; // v4.1.1
       if (justAnswered && lastEv && lastEv.ts === st.lastTs && lastEv.t === 'pass') {
         const up = ADJ_ORDER[adjRank(st.level) + 1];
         if (up && adjRank(up) <= adjRank(st.orig) && (st.down[up] || 0) < 2) return { ...plan, popup: 'up', upTo: up };
