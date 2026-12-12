@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.2.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.2.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1574,6 +1574,7 @@
             <option value="area" class="bg-white text-slate-800 font-bold">面積</option>
             <option value="cap" class="bg-white text-slate-800 font-bold">容量</option>
             <option value="num" class="bg-white text-slate-800 font-bold">10000以內的數</option><!-- v4.2.5：三上（內建選擇題） -->
+            <option value="frac" class="bg-white text-slate-800 font-bold">分數</option><!-- v4.2.6 -->
             <option value="ai" class="bg-white text-slate-800 font-bold">AI類題</option>
           </select>
           <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
@@ -1830,6 +1831,7 @@
               <option value="area">面積</option>
               <option value="cap">容量</option>
               <option value="num">10000以內的數</option>
+              <option value="frac">分數</option>
               <option value="times">九九</option>
             </select>
             <span class="pointer-events-none absolute right-2.5 text-emerald-700 text-[10px] font-black">▼</span>
@@ -2199,7 +2201,7 @@
         <div id="detail-lock-panel-body" class="flex flex-col gap-2"></div>
       </div>
       <!-- 加減乘除明細獨立切換頁籤 -->
-      <div class="grid grid-cols-5 sm:grid-cols-10 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200 mb-3 shrink-0">
+      <div class="grid grid-cols-6 sm:grid-cols-11 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200 mb-3 shrink-0">
         <button type="button" id="btn-detail-op-add" onclick="switchStudentDetailOp('add')"
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">加法</button>
         <button type="button" id="btn-detail-op-sub" onclick="switchStudentDetailOp('sub')"
@@ -2218,6 +2220,8 @@
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">容量</button>
         <button type="button" id="btn-detail-op-num" onclick="switchStudentDetailOp('num')"
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">數</button><!-- v4.2.5 -->
+        <button type="button" id="btn-detail-op-frac" onclick="switchStudentDetailOp('frac')"
+          class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">分數</button><!-- v4.2.6 -->
         <button type="button" id="btn-detail-op-times" onclick="switchStudentDetailOp('times')"
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">九九</button><!-- v2.7.8 -->
       </div>
@@ -14853,7 +14857,44 @@ ${ruleText}
         return { q: `從 ${n} 開始，${step} 一數，數 ${times} 次是多少？`, a: n + step * times, w: [n + step * (times - 1), n + step * (times + 1), n + times * (step / 10), n + step * times + 10].filter((x) => x < 10000), k: 'card3', h: `${step} 一數，每數 1 次就多 ${step}；數 ${times} 次就多 ${times} 個 ${step}。` };
       };
     }
-    const BUILTIN_CHOICE_GENS = { num: genNumChoice };
+    // ---------- 分數（康軒三上第 9 單元：真分數、連續量與離散量、同分母比大小，分母 12 以內） ----------
+    function fracText(d, n) { return `${d} 分之 ${n}`; }
+    function genFracChoice(diff) {
+      const F = fracText;
+      const things = [['披薩', '片'], ['蛋糕', '塊'], ['西瓜', '片'], ['蔥油餅', '塊'], ['巧克力片', '格']];
+      return (R, P, i, rng) => {
+        const kind = i % 6;
+        if (diff === 'easy') {
+          const d = R(3, 8), n = R(1, d - 1);
+          if (kind === 0) { const [t, u] = P(things); return { q: `1 個${t}平分成 ${d} ${u}，吃掉 ${n} ${u}，吃掉的是幾分之幾個？`, a: F(d, n), w: [F(n, d), F(d, d - n), F(d + 1, n), F(d - n, n)], k: 'card1', h: '平分成幾份，分母就是幾；吃掉幾份，分子就是幾。' }; }
+          if (kind === 1) return { q: `「${F(d, n)}」是把 1 個東西平分成幾份，取其中的幾份？`, a: `平分成 ${d} 份，取 ${n} 份`, w: [`平分成 ${n} 份，取 ${d} 份`, `平分成 ${d} 份，取 ${d - n} 份`, `平分成 ${d + n} 份，取 ${n} 份`], k: 'card1', h: '「幾分之」前面的數（分母）是平分的份數，「之」後面的數（分子）是取的份數。' };
+          if (kind === 2) { const top = rng() < 0.5; return { q: `「${F(d, n)}」的${top ? '分子' : '分母'}是多少？`, a: top ? n : d, w: [top ? d : n, d + n, Math.abs(d - n) || d + 1, 1].filter((x) => x !== (top ? n : d)), k: 'card1', h: '「幾分之幾」：先讀的是分母（平分成幾份），後讀的是分子（取幾份）。' }; }
+          if (kind === 3) return { q: `${n} 個「${F(d, 1)}」合起來是多少？`, a: F(d, n), w: [F(n, d), F(d, 1), F(d * n, n), F(d + n, n)], k: 'card4', h: `1 個「${F(d, 1)}」就是 1 份，幾個合起來，分子就是幾，分母不變。` };
+          if (kind === 4) { let a = R(1, d - 1), b = R(1, d - 1); if (a === b) b = a === 1 ? 2 : a - 1; if (b >= d) return null; return { q: `「${F(d, a)}」和「${F(d, b)}」，哪一個比較大？`, a: F(d, Math.max(a, b)), w: [F(d, Math.min(a, b)), '一樣大'], k: 'card3', h: '分母一樣（平分的份數一樣），分子越大，取的份數越多，分數就越大。' }; }
+          const dd = R(5, 9);
+          return { q: `「${F(dd, 1)}、${F(dd, 2)}、${F(dd, 3)}」，下一個分數是多少？`, a: F(dd, 4), w: [F(4, dd), F(dd + 1, 4), F(dd, 5), F(dd, 3)], k: 'card4', h: '分母不變，分子每次多 1。' };
+        }
+        if (diff === 'medium') {
+          const d = R(4, 10), n = R(1, d - 2);
+          if (kind === 0) return { q: `一條緞帶平分成 ${d} 段，用掉 ${n} 段，還剩下幾分之幾條？`, a: F(d, d - n), w: [F(d, n), F(d - n, d), F(n, d - n), F(d - n, n)], k: 'card2', h: '先算還剩下幾段，剩下的段數才是分子；分母還是平分的段數。' };
+          if (kind === 1) { const dd = P([6, 8, 10, 12]); const m = R(1, dd - 1); return { q: `1 盒巧克力有 ${dd} 顆，把這 1 盒看成 1 個整體，${m} 顆是幾分之幾盒？`, a: F(dd, m), w: [F(m, dd), F(dd, dd - m), F(dd, 1), F(dd + m, m)], k: 'card1', h: '1 盒有幾顆，就是平分成幾份（分母）；拿了幾顆，就是分子。' }; }
+          if (kind === 2) { if (d - 1 < 4) return null; const s = new Set(); while (s.size < 4) s.add(R(1, d - 1)); const arr = Array.from(s); const big = rng() < 0.5; const ans = big ? Math.max(...arr) : Math.min(...arr); return { q: `下面哪一個分數${big ? '最大' : '最小'}？`, a: F(d, ans), w: arr.filter((x) => x !== ans).map((x) => F(d, x)), k: 'card3', h: '分母一樣時，比分子：分子越大的分數越大。' }; }
+          if (kind === 3) { const a = R(1, d - 1); return { q: `「${F(d, a)}」再加上幾個「${F(d, 1)}」，就是 1 個？`, a: d - a, w: [a, d, d - a + 1, d - a - 1].filter((x) => x > 0), k: 'card4', h: `「${F(d, d)}」就是 1 個；算算看還差幾個「${F(d, 1)}」。` }; }
+          if (kind === 4) { const [t, u] = P(things); const a = R(1, d - 2), b = R(1, d - 1 - a); return { q: `1 個${t}平分成 ${d} ${u}，哥哥吃了 ${a} ${u}，妹妹吃了 ${b} ${u}，兩人一共吃了幾分之幾個？`, a: F(d, a + b), w: [F(d * 2, a + b), F(d, d - a - b), F(a + b, d), F(d, a * b)], k: 'card4', h: '兩人吃的份數合起來是分子；分母還是平分的份數。' }; }
+          return { q: `「${F(d, d)}」和下面哪一個一樣大？`, a: '1 個', w: [`${d} 個`, F(d, 1), '0 個', F(1, d)], k: 'card4', h: `平分成 ${d} 份，${d} 份全部都拿，就是 1 個完整的。` };
+        }
+        // hard
+        const d = R(5, 12), n = R(2, d - 2);
+        if (kind === 0) { const dd = P([6, 8, 10, 12]); const m = R(1, dd - 1); return { q: `1 盒雞蛋有 ${dd} 顆，媽媽用了這盒蛋的「${F(dd, m)}」，用了幾顆？`, a: `${m} 顆`, w: [`${dd} 顆`, `${dd - m} 顆`, `${m + 1} 顆`, `1 顆`], k: 'card1', h: `把 ${dd} 顆平分成 ${dd} 份，1 份是 1 顆；${m} 份就是 ${m} 顆。` }; }
+        if (kind === 1) { const [t, u] = P(things); const a = R(1, d - 3), b = R(1, d - 2 - a); return { q: `1 個${t}平分成 ${d} ${u}，小明吃了 ${a} ${u}，小華吃了 ${b} ${u}，還剩下幾分之幾個？`, a: F(d, d - a - b), w: [F(d, a + b), F(d - a - b, d), F(d, d - a), F(d, d - b)], k: 'card2', h: '先算兩人一共吃了幾份，再算還剩下幾份；剩下的份數是分子。' }; }
+        if (kind === 2) { const a = R(2, d - 2); return { q: `「${F(d, a)}」＞「${F(d, 0).replace(/0$/, '□')}」，□ 裡可以填下面哪一個數？`, a: a - 1, w: [a, a + 1, a + 2].filter((x) => x < d), k: 'card3', h: '分母一樣，分子小的分數比較小；□ 要比分子小（一樣大不算）。' }; }
+        if (kind === 3) { const dd = R(8, 12); return { q: `「${F(dd, 1)}、${F(dd, 3)}、${F(dd, 5)}」，下一個分數是多少？`, a: F(dd, 7), w: [F(dd, 6), F(dd + 2, 7), F(7, dd), F(dd, 9)], k: 'card4', h: '分母不變，看分子：1、3、5，每次多 2。' }; }
+        if (kind === 4) return { q: `一條 1 公尺長的繩子，平分成 ${d} 段，${n} 段是幾分之幾公尺？`, a: `${F(d, n)} 公尺`, w: [`${F(n, d)} 公尺`, `${n} 公尺`, `${F(d, d - n)} 公尺`, `${F(d, 1)} 公尺`], k: 'card1', h: '1 公尺平分成幾段，分母就是幾；取了幾段，分子就是幾。' };
+        const a = R(1, d - 3), b = R(1, d - 2 - a);
+        return { q: `1 個西瓜平分成 ${d} 片，爸爸吃了「${F(d, a)}」個，我吃了「${F(d, b)}」個，一共吃了幾分之幾個？`, a: F(d, a + b), w: [F(d * 2, a + b), F(d, d - a - b), F(d + d, a * b || 1), F(a + b, d)], k: 'card4', h: '分母一樣的分數合起來：分母不變，分子相加。' };
+      };
+    }
+    const BUILTIN_CHOICE_GENS = { num: genNumChoice, frac: genFracChoice };
     function getBuiltinChoiceItems() {
       if (builtinChoiceCache) return builtinChoiceCache;
       const all = [];
@@ -17368,6 +17409,9 @@ ${ruleText}
     //   單元已經是最簡單、沒有更基礎的題目可以派充能卡時：第一次沒達標 → 給學生看觀念提示卡再挑戰；
     //   第二次還沒達標 → 通知老師（需要老師協助），學生仍可繼續練習。
     const CONCEPT_TIPS = {
+      frac: { title: '分數', key: '把 1 個東西平分成幾份，分母就是幾；取了幾份，分子就是幾',
+        rows: [['🍕', '披薩平分成 4 片，吃 1 片', '吃了 4 分之 1 個'], ['🍰', '4 分之 3', '就是 3 個 4 分之 1'], ['⚖️', '分母一樣比大小', '分子大的比較大'], ['✅', '4 分之 4', '和 1 個一樣大']],
+        tips: { '': '一定要「平分」（每份一樣大），才能用分數表示。' } },
       num: { title: '10000以內的數', key: '從左邊開始是千位、百位、十位、個位。10 個一百是一千，10 個一千是一萬',
         rows: [['🔢', '3 個千、5 個百、0 個十、2 個一', '寫成 3502'], ['📖', '3502 中間的 0', '讀作「三千五百零二」'], ['⚖️', '比大小', '先比千位，再比百位、十位、個位'], ['➡️', '100 一數：4800、4900', '下一個是 5000']],
         tips: { '': '數字卡排最大的數：大的數字放前面；千位不能放 0。' } },
