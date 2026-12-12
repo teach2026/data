@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.2.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.2.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1347,6 +1347,11 @@
 
                 <!-- 第 1 列：被加數 / 被減數 / 被乘數 (百 | 十 | 個) -->
                 <div id="arith-a1000-blank" class="hidden h-[56px] sm:h-[64px] border-r border-b border-slate-300 bg-slate-50/50"></div><!-- v3.6.1：千位（被乘數沒有千位） -->
+                <button type="button" id="cell-ar_a1000" data-cell="ar_a1000" onclick="selectCell('ar_a1000')"
+                  class="hidden answer-cell relative h-[56px] sm:h-[64px] border-r border-b border-slate-300 bg-white text-pink-600 font-math text-3xl sm:text-4xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
+                  <span class="cell-val"></span>
+                  <span class="cell-hint hidden absolute top-0.5 right-0.5 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
+                </button><!-- v4.2.9：四位數的千位 -->
                 <button type="button" id="cell-ar_a100" data-cell="ar_a100" onclick="selectCell('ar_a100')"
                   class="answer-cell relative h-[56px] sm:h-[64px] border-r border-b border-slate-300 bg-white text-pink-600 font-math text-3xl sm:text-4xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
                   <span class="cell-val"></span>
@@ -1365,6 +1370,11 @@
 
                 <!-- 第 2 列：運算符號 + 加數 / 減數 / 乘數 -->
                 <div id="arith-grid-op-cell-1000" class="hidden h-[56px] sm:h-[64px] border-r border-b border-slate-300 bg-slate-50/50 flex items-center justify-center text-2xl sm:text-3xl font-black text-slate-700 font-math select-none">×</div><!-- v3.6.1：四欄時乘號放在千位 -->
+                <button type="button" id="cell-ar_b1000" data-cell="ar_b1000" onclick="selectCell('ar_b1000')"
+                  class="hidden answer-cell relative h-[56px] sm:h-[64px] border-r border-b border-slate-300 bg-white text-pink-600 font-math text-3xl sm:text-4xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none">
+                  <span class="cell-val"></span>
+                  <span class="cell-hint hidden absolute top-0.5 right-0.5 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
+                </button><!-- v4.2.9：四位數的千位 -->
                 <div id="arith-grid-op-cell" class="h-[56px] sm:h-[64px] border-r border-b border-slate-300 bg-slate-50/50 flex items-center justify-center text-2xl sm:text-3xl font-black text-slate-700 font-math select-none">
                   <span id="arith-grid-op-symbol">＋</span>
                 </div>
@@ -3082,7 +3092,8 @@
       'ar_b100', 'ar_b10', 'ar_b1', // v3.4.2：ar_b100＝三位數減數的百位
       'ar_c100', 'ar_c10', 'ar_c1',
       'ar_eq100', 'ar_eq10', 'ar_eq1',
-      'ar_c1000', 'ar_eq1000' // v3.6.1：三上三位數 × 一位數的千位
+      'ar_c1000', 'ar_eq1000', // v3.6.1：三上三位數 × 一位數的千位
+      'ar_a1000', 'ar_b1000' // v4.2.9：三上四位數加減的千位
     ];
 
     const ALL_COMBINED_CELL_KEYS = [...CELL_KEYS_3A, ...CELL_KEYS_3B, ...CELL_KEYS_ARITH];
@@ -3146,14 +3157,29 @@
     function hasArithB100(q) { return !!(q && isArithmeticQuestion(q) && (Number(q.divisor) || 0) >= 100); } // v3.4.2：減數三位數
     // v3.6.1：三位數 × 一位數（三上乘法）直式多一個「千」位欄；一律給 4 格（千位可空白），不透露積有沒有破千
     // v4.2.8：三上加法（三位數＋三位數）也用 4 格（和可能破千）
-    function hasArith1000(q) { return !!(q && isArithmeticQuestion(q) && !isNineTableQ(q) && (q.operation === 'mul' || q.operation === 'add') && (Number(q.dividend) || 0) >= 100); }
+    // v4.2.9：加法分年段後，二下三位數加法（和在 1000 以內）用 3 格；三上加法、四位數減法用 4 格
+    function hasArith1000(q) {
+      if (!(q && isArithmeticQuestion(q) && !isNineTableQ(q))) return false;
+      const a = Number(q.dividend) || 0;
+      if (q.operation === 'mul') return a >= 100;
+      if (q.operation === 'add') return a >= 1000 || (Number(q.quotient) || 0) >= 1000 || (a >= 100 && ['3a', '3b'].includes(q.unitGrade));
+      if (q.operation === 'sub') return a >= 1000;
+      return false;
+    }
+    function hasArithA1000(q) { return !!(q && isArithmeticQuestion(q) && !isNineTableQ(q) && (Number(q.dividend) || 0) >= 1000); } // v4.2.9：被加數／被減數是四位數
+    function hasArithB1000(q) { return !!(q && isArithmeticQuestion(q) && !isNineTableQ(q) && (Number(q.divisor) || 0) >= 1000); } // v4.2.9：加數／減數是四位數
     function applyArith1000Layout(q) {
       const on = hasArith1000(q);
       const b3 = on && hasArithB100(q); // v4.2.8：加數也是三位數 → 第 2 列：千位放加號，百位填數字
+      const a4 = on && hasArithA1000(q), b4 = on && hasArithB1000(q); // v4.2.9：千位要填數字
+      const a1000Cell = document.getElementById('cell-ar_a1000');
+      if (a1000Cell) a1000Cell.classList.toggle('hidden', !a4);
+      const b1000Cell = document.getElementById('cell-ar_b1000');
+      if (b1000Cell) b1000Cell.classList.toggle('hidden', !b4);
       const cols = on ? 'repeat(4, minmax(0, 1fr))' : '';
       ['arith-grid-head', 'arith-grid-body'].forEach((id) => { const el = document.getElementById(id); if (el) el.style.gridTemplateColumns = cols; });
       const wrap = document.getElementById('arith-grid-wrap');
-      if (wrap) wrap.style.maxWidth = on ? (window.innerWidth >= 640 ? '357px' : '315px') : '';
+      if (wrap) wrap.style.maxWidth = on ? (window.innerWidth >= 640 ? '357px' : (b4 ? '290px' : '315px')) : ''; // v4.2.9：符號在格子左邊時，手機版格子窄一點，符號才不會被切掉
       ['arith-head-1000', 'arith-a1000-blank', 'arith-grid-op-cell-1000', 'cell-ar_c1000'].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !on); });
       const b100Blank = document.getElementById('arith-b100-blank');
       if (b100Blank) b100Blank.classList.toggle('hidden', !on || b3);
@@ -3162,7 +3188,13 @@
       const opCell = document.getElementById('arith-grid-op-cell'); // 四欄時乘號移到千位，百位留白
       if (opCell && on) opCell.classList.add('hidden');
       const opOut = document.getElementById('arith-grid-op-outside');
-      if (opOut && on) opOut.classList.add('hidden');
+      if (opOut && on) opOut.classList.toggle('hidden', !b4); // v4.2.9：第二個數也是四位數 → 符號移到格子左邊
+      if (on) {
+        const a1000Blank = document.getElementById('arith-a1000-blank');
+        if (a1000Blank) a1000Blank.classList.toggle('hidden', a4);
+        if (op1000) op1000.classList.toggle('hidden', b4);
+        if (opOut && b4) opOut.textContent = getQuestionOpSymbol(q);
+      }
     }
     function getQuestionSubGrade(q) { return getSubGradeOf((q && (q.unitGrade || q.wordGrade)) || ((Number(q && q.dividend) || 0) >= 100 ? '3a' : '2a')); }
     function toSubGrade2aKey(key) { return String(key || '').replace(/^3a\|sub\|/, '2a|sub|'); }
@@ -3191,10 +3223,34 @@
         localStorage.setItem('math_badge_sub_split_progress_v1', String(Date.now()));
       } catch (e) {}
     }
+    // ===== v4.2.9：加法分年段（依康軒教師手冊：二上二位數、二下三位數、三上四位數的加減） =====
+    //   直式計算題的加法紀錄記 addGrade；以前沒記年段的二位數加法紀錄（兩個加數都是二位數以下）一律搬到二上，
+    //   v4.2.8 的三位數加法紀錄留在三上。應用題、四則、選擇題的加法紀錄不動。
+    const ADD_GRADES = ['2a', '2b', '3a', '3b'];
+    const ADD_SPLIT_AT = 1797086550000; // v4.2.8 上線時間：在這之前建立、沒有 addV 記號的三上加法計算題鎖定任務＝二位數 → 二上
+    function getQuestionAddGrade(q) { // 加法計算題的年段；不是加法計算題回傳 ''
+      if (!q || getQuestionOperation(q) !== 'add' || q.isOpChoice || q.isWordProblem || isAiModeRecord(q)) return '';
+      const g0 = q.addGrade || q.unitGrade || '';
+      if (ADD_GRADES.includes(g0)) return g0;
+      return Math.max(Number(q.dividend) || 0, Number(q.divisor) || 0) >= 100 ? '3a' : '2a';
+    }
+    function migrateAddRecord(r) {
+      if (!r || r.addGrade || getRecordCategory(r) !== 'add' || r.isOpChoice || r.isAiSimilar) return false;
+      if (getRecordStyleFallback(r, 'add') !== 'calc') return false;
+      const small = Math.max(Number(r.dividend) || 0, Number(r.divisor) || 0) < 100;
+      const g = small ? '2a' : (ADD_GRADES.includes(r.gradeTrack) ? r.gradeTrack : '3a');
+      r.addGrade = g;
+      r.gradeTrack = g;
+      if (small) {
+        r.addMig = 1; // 舊資料轉過來的（自動鎖定指派不會因為換了年段而重算這些舊組別）
+        if (r.lockTaskKey) r.lockTaskKey = String(r.lockTaskKey).replace(/^(3a|arith)?\|add\|/, '2a|add|');
+      }
+      return true;
+    }
     function migrateAllSubRecords() {
       migrateSubStudentProgress();
       let n = 0;
-      try { Object.values(allSubmissionsMap || {}).forEach((r) => { if (migrateSubRecord(r)) n += 1; }); } catch (e) {}
+      try { Object.values(allSubmissionsMap || {}).forEach((r) => { if (migrateSubRecord(r)) n += 1; if (migrateAddRecord(r)) n += 1; }); } catch (e) {} // v4.2.9：加法也分年段
       return n;
     }
     // 鎖定任務：以前的「三上・減法」任務（沒有 subV 記號）改成二上；之後新增的減法任務會記 subV: 2
@@ -3205,6 +3261,11 @@
           if (t.grade === '3a') { t.grade = '2a'; n += 1; }
           if (t.seed && typeof t.seed === 'object') { if (t.seed.wordGrade === '3a') t.seed.wordGrade = '2a'; if (t.seed.bankScope === 'sub|3a') t.seed.bankScope = 'sub|2a'; }
           t.subV = 2;
+        }
+        if (t && t.op === 'add' && !t.addV) { // v4.2.9：以前的「三上・加法・計算題」任務（二位數）＝二上
+          const ct = Number(t.createdAt) || 0;
+          if (t.grade === '3a' && (t.style || 'calc') === 'calc' && ct < ADD_SPLIT_AT) { t.grade = '2a'; n += 1; }
+          t.addV = 2;
         }
       });
       return n;
@@ -3472,8 +3533,8 @@
         const eqKeys = getArithActiveEqKeys(q);
         if (isNineTableQ(q)) return eqKeys; // v3.4.5：九九乘法只填答案，不用直式
         return [
-          'ar_a100', 'ar_a10', 'ar_a1',
-          ...(hasArithB100(q) ? ['ar_b100'] : []), 'ar_b10', 'ar_b1', // v3.4.2
+          ...(hasArithA1000(q) ? ['ar_a1000'] : []), 'ar_a100', 'ar_a10', 'ar_a1', // v4.2.9
+          ...(hasArithB1000(q) ? ['ar_b1000'] : []), ...(hasArithB100(q) ? ['ar_b100'] : []), 'ar_b10', 'ar_b1', // v3.4.2；v4.2.9 千位
           ...(hasArith1000(q) ? ['ar_c1000'] : []), 'ar_c100', 'ar_c10', 'ar_c1', // v3.6.1
           ...eqKeys
         ];
@@ -3488,8 +3549,8 @@
         const eqKeys = getArithActiveEqKeys(q);
         if (isNineTableQ(q)) return eqKeys; // v3.4.5：九九乘法只填答案，不用直式
         return [
-          'ar_a100', 'ar_a10', 'ar_a1',
-          ...(hasArithB100(q) ? ['ar_b100'] : []), 'ar_b10', 'ar_b1', // v3.4.2
+          ...(hasArithA1000(q) ? ['ar_a1000'] : []), 'ar_a100', 'ar_a10', 'ar_a1', // v4.2.9
+          ...(hasArithB1000(q) ? ['ar_b1000'] : []), ...(hasArithB100(q) ? ['ar_b100'] : []), 'ar_b10', 'ar_b1', // v3.4.2；v4.2.9 千位
           'ar_c1', 'ar_c10', 'ar_c100', ...(hasArith1000(q) ? ['ar_c1000'] : []), // v3.6.1
           ...eqKeys
         ];
@@ -3502,7 +3563,7 @@
       if (isMeasureQuestion(q)) return getMeasureCellKeys(q)[0] || null;
       if (isArithmeticQuestion(q)) {
         if (isNineTableQ(q)) return getArithActiveEqKeys(q)[0] || null; // v3.4.5
-        return (q && q.dividend >= 100) ? 'ar_a100' : 'ar_a10';
+        return (q && q.dividend >= 1000) ? 'ar_a1000' : (q && q.dividend >= 100) ? 'ar_a100' : 'ar_a10'; // v4.2.9
       }
       return isTrack3b(q) ? 't3_d100' : 'grid_d1';
     }
@@ -3513,6 +3574,8 @@
         const a = Number(q.dividend) || 0;
         const b = Number(q.divisor) || 0;
         const ans = Number(q.quotient) || 0;
+        if (key === 'ar_a1000' && a < 1000) return true; // v4.2.9
+        if (key === 'ar_b1000' && b < 1000) return true; // v4.2.9
         if (key === 'ar_a100' && a < 100) return true;
         if (key === 'ar_a10' && a < 10) return true;
         if (key === 'ar_b100' && b < 100) return true; // v3.4.2
@@ -3619,6 +3682,7 @@
         probe.subGrade = ['2a', '2b', '3a'].includes(g0) ? g0 : ((Number(q.dividend) || 0) >= 100 ? '3a' : '2a');
         probe.gradeTrack = probe.subGrade;
       }
+      { const ag = getQuestionAddGrade(q); if (ag) { probe.addGrade = ag; probe.gradeTrack = ag; } } // v4.2.9：加法年段
       return probe;
     }
     function getRecordStatsUnit(r) {
@@ -5779,10 +5843,12 @@
         const ans = Number(q.quotient) || 0;
         const eqAns = isNineTableQ(q) ? getNineFillAnswer(q) : ans; // v3.4.6：九九乘法逆向缺項填缺的數
         return {
-          ar_a100: a >= 100 ? String(Math.floor(a / 100)) : '',
+          ar_a1000: a >= 1000 ? String(Math.floor(a / 1000)) : '', // v4.2.9
+          ar_a100: a >= 100 ? String(Math.floor((a % 1000) / 100)) : '',
           ar_a10: a >= 10 ? String(Math.floor((a % 100) / 10)) : '',
           ar_a1: String(a % 10),
-          ar_b100: b >= 100 ? String(Math.floor(b / 100)) : '', // v3.4.2
+          ar_b1000: b >= 1000 ? String(Math.floor(b / 1000)) : '', // v4.2.9
+          ar_b100: b >= 100 ? String(Math.floor((b % 1000) / 100)) : '', // v3.4.2
           ar_b10: b >= 10 ? String(Math.floor((b % 100) / 10)) : '',
           ar_b1: String(b % 10),
           ar_c1000: ans >= 1000 ? String(Math.floor(ans / 1000)) : '', // v3.6.1
@@ -6987,31 +7053,37 @@
       const prevQuestion = options.prevQuestion || null;
       const preventDrop = !!options.preventDrop;
 
-      // v4.2.8：三上加法（康軒三上第 2 單元「四位數的加減」）＝三位數＋三位數直式（含連續進位、和破千），直式多一個千位欄
-      //   簡單：最多進位 1 次、和不到 1000；中等：個位、十位連續進位、和不到 1000；稍難：百位也進位，和是四位數（1000～1998）
+      // v4.2.9：加法分年段（依康軒教師手冊）：二上＝二位數直式加法；二下＝三位數的加法（一次、二次進位，和在 1000 以內）；
+      //   三上＝四位數的加減（三、四位數多次進位，和在 10000 以內），直式多一個千位欄。三下沒有加法單元，沿用三上的題目。
       //   （應用題、四則的數字維持原本的二位數：legacyMul／legacySub2）
-      if (operation === 'add' && options.gradeTrack === '3a' && !options.legacyMul && !options.legacySub2) {
+      if (operation === 'add' && ['2b', '3a', '3b'].includes(options.gradeTrack) && !options.legacyMul && !options.legacySub2) {
+        const g = options.gradeTrack;
         const lv = (difficulty === 'easy' || adaptiveProfile.includes('easy')) ? 'easy' : difficulty === 'medium' ? 'medium' : 'hard';
-        const carries = (a, b) => { let c = 0, n = 0; for (let k = 0; k < 3; k++) { const s = Math.floor(a / 10 ** k) % 10 + Math.floor(b / 10 ** k) % 10 + c; c = s >= 10 ? 1 : 0; n += c; } return n; };
-        const ok = (a, b) => {
-          const s = a + b, n = carries(a, b);
-          if (lv === 'easy') return s <= 999 && n <= 1;
-          if (lv === 'medium') return s <= 999 && (a % 10) + (b % 10) >= 10 && (Math.floor(a / 10) % 10) + (Math.floor(b / 10) % 10) + 1 >= 10;
-          return s >= 1000 && n >= 2;
-        };
+        const rnd = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+        const carryInfo = (a, b) => { let c = 0, n = 0; const at = []; for (let k = 0; k < 4; k++) { const s = Math.floor(a / 10 ** k) % 10 + Math.floor(b / 10 ** k) % 10 + c; c = s >= 10 ? 1 : 0; n += c; at.push(c); } return { n, at }; };
+        let gen, ok, fallback;
+        if (g === '2b') { // 二下：三位數加一位數／二位數／三位數
+          gen = () => lv === 'easy' ? [rnd(101, 989), Math.random() < 0.3 ? rnd(2, 9) : rnd(11, 98)] : lv === 'medium' ? [rnd(101, 889), rnd(101, 889)] : [rnd(101, 979), Math.random() < 0.4 ? rnd(11, 98) : rnd(101, 889)];
+          ok = (a, b) => { const s = a + b, ci = carryInfo(a, b); if (s > 999) return false; if (lv === 'hard') return ci.at[0] === 1 && ci.at[1] === 1; return ci.n === 1; };
+          fallback = lv === 'hard' ? [358, 276] : lv === 'medium' ? [427, 238] : [345, 28];
+        } else { // 三上：三位數＋三位數（簡單）→ 四位數＋三位數（中等）→ 四位數＋四位數（稍難）
+          gen = () => lv === 'easy' ? [rnd(101, 989), rnd(101, 989)] : lv === 'medium' ? [rnd(1001, 8989), rnd(101, 989)] : [rnd(1001, 8989), rnd(1001, 8989)];
+          ok = (a, b) => { const s = a + b; if (s > 9999) return false; return carryInfo(a, b).n >= 2; };
+          fallback = lv === 'hard' ? [3658, 2475] : lv === 'medium' ? [4867, 358] : [586, 678];
+        }
         let pick = null;
-        for (let t = 0; t < 4000 && !pick; t++) {
-          const a = 100 + Math.floor(Math.random() * 900), b = 100 + Math.floor(Math.random() * 900);
-          if (!ok(a, b) || (a === avoidDividend && b === avoidDivisor) || a % 100 === 0 || b % 100 === 0) continue;
+        for (let t = 0; t < 6000 && !pick; t++) {
+          const [a, b] = gen();
+          if (!ok(a, b) || (a === avoidDividend && b === avoidDivisor) || a % 100 === 0 || (b >= 100 && b % 100 === 0)) continue;
           pick = { a, b };
         }
-        if (!pick) pick = lv === 'hard' ? { a: 586, b: 678 } : lv === 'medium' ? { a: 368, b: 275 } : { a: 324, b: 152 };
+        if (!pick) pick = { a: fallback[0], b: fallback[1] };
         return {
           id: `${isExtra ? 'extra_add' : 'class_add'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           operation: 'add',
           gradeTrack: 'arith',
-          unitGrade: '3a',
-          addGrade: '3a', // 下一題、換題也出三上加法
+          unitGrade: g,
+          addGrade: g, // 下一題、換題也出同年段的加法
           index,
           difficulty,
           adaptiveProfile: adaptiveProfile || difficulty,
@@ -7056,6 +7128,7 @@
           id: `${idPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           operation: 'add',
           gradeTrack: 'arith',
+          ...((options.legacyMul || options.legacySub2) ? {} : { unitGrade: '2a', addGrade: '2a' }), // v4.2.9：二位數直式加法＝二上
           index,
           difficulty,
           adaptiveProfile: adaptiveProfile || difficulty,
@@ -7095,7 +7168,38 @@
         if (subGrade === '3a') {
           // v3.5.5：三上直式計算題依「三年級_三位數直式減法」分級規則 1.0 出題（略過不退位）；應用題、四則（legacySub2）維持原本的數字範圍
           const sub3Tier = (difficulty === 'easy' || adaptiveProfile.includes('easy')) ? 'easy' : difficulty === 'medium' ? 'medium' : 'hard';
-          const ruleSub3 = options.legacySub2 ? null : pickSub3ByRule(sub3Tier, avoidDividend, avoidDivisor);
+          // v4.2.9：三上＝四位數的加減（康軒三上第 2 單元）：簡單＝三位數連續退位（原本的稍難）；中等＝四位數－三位數；稍難＝四位數－四位數（含十位、百位是 0 的連續退位）
+          if (!options.legacySub2 && sub3Tier !== 'easy') {
+            const rnd = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+            const borrows = (a, b) => { let c = 0, n = 0; for (let k = 0; k < 4; k++) { const d = Math.floor(a / 10 ** k) % 10 - c - Math.floor(b / 10 ** k) % 10; c = d < 0 ? 1 : 0; n += c; } return n; };
+            let p4 = null;
+            for (let t = 0; t < 6000 && !p4; t++) {
+              let a = rnd(1001, 9999);
+              if (sub3Tier === 'hard' && Math.random() < 0.4) { a = rnd(1, 9) * 1000 + (Math.random() < 0.5 ? rnd(0, 9) : rnd(1, 9) * 10); } // 十位、百位是 0（如 5003、4020）
+              const b = sub3Tier === 'medium' ? rnd(101, 999) : rnd(1001, a - 1);
+              if (!(b < a) || b % 100 === 0 || a - b < 10) continue;
+              if (borrows(a, b) < 2 || (a === avoidDividend && b === avoidDivisor)) continue;
+              p4 = { a, b };
+            }
+            if (!p4) p4 = sub3Tier === 'hard' ? { a: 5003, b: 2678 } : { a: 4325, b: 768 };
+            return {
+              id: `${isExtra ? 'extra_sub' : 'class_sub'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              operation: 'sub',
+              gradeTrack: 'arith',
+              unitGrade: '3a',
+              sub4: 1,
+              index,
+              difficulty,
+              adaptiveProfile: adaptiveProfile || difficulty,
+              dividend: p4.a,
+              divisor: p4.b,
+              quotient: p4.a - p4.b,
+              remainder: 0,
+              isExtra,
+              createdAt: Date.now()
+            };
+          }
+          const ruleSub3 = options.legacySub2 ? null : pickSub3ByRule('hard', avoidDividend, avoidDivisor); // v4.2.9：三位數只剩簡單＝連續退位
           const cands3 = ruleSub3 ? [ruleSub3] : [];
           for (let i = 0; i < 4000 && !ruleSub3 && cands3.length < 400; i++) {
             const a = 200 + Math.floor(Math.random() * 799); // 200～998
@@ -7667,6 +7771,8 @@
         const op = getQuestionOperation(q);
         const eqKeys = getArithActiveEqKeys(q);
         const topCopyWrong = (
+          !isCellAnswerCorrect(q, 'ar_a1000', ans.ar_a1000, correct) || // v4.2.9
+          !isCellAnswerCorrect(q, 'ar_b1000', ans.ar_b1000, correct) ||
           !isCellAnswerCorrect(q, 'ar_a100', ans.ar_a100, correct) ||
           !isCellAnswerCorrect(q, 'ar_a10', ans.ar_a10, correct) ||
           !isCellAnswerCorrect(q, 'ar_a1', ans.ar_a1, correct) ||
@@ -11538,6 +11644,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         submissionPayload.subGrade = ['2a', '2b', '3a'].includes(g0) ? g0 : ((Number(activeQuestion.dividend) || 0) >= 100 ? '3a' : '2a');
         submissionPayload.gradeTrack = submissionPayload.subGrade;
       }
+      { const ag = getQuestionAddGrade(activeQuestion); if (ag) { submissionPayload.addGrade = ag; submissionPayload.gradeTrack = ag; } } // v4.2.9：加法記下年段（二上二位數、二下三位數、三上四位數）
       // v2.0.9：題庫題目記下專屬編號、題號與題庫範圍，用來接續每個學生在各難度的作答進度
       if (activeQuestion.wordBankUid) {
         submissionPayload.bankUid = activeQuestion.wordBankUid;
@@ -12615,7 +12722,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (opSelect) {
         Array.from(opSelect.options).forEach((o) => {
           if (o.value === 'ai') return;
-          const enabled = isBuiltinChoiceOp(o.value) ? teacherGradeTrack === '3a' : nineGrade ? (o.value === TIMES_OP || o.value === 'sub') : o.value !== TIMES_OP; // v4.2.5：10000以內的數、分數、角只有三上 // v3.5.6：二下也有減法（三位數） // v3.4.2：二上也有減法（二位數）
+          const enabled = isBuiltinChoiceOp(o.value) ? teacherGradeTrack === '3a' : nineGrade ? (o.value === TIMES_OP || o.value === 'sub' || o.value === 'add') : o.value !== TIMES_OP; // v4.2.9：二上、二下也有加法 // v4.2.5：10000以內的數、分數、角只有三上 // v3.5.6：二下也有減法（三位數） // v3.4.2：二上也有減法（二位數）
           o.disabled = !enabled;
           o.className = enabled ? 'bg-white text-slate-800 font-bold' : 'bg-white text-slate-400';
         });
@@ -12627,7 +12734,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         setOptState(calcOpt, false); // v3.4.7：九九乘法＝填充題，計算題變灰
         currentQuestionStyle = 'calc';
       }
-      if (opValue === 'sub' && teacherGradeTrack === '2b') { // v3.5.6：二下減法目前只有內建「計算題」（三位數直式）
+      if ((opValue === 'sub' && teacherGradeTrack === '2b') || (opValue === 'add' && isNineGrade(teacherGradeTrack))) { // v3.5.6：二下減法目前只有內建「計算題」（三位數直式）；v4.2.9：二上、二下加法也只有計算題
         setOptState(wordOpt, false);
         currentQuestionStyle = 'calc';
       }
@@ -12662,12 +12769,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       teacherGradeTrack = track;
       if (sel) sel.value = track;
       // v2.7.8：二上、二下只有九九乘法；三上、三下沒有九九乘法
-      if (isNineGrade(track) && currentOperation !== TIMES_OP && currentOperation !== 'sub') { currentOperation = TIMES_OP; teacherBoardOperation = TIMES_OP; } // v3.4.2：二上減法保留
+      if (isNineGrade(track) && currentOperation !== TIMES_OP && currentOperation !== 'sub' && currentOperation !== 'add') { currentOperation = TIMES_OP; teacherBoardOperation = TIMES_OP; } // v3.4.2：二上減法保留
       if (!isNineGrade(track) && currentOperation === TIMES_OP) { currentOperation = 'mul'; teacherBoardOperation = 'mul'; }
       if (track !== '3a' && isBuiltinChoiceOp(currentOperation)) { currentOperation = isNineGrade(track) ? TIMES_OP : 'div'; teacherBoardOperation = currentOperation; } // v4.2.5：三上專屬單元
       updateDifficultyButtonsUI(); // v2.3.9：三上容量只出選擇題，換年段時更新「計算題」選項
       try { renderTeacherDashboard(); } catch (e) {}
-      if (currentOperation === 'sub' && (track === '2a' || track === '2b' || track === '3a')) { showToast(track === '2a' ? '📙 已切換為「二上：二位數減法」，請按「指派任務」派出' : track === '2b' ? '📙 已切換為「二下：三位數減法」，請按「指派任務」派出' : '📗 已切換為「三上：三位數減法」，請按「指派任務」派出'); return; } // v3.4.2；v3.5.6 二下
+      if (currentOperation === 'add') { showToast(track === '2a' ? '📙 已切換為「二上：二位數加法」，請按「指派任務」派出' : track === '2b' ? '📙 已切換為「二下：三位數加法」，請按「指派任務」派出' : track === '3a' ? '📗 已切換為「三上：四位數加法」，請按「指派任務」派出' : '📘 已切換為「三下：加法」（和三上一樣是四位數），請按「指派任務」派出'); return; } // v4.2.9
+      if (currentOperation === 'sub' && (track === '2a' || track === '2b' || track === '3a')) { showToast(track === '2a' ? '📙 已切換為「二上：二位數減法」，請按「指派任務」派出' : track === '2b' ? '📙 已切換為「二下：三位數減法」，請按「指派任務」派出' : '📗 已切換為「三上：四位數減法」，請按「指派任務」派出'); return; } // v3.4.2；v3.5.6 二下
       showToast(isNineGrade(track)
         ? `📙 已切換為「${track === '2a' ? '二上' : '二下'}：九九乘法」，可以選幾的乘法，請按「指派任務」派出`
         : (track === '3b' ? '📘 已切換為「三下：3位數 ÷ 1位數」，請按「指派任務」派出' : '📗 已切換為「三上：2位數 ÷ 1位數」，請按「指派任務」派出'));
@@ -13074,6 +13182,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (!q || isAiModeRecord(q) || q.operation !== 'sub') return [];
       const a = Number(q.dividend) || 0;
       const b = Number(q.divisor) || 0;
+      if (a >= 1000) return buildColumnArithHintSteps(q, ans); // v4.2.9：三上四位數減法
       if (a >= 100) return buildSubtraction3HintSteps(q, ans); // v3.4.2：三上三位數減法
       const r = a - b;
       const correct = getCorrectAnswerMap(q);
@@ -13253,12 +13362,90 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       return steps.slice(0, 3);
     }
 
+    // v4.2.9：三位數、四位數加法（二下、三上）與四位數減法（三上）答錯的提示：從個位往前，一位一位說明進位／退位
+    function buildColumnArithHintSteps(q, ans) {
+      const isAdd = q.operation === 'add';
+      const a = Number(q.dividend) || 0;
+      const b = Number(q.divisor) || 0;
+      const r = isAdd ? a + b : a - b;
+      const correct = getCorrectAnswerMap(q);
+      const isWrong = (k) => !isCellAnswerCorrect(q, k, ans[k] || '', correct);
+      const has = (k) => { const el = document.getElementById(`cell-${k}`); return !!el && !el.classList.contains('hidden'); };
+      const names = ['個位', '十位', '百位', '千位'];
+      const cKeys = ['ar_c1', 'ar_c10', 'ar_c100', 'ar_c1000'];
+      const dg = (n, k) => Math.floor(n / 10 ** k) % 10;
+      const len = String(Math.max(a, b)).length;
+      const sym = isAdd ? '+' : '−';
+      const check = isAdd
+        ? `✔ 算完可以驗算：${hintNum(r)} − ${hintNum(b)} = ${hintNum(a)}，減回去等於被加數就對了！`
+        : `✔ 算完可以驗算：${hintNum(r)} + ${hintNum(b)} = ${hintNum(a)}，加回去等於被減數就對了！`;
+      const steps = [];
+      const copyKeys = ['ar_a1000', 'ar_a100', 'ar_a10', 'ar_a1', 'ar_b1000', 'ar_b100', 'ar_b10', 'ar_b1'].filter((k) => has(k) && isWrong(k));
+      if (copyKeys.length) {
+        steps.push({ cells: copyKeys, title: '先檢查題目有沒有抄對', body: `題目是 ${hintNum(a)} ${sym} ${hintNum(b)}：${hintNum(a)} 寫在上面，${hintNum(b)} 寫在下面，千位、百位、十位、個位要對齊。` });
+      }
+      const cols = [];
+      let c = 0;
+      for (let k = 0; k < len; k++) {
+        const x = dg(a, k), y = dg(b, k), yHas = b >= 10 ** k;
+        if (isAdd) {
+          const s = x + y + c;
+          cols.push({ k, x, y, yHas, cin: c, s, d: s % 10, cout: s >= 10 ? 1 : 0 });
+          c = s >= 10 ? 1 : 0;
+        } else {
+          const top = x - c;
+          const need = top < y;
+          cols.push({ k, x, y, yHas, cin: c, top, need, d: (need ? top + 10 : top) - y });
+          c = need ? 1 : 0;
+        }
+      }
+      const zeroChain = (k) => { let j = k + 1; while (j < len && dg(a, j) === 0) j += 1; return j - k - 1; }; // 前面連續幾個 0
+      cols.forEach((col) => {
+        const key = cKeys[col.k];
+        if (!has(key) || !isWrong(key) || steps.length >= 3) return;
+        const nm = names[col.k], next = names[col.k + 1] || '';
+        const isTop = col.k === len - 1;
+        let title, body;
+        if (isAdd) {
+          const expr = `${hintNum(col.x)}${col.yHas ? ` + ${hintNum(col.y)}` : ''}${col.cin ? ` + ${hintNum(1)}（進位）` : ''} = ${hintNum(col.s)}`;
+          const write = col.cout
+            ? (isTop ? `${nm}寫 ${hintNum(col.d)}，前面的千位寫 ${hintNum(1)}。` : `${nm}只寫 ${hintNum(col.d)}，滿十要進 ${hintNum(1)} 到${next}（在${next}上面寫小小的 ${hintNum(1)}）。`)
+            : `${nm}寫 ${hintNum(col.s)}。`;
+          title = col.cin ? `${nm}要加上進位的 1` : (col.cout ? `${nm}滿十要進位` : `${nm}算錯了`);
+          body = `${nm}：${expr}。${col.yHas ? '' : `${nm}下面沒有數字，`}${write}`;
+        } else {
+          const lent = col.cin ? (col.x === 0 ? `${nm}是 ${hintNum(0)}，剛才要先向前面借，借來 ${hintNum(10)} 再借 1 給後面，只剩 ${hintNum(9)}。` : `${nm}已經被借走 1，${hintNum(col.x)} 只剩 ${hintNum(col.top)}。`) : '';
+          const topNow = col.cin && col.x === 0 ? 9 : col.top;
+          if (col.need && !(col.cin && col.x === 0)) {
+            const z = zeroChain(col.k);
+            const how = z ? `${next}是 ${hintNum(0)} 沒辦法借，要再往前借：前面借 1 下來，中間的 ${hintNum(0)} 都變成 ${hintNum(9)}。` : `向${next}借 1，${next}的數字劃掉、少 1。`;
+            title = `${nm}不夠減，要向${next}借 1`;
+            body = `${lent}${nm}是 ${hintNum(col.top)} − ${hintNum(col.y)}，不夠減！<br>${how}${nm}變成 ${hintNum(col.top + 10)}：${hintNum(col.top + 10)} − ${hintNum(col.y)} = ${hintNum(col.d)}，${nm}寫 ${hintNum(col.d)}。`;
+          } else {
+            const zeroLead = isTop && col.d === 0;
+            title = col.cin ? `${nm}被借走 1 了` : `${nm}算錯了`;
+            body = `${lent}${nm}是 ${hintNum(topNow)}${col.yHas ? ` − ${hintNum(col.y)}` : ''} = ${hintNum(col.d)}。${col.yHas ? '' : `${nm}下面沒有數字，不用減。`}${zeroLead ? `最前面的 0 不用寫，答案是 ${hintNum(r)}。` : `${nm}寫 ${hintNum(col.d)}。`}`;
+          }
+        }
+        steps.push({ cells: [key], title, body, tip: check });
+      });
+      const topCarry = isAdd && c ? 'ar_c1000' : '';
+      if (topCarry && has(topCarry) && isWrong(topCarry) && steps.length < 3 && !steps.some((s) => s.cells.includes(topCarry))) {
+        steps.push({ cells: [topCarry], title: '最前面進位的 1 也要寫', body: `最前面一位加完滿十，要在千位寫 ${hintNum(1)}，答案是 ${hintNum(r)}。`, tip: check });
+      }
+      const resWrong = cKeys.some((k) => has(k) && isWrong(k));
+      const eqWrong = getArithActiveEqKeys(q).filter(isWrong);
+      if (!resWrong && eqWrong.length) {
+        steps.push({ cells: eqWrong, title: '橫式答案要跟直式一樣', body: `直式算出來是 ${hintNum(r)}，橫式（　）裡也要寫 ${hintNum(r)}。` });
+      }
+      return steps.slice(0, 3);
+    }
     // v2.3.3：加法直式答錯的箭頭教學（個位滿十進位、十位忘了加進位的 1）
     function buildAdditionHintSteps(q, ans) {
       if (!q || isAiModeRecord(q) || q.operation !== 'add') return [];
       const a = Number(q.dividend) || 0;
       const b = Number(q.divisor) || 0;
-      if (a >= 100 || b >= 100) return [];
+      if (a >= 100 || b >= 100) return buildColumnArithHintSteps(q, ans); // v4.2.9：二下三位數、三上四位數加法
       const r = a + b;
       const correct = getCorrectAnswerMap(q);
       const isWrong = (k) => !isCellAnswerCorrect(q, k, ans[k] || '', correct);
@@ -16393,6 +16580,7 @@ ${ruleText}
       const style = isChoiceOnlyUnit(op, grade) ? 'choice' : (currentQuestionStyle === 'word' ? 'word' : 'calc');
       if (op === TIMES_OP) return { op, grade, style: 'calc', difficulty, table: teacherNineTable }; // v2.7.8：九九乘法記下幾的乘法
       if (op === 'sub') return { op, grade, style, difficulty, subV: 2 }; // v3.4.2：新的減法任務（之後不再當成舊的三上減法轉換）
+      if (op === 'add') return { op, grade, style, difficulty, addV: 2 }; // v4.2.9：新的加法任務（不再當成舊的三上二位數加法轉換）
       return { op, grade, style, difficulty };
     }
 
@@ -16896,7 +17084,7 @@ ${ruleText}
       const difficulty = DIFFICULTY_LABELS[p[3]] ? p[3] : 'easy';
       if (op === TIMES_OP) return { op, grade, style: 'calc', difficulty, table: p[4] && p[4] !== 'mix' ? Number(p[4]) : 'mix' };
       const style = isChoiceOnlyUnit(op, grade) ? 'choice' : (p[2] === 'word' ? 'word' : 'calc');
-      return op === 'sub' ? { op, grade, style, difficulty, subV: 2 } : { op, grade, style, difficulty };
+      return op === 'sub' ? { op, grade, style, difficulty, subV: 2 } : op === 'add' ? { op, grade, style, difficulty, addV: 2 } : { op, grade, style, difficulty }; // v4.2.9
     }
     function isWeakUnitLocked(seat, sel) { // 這位學生已經排有同一項、還沒過關的鎖定任務
       const cur = getSeatLock(seat);
@@ -16993,7 +17181,7 @@ ${ruleText}
       if (!seats.length) return;
       const nowTs = Date.now();
       const taskId = `lt_${nowTs}_${Math.random().toString(36).slice(2, 7)}`;
-      teacherSettings.lockTasks = { ...getLockTasks(), [taskId]: { ...sel, ...(sel.op === 'sub' ? { subV: 2 } : {}), seed, createdAt: nowTs, mech: 2 } }; // v3.6.6：mech 2＝過關機制規則 1.0 // v3.4.3：所有減法任務都記 subV，不會被當成舊任務改成二上
+      teacherSettings.lockTasks = { ...getLockTasks(), [taskId]: { ...sel, ...(sel.op === 'sub' ? { subV: 2 } : {}), ...(sel.op === 'add' ? { addV: 2 } : {}), seed, createdAt: nowTs, mech: 2 } }; // v3.6.6：mech 2＝過關機制規則 1.0 // v3.4.3：所有減法任務都記 subV，不會被當成舊任務改成二上
       const assignments = { ...getLockAssignments() };
       let appended = 0;
       let resumed = 0;
@@ -17200,6 +17388,7 @@ ${ruleText}
           const sel = { op: best[0], grade: ['3a', '3b'].includes(grade) ? grade : '3a', style: 'calc', difficulty: 'hard' }; // v2.7.8：加減乘紀錄的年段是 arith，改用三上
           // v3.4.3：減法補救沿用以前的二位數減法（二上）；只有三上三位數減法本身沒過關，才補三上三位數減法
           if (best[0] === 'sub') { sel.grade = (srcOp === 'sub' && (grade === '3a' || grade === '2b')) ? grade : '2a'; sel.subV = 2; } // v3.5.6：含二下
+          if (best[0] === 'add') { sel.grade = (srcOp === 'add' && ADD_GRADES.includes(grade)) ? grade : '2a'; sel.addV = 2; } // v4.2.9：其他單元裡的加法算錯 → 二上二位數加法
           const cur = getSeatLock(seat);
           if (cur) {
             const prog = computeLockProgress(seat, cur);
@@ -17269,6 +17458,10 @@ ${ruleText}
         const m = { '3a': '2b', '2b': '2a' };
         return m[t.grade] ? { op: 'sub', grade: m[t.grade], style: 'calc', difficulty, subV: 2 } : null;
       }
+      if (t.op === 'add' && (t.style || 'calc') === 'calc') { // v4.2.9：加法階梯：三上（四位數）→ 二下（三位數）→ 二上（二位數）
+        const m = { '3b': '3a', '3a': '2b', '2b': '2a' };
+        return m[t.grade] ? { op: 'add', grade: m[t.grade], style: 'calc', difficulty, addV: 2 } : null;
+      }
       if (t.op === 'div') {
         if (t.grade === '3b') return { op: 'div', grade: '3a', style: 'calc', difficulty };
         return nineChargeSel(mostChargeOperand(items), difficulty);
@@ -17280,6 +17473,7 @@ ${ruleText}
       const s = { op: t.op, grade: t.grade, style: t.style || 'calc', difficulty };
       if (t.op === TIMES_OP) s.table = t.table;
       if (t.op === 'sub') s.subV = 2;
+      if (t.op === 'add') s.addV = 2; // v4.2.9
       return s;
     }
     const CHARGE_DIFF_DOWN = { hard: 'medium', medium: 'easy' };
@@ -18456,6 +18650,7 @@ ${ruleText}
           difficulty: q.difficulty, gradeTrack: q.unitGrade || q.gradeTrack || activeGradeTrack || '3a', nineTable: Number(q.nineTable) || 0, questionText: q.questionText || '',
           questionStyle: q.isOpChoice ? 'choice' : (q.isWordProblem ? 'word' : 'calc'), isAiSimilar: isAiModeRecord(q), bankScope: q.wordBankUid ? (q.bankScope || '') : '', segOp: q.isWordProblem ? (q.wordOp || '') : '', segGrade: q.isWordProblem ? (q.wordGrade || '') : '', attempts: [] }; // v3.7.3：題庫題目的年段（和作答紀錄同一組，燈號才會亮）
         if (!rec && getRecordCategory(probe) === 'sub') { const g0 = q.unitGrade || q.wordGrade || ''; probe.subGrade = ['2a', '2b', '3a'].includes(g0) ? g0 : ((Number(q.dividend) || 0) >= 100 ? '3a' : '2a'); probe.gradeTrack = probe.subGrade; }
+        if (!rec) { const ag = getQuestionAddGrade(q); if (ag) { probe.addGrade = ag; probe.gradeTrack = ag; } } // v4.2.9
         try { fs = getStudentFreeSeg(seat, { ...probe, attempts: [{ score: 0, timestamp: 0 }] }, !rec && !q.isExtra); } catch (e) { fs = null; }
         if (!fs && getChargeSince() && getSegUnitInfo(probe).cat !== 'ai') fs = { info: getSegUnitInfo(probe), seg: [], judge: { state: 'open' } };
       }
@@ -22907,6 +23102,10 @@ ${ruleText}
       if (payload.subGrade && !allSubmissionsMap[key].subGrade) { // v3.4.2：減法年段
         allSubmissionsMap[key].subGrade = String(payload.subGrade);
         allSubmissionsMap[key].gradeTrack = String(payload.subGrade);
+      }
+      if (payload.addGrade && !allSubmissionsMap[key].addGrade) { // v4.2.9：加法年段
+        allSubmissionsMap[key].addGrade = String(payload.addGrade);
+        allSubmissionsMap[key].gradeTrack = String(payload.addGrade);
       }
       if (payload.questionStyle && !allSubmissionsMap[key].questionStyle) { // v2.7.1
         allSubmissionsMap[key].questionStyle = String(payload.questionStyle);
