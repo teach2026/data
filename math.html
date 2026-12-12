@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.2.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.2.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1573,6 +1573,7 @@
             <option value="len" class="bg-white text-slate-800 font-bold">長度</option>
             <option value="area" class="bg-white text-slate-800 font-bold">面積</option>
             <option value="cap" class="bg-white text-slate-800 font-bold">容量</option>
+            <option value="num" class="bg-white text-slate-800 font-bold">10000以內的數</option><!-- v4.2.5：三上（內建選擇題） -->
             <option value="ai" class="bg-white text-slate-800 font-bold">AI類題</option>
           </select>
           <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
@@ -1828,6 +1829,7 @@
               <option value="len">長度</option>
               <option value="area">面積</option>
               <option value="cap">容量</option>
+              <option value="num">10000以內的數</option>
               <option value="times">九九</option>
             </select>
             <span class="pointer-events-none absolute right-2.5 text-emerald-700 text-[10px] font-black">▼</span>
@@ -2197,7 +2199,7 @@
         <div id="detail-lock-panel-body" class="flex flex-col gap-2"></div>
       </div>
       <!-- 加減乘除明細獨立切換頁籤 -->
-      <div class="grid grid-cols-5 sm:grid-cols-9 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200 mb-3 shrink-0">
+      <div class="grid grid-cols-5 sm:grid-cols-10 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200 mb-3 shrink-0">
         <button type="button" id="btn-detail-op-add" onclick="switchStudentDetailOp('add')"
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">加法</button>
         <button type="button" id="btn-detail-op-sub" onclick="switchStudentDetailOp('sub')"
@@ -2214,6 +2216,8 @@
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">面積</button>
         <button type="button" id="btn-detail-op-cap" onclick="switchStudentDetailOp('cap')"
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">容量</button>
+        <button type="button" id="btn-detail-op-num" onclick="switchStudentDetailOp('num')"
+          class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">數</button><!-- v4.2.5 -->
         <button type="button" id="btn-detail-op-times" onclick="switchStudentDetailOp('times')"
           class="py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all text-slate-600 hover:bg-white">九九</button><!-- v2.7.8 -->
       </div>
@@ -3084,7 +3088,10 @@
       mix: '四則',
       len: '長度',
       area: '面積',
-      cap: '容量'
+      cap: '容量',
+      num: '10000以內的數', // v4.2.5：三上新單元（內建選擇題）
+      frac: '分數',
+      ang: '角'
     };
 
     const OPERATION_SYMBOLS = {
@@ -3110,13 +3117,16 @@
     //   以後若其他年段啟用「四則」（例如要真正計算的四則運算），請另訂規則，不要直接沿用。
     const MIX_OP = 'mix';
     const MIX_CHOICES = ['add', 'sub', 'mul', 'div'];
-    const BANK_OPS = [...ALL_OPS, MIX_OP]; // 教師端單元選單與題庫可用的單元
-    const BOARD_OPS = ['add', 'sub', 'mul', 'div', MIX_OP, ...MEASURE_OPS, TIMES_OP]; // v2.1.9：看板／明細／徽章的分類（含四則）
+    // v4.2.5：三上新單元（10000以內的數、分數、角）：跟三上容量一樣是選擇題，題目內建在程式裡（不用匯入題庫，老師也可以另外匯入）
+    const BUILTIN_CHOICE_OPS = ['num', 'frac', 'ang'];
+    function isBuiltinChoiceOp(op) { return BUILTIN_CHOICE_OPS.includes(op); }
+    const BANK_OPS = [...ALL_OPS, MIX_OP, ...BUILTIN_CHOICE_OPS]; // 教師端單元選單與題庫可用的單元
+    const BOARD_OPS = ['add', 'sub', 'mul', 'div', MIX_OP, ...MEASURE_OPS, TIMES_OP, ...BUILTIN_CHOICE_OPS]; // v2.1.9：看板／明細／徽章的分類（含四則）
     // v2.3.9：【三上容量】也改成選擇題（跟三上四則一樣：只出應用題、學生選答案、不跳解析視窗、不能換題）。
     //   題庫每題有 2～4 個選項（選項1～選項4），「答案」欄填第幾個選項。
     //   題目物件：isOpChoice = true（沿用四則的作答規則）、choiceOptions = 選項文字、choiceAnswer = '1'～'4'、choiceOp = 'cap'。
     function isChoiceOnlyUnit(op, grade) {
-      return op === MIX_OP || (op === 'cap' && grade === '3a');
+      return op === MIX_OP || (op === 'cap' && grade === '3a') || isBuiltinChoiceOp(op);
     }
     // v3.0.2：舊紀錄（v2.7.1 前）沒記年段／題型，題庫題目可從 bankScope（如 cap|3a）補回年段，
     // 「三上容量」這類只有選擇題的單元就判為選擇題，不再誤判成「應用題」
@@ -3329,6 +3339,37 @@
         card3: { title: '容量計算錯誤', desc: '容量相加減時計算錯誤' },
         card4: { title: '進退位錯誤', desc: '毫升滿 1000 進位或不夠減借位錯誤' },
         card5: { title: '更換題目', desc: '因為題目太難而選擇換題' }
+      },
+      // v4.2.5：三上內建選擇題（依題目類型分到四格）
+      num: {
+        badgeText: '數的認識診斷',
+        badgeCls: 'px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 text-xs font-extrabold',
+        card1: { title: '位值概念錯誤', desc: '千、百、十、一的位值或合成錯誤' },
+        card2: { title: '讀寫數錯誤', desc: '數字和國字讀法互換錯誤（0 的讀法）' },
+        card3: { title: '數的順序錯誤', desc: '幾個一數、數線、多 1 少 1 數錯' },
+        card4: { title: '比較大小錯誤', desc: '比大小、排數字卡、最接近的數錯誤' },
+        card5: { title: '更換題目', desc: '選擇題不能更換題目' },
+        card5Disabled: true
+      },
+      frac: {
+        badgeText: '分數診斷',
+        badgeCls: 'px-2.5 py-0.5 rounded-full bg-pink-100 text-pink-800 text-xs font-extrabold',
+        card1: { title: '分數意義錯誤', desc: '平分幾份、取幾份，分子分母弄反' },
+        card2: { title: '剩下部分錯誤', desc: '把「用掉的」和「剩下的」弄混' },
+        card3: { title: '分數比較錯誤', desc: '同分母分數比大小錯誤' },
+        card4: { title: '分數合成錯誤', desc: '幾個幾分之一、分數數數、合成 1 個錯誤' },
+        card5: { title: '更換題目', desc: '選擇題不能更換題目' },
+        card5Disabled: true
+      },
+      ang: {
+        badgeText: '角的診斷',
+        badgeCls: 'px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-xs font-extrabold',
+        card1: { title: '角的構成錯誤', desc: '頂點、邊的認識錯誤' },
+        card2: { title: '角的大小錯誤', desc: '以為邊長越長角越大' },
+        card3: { title: '角的分類錯誤', desc: '直角、銳角、鈍角分辨錯誤' },
+        card4: { title: '正方形長方形錯誤', desc: '邊、角的性質判斷錯誤' },
+        card5: { title: '更換題目', desc: '選擇題不能更換題目' },
+        card5Disabled: true
       }
     };
 
@@ -9358,7 +9399,7 @@
           // v19.5：手寫模式暫停，改用數字鍵盤輸入答案
           if (activeQuestion.isOpChoice) {
             // v2.1.8：「四則」選擇題
-            if (pillEl) pillEl.textContent = isTextChoiceQuestion(activeQuestion) ? '容量・選擇作答' : '四則・選擇作答';
+            if (pillEl) pillEl.textContent = isTextChoiceQuestion(activeQuestion) ? `${OPERATION_LABELS[getChoiceCategory(activeQuestion)] || '容量'}・選擇作答` : '四則・選擇作答';
             if (instEl) instEl.textContent = isTextChoiceQuestion(activeQuestion) ? '讀完題目，從下面的選項選出正確的答案，再按「確認作答」。' : '讀完題目，想想要用加法、減法、乘法還是除法，選一個後按「確認作答」。';
           } else {
             if (pillEl) pillEl.textContent = activeQuestion.isWordProblem ? '應用題・數字鍵盤作答' : 'AI 類題・數字鍵盤作答';
@@ -10130,7 +10171,12 @@
       const lines = [];
       let picked = '';
       let trap = null;
-      if (isText) {
+      if (isText && isBuiltinChoiceOp(op)) { // v4.2.5：內建選擇題（10000以內的數、分數、角）：用題目附的解題提示
+        picked = q.choiceOptions[Number(opChoiceSelected) - 1] || '';
+        const bm = getBuiltinChoiceMeta(q.wordBankUid);
+        lines.push(`你選的是「${picked}」，再想一想。`);
+        lines.push((bm && bm.h) || '再讀一次題目，一步一步想清楚。');
+      } else if (isText) {
         picked = q.choiceOptions[Number(opChoiceSelected) - 1] || '';
         const kind = classifyCapChoiceError(picked, q.choiceOptions[Number(q.choiceAnswer) - 1] || '');
         trap = op === 'cap' ? getChoiceTrap(q, picked) : null; // v3.8.7
@@ -11201,10 +11247,11 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
           errors.quotientError = !isMatch;
           const opts = activeQuestion.choiceOptions;
           const pickedText = opts[Number(opChoiceSelected) - 1] || '';
-          if (!isMatch) errors.capChoiceErr = classifyCapChoiceError(pickedText, opts[Number(activeQuestion.choiceAnswer) - 1] || '');
+          if (!isMatch && getChoiceCategory(activeQuestion) === 'cap') errors.capChoiceErr = classifyCapChoiceError(pickedText, opts[Number(activeQuestion.choiceAnswer) - 1] || '');
+          if (!isMatch && isBuiltinChoiceOp(getChoiceCategory(activeQuestion))) { const bm = getBuiltinChoiceMeta(activeQuestion.wordBankUid); errors.bcErr = (bm && bm.k) || 'card1'; } // v4.2.5：內建選擇題的錯因
           customMsg = isMatch
             ? `太棒了！答對了，就是「${pickedText}」！`
-            : `再想想看喔！答案不是「${pickedText}」，再讀一次題目，想想生活中的經驗。`;
+            : `再想想看喔！答案不是「${pickedText}」，再讀一次題目，${isBuiltinChoiceOp(getChoiceCategory(activeQuestion)) ? '一步一步想清楚。' : '想想生活中的經驗。'}`;
           const feedbackBox = document.getElementById('ai-grading-feedback-box');
           if (feedbackBox) {
             const safe = escChoiceText(pickedText);
@@ -12515,7 +12562,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (opSelect) {
         Array.from(opSelect.options).forEach((o) => {
           if (o.value === 'ai') return;
-          const enabled = nineGrade ? (o.value === TIMES_OP || o.value === 'sub') : o.value !== TIMES_OP; // v3.5.6：二下也有減法（三位數） // v3.4.2：二上也有減法（二位數）
+          const enabled = isBuiltinChoiceOp(o.value) ? teacherGradeTrack === '3a' : nineGrade ? (o.value === TIMES_OP || o.value === 'sub') : o.value !== TIMES_OP; // v4.2.5：10000以內的數、分數、角只有三上 // v3.5.6：二下也有減法（三位數） // v3.4.2：二上也有減法（二位數）
           o.disabled = !enabled;
           o.className = enabled ? 'bg-white text-slate-800 font-bold' : 'bg-white text-slate-400';
         });
@@ -12564,6 +12611,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       // v2.7.8：二上、二下只有九九乘法；三上、三下沒有九九乘法
       if (isNineGrade(track) && currentOperation !== TIMES_OP && currentOperation !== 'sub') { currentOperation = TIMES_OP; teacherBoardOperation = TIMES_OP; } // v3.4.2：二上減法保留
       if (!isNineGrade(track) && currentOperation === TIMES_OP) { currentOperation = 'mul'; teacherBoardOperation = 'mul'; }
+      if (track !== '3a' && isBuiltinChoiceOp(currentOperation)) { currentOperation = isNineGrade(track) ? TIMES_OP : 'div'; teacherBoardOperation = currentOperation; } // v4.2.5：三上專屬單元
       updateDifficultyButtonsUI(); // v2.3.9：三上容量只出選擇題，換年段時更新「計算題」選項
       try { renderTeacherDashboard(); } catch (e) {}
       if (currentOperation === 'sub' && (track === '2a' || track === '2b' || track === '3a')) { showToast(track === '2a' ? '📙 已切換為「二上：二位數減法」，請按「指派任務」派出' : track === '2b' ? '📙 已切換為「二下：三位數減法」，請按「指派任務」派出' : '📗 已切換為「三上：三位數減法」，請按「指派任務」派出'); return; } // v3.4.2；v3.5.6 二下
@@ -12592,7 +12640,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       renderTeacherDashboard();
       showToast(op === MIX_OP
         ? '已切換為「四則」：選擇題，學生判斷要用加、減、乘、除哪一種，請按「指派任務」派出'
-        : (isChoiceOnlyUnit(op, teacherGradeTrack) ? '已切換為「三上容量」：選擇題，從題庫出題，學生選出正確答案，請按「指派任務」派出' : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派任務」派出`)); // v2.3.9
+        : (isBuiltinChoiceOp(op) ? `已切換為「三上${OPERATION_LABELS[op]}」：選擇題（題目已內建），學生選出正確答案，請按「指派任務」派出` : isChoiceOnlyUnit(op, teacherGradeTrack) ? '已切換為「三上容量」：選擇題，從題庫出題，學生選出正確答案，請按「指派任務」派出' : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派任務」派出`)); // v2.3.9
     };
 
     window.setTeacherBoardOperation = function(op) {
@@ -14655,7 +14703,7 @@ ${ruleText}
 
     function detectBankOp(text) {
       const s = String(text || '');
-      const map = [['四則', 'mix'], ['除法', 'div'], ['乘法', 'mul'], ['加法', 'add'], ['減法', 'sub'], ['長度', 'len'], ['面積', 'area'], ['容量', 'cap']];
+      const map = [['四則', 'mix'], ['除法', 'div'], ['乘法', 'mul'], ['加法', 'add'], ['減法', 'sub'], ['長度', 'len'], ['面積', 'area'], ['容量', 'cap'], ['分數', 'frac'], ['10000', 'num'], ['萬以內', 'num'], ['角', 'ang']]; // v4.2.5
       const hit = map.find(([k]) => s.includes(k));
       return hit ? hit[1] : '';
     }
@@ -14664,8 +14712,170 @@ ${ruleText}
       return `${op}|${grade}|${diff}`;
     }
 
+    // ==================== v4.2.5：三上內建選擇題（10000以內的數、分數、角） ====================
+    //   依康軒三上教師手冊的單元內容，用固定的亂數種子產生（每台電腦產生的題目、題號、專屬編號都一樣）。
+    //   題目格式同匯入的容量題庫：選項 options、答案＝第幾個選項；另外 k＝錯因（診斷卡 card1～card4）、h＝答錯時的解題提示。
+    //   老師有另外匯入同一單元的題庫時，改用老師匯入的題目（內建題目不出）。
+    const BUILTIN_CHOICE_PER_DIFF = 40;
+    var builtinChoiceCache = null;
+    function makeSeededRng(seed) {
+      let a = seed >>> 0;
+      return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    }
+    const ZH_DIGITS = '零一二三四五六七八九';
+    function numToZhReading(n) { // 4083 → 四千零八十三（台灣課本讀法：中間的 0 讀一個「零」，最後的 0 不讀）
+      n = Math.floor(Number(n) || 0);
+      if (n === 0) return '零';
+      const units = ['千', '百', '十', ''];
+      const ds = String(n).padStart(4, '0').split('').map(Number);
+      let out = '', started = false, zero = false;
+      ds.forEach((d, i) => {
+        if (d > 0) { if (zero && started) out += '零'; out += ZH_DIGITS[d] + units[i]; started = true; zero = false; }
+        else if (started) zero = true;
+      });
+      return out;
+    }
+    function numToZhNoZero(n) { return numToZhReading(n).replace(/零/g, ''); } // 常見錯誤：漏讀「零」
+    function buildBuiltinChoiceItems(op, diff, gen) {
+      const rng = makeSeededRng([...`${op}|${diff}|v1`].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7));
+      const R = (a, b) => a + Math.floor(rng() * (b - a + 1));
+      const P = (arr) => arr[Math.floor(rng() * arr.length)];
+      const out = [];
+      const seen = new Set();
+      let guard = 0;
+      while (out.length < BUILTIN_CHOICE_PER_DIFF && guard++ < BUILTIN_CHOICE_PER_DIFF * 40) {
+        const t = gen(R, P, out.length, rng);
+        if (!t || !t.q) continue;
+        const right = String(t.a);
+        const wrongs = Array.from(new Set((t.w || []).map(String))).filter((x) => x && x !== right);
+        if (wrongs.length < 2) continue;
+        const opts = [right, ...wrongs.slice(0, 3)];
+        for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
+        const sig = `${t.q}|${right}`;
+        if (seen.has(sig)) continue;
+        seen.add(sig);
+        const no = out.length + 1;
+        out.push({ op, grade: '3a', difficulty: diff, no, question: t.q, answer: String(opts.indexOf(right) + 1), options: opts,
+          uid: `bi-3a-${op}-${diff}-${no}-${hashBankText(t.q + right)}`, builtin: true, k: t.k || 'card1', h: t.h || '' });
+      }
+      return out;
+    }
+    // ---------- 10000以內的數（康軒三上第 1 單元） ----------
+    function genNumChoice(diff) {
+      return (R, P, i, rng) => {
+        const kind = i % 6;
+        const d4 = () => { const a = R(1, 9), b = R(1, 9), c = R(1, 9), d = R(1, 9); return [a, b, c, d]; };
+        if (diff === 'easy') {
+          if (kind === 0) {
+            const [a, b, c, d] = d4(); const n = a * 1000 + b * 100 + c * 10 + d;
+            return { q: `${a} 個千、${b} 個百、${c} 個十和 ${d} 個一，合起來是多少？`, a: n, w: [a * 1000 + b * 100 + d * 10 + c, b * 1000 + a * 100 + c * 10 + d, a * 1000 + c * 100 + b * 10 + d, d * 1000 + c * 100 + b * 10 + a], k: 'card1', h: '千位寫「幾個千」、百位寫「幾個百」、十位寫「幾個十」、個位寫「幾個一」，照順序寫。' };
+          }
+          if (kind === 1) {
+            let ds; do { ds = d4(); } while (new Set(ds).size < 4);
+            const n = Number(ds.join('')); const pos = P([['千', 0], ['百', 1], ['十', 2], ['個', 3]]);
+            return { q: `${n} 的${pos[0]}位數字是多少？`, a: ds[pos[1]], w: ds.filter((_, j) => j !== pos[1]), k: 'card1', h: '從右邊數過來：個位、十位、百位、千位。' };
+          }
+          if (kind === 2) {
+            let ds; do { ds = d4(); } while (new Set(ds).size < 4);
+            const n = Number(ds.join('')); const p = R(0, 2); const v = ds[p]; const place = [1000, 100, 10][p];
+            return { q: `${n} 裡面的「${v}」代表多少？`, a: v * place, w: [v, v * 10, v * 100, v * 1000].filter((x) => x !== v * place), k: 'card1', h: '先看這個數字在哪一位：在百位就是「幾個百」，在千位就是「幾個千」。' };
+          }
+          if (kind === 3) {
+            const N2 = [1, 3, 4, 5, 6, 7, 8, 9]; const a = P(N2); const pat = P(['a0bc', 'a00b', 'ab0c', 'a0b0']); const b = P(N2), c = P(N2); // 不出 2（「二千／兩千」讀法不統一）
+            const n = Number(pat.replace('a', a).replace('b', b).replace('c', c));
+            const zh = numToZhReading(n);
+            const w = [numToZhNoZero(n), zh.replace('零', '零零'), numToZhReading(Number(String(n).replace(/0/, '') + '0'))];
+            return { q: `${n} 要怎麼讀？`, a: zh, w, k: 'card2', h: '中間的 0 要讀「零」；連續好幾個 0 只讀一個「零」；最後面的 0 不用讀。' };
+          }
+          if (kind === 4) {
+            const N2 = [1, 3, 4, 5, 6, 7, 8, 9]; const a = P(N2); const pat = P(['a0bc', 'a00b', 'ab0c', 'a0b0']); const b = P(N2), c = P(N2); // 不出 2（「二千／兩千」讀法不統一）
+            const s = pat.replace('a', a).replace('b', b).replace('c', c); const n = Number(s);
+            return { q: `「${numToZhReading(n)}」寫成數字是多少？`, a: n, w: [Number(s.replace(/0/g, '')), Number(s.replace(/0/, '') + '0'), Number(s[0] + '0' + s.slice(1))], k: 'card2', h: '先寫千位，再寫百位、十位、個位；哪一位「沒有」，就在那一位寫 0。' };
+          }
+          const step = P([10, 100, 1000]); const start = step === 1000 ? R(1, 5) * 1000 : step === 100 ? R(1, 9) * 1000 + R(0, 5) * 100 : R(1, 9) * 1000 + R(1, 8) * 100 + R(0, 5) * 10;
+          const seq = [start, start + step, start + step * 2];
+          return { q: `${step} 一數：${seq.join('、')}，下一個數是多少？`, a: start + step * 3, w: [start + step * 2 + 1, start + step * 3 + (step === 10 ? 100 : 10), start + step * 4, start + step * 2 + step * 10].filter((x) => x < 100000), k: 'card3', h: `${step} 一數，就是每次多 ${step}（${step === 10 ? '十' : step === 100 ? '百' : '千'}位每次加 1）。` };
+        }
+        if (diff === 'medium') {
+          if (kind === 0) {
+            const a = R(1, 8), b = R(11, 19); const n = a * 1000 + b * 10;
+            return { q: `${a} 個千和 ${b} 個十，合起來是多少？`, a: n, w: [a * 1000 + b, a * 10000 + b * 10, a * 1000 + (b % 10) * 100 + Math.floor(b / 10) * 10, a * 1000 + b * 100], k: 'card1', h: `先算 ${b} 個十是多少（10 個十＝1 個百），再和 ${a} 個千合起來。` };
+          }
+          if (kind === 1) {
+            const more = rng() < 0.5;
+            if (more) { const n = R(1, 8) * 1000 + P([999, R(1, 9) * 100 + 99]); return { q: `比 ${n} 多 1 的數是多少？`, a: n + 1, w: [n + 10, n - 1, n + 100, n + 1000], k: 'card3', h: '個位加 1；滿 10 就要進位到十位，十位滿 10 再進到百位……' }; }
+            const n = R(2, 9) * 1000 + P([0, R(1, 9) * 100]); return { q: `比 ${n} 少 1 的數是多少？`, a: n - 1, w: [n - 10, n + 1, n - 100, Number(String(n).slice(0, -1) + '9')], k: 'card3', h: '個位是 0 不夠減，要向前面一位借；借過的位都變成 9。' };
+          }
+          if (kind === 2) {
+            const nums = new Set(); const th = R(2, 8); const base = [R(0, 9), R(0, 9), R(0, 9)];
+            while (nums.size < 4) { const s = [th, ...base.map((x) => (rng() < 0.6 ? R(0, 9) : x))]; nums.add(Number(s.join(''))); }
+            const arr = Array.from(nums); const big = rng() < 0.5; const ans = big ? Math.max(...arr) : Math.min(...arr);
+            return { q: `下面哪一個數${big ? '最大' : '最小'}？`, a: ans, w: arr.filter((x) => x !== ans), k: 'card4', h: '先比千位；千位一樣再比百位；百位也一樣再比十位、個位。' };
+          }
+          if (kind === 3) {
+            const a = R(1, 8), b = R(1, 9), c = R(1, 9); const n = a * 1000 + b * 100 + c * 10;
+            return { q: `${a} 張 1000 元鈔票、${b} 個 100 元硬幣和 ${c} 個 10 元硬幣，一共是多少元？`, a: n, w: [a * 1000 + b * 100 + c, a * 100 + b * 10 + c, a * 1000 + c * 100 + b * 10, (a + b + c) * 100], k: 'card1', h: '1000 元有幾張就是幾個千，100 元有幾個就是幾個百，10 元有幾個就是幾個十。' };
+          }
+          if (kind === 4) {
+            const n = R(1, 8) * 1000 + R(0, 9) * 100; const g = R(3, 6);
+            return { q: `數線上每一小格是 100，從 ${n} 往右數 ${g} 格，是多少？`, a: n + g * 100, w: [n + g, n + g * 10, n + g * 1000, n + (g + 1) * 100], k: 'card3', h: '每一小格是 100，往右 1 格就多 100，往右幾格就多幾個 100。' };
+          }
+          const x = R(1, 8);
+          return { q: `10 一數：${x}980、${x}990，下一個數是多少？`, a: (x + 1) * 1000, w: [Number(`${x}9100`), x * 1000 + 900, (x + 1) * 1000 + 90, x * 1000 + 1000 + 100], k: 'card3', h: '10 一數，十位每次加 1；十位滿 10 進到百位，百位滿 10 進到千位。' };
+        }
+        // hard
+        if (kind === 0) {
+          const a = R(1, 7), b = R(10, 15), c = R(1, 9); const n = a * 1000 + b * 100 + c;
+          return { q: `${a} 個千、${b} 個百和 ${c} 個一，合起來是多少？`, a: n, w: [a * 1000 + (b % 10) * 100 + c, Number(`${a}${b}0${c}`), a * 1000 + b * 10 + c, (a + 1) * 1000 + c * 10], k: 'card1', h: `${b} 個百＝1 個千和 ${b - 10} 個百，所以千位要多 1。` };
+        }
+        if (kind === 1) {
+          const t = R(1, 9), d = R(2, 8), u = R(0, 9), o = R(0, 9);
+          return { q: `${t}□${u}${o} ＞ ${t}${d}${u}${o}，□ 裡可以填下面哪一個數字？`, a: d + 1, w: [d, d - 1, d - 2 >= 0 ? d - 2 : 0], k: 'card4', h: '千位一樣，就比百位；後面兩位一樣，所以百位要比較大才行（一樣大不算）。' };
+        }
+        if (kind === 2) {
+          const target = R(2, 9) * 1000; const offs = [P([10, 20]), P([30, 40, 50]), P([100, 200]), P([300, 500])];
+          const nums = offs.map((o, j) => target + (j % 2 ? o : -o));
+          return { q: `哪一個數最接近 ${target}？`, a: nums[0], w: nums.slice(1), k: 'card4', h: `算一算每個數和 ${target} 相差多少，相差最少的最接近。` };
+        }
+        if (kind === 3) {
+          let ds; do { ds = [0, R(1, 9), R(1, 9), R(1, 9)]; } while (new Set(ds).size < 4);
+          const big = rng() < 0.5; const asc = ds.slice().sort((a, b) => a - b); const desc = asc.slice().reverse();
+          const minN = Number([asc[1], asc[0], asc[2], asc[3]].join('')); const maxN = Number(desc.join(''));
+          return big
+            ? { q: `用 ${ds.join('、')} 四張數字卡，排成最大的四位數是多少？`, a: maxN, w: [Number([desc[0], desc[1], desc[3], desc[2]].join('')), Number([desc[1], desc[0], desc[2], desc[3]].join('')), Number([desc[0], desc[2], desc[1], desc[3]].join(''))], k: 'card4', h: '最大的數：千位放最大的數字，後面由大到小排。' }
+            : { q: `用 ${ds.join('、')} 四張數字卡，排成最小的四位數是多少？`, a: minN, w: [Number([asc[1], asc[0], asc[3], asc[2]].join('')), Number([asc[1], asc[2], asc[0], asc[3]].join('')), Number([asc[2], asc[0], asc[1], asc[3]].join(''))], k: 'card4', h: '最小的數：千位放最小的數字，但千位不能放 0；剩下的由小到大排。' };
+        }
+        if (kind === 4) {
+          const a = R(1, 9), b = R(1, 9); const n = a * 1000 + b * 100;
+          return { q: `${n} 是幾個百？`, a: a * 10 + b, w: [b, a, a * 100 + b, a + b], k: 'card1', h: `1 個千＝10 個百，所以 ${a} 個千＝${a * 10} 個百，再加上 ${b} 個百。` };
+        }
+        const step = P([100, 1000]); const times = R(3, 6); const n = step === 1000 ? R(1, 9 - times) * 1000 + R(1, 9) * 10 : R(1, 8) * 1000 + R(5, 9) * 100 + R(1, 9);
+        return { q: `從 ${n} 開始，${step} 一數，數 ${times} 次是多少？`, a: n + step * times, w: [n + step * (times - 1), n + step * (times + 1), n + times * (step / 10), n + step * times + 10].filter((x) => x < 10000), k: 'card3', h: `${step} 一數，每數 1 次就多 ${step}；數 ${times} 次就多 ${times} 個 ${step}。` };
+      };
+    }
+    const BUILTIN_CHOICE_GENS = { num: genNumChoice };
+    function getBuiltinChoiceItems() {
+      if (builtinChoiceCache) return builtinChoiceCache;
+      const all = [];
+      Object.keys(BUILTIN_CHOICE_GENS).forEach((op) => {
+        BANK_DIFF_ORDER.forEach((d) => { try { all.push(...buildBuiltinChoiceItems(op, d, BUILTIN_CHOICE_GENS[op](d))); } catch (e) { console.warn('builtin choice', op, d, e); } });
+      });
+      builtinChoiceCache = all;
+      return all;
+    }
+    function getBuiltinChoiceMeta(uid) {
+      if (!uid || !String(uid).startsWith('bi-')) return null;
+      return getBuiltinChoiceItems().find((it) => it.uid === uid) || null;
+    }
+    // 匯入的題庫＋內建選擇題（老師有匯入同一單元時，只用匯入的）
+    function loadWordBankAll() {
+      const list = loadWordBank();
+      const imported = new Set(list.map((it) => `${it.op}|${it.grade}`));
+      return list.concat(getBuiltinChoiceItems().filter((it) => !imported.has(`${it.op}|${it.grade}`)));
+    }
+
     function getWordBankMatches(op, grade, diff) {
-      return loadWordBank().filter((it) => it.op === op && it.grade === grade && it.difficulty === diff)
+      return loadWordBankAll().filter((it) => it.op === op && it.grade === grade && it.difficulty === diff)
         .sort((a, b) => a.no - b.no);
     }
 
@@ -14703,7 +14913,7 @@ ${ruleText}
 
     // v2.0.9：派題時把這個年段＋單元的整份題庫（三種難度）精簡後一起送給學生，讓「挑戰下一題」能依程度從題庫出題
     function buildCompactBankPool(op, grade) {
-      return loadWordBank().filter((it) => it.op === op && it.grade === grade)
+      return loadWordBankAll().filter((it) => it.op === op && it.grade === grade)
         .sort((a, b) => (BANK_DIFF_ORDER.indexOf(a.difficulty) - BANK_DIFF_ORDER.indexOf(b.difficulty)) || (a.no - b.no))
         .map((it) => {
           const c = { u: it.uid, n: it.no, d: it.difficulty, q: it.question, a: it.answer };
@@ -15443,7 +15653,7 @@ ${ruleText}
       // v2.3.9：【三上容量】是選擇題，只能從題庫出題（AI 不會出選項），沒有題庫時請老師先匯入
       const isCapChoiceUnit = isChoiceOnlyUnit(op, teacherGradeTrack) && op !== MIX_OP;
       if (isCapChoiceUnit && (!bankPick || !Array.isArray(bankPick.item.options))) {
-        const scopeLabel = `三上・容量・${DIFFICULTY_LABELS[difficulty] || difficulty}`;
+        const scopeLabel = `三上・${OPERATION_LABELS[op] || op}・${DIFFICULTY_LABELS[difficulty] || difficulty}`; // v4.2.5
         showBankPrompt(bankExhausted ? `「${scopeLabel}」的題目都派過了` : `題庫裡沒有「${scopeLabel}」的選擇題`,
           bankExhausted
             ? '可以匯入新的題庫；想從第 1 題重新派，可到「設定」按「重設派題紀錄」，或改選其他難度。'
@@ -15557,7 +15767,7 @@ ${ruleText}
       saveLocalState();
       renderTeacherDashboard();
       broadcastTeacherState(false, false);
-      showToast(`📢 已指派任務：${getClassTaskLabel(wordQ.taskInfo)}${bankPick ? '（從題庫出題）' : ''}`); // v3.7.7
+      showToast(`📢 已指派任務：${getClassTaskLabel(wordQ.taskInfo)}${bankPick ? (bankPick.item.builtin ? '（內建題目）' : '（從題庫出題）') : ''}`); // v3.7.7
 
       // 長度、面積、容量：「下一題」類題在背景請 Gemini 準備，準備好後隨心跳補給學生
       if (isMeasureOp && !bankPick) {
@@ -16074,7 +16284,7 @@ ${ruleText}
         if (isCapChoiceUnit) { made.choice = entry.choice; made.options = entry.options; }
         if (isCapChoiceUnit && !Array.isArray(made.options)) return { error: '題庫裡的三上容量題目沒有選項，請重新匯入題庫。' };
       } else if (isCapChoiceUnit) {
-        return { error: `題庫裡沒有「三上・容量・${DIFFICULTY_LABELS[difficulty] || difficulty}」的選擇題，請先到「設定」匯入題庫。` };
+        return { error: `題庫裡沒有「三上・${OPERATION_LABELS[op] || op}・${DIFFICULTY_LABELS[difficulty] || difficulty}」的選擇題，請先到「設定」匯入題庫。` };
       } else if (MEASURE_OPS.includes(op)) {
         return { error: `長度、面積、容量的應用題要有題庫才能鎖定指派（題庫裡沒有「${WORD_BANK_GRADE_LABEL[grade] || grade}・${OPERATION_LABELS[op]}・${DIFFICULTY_LABELS[difficulty]}」），可以改用「計算題」。` };
       } else if (op === MIX_OP) {
@@ -16952,7 +17162,7 @@ ${ruleText}
     function refreshChargeBankHave() {
       if (currentMode !== 'teacher' || Date.now() - chargeBankHaveAt < 30000) return;
       chargeBankHaveAt = Date.now();
-      const list = Array.from(new Set(loadWordBank().map((it) => `${it.op}|${it.grade}|${it.difficulty}`))).sort();
+      const list = Array.from(new Set(loadWordBankAll().map((it) => `${it.op}|${it.grade}|${it.difficulty}`))).sort();
       if (JSON.stringify(list) === JSON.stringify(teacherSettings.chargeBankHave || null)) return;
       teacherSettings.chargeBankHave = list;
       saveLocalState();
@@ -16998,6 +17208,7 @@ ${ruleText}
         const names = [];
         const info = (e.divErr && DIV3A_ERR_INFO[e.divErr]) || (e.mulErr && MUL3A_ERR_INFO[e.mulErr]);
         if (info) names.push(info.short);
+        else if (e.bcErr && DIAGNOSIS_CONFIG_BY_OP[getRecordCategory(x.rec)] && DIAGNOSIS_CONFIG_BY_OP[getRecordCategory(x.rec)][e.bcErr]) names.push(DIAGNOSIS_CONFIG_BY_OP[getRecordCategory(x.rec)][e.bcErr].title); // v4.2.5
         else if (e.capChoiceErr && DIAGNOSIS_CONFIG_BY_OP.capChoice) { // v3.7.0：容量選擇題的錯因
           const d = DIAGNOSIS_CONFIG_BY_OP.capChoice[{ unit: 'card1', amount: 'card2', both: 'card3', item: 'card4' }[e.capChoiceErr]];
           if (d) names.push(d.title);
@@ -17157,6 +17368,9 @@ ${ruleText}
     //   單元已經是最簡單、沒有更基礎的題目可以派充能卡時：第一次沒達標 → 給學生看觀念提示卡再挑戰；
     //   第二次還沒達標 → 通知老師（需要老師協助），學生仍可繼續練習。
     const CONCEPT_TIPS = {
+      num: { title: '10000以內的數', key: '從左邊開始是千位、百位、十位、個位。10 個一百是一千，10 個一千是一萬',
+        rows: [['🔢', '3 個千、5 個百、0 個十、2 個一', '寫成 3502'], ['📖', '3502 中間的 0', '讀作「三千五百零二」'], ['⚖️', '比大小', '先比千位，再比百位、十位、個位'], ['➡️', '100 一數：4800、4900', '下一個是 5000']],
+        tips: { '': '數字卡排最大的數：大的數字放前面；千位不能放 0。' } },
       cap: { title: '公升和毫升', key: '小東西用「毫升（mL）」，大東西用「公升（L）」。1 公升＝1000 毫升',
         rows: [['🥄', '喝藥水的小湯匙', '大約 5 毫升'], ['🧴', '一瓶養樂多', '大約 100 毫升'], ['🥤', '超商的瓶裝飲料', '大約 600 毫升'], ['🥛', '大盒的鮮奶', '大約 1 公升（1000 毫升）'], ['🧹', '打掃用的水桶', '大約 10 公升'], ['🛁', '裝滿水的浴缸', '大約 200 公升']],
         tips: { unit: '你常常把「公升」和「毫升」弄混。先想：這個東西一隻手拿得起來嗎？小小的就用毫升。', amount: '你的單位選對了，但數字差太多。跟養樂多（100 毫升）或大盒鮮奶（1 公升）比一比，是大還是小？', both: '先想單位（大還是小），再想數字（跟養樂多、鮮奶比一比）。', item: '比大小前，先換成一樣的單位：1 公升＝1000 毫升，別只看數字大不大。' } },
@@ -19552,6 +19766,11 @@ ${ruleText}
           if (capKey) buckets[capKey].set(seat, (buckets[capKey].get(seat) || 0) + 1);
           return;
         }
+        if (isBuiltinChoiceOp(activeDiagOp)) { // v4.2.5：內建選擇題依題目類型分到四格
+          const bcKey = { card1: 'copy', card2: 'quotient', card3: 'mult', card4: 'sub' }[firstErr.bcErr];
+          if (bcKey) buckets[bcKey].set(seat, (buckets[bcKey].get(seat) || 0) + 1);
+          return;
+        }
         if (activeDiagOp === MIX_OP) {
           // v2.2.2：四則：依學生第一次「誤選」的運算分到四格（加→第1格、減→第2格、乘→第3格、除→第4格）
           const mixKey = { add: 'copy', sub: 'quotient', mul: 'mult', div: 'sub' }[firstErr.pickedOp];
@@ -21265,7 +21484,9 @@ ${ruleText}
       const op = getRecordCategory(rec);
       const pick = (cfg, cards) => cards.filter(Boolean).map((c) => ({ ok: false, title: cfg[c].title, desc: cfg[c].desc }));
       let items = [];
-      if (err.capChoiceErr && DIAGNOSIS_CONFIG_BY_OP.capChoice) {
+      if (err.bcErr && DIAGNOSIS_CONFIG_BY_OP[op] && isBuiltinChoiceOp(op)) { // v4.2.5
+        items = pick(DIAGNOSIS_CONFIG_BY_OP[op], [err.bcErr]);
+      } else if (err.capChoiceErr && DIAGNOSIS_CONFIG_BY_OP.capChoice) {
         items = pick(DIAGNOSIS_CONFIG_BY_OP.capChoice, [{ unit: 'card1', amount: 'card2', both: 'card3', item: 'card4' }[err.capChoiceErr]]);
       } else if (op === MIX_OP && err.pickedOp) {
         items = pick(DIAGNOSIS_CONFIG_BY_OP.mix, [{ add: 'card1', sub: 'card2', mul: 'card3', div: 'card4' }[err.pickedOp]]);
