@@ -702,7 +702,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.1.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.1.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -11115,6 +11115,21 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         showToast('請先按上方的「▶️ 開始作答」按鈕再作答喔！');
         return;
       }
+      { // v4.1.7：平均以下的學生太快按「確認作答」→ 先浮現提醒（不跳視窗），再按一次才送出
+        const q0 = activeQuestion;
+        const ex = allSubmissionsMap[`${seat}_${q0.id}`];
+        const isFirst = !ex || !Array.isArray(ex.attempts) || !ex.attempts.length;
+        const handwriting = isGeneralAiQuestion(q0) && !aiFallbackModeActive && !q0.isOpChoice;
+        const picked = q0.isOpChoice ? !!opChoiceSelected : true;
+        if (isFirst && picked && !handwriting && questionShownAt && paceWarnedQid !== q0.id) {
+          const limit = (q0.practice && q0.isOpChoice) ? PACE_FAST_CHOICE_MS : RUSH_MS;
+          if (Date.now() - questionShownAt < limit && getPaceGroup(seat, q0) === 'low') {
+            paceWarnedQid = q0.id;
+            showToast('🔍 為了避免粗心，要檢查後再按確定哦！');
+            return;
+          }
+        }
+      }
 
       if (isGeneralAiQuestion(activeQuestion)) {
         const submitBtn = document.getElementById('btn-submit');
@@ -11434,6 +11449,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (activeQuestion.switchedFrom) submissionPayload.switchedFrom = String(activeQuestion.switchedFrom); // v3.6.6：換題換到的題目
       if (activeQuestion.practice && !activeQuestion.lockId) submissionPayload.practice = true; // v4.1.0：提示練習（不計分）
       if (activeQuestion.adjDown && !activeQuestion.lockId) submissionPayload.adjDown = String(activeQuestion.adjDown); // v4.1.0：被自動降階跳過的難度
+      if (isFirstAttemptForThisQ) { const pg = getPaceGroup(seat, activeQuestion); if (pg) submissionPayload.paceGroup = pg; } else if (existingRec && existingRec.paceGroup) submissionPayload.paceGroup = existingRec.paceGroup; // v4.1.7：作答速度分組（送出當下判定、記在紀錄裡）
 
       if (activeQuestion.isWordProblem && activeQuestion.wordOp) { // v3.7.4：應用題記下單元、年段（燈號分組用）
         submissionPayload.wordOp = String(activeQuestion.wordOp);
@@ -15633,7 +15649,7 @@ ${ruleText}
     function segAvg(arr) { return arr.length ? arr.reduce((a, b) => a + (Number(b) || 0), 0) / arr.length : 0; }
     function cardItemOfRecord(r, extra) {
       const a = r.attempts[0] || {};
-      return { s: Number(a.score) || 0, dur: Number(a.dur) || 0, ts: Number(a.timestamp) || 0, rec: r, sw: !!(extra && extra.sw) };
+      return { s: Number(a.score) || 0, dur: rushDurOf(r), ts: Number(a.timestamp) || 0, rec: r, sw: !!(extra && extra.sw) };
     }
     function isExtTrigger(scores6) {
       const c = scores6.filter((x) => x === 100).length;
@@ -17678,7 +17694,7 @@ ${ruleText}
     //   規則 A 開頭判定：每進入一個難度，看前 5 題「有效題」（搶快答錯、換題換到的題目不算）：
     //     前 3 題錯 2 題以上，或前 5 題錯 3 題以上 → 降一階（稍難→中等→簡單）；簡單也觸發 → 提示練習模式
     //   規則 B 升回：在降階後的難度達標（做滿 6 題、近 6 題平均 83 分）→ 問要不要挑戰上一階；同一難度被降 2 次就不再問
-    //   規則 C 提示練習：不計分；連續答對 3 題（每題至少 15 秒）回到正式簡單題；同一次指派第 2 次進入就不設離開條件（等老師）
+    //   規則 C 提示練習：不計分；連續答對 3 題（v4.1.7 起不看速度）回到正式簡單題；同一次指派第 2 次進入就不設離開條件（等老師）
     //   規則 D：第 6 題以後照原本的分段機制；簡單沒有充能卡可派、第 2 次沒達標 → 進入提示練習
     //   狀態全部從作答紀錄推算（學生端、老師端結果一致）；作答紀錄另記 practice（練習）、adjDown（被跳過的難度）
     const ADJ_ORDER = ['easy', 'medium', 'hard'];
@@ -17691,6 +17707,52 @@ ${ruleText}
       const i = ADAPTIVE_RANKS.indexOf(d);
       if (i < 0 || i <= ADAPTIVE_RANKS.indexOf('easy')) return 'easy';
       return i === ADAPTIVE_RANKS.indexOf('medium') ? 'medium' : 'hard';
+    }
+    // ==================== v4.1.7：作答速度分組 ====================
+    //   top：該單元平均答對率在全班前三分之一 → 完全不看速度（不判斷搶快、不統計、不提示）
+    //   low：低於全班該單元平均 → 太快按「確認作答」先浮現提醒，再按一次才送出
+    //   mid：其他 → 原本規則
+    //   樣本不足（該生這單元還不到 2 題，或這單元有作答的人不到全班 2/3）→ 改用系統內所有成績比較
+    const PACE_FAST_CHOICE_MS = 5000; // 練習模式的選擇題：5 秒
+    let paceWarnedQid = '';
+    function rushDurOf(r) {
+      const a = (r && Array.isArray(r.attempts) && r.attempts[0]) || {};
+      return r && r.paceGroup === 'top' ? 0 : (Number(a.dur) || 0); // dur = 0 → 所有搶快判斷都不成立
+    }
+    function getClassHeadcount(fallback) {
+      const last = getClassLastSeat();
+      if (!last) return fallback;
+      let n = 0;
+      for (let s = 1; s <= last; s++) if (!isSeatOutOfClass(s)) n += 1;
+      return n || fallback;
+    }
+    function paceRankOf(seat, recs) {
+      const by = {};
+      recs.forEach((r) => { const k = normLockSeat(r.seat); if (!k || isSeatOutOfClass(k)) return; (by[k] = by[k] || []).push(Number(r.attempts[0].score) || 0); });
+      const me = by[seat];
+      if (!me || !me.length) return null;
+      const avgOfArr = (arr) => arr.reduce((x, y) => x + y, 0) / arr.length;
+      const seats = Object.keys(by);
+      const mine = avgOfArr(me);
+      const classAvg = avgOfArr([].concat(...Object.values(by)));
+      const higher = seats.filter((k) => avgOfArr(by[k]) > mine + 1e-9).length;
+      return { top: seats.length >= 3 && higher < Math.ceil(seats.length / 3), low: seats.length >= 2 && mine < classAvg - 1e-9 };
+    }
+    function getPaceGroup(seat, q) {
+      try {
+        const s = normLockSeat(seat);
+        if (!s || !q) return 'mid';
+        const formal = Object.values(allSubmissionsMap || {}).filter((r) => r && r.seat && !r.practice && Array.isArray(r.attempts) && r.attempts.length
+          && !(normLockSeat(r.seat) === s && r.questionId === q.id));
+        const base = freeUnitBase(getSegUnitInfo(makeUnitProbeFromQuestion(q)).key);
+        const unitRecs = formal.filter((r) => freeUnitBase(getSegUnitInfo(r).key) === base);
+        const mineN = unitRecs.filter((r) => normLockSeat(r.seat) === s).length;
+        const seatsN = new Set(unitRecs.map((r) => normLockSeat(r.seat))).size;
+        const enough = mineN >= 2 && seatsN >= Math.ceil(getClassHeadcount(seatsN) * 2 / 3);
+        const rk = paceRankOf(s, enough ? unitRecs : formal);
+        if (!rk) return 'mid';
+        return rk.top ? 'top' : rk.low ? 'low' : 'mid';
+      } catch (e) { return 'mid'; }
     }
     function computeAdjState(seat, base, since, orig) {
       const s = normLockSeat(seat);
@@ -17712,14 +17774,14 @@ ${ruleText}
       };
       recs.forEach((r) => {
         const a = r.attempts[0];
-        const sc = Number(a.score) || 0, dur = Number(a.dur) || 0, ts = Number(a.timestamp) || 0;
+        const sc = Number(a.score) || 0, dur = rushDurOf(r), ts = Number(a.timestamp) || 0;
         st.lastTs = ts;
         if (r.switchedFrom) return; // 「這題太難，請換題」換到的題目不算
         if (r.practice) {
           if (!st.practice) { st.practice = true; st.practiceN += 1; st.pRun = 0; st.events.push({ t: 'pin', ts }); }
           st.needPractice = '';
           st.pScores.push(sc);
-          st.pRun = (sc === 100 && dur >= RUSH_MS) ? st.pRun + 1 : 0;
+          st.pRun = sc === 100 ? st.pRun + 1 : 0; // v4.1.7：練習模式答對就算（不看速度），答錯才歸零
           return;
         }
         if (st.practice) { st.practice = false; st.pRun = 0; st.events.push({ t: 'pout', ts }); enterLevel('easy'); }
@@ -20960,7 +21022,7 @@ ${ruleText}
         // v4.0.4：搶快作答（第一次作答 < 15 秒且答錯）：連續 3 題以上＝搶快亂答（每 3 題算 1 次），零星答錯、前後有答對＝搶快粗心
         let rushCareless = 0, rushGuess = 0;
         {
-          const seq = mine.map((r) => ({ s: Number(r.attempts[0].score) || 0, d: Number(r.attempts[0].dur) || 0 }));
+          const seq = mine.map((r) => ({ s: Number(r.attempts[0].score) || 0, d: rushDurOf(r) })); // v4.1.7：前三分之一的學生不看速度
           const isFastWrong = (x) => x && x.s < 100 && x.d > 0 && x.d < RUSH_MS;
           for (let i = 0; i < seq.length;) {
             if (!isFastWrong(seq[i])) { i += 1; continue; }
@@ -22505,6 +22567,7 @@ ${ruleText}
       if (payload.switchedFrom && !allSubmissionsMap[key].switchedFrom) allSubmissionsMap[key].switchedFrom = String(payload.switchedFrom); // v3.6.6
       if (payload.practice && !payload.lockId) allSubmissionsMap[key].practice = true; // v4.1.0
       if (payload.adjDown && !allSubmissionsMap[key].adjDown) allSubmissionsMap[key].adjDown = String(payload.adjDown); // v4.1.0
+      if (payload.paceGroup && !allSubmissionsMap[key].paceGroup) allSubmissionsMap[key].paceGroup = String(payload.paceGroup); // v4.1.7：作答速度分組
       migrateSubRecord(allSubmissionsMap[key]); // v3.4.2：舊版送來的減法紀錄（沒記年段）＝二上
 
       const incomingAttempts = Array.isArray(payload.allAttempts)
