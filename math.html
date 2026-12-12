@@ -586,6 +586,10 @@
     @keyframes rushBoltBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
     .rush-bolt { display: inline-block; width: 0.95em; height: 0.95em; vertical-align: -0.12em; color: #e11d48; animation: rushBoltBlink 1s ease-in-out infinite; }
     .rush-bolt.calm { color: #ea580c; animation: none; } /* v4.0.5：搶快粗心＝橘色、不閃爍 */
+    /* v4.1.0：提示練習模式：自動刪掉兩個錯的選項（淡出）；「練習模式」文字閃爍 */
+    @keyframes practiceCut { 0% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(.9); visibility: hidden; } }
+    .practice-cut { animation: practiceCut .8s ease-out .6s forwards; pointer-events: none; }
+    .adj-blink { animation: rushBoltBlink 1s infinite; }
     .rush-row-wrap { container-type: inline-size; } /* v4.0.5：一左一右；卡片窄時字體跟著縮小 */
     .rush-row { font-size: 12px; font-size: clamp(9px, 6.2cqi, 12px); }
     /* v3.9.4：容量對照表依容量由小到大，先排左欄（由上而下）再排右欄 */
@@ -692,7 +696,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.0.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.1.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2620,6 +2624,11 @@
         <button type="button" onclick="closeCenterAlert()" class="py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-black text-lg transition-all">取消</button>
         <button type="button" id="center-alert-bank-go" onclick="onBankPromptGo()" class="py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">📥 匯入題庫檔</button>
       </div>
+      <!-- v4.1.0：降階後達標 → 「再練一下／我要挑戰」 -->
+      <div id="center-alert-adj-row" class="hidden mt-6 grid grid-cols-2 gap-3">
+        <button type="button" onclick="closeCenterAlert()" class="py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-black text-lg transition-all">再練一下</button>
+        <button type="button" onclick="onAdjUpYes()" class="py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">我要挑戰</button>
+      </div>
       <input type="file" id="center-alert-bank-file" accept=".xlsx,.xls" class="hidden" onchange="onBankPromptFile(this)" />
       <button type="button" id="center-alert-ok" onclick="closeCenterAlert()"
         class="mt-6 w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">
@@ -3603,7 +3612,7 @@
     function getSeatLatestUnit(seat, cat) { // 這位學生在這個單元最近練習的那一組
       let best = null, bestTs = -1;
       Object.values(allSubmissionsMap || {}).forEach((r) => {
-        if (!r || r.lockId || String(r.seat) !== String(seat) || !Array.isArray(r.attempts) || !r.attempts.length) return;
+        if (!r || r.lockId || r.practice || String(r.seat) !== String(seat) || !Array.isArray(r.attempts) || !r.attempts.length) return;
         if (cat && cat !== 'all' && getRecordCategory(r) !== cat) return;
         const ts = Number(r.attempts[0].timestamp) || 0;
         if (ts >= bestTs) { bestTs = ts; best = r; }
@@ -3616,7 +3625,7 @@
     function getSeatStatsUnits(seat) { // 這位學生做過的每個單元・難度（我的徽章收藏、徽章總數）
       const map = new Map();
       Object.values(allSubmissionsMap || {}).forEach((r) => {
-        if (!r || r.lockId || String(r.seat) !== String(seat) || !Array.isArray(r.attempts) || !r.attempts.length) return;
+        if (!r || r.lockId || r.practice || String(r.seat) !== String(seat) || !Array.isArray(r.attempts) || !r.attempts.length) return;
         const info = getRecordUnitInfo(r);
         if (!map.has(info.key)) map.set(info.key, info);
       });
@@ -4307,7 +4316,9 @@
         } else if (c === opChoiceSelected) {
           look = 'bg-blue-50 border-blue-500 text-blue-700 ring-4 ring-blue-200';
         }
-        btn.className = `${base} ${look}`;
+        const cut = !!(q && q.practice && Array.isArray(q.practiceCut) && q.practiceCut.includes(String(c))); // v4.1.0：提示練習：刪掉的選項淡出
+        btn.className = `${base} ${look}${cut ? ' practice-cut' : ''}`;
+        btn.disabled = cut;
       });
     }
     let lastOpChoiceCorrect = false;
@@ -5604,8 +5615,25 @@
       centerAlertCallback = typeof onClose === 'function' ? onClose : null;
       document.getElementById('center-alert-ok').classList.remove('hidden'); // v3.7.6：一般提醒只有「我知道了」
       document.getElementById('center-alert-bank-row').classList.add('hidden');
+      const adjRow = document.getElementById('center-alert-adj-row'); // v4.1.0
+      if (adjRow) adjRow.classList.add('hidden');
       document.getElementById('center-alert-modal').classList.remove('hidden');
     }
+    // v4.1.0：降階後達標：問學生要不要回去挑戰原本的難度（按外面或「再練一下」＝留在這一級）
+    var adjUpYesCallback = null;
+    function showAdjUpPrompt(icon, title, subtitle, onYes, onNo) {
+      showCenterAlert(icon, title, subtitle, onNo);
+      adjUpYesCallback = typeof onYes === 'function' ? onYes : null;
+      document.getElementById('center-alert-ok').classList.add('hidden');
+      document.getElementById('center-alert-adj-row').classList.remove('hidden');
+    }
+    window.onAdjUpYes = function() {
+      const cb = adjUpYesCallback;
+      adjUpYesCallback = null;
+      centerAlertCallback = null;
+      document.getElementById('center-alert-modal').classList.add('hidden');
+      if (cb) cb();
+    };
     // v3.7.6：派題時題庫沒有題目 → 提醒視窗直接放「取消／📥 匯入題庫檔」；匯入成功後變成「取消／» 指派題目」
     var bankPromptCtx = null;   // { op, grade, difficulty, label }
     var bankPromptGo = 'import';
@@ -8738,7 +8766,7 @@
           if (String(r.seat) !== String(seat) || !Array.isArray(r.attempts) || r.attempts.length === 0) {
             return false;
           }
-          if (r.lockId) return false; // v2.7.9：鎖定指派（補強練習）不列入平均與徽章
+          if (r.lockId || r.practice) return false; // v4.1.0：提示練習不計分 // v2.7.9：鎖定指派（補強練習）不列入平均與徽章
           if (category === 'all') return true;
           if (String(category).startsWith('u:')) return getRecordUnitInfo(r).key === String(category).slice(2); // v3.6.7：每個單元・難度各自一組
           return getRecordCategory(r) === category;
@@ -9490,6 +9518,7 @@
 
     var questionShownAt = 0; // v3.6.6
     function loadQuestionForStudent(q, options = {}) {
+      try { applyAdjToNewQuestion(q); } catch (e) {} // v4.1.0：自動降階／提示練習的下一題
       hideChoiceExplain(); // v3.8.5：換題時收起選擇題的結果面板
       if (pendingTeacherQuestion && (!q || q.lockId || q.id === pendingTeacherQuestion.id)) { pendingTeacherQuestion = null; clearTimeout(pendingSwitchTimer); } // v3.7.7
       pendingTooHardSwitch = null; // v18.3
@@ -10255,7 +10284,7 @@
       const stats = computeStudentStats(seat, cat);
       const avgNow = stats.avg !== null ? stats.avg : 50;
       const easierQ = generateEasierQuestionFrom(prevQ, avgNow, true); copyLockTag(prevQ, easierQ); if (easierQ.lockId) easierQ.lockEasier = true; else delete easierQ.lockEasier; if (prevQ && prevQ.id) easierQ.switchedFrom = prevQ.id; // v3.6.6 // v3.6.5：鎖定中換的簡單題不算進過關進度 // v2.5.2
-      easierQ.teacherDifficulty = getTeacherDifficultyOf(prevQ); // v3.5.4：記住老師派的難度；v3.6.8：原本黏在上一行的註解裡沒有執行
+      easierQ.teacherDifficulty = getTeacherDifficultyOf(prevQ); if (prevQ.practice) { easierQ.practice = true; easierQ.practiceCut = makePracticeCut(easierQ); } // v4.1.0：練習模式中換題仍是練習 // v3.5.4：記住老師派的難度；v3.6.8：原本黏在上一行的註解裡沒有執行
       if (isTrack3b(easierQ)) classQuestion3b = easierQ;
       loadQuestionForStudent(easierQ, { keepTempMultHelper: tempMultHelperActive, autoStart: true });
       const opSym = getQuestionOpSymbol(easierQ);
@@ -11387,6 +11416,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         if (Number(activeQuestion.lockMech) === 2) submissionPayload.lockMech = 2; // v3.6.6
       }
       if (activeQuestion.switchedFrom) submissionPayload.switchedFrom = String(activeQuestion.switchedFrom); // v3.6.6：換題換到的題目
+      if (activeQuestion.practice && !activeQuestion.lockId) submissionPayload.practice = true; // v4.1.0：提示練習（不計分）
+      if (activeQuestion.adjDown && !activeQuestion.lockId) submissionPayload.adjDown = String(activeQuestion.adjDown); // v4.1.0：被自動降階跳過的難度
 
       if (activeQuestion.isWordProblem && activeQuestion.wordOp) { // v3.7.4：應用題記下單元、年段（燈號分組用）
         submissionPayload.wordOp = String(activeQuestion.wordOp);
@@ -11654,7 +11685,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
             '沒關係，我們先從比較簡單的題目開始暖身，你一定可以的！',
             () => {
               const easierQ = generateEasierQuestionFrom(prevQ, avgNow, isSlow); copyLockTag(prevQ, easierQ); // v2.5.2
-              easierQ.teacherDifficulty = getTeacherDifficultyOf(prevQ); // v3.5.4；v3.6.8：原本黏在上一行的註解裡沒有執行
+              easierQ.teacherDifficulty = getTeacherDifficultyOf(prevQ); if (prevQ.practice) { easierQ.practice = true; easierQ.practiceCut = makePracticeCut(easierQ); } // v4.1.0：練習模式中換題仍是練習 // v3.5.4；v3.6.8：原本黏在上一行的註解裡沒有執行
               if (isTrack3b(easierQ)) classQuestion3b = easierQ;
               loadQuestionForStudent(easierQ, { keepTempMultHelper: tempMultHelperActive, autoStart: true });
               const opSym = getQuestionOpSymbol(easierQ);
@@ -11668,10 +11699,56 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       }
     }
 
+    // v4.1.0：先依「自動降階與提示練習」決定下一題的難度，需要時先跳提示，再照原本的方式出題
     window.startExtraQuestion = async function() {
       const seat = getStudentSeat();
-      const prevQ = activeQuestion;
-      if (!prevQ) return;
+      const q = activeQuestion;
+      if (!q) return;
+      let plan = null;
+      try { plan = getAdjPlan(seat, q); } catch (e) { plan = null; }
+      const run = async (diff, practice) => {
+        adjNext = plan ? { diff, practice: !!practice, downList: plan.downList } : null;
+        adjSuppressSeg = !!(plan && (plan.popup || practice || q.practice));
+        try { await startExtraQuestionCore(); } finally { adjNext = null; adjSuppressSeg = false; }
+        if (practice && activeQuestion && activeQuestion.practice && getQuestionOperation(activeQuestion) === 'div') { // 練習模式的除法：打開九九乘法表
+          tempMultHelperActive = true;
+          try { updateMultHelperVisibility(); } catch (e) {}
+        }
+      };
+      if (!plan) return run();
+      const L = (d) => DIFFICULTY_LABELS[d] || d;
+      if (plan.popup === 'down') {
+        showCenterAlert('🌱', `我們先換成${L(plan.diff)}的題目練習吧！`, '這些題目現在對你有一點難，先把基礎練穩，等一下還有機會再挑戰喔！', () => run(plan.diff, false));
+        return;
+      }
+      if (plan.popup === 'pout') {
+        try { playSuccessSound(); } catch (e) {}
+        showCenterAlert('🎉', '練習成功！回到正式題目', `你已經連續答對 ${ADJ_PRACTICE_EXIT} 題了！接下來的題目會正式計分，加油！`, () => run('easy', false));
+        return;
+      }
+      if (plan.popup === 'up') {
+        try { playSuccessSound(); triggerFireworks(2); } catch (e) {}
+        showAdjUpPrompt('🎉', `你在${L(plan.diff)}過關了！`, `要不要回去挑戰原本的「${L(plan.upTo)}」？`, () => run(plan.upTo, false), () => run(plan.diff, false));
+        return;
+      }
+      if (plan.popup === 'pin') {
+        await run('easy', true);
+        let tipOp = 'div';
+        try { tipOp = getRecordCategory(makeUnitProbeFromQuestion(activeQuestion || q)); } catch (e) {}
+        try { openConceptTip(tipOp, `🛟 接下來是「練習模式」（不計分）：先看看下面的提示，系統會幫你把題目變簡單一點。連續答對 ${ADJ_PRACTICE_EXIT} 題就回到正式題目，老師也會來幫你！`); } catch (e) {}
+        return;
+      }
+      return run(plan.diff, plan.practice);
+    };
+    async function startExtraQuestionCore() {
+      const seat = getStudentSeat();
+      const actQ = activeQuestion;
+      if (!actQ) return;
+      // v4.1.0：自動降階／升回時，下一題改用調整後的難度（難度沒變時保留原本「換簡單題後一級一級爬回」的規則）
+      const prevQ = (adjNext && adjNext.diff)
+        ? (adjNormDiff(getTeacherDifficultyOf(actQ)) === adjNext.diff ? { ...actQ, teacherDifficulty: adjNext.diff }
+          : { ...actQ, teacherDifficulty: adjNext.diff, adaptiveProfile: adjNext.diff, difficulty: adjNext.diff })
+        : actQ;
       // v2.5.2：鎖定指派中，下一題照老師指定的任務出；鎖定已解除時回到全班題目
       if (startLockNextQuestion()) return;
       if (prevQ.lockId && classQuestion && classQuestion.id) {
@@ -12226,7 +12303,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const grade = teacherGradeTrack;
       const groups = new Map();
       Object.values(allSubmissionsMap || {}).forEach((r) => {
-        if (!r || !Array.isArray(r.attempts) || !r.attempts.length || r.isAiSimilar || r.lockId) return; // v2.7.9：不含鎖定指派
+        if (!r || !Array.isArray(r.attempts) || !r.attempts.length || r.isAiSimilar || r.lockId || r.practice) return; // v2.7.9：不含鎖定指派
         if ((r.gradeTrack || '3a') !== grade) return;
         const op = getRecordCategory(r);
         if (!BANK_OPS.includes(op) || op === 'ai') return;
@@ -15574,7 +15651,7 @@ ${ruleText}
       }
       return { passed: false, seg, judge: seg.length ? judgeCardSeg(seg) : { state: 'open', rush: 0, rushAt: -1 }, fails, used: items.length };
     }
-    const CARD_FAIL_REASON = { early: '前 4 題全錯', rush: '連續快速答錯', switch: '連續換題 3 次', six: '6 題未達過關標準', nine: '延長賽 9 題仍未過關' };
+    const CARD_FAIL_REASON = { practice: '連簡單題都很吃力，已進入提示練習模式（不計分）', early: '前 4 題全錯', rush: '連續快速答錯', switch: '連續換題 3 次', six: '6 題未達過關標準', nine: '延長賽 9 題仍未過關' };
     function buildSegDotsHtml(scores, inExt) {
       const dot = (s, gold) => {
         const base = 'inline-block w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full align-middle';
@@ -16008,7 +16085,7 @@ ${ruleText}
     function getLockSelFullScoreSeats(sel) {
       const bySeat = new Map();
       Object.values(allSubmissionsMap || {}).forEach((r) => {
-        if (!r || r.lockId || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
+        if (!r || r.lockId || r.practice || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
         const cat = getRecordCategory(r);
         if (cat !== sel.op) return;
         if (getRecordStyleFallback(r, cat) !== sel.style) return;
@@ -16679,7 +16756,7 @@ ${ruleText}
       const groups = new Map();
       Object.values(allSubmissionsMap || {}).forEach((r) => {
         if (!r || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
-        if (r.lockId || r.isAiSimilar || r.isOpChoice) return;
+        if (r.lockId || r.practice || r.isAiSimilar || r.isOpChoice) return;
         if (isSeatOutOfClass(r.seat)) return; // v3.0.6
         const op = getRecordCategory(r);
         const grade = r.gradeTrack || '3a';
@@ -16692,7 +16769,7 @@ ${ruleText}
       const notes = [];
       // v2.7.8：除法被診斷為「九九乘法乘錯」→ 直接鎖定指派「除數那個數字的九九乘法」（稍難＝×1～×9、前後順序交換）
       Object.values(allSubmissionsMap || {}).forEach((r) => {
-        if (!r || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length || r.isAiSimilar || r.isOpChoice) return;
+        if (!r || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length || r.practice || r.isAiSimilar || r.isOpChoice) return;
         if (getRecordCategory(r) !== 'div') return;
         const first = r.attempts[0];
         if (!first || !first.errors || !first.errors.multError || Number(first.score) === 100) return;
@@ -16935,7 +17012,7 @@ ${ruleText}
       Object.values(easySwitchEventsMap || {}).forEach((ev) => { if (ev && ev.seat && ev.questionId) sw.add(`${normLockSeat(ev.seat)}|${ev.questionId}`); });
       const groups = new Map();
       Object.values(allSubmissionsMap || {}).forEach((r) => {
-        if (!r || r.lockId || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
+        if (!r || r.lockId || r.practice || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
         const s = normLockSeat(r.seat);
         if (seatFilter && s !== normLockSeat(seatFilter)) return;
         if ((Number(r.attempts[0].timestamp) || 0) <= since) return;
@@ -17530,7 +17607,7 @@ ${ruleText}
       return { info, events, seg, tail: g.tail, judge, lastTs: g.lastTs, lastEvent: events[events.length - 1] || null, isFree };
     }
     function checkFreeSegNotice(seat, prevQ) {
-      if (!seat || !prevQ || prevQ.lockId) return;
+      if (!seat || !prevQ || prevQ.lockId || adjSuppressSeg || prevQ.practice) return; // v4.1.0：降階／練習的提示優先
       const rec = allSubmissionsMap[`${seat}_${prevQ.id}`];
       if (!rec || !rec.attempts || !rec.attempts.length) return;
       const fs = getStudentFreeSeg(seat, rec);
@@ -17573,6 +17650,176 @@ ${ruleText}
       if (need <= left) return `還要再對 ${need} 題就${goal}`;
       return '加油！只差一點還有延長賽';
     }
+    // ==================== v4.1.0：自動降階與提示練習（只用在一般指派；鎖定指派、AI 類題不適用） ====================
+    //   規則 A 開頭判定：每進入一個難度，看前 5 題「有效題」（搶快答錯、換題換到的題目不算）：
+    //     前 3 題錯 2 題以上，或前 5 題錯 3 題以上 → 降一階（稍難→中等→簡單）；簡單也觸發 → 提示練習模式
+    //   規則 B 升回：在降階後的難度達標（做滿 6 題、近 6 題平均 83 分）→ 問要不要挑戰上一階；同一難度被降 2 次就不再問
+    //   規則 C 提示練習：不計分；連續答對 3 題（每題至少 15 秒）回到正式簡單題；同一次指派第 2 次進入就不設離開條件（等老師）
+    //   規則 D：第 6 題以後照原本的分段機制；簡單沒有充能卡可派、第 2 次沒達標 → 進入提示練習
+    //   狀態全部從作答紀錄推算（學生端、老師端結果一致）；作答紀錄另記 practice（練習）、adjDown（被跳過的難度）
+    const ADJ_ORDER = ['easy', 'medium', 'hard'];
+    const ADJ_PRACTICE_EXIT = 3;
+    var adjNext = null;          // 學生按「挑戰下一題」時：下一題的難度與是否練習
+    var adjSuppressSeg = false;  // 有降階／練習的提示時，不再跳原本分段的提示
+    function adjRank(d) { return ADJ_ORDER.indexOf(d); }
+    function adjNormDiff(d) {
+      if (ADJ_ORDER.includes(d)) return d;
+      const i = ADAPTIVE_RANKS.indexOf(d);
+      if (i < 0 || i <= ADAPTIVE_RANKS.indexOf('easy')) return 'easy';
+      return i === ADAPTIVE_RANKS.indexOf('medium') ? 'medium' : 'hard';
+    }
+    function computeAdjState(seat, base, since, orig) {
+      const s = normLockSeat(seat);
+      const recs = Object.values(allSubmissionsMap || {}).filter((r) => r && !r.lockId && r.seat && normLockSeat(r.seat) === s
+        && Array.isArray(r.attempts) && r.attempts.length && (Number(r.attempts[0].timestamp) || 0) >= since && freeUnitBase(getSegUnitInfo(r).key) === base)
+        .sort((a, b) => (Number(a.attempts[0].timestamp) || 0) - (Number(b.attempts[0].timestamp) || 0));
+      const st = { orig, level: orig, judge: [], judged: false, down: {}, adjusted: {}, practice: false, practiceN: 0, pRun: 0, pScores: [],
+        needPractice: '', lvlItems: [], passedLevel: false, events: [], lastTs: 0 };
+      const enterLevel = (d) => { st.level = d; st.judge = []; st.judged = false; st.lvlItems = []; st.passedLevel = false; };
+      recs.forEach((r) => {
+        const a = r.attempts[0];
+        const sc = Number(a.score) || 0, dur = Number(a.dur) || 0, ts = Number(a.timestamp) || 0;
+        st.lastTs = ts;
+        if (r.switchedFrom) return; // 「這題太難，請換題」換到的題目不算
+        if (r.practice) {
+          if (!st.practice) { st.practice = true; st.practiceN += 1; st.pRun = 0; st.events.push({ t: 'pin', ts }); }
+          st.needPractice = '';
+          st.pScores.push(sc);
+          st.pRun = (sc === 100 && dur >= RUSH_MS) ? st.pRun + 1 : 0;
+          return;
+        }
+        if (st.practice) { st.practice = false; st.pRun = 0; st.events.push({ t: 'pout', ts }); enterLevel('easy'); }
+        st.needPractice = '';
+        const d = adjNormDiff(r.difficulty);
+        if (adjRank(d) > adjRank(st.level)) { st.events.push({ t: 'up', from: st.level, to: d, ts }); enterLevel(d); }
+        else if (adjRank(d) < adjRank(st.level)) return; // 其他較簡單的題目不算
+        st.lvlItems.push(sc);
+        const effective = !(sc < 100 && dur > 0 && dur < RUSH_MS);
+        if (!st.judged && effective) {
+          st.judge.push(sc);
+          const n = st.judge.length;
+          const wrong = (k) => st.judge.slice(0, k).filter((x) => x < 100).length;
+          if ((n <= 3 && wrong(3) >= 2) || (n <= 5 && wrong(5) >= 3)) {
+            if (st.level === 'easy') { st.needPractice = 'A'; st.judged = true; }
+            else {
+              const from = st.level, to = ADJ_ORDER[adjRank(from) - 1];
+              st.down[from] = (st.down[from] || 0) + 1;
+              st.adjusted[from] = true;
+              st.events.push({ t: 'down', from, to, ts });
+              enterLevel(to);
+            }
+            return;
+          }
+          if (n >= 5) st.judged = true;
+        }
+        if (!st.passedLevel && adjRank(st.level) < adjRank(orig)) {
+          const last6 = st.lvlItems.slice(-6);
+          if (isAvgPassed(Math.round(last6.reduce((x, y) => x + y, 0) / last6.length), st.lvlItems.length)) { st.passedLevel = true; st.events.push({ t: 'pass', d: st.level, ts }); }
+        }
+      });
+      st.canExitPractice = st.practice && st.pRun >= ADJ_PRACTICE_EXIT && st.practiceN < 2;
+      st.pLeft = Math.max(0, ADJ_PRACTICE_EXIT - st.pRun);
+      return st;
+    }
+    // 難度軌跡（老師看）：稍難 ↓ 中等 ↑ 稍難 ✓
+    function formatAdjTrail(st, passed) {
+      if (!st || !st.events.some((e) => e.t !== 'pass')) return '';
+      const L = (d) => DIFFICULTY_LABELS[d] || d;
+      let s = L(st.orig);
+      st.events.forEach((e) => {
+        if (e.t === 'down') s += ` ↓ ${L(e.to)}`;
+        else if (e.t === 'up') s += ` ↑ ${L(e.to)}`;
+        else if (e.t === 'pass') s += ' ✓';
+        else if (e.t === 'pin') s += ' ↓ 練習';
+        else if (e.t === 'pout') s += ' ↑ 簡單';
+      });
+      if (passed && !s.endsWith('✓')) s += ' ✓';
+      return s;
+    }
+    // 學生端：手上的題目是不是老師這次一般指派的單元
+    function getStudentAdjContext(seat, q) {
+      if (!seat || !q || q.lockId || !classQuestion || !classQuestion.id || classQuestion.lockId) return null;
+      const since = getClassQuestionTime();
+      if (!since) return null;
+      const cinfo = getSegUnitInfo(makeUnitProbeFromQuestion(classQuestion));
+      if (!cinfo || cinfo.cat === 'ai') return null;
+      const qinfo = getSegUnitInfo(makeUnitProbeFromQuestion(q));
+      const base = freeUnitBase(cinfo.key);
+      if (freeUnitBase(qinfo.key) !== base) return null;
+      const orig = adjNormDiff(String(cinfo.key).split('|')[3]);
+      return { base, since, orig, info: qinfo, st: computeAdjState(seat, base, since, orig) };
+    }
+    // 按「挑戰下一題」時決定：下一題的難度、是否練習、要不要先跳提示
+    function getAdjPlan(seat, q) {
+      if (!seat || !q || q.lockId || pendingTeacherQuestion) return null;
+      const lk = getSeatLock(seat);
+      if (lk && !computeLockProgress(seat, lk).allDone) return null;
+      const bankPath = (isWordGridQuestion(q) || q.isOpChoice) && Array.isArray(q.bankPool) && q.bankPool.length && q.bankScope;
+      if (!bankPath && (isGeneralAiQuestion(q) || isWordGridQuestion(q))) return null;
+      const ctx = getStudentAdjContext(seat, q);
+      if (!ctx) return null;
+      const st = ctx.st;
+      const rec = allSubmissionsMap[`${seat}_${q.id}`];
+      const justAnswered = !!(rec && rec.attempts && rec.attempts.length && (Number(rec.attempts[0].timestamp) || 0) === st.lastTs);
+      const plan = { diff: st.level, practice: false, popup: '', ctx, downList: Object.keys(st.adjusted).filter((d) => adjRank(d) > adjRank(st.level)).join(',') };
+      if (st.practice) {
+        if (st.canExitPractice && justAnswered) return { ...plan, diff: 'easy', popup: 'pout' };
+        return { ...plan, diff: 'easy', practice: true };
+      }
+      if (st.needPractice) return { ...plan, diff: 'easy', practice: true, popup: justAnswered ? 'pin' : '' };
+      const lastEv = st.events[st.events.length - 1];
+      if (justAnswered && lastEv && lastEv.ts === st.lastTs && lastEv.t === 'down') return { ...plan, popup: 'down' };
+      if (justAnswered && lastEv && lastEv.ts === st.lastTs && lastEv.t === 'pass') {
+        const up = ADJ_ORDER[adjRank(st.level) + 1];
+        if (up && adjRank(up) <= adjRank(st.orig) && (st.down[up] || 0) < 2) return { ...plan, popup: 'up', upTo: up };
+      }
+      // 規則 D：簡單的分段沒達標、沒有充能卡可派、第 2 次 → 提示練習
+      if (justAnswered && st.level === 'easy' && st.judged && !rec.practice) {
+        try {
+          const fs = getStudentFreeSeg(seat, rec);
+          const ev = fs && fs.lastEvent;
+          if (ev && ev.ts === fs.lastTs && fs.lastTs === st.lastTs && ev.type === 'failed' && !fs.info.isWord
+            && getConceptTipOp(fs.info.key, ev.seg) && countFailsSincePass(fs.events) >= 2) return { ...plan, diff: 'easy', practice: true, popup: 'pin' };
+        } catch (e) {}
+      }
+      return plan;
+    }
+    // 練習模式的選擇題：隨機刪掉錯的選項（4 個以上刪 2 個、3 個刪 1 個）
+    function makePracticeCut(q) {
+      if (!q || !q.isOpChoice) return [];
+      const keys = getChoiceKeys(q);
+      const wrong = keys.filter((k) => String(k) !== String(q.choiceAnswer));
+      const n = keys.length >= 4 ? 2 : keys.length === 3 ? 1 : 0;
+      for (let i = wrong.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [wrong[i], wrong[j]] = [wrong[j], wrong[i]]; }
+      return wrong.slice(0, n).map(String);
+    }
+    function applyAdjToNewQuestion(q) {
+      if (!adjNext || !q || q.lockId || (classQuestion && q.id === classQuestion.id)) return;
+      if (adjNext.practice) { q.practice = true; q.practiceCut = makePracticeCut(q); }
+      else { delete q.practice; delete q.practiceCut; }
+      if (adjNext.downList) q.adjDown = adjNext.downList; else delete q.adjDown;
+    }
+    // 老師端：學生剛進入提示練習 → 「🙋 需要老師協助」
+    function noteAdjPracticeStart(data) {
+      if (!data || !data.practice || !data.seat || data.lockId) return;
+      const rec = allSubmissionsMap[`${data.seat}_${data.questionId}`];
+      if (!rec || !rec.attempts || !rec.attempts.length || rec.attempts.length > 1) return;
+      const info = getSegUnitInfo(rec);
+      const base = freeUnitBase(info.key), ts = Number(rec.attempts[0].timestamp) || 0, s = normLockSeat(rec.seat);
+      let prev = null;
+      Object.values(allSubmissionsMap || {}).forEach((r) => {
+        if (!r || r === rec || r.lockId || r.switchedFrom || normLockSeat(r.seat) !== s || !r.attempts || !r.attempts.length) return;
+        const t = Number(r.attempts[0].timestamp) || 0;
+        if (t >= ts || freeUnitBase(getSegUnitInfo(r).key) !== base) return;
+        if (!prev || t > (Number(prev.attempts[0].timestamp) || 0)) prev = r;
+      });
+      if (prev && prev.practice) return; // 已經在練習模式中
+      pushChargeSuggest({ seat: s, unitKey: info.key, unitLabel: info.label, reason: 'practice', causes: [], sel: null, track: '', cause: '', from: 'free' });
+      saveLockData({ ...getLockAssignments() });
+      showToast(`🙋 ${getSeatDisplayLabel(s)}「${info.label}」連簡單題都很吃力，已進入提示練習模式，需要老師協助`);
+      try { renderExtraPracticeSection(); } catch (e) {}
+    }
+
     // v3.9.9：題號＝這次指派（或這項指定任務）已經做過的題數＋1，從作答紀錄算，網頁重新整理也不會跳回 ①
     function getStudentQuestionNo(q) {
       const fallback = (q && q.index) || 1;
@@ -17730,6 +17977,18 @@ ${ruleText}
       if (!el) return;
       const seat = currentMode === 'student' ? getStudentSeat() : '';
       const q = activeQuestion;
+      if (seat && q && q.practice && !q.lockId) { // v4.1.0：提示練習模式（不計分）
+        let st = null, label = '';
+        try { const ctx = getStudentAdjContext(seat, q); st = ctx && ctx.st; label = ctx ? ctx.info.label : ''; } catch (e) {}
+        const left = st ? st.pLeft : ADJ_PRACTICE_EXIT;
+        const tail = (st && st.practiceN >= 2) ? '老師會來幫你，先慢慢練習' : left > 0 ? `再答對 ${left} 題就回到正式題目！` : '按「挑戰下一題」回到正式題目！';
+        const pHtml = `<span class="text-sm sm:text-base font-black text-sky-900">📈 本單元：${escapeLockHtml(label)}</span><span class="inline-flex items-center px-3 py-0.5 rounded-full bg-rose-50 border border-rose-300 text-xs sm:text-sm font-black text-rose-700 whitespace-nowrap">🛟 練習模式（不計分）・${tail}</span>`;
+        ['py-0.5', 'justify-between'].forEach((cls) => el.classList.add(cls));
+        el.classList.remove('justify-end');
+        if (el.dataset.html !== pHtml) { el.dataset.html = pHtml; el.innerHTML = pHtml; }
+        el.classList.remove('hidden');
+        return;
+      }
       let fs = null;
       if (seat && q && !q.lockId) {
         const rec = allSubmissionsMap[`${seat}_${q.id}`];
@@ -19093,7 +19352,7 @@ ${ruleText}
 
       const allValidRecords = Object.values(allSubmissionsMap).filter((r) => {
         if (!r.attempts || r.attempts.length === 0) return false;
-        if (r.lockId) return false; // v2.7.9：鎖定指派不列入全班統計
+        if (r.lockId || r.practice) return false; // v4.1.0：提示練習不計分 // v2.7.9：鎖定指派不列入全班統計
         return getRecordCategory(r) === activeStatsCat;
       });
       const totalQuestionCount = allValidRecords.length;
@@ -19534,7 +19793,7 @@ ${ruleText}
       // 一般作答（不含鎖定指派），依單元分組，採每題首次作答
       const units = new Map();
       Object.values(allSubmissionsMap).forEach((r) => {
-        if (!r || r.lockId || !r.attempts || !r.attempts.length) return;
+        if (!r || r.lockId || r.practice || !r.attempts || !r.attempts.length) return;
         if (String(parseInt(r.seat, 10) || r.seat) !== seat) return;
         const info = getRecordUnitInfo(r);
         if (opFilter && info.cat !== opFilter) return; // v3.0.4
@@ -19833,7 +20092,7 @@ ${ruleText}
       const grade = teacherGradeTrack;
       const bySeatUnit = new Map(); // seat → Map(key → unit)
       Object.values(allSubmissionsMap).forEach((r) => {
-        if (!r || r.lockId || !r.attempts || !r.attempts.length) return; // 不含鎖定指派（同「單一個人」）
+        if (!r || r.lockId || r.practice || !r.attempts || !r.attempts.length) return; // 不含鎖定指派（同「單一個人」）
         const info = getRecordUnitInfo(r);
         if (opFilter && info.cat !== opFilter) return;
         const recGrade = WORD_BANK_GRADE_LABEL[getRecordGradeTrack(r)] ? getRecordGradeTrack(r) : ''; // v3.0.2
@@ -19844,6 +20103,21 @@ ${ruleText}
         if (!m.has(info.key)) m.set(info.key, { ...info, seat, firsts: [] });
         m.get(info.key).firsts.push({ s: Number(r.attempts[0].score) || 0, t: Number(r.attempts[0].timestamp) || 0 });
       });
+      // v4.1.0：被自動降階跳過的難度（・已調整）、目前在提示練習的學生（・練習模式）
+      const weakAdjMarks = new Set(), weakPracticeNow = new Map();
+      {
+        const lastBy = new Map(), pList = new Map();
+        Object.values(allSubmissionsMap).forEach((r) => {
+          if (!r || r.lockId || r.switchedFrom || !r.attempts || !r.attempts.length) return;
+          const sk = `${String(parseInt(r.seat, 10) || r.seat)}|${freeUnitBase(getRecordUnitInfo(r).key)}`;
+          if (r.adjDown) String(r.adjDown).split(',').forEach((d) => { if (d) weakAdjMarks.add(`${sk}|${d}`); });
+          const ts = Number(r.attempts[0].timestamp) || 0;
+          const cur = lastBy.get(sk);
+          if (!cur || ts >= cur.ts) lastBy.set(sk, { ts, practice: !!r.practice });
+          if (r.practice) { if (!pList.has(sk)) pList.set(sk, []); pList.get(sk).push({ ts, s: Number(r.attempts[0].score) || 0 }); }
+        });
+        lastBy.forEach((v, sk) => { if (v.practice) weakPracticeNow.set(sk, (pList.get(sk) || []).sort((a, b) => a.ts - b.ts).map((x) => x.s)); });
+      }
       const groups = [];
       let okSeats = 0; // v3.0.1：有作答、但每個單元都達 83 分的學生數
       let skippedUnits = 0; // v3.2.6：因為已通過／可免而不列的單元數
@@ -19921,7 +20195,7 @@ ${ruleText}
           cards.sort((a, b) => parseUnitKey(a.key).diff - parseUnitKey(b.key).diff); // 最簡單的在最上面
           return { seat, cards };
         });
-        row.stacks.sort((a, b) => (a.cards[0].recentAvg - b.cards[0].recentAvg) || ((parseInt(a.seat, 10) || 0) - (parseInt(b.seat, 10) || 0)));
+        row.stacks.sort((a, b) => ((weakPracticeNow.has(`${b.seat}|${row.base}`) ? 1 : 0) - (weakPracticeNow.has(`${a.seat}|${row.base}`) ? 1 : 0)) || (a.cards[0].recentAvg - b.cards[0].recentAvg) || ((parseInt(a.seat, 10) || 0) - (parseInt(b.seat, 10) || 0)));
       });
       weakRows.sort((a, b) => (b.ts - a.ts) || a.label.localeCompare(b.label, 'zh-Hant'));
       weakBoardUnits = [];
@@ -19943,6 +20217,11 @@ ${ruleText}
       }
       const colorOf = (v) => v >= LOCK_PASS_AVG ? 'text-emerald-600' : v >= 70 ? 'text-blue-600' : 'text-rose-600';
       const weakCardHtml = (u, i) => {
+        const wsk = `${u.seat}|${freeUnitBase(u.key)}`, wDiff = String(u.key).split('|')[3] || 'easy'; // v4.1.0
+        const wP = weakPracticeNow.get(wsk) || [];
+        const wShowP = wDiff === 'easy' && wP.length > 0;
+        const wAdj = weakAdjMarks.has(`${wsk}|${wDiff}`);
+        const wBig = wShowP ? Math.round(wP.slice(-6).reduce((a, b) => a + b, 0) / Math.min(6, wP.length)) : u.recentAvg;
         const isFirstOfSeat = true; // v4.0.9：每一疊就是一位學生
         const low = u.recentAvg < LOCK_PASS_AVG;
         const fewQ = !low && u.total < MIN_PASS_QUESTIONS; // v3.6.5：平均達標但題數不足
@@ -19966,11 +20245,11 @@ ${ruleText}
             <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(u.label)}</p>
             <div class="flex items-end justify-between gap-1">
               <div class="font-math">
-                <p class="text-[11px] font-bold text-slate-400 leading-tight">近${u.recentN}題平均</p>
-                <span class="text-3xl sm:text-4xl font-black ${colorOf(u.recentAvg)}">${u.recentAvg}</span>
+                <p class="text-[11px] font-bold text-slate-400 leading-tight">近${wShowP ? Math.min(6, wP.length) : u.recentN}題平均${wShowP ? '<span class="text-rose-600 adj-blink">・練習模式</span>' : wAdj ? '<span class="text-blue-600">・已調整</span>' : ''}</p>
+                <span class="text-3xl sm:text-4xl font-black ${colorOf(wBig)}">${wBig}</span>
                 <span class="text-xs font-bold text-slate-400 ml-0.5">分</span>
               </div>
-              <span class="text-[11px] font-bold text-slate-500 font-math text-right leading-tight pb-1">${u.recentN < u.total ? `平均 <span class="${colorOf(u.allAvg)} font-black">${u.allAvg}</span> 分` : `共 ${u.total} 題`}</span>
+              <span class="text-[11px] font-bold text-slate-500 font-math text-right leading-tight pb-1">${(wShowP || u.recentN < u.total) ? `平均 <span class="${colorOf(u.allAvg)} font-black">${u.allAvg}</span> 分` : `共 ${u.total} 題`}</span>
             </div>
             ${fewQ ? `<p class="text-[11px] font-bold text-amber-600">⏳ 只做 ${u.total} 題，未滿 ${MIN_PASS_QUESTIONS} 題不算通過</p>` : ''}
           </div>`;
@@ -20341,7 +20620,7 @@ ${ruleText}
       const wordTask = boardTask && boardTask.cat !== boardCat ? boardTask : null;
       const taskProg = boardTask ? getTaskSeatProgress() : {};
       const allRecords = Object.values(allSubmissionsMap)
-        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && (getRecordCategory(r) === boardCat || (wordTask && freeUnitBase(getSegUnitInfo(r).key) === wordTask.base))); // v2.7.9：不含鎖定指派 // v4.0.8：應用題也含其他難度
+        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && !r.practice && (getRecordCategory(r) === boardCat || (wordTask && freeUnitBase(getSegUnitInfo(r).key) === wordTask.base))); // v2.7.9：不含鎖定指派 // v4.0.8：應用題也含其他難度
 
       // v4.0.8：看板難度：預設＝目前全班指派的難度（沒有指派時＝最近練習的難度）；指派過 2 種以上難度時出現切換按鈕
       const diffOfKey = (k) => String(k).split('|')[3] || 'easy';
@@ -20567,7 +20846,15 @@ ${ruleText}
         const firsts = mine.map((r) => Number(r.attempts[0].score) || 0);
         const avgOf = (list) => Math.round(list.reduce((n, v) => n + v, 0) / list.length);
         const recent = firsts.slice(-6);
-        const rate = recent.length ? avgOf(recent) : null;
+        // v4.1.0：自動降階（・已調整）、提示練習（・練習模式：大字＝練習的近 6 題平均）
+        let adjSt = null;
+        if (boardTask) { try { adjSt = computeAdjState(seat, boardTask.base, boardTask.since, taskDiff); } catch (e) { adjSt = null; } }
+        const inPractice = !!(adjSt && adjSt.practice);
+        const showPractice = inPractice && boardDiff === 'easy' && adjSt.pScores.length > 0;
+        const pRecent = showPractice ? adjSt.pScores.slice(-6) : [];
+        const rate = showPractice ? avgOf(pRecent) : (recent.length ? avgOf(recent) : null);
+        const rateTag = showPractice ? '<span class="text-rose-600 adj-blink">・練習模式</span>' : (adjSt && adjSt.adjusted[boardDiff] ? '<span class="text-blue-600">・已調整</span>' : '');
+        const adjTrail = adjSt ? formatAdjTrail(adjSt, false) : '';
         const rateColor = rate === null ? 'text-slate-400' : rate >= 80 ? 'text-emerald-600' : rate >= 60 ? 'text-amber-600' : 'text-rose-600';
         const prog = taskProg[normLockSeat(seat)] || null;
         const lock = getSeatLock(seat);
@@ -20594,6 +20881,7 @@ ${ruleText}
           if (miss >= 3) alertText = `🆘 連錯 ${miss} 題`;
           else if (prog.live && stuck >= 5) alertText = `⏰ ${stuck} 分鐘沒交卷`;
         }
+        if (inPractice) alertText = '🛟 練習模式・需要老師協助'; // v4.1.0
         const skin = alertText ? ['bg-rose-50/60 hover:bg-rose-50', 'border-rose-300', 'bg-rose-500 hover:bg-rose-600', 'bg-rose-100 text-rose-700']
           : state === 'pass' ? ['bg-white hover:bg-emerald-50/70', 'border-emerald-300', 'bg-emerald-600 hover:bg-emerald-700', 'bg-emerald-100 text-emerald-800']
           : state === 'doing' ? ['bg-white hover:bg-sky-50/70', 'border-sky-300', 'bg-sky-600 hover:bg-sky-700', 'bg-sky-100 text-sky-800']
@@ -20678,11 +20966,12 @@ ${ruleText}
             </div>
             <div class="grid grid-cols-2 divide-x divide-slate-200 text-center font-math">
               <div class="pr-1"><p class="text-[11px] font-bold text-slate-500">${cardTask ? '進度' : '累計'}</p><div class="whitespace-nowrap leading-tight">${cardTask ? progHtml : progHtml.replace('>第<', '><')}</div></div>
-              <div class="pl-1" title="最近 6 題的首答平均"><p class="text-[11px] font-bold text-slate-500">答對率</p><div class="whitespace-nowrap leading-tight">${rateHtml}</div></div>
+              <div class="pl-1" title="最近 6 題的首答平均"><p class="text-[11px] font-bold text-slate-500">答對率${rateTag}</p><div class="whitespace-nowrap leading-tight">${rateHtml}</div></div>
             </div>
             <div class="flex items-center justify-between" title="最近 10 題第一次作答（左舊右新）：綠燈＝全對、橘燈＝部分對、紅燈＝答錯">${dotsHtml}</div>
             <div class="flex flex-wrap items-center justify-between gap-x-1 text-xs font-bold font-math">${trendHtml}</div>
             ${rushHtml}
+            ${adjTrail ? `<p class="text-[11px] font-bold text-slate-500 text-center leading-snug" title="難度軌跡：↓＝系統自動降階、↑＝挑戰升回、✓＝過關">🧭 ${escapeLockHtml(adjTrail)}</p>` : ''}
             ${otherDiffHtml}
             ${alertText ? `<p class="text-xs font-black text-rose-700 bg-rose-100 rounded-lg px-2 py-0.5 text-center">${alertText}</p>` : ''}
             ${sortHtml ? `<p class="text-xs font-black text-emerald-800 text-center">${sortHtml}</p>` : ''}
@@ -20716,7 +21005,7 @@ ${ruleText}
 
     function updateAvgBoosterData() {
       const allFirst = Object.values(allSubmissionsMap)
-        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && getRecordCategory(r) === getTeacherStatsCategory()) // v2.2.9：精彩瞬間和即時統計用同一個單元
+        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && !r.practice && getRecordCategory(r) === getTeacherStatsCategory()) // v2.2.9：精彩瞬間和即時統計用同一個單元
         .map((r) => ({
           key: `${r.seat}_${r.questionId}`,
           seat: r.seat,
@@ -22176,6 +22465,8 @@ ${ruleText}
         if (Number(payload.lockMech) === 2) allSubmissionsMap[key].lockMech = 2; // v3.6.6
       }
       if (payload.switchedFrom && !allSubmissionsMap[key].switchedFrom) allSubmissionsMap[key].switchedFrom = String(payload.switchedFrom); // v3.6.6
+      if (payload.practice && !payload.lockId) allSubmissionsMap[key].practice = true; // v4.1.0
+      if (payload.adjDown && !allSubmissionsMap[key].adjDown) allSubmissionsMap[key].adjDown = String(payload.adjDown); // v4.1.0
       migrateSubRecord(allSubmissionsMap[key]); // v3.4.2：舊版送來的減法紀錄（沒記年段）＝二上
 
       const incomingAttempts = Array.isArray(payload.allAttempts)
@@ -22904,6 +23195,7 @@ ${ruleText}
           removeHiddenSeat(data.seat);
         }
         mergeRecordIntoMap(data);
+        if (currentMode === 'teacher') { try { if ((Number((data.attempt || {}).timestamp) || 0) >= appBootTime - 10000) noteAdjPracticeStart(data); } catch (e) {} } // v4.1.0
         if (data.seat) {
           studentLiveStatusMap[String(data.seat)] = {
             seat: String(data.seat),
