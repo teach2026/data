@@ -587,8 +587,8 @@
     .rush-bolt { display: inline-block; width: 0.95em; height: 0.95em; vertical-align: -0.12em; color: #e11d48; animation: rushBoltBlink 1s ease-in-out infinite; }
     .rush-bolt.calm { color: #ea580c; animation: none; } /* v4.0.5：搶快粗心＝橘色、不閃爍 */
     /* v4.1.0：提示練習模式：自動刪掉兩個錯的選項（淡出）；「練習模式」文字閃爍 */
-    @keyframes practiceCut { 0% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(.9); visibility: hidden; } }
-    .practice-cut { animation: practiceCut .8s ease-out .6s forwards; pointer-events: none; }
+    @keyframes practiceCut { 0% { opacity: 1; transform: scale(1); filter: none; } 30% { opacity: 1; transform: scale(1); filter: grayscale(1); background: #f1f5f9; } 60% { opacity: .45; transform: scale(.96); filter: grayscale(1); } 100% { opacity: 0; transform: scale(.88); filter: grayscale(1); visibility: hidden; } } /* v4.1.2：放慢：先變灰，再慢慢淡出 */
+    .practice-cut { animation: practiceCut 3s ease-in-out 1.2s forwards; pointer-events: none; }
     .adj-blink { animation: rushBoltBlink 1s infinite; }
     .rush-row-wrap { container-type: inline-size; } /* v4.0.5：一左一右；卡片窄時字體跟著縮小 */
     .rush-row { font-size: 12px; font-size: clamp(9px, 6.2cqi, 12px); }
@@ -696,7 +696,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.1.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.1.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -11739,7 +11739,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         await run('easy', true);
         let tipOp = 'div';
         try { tipOp = getRecordCategory(makeUnitProbeFromQuestion(activeQuestion || q)); } catch (e) {}
-        try { openConceptTip(tipOp, `🛟 接下來是「練習模式」（不計分）：先看看下面的提示，系統會幫你把題目變簡單一點。連續答對 ${ADJ_PRACTICE_EXIT} 題就回到正式題目，老師也會來幫你！`); } catch (e) {}
+        try { openConceptTip(tipOp, `🌱 接下來是「練習模式」（不計分）：先看看下面的提示，系統會幫你把題目變簡單一點。連續答對 ${ADJ_PRACTICE_EXIT} 題就回到正式題目，老師也會來幫你！`); } catch (e) {}
         return;
       }
       return run(plan.diff, plan.practice);
@@ -18004,7 +18004,7 @@ ${ruleText}
         try { const ctx = getStudentAdjContext(seat, q); st = ctx && ctx.st; label = ctx ? ctx.info.label : ''; } catch (e) {}
         const left = st ? st.pLeft : ADJ_PRACTICE_EXIT;
         const tail = (st && st.practiceN >= 2) ? '老師會來幫你，先慢慢練習' : left > 0 ? `再答對 ${left} 題就回到正式題目！` : '按「挑戰下一題」回到正式題目！';
-        const pHtml = `<span class="text-sm sm:text-base font-black text-sky-900">📈 本單元：${escapeLockHtml(label)}</span><span class="inline-flex items-center px-3 py-0.5 rounded-full bg-rose-50 border border-rose-300 text-xs sm:text-sm font-black text-rose-700 whitespace-nowrap">🛟 練習模式（不計分）・${tail}</span>`;
+        const pHtml = `<span class="text-sm sm:text-base font-black text-sky-900">📈 本單元：${escapeLockHtml(label)}</span><span class="inline-flex items-center px-3 py-0.5 rounded-full bg-rose-50 border border-rose-300 text-xs sm:text-sm font-black text-rose-700 whitespace-nowrap">🌱 練習模式（不計分）・${tail}</span>`;
         ['py-0.5', 'justify-between'].forEach((cls) => el.classList.add(cls));
         el.classList.remove('justify-end');
         if (el.dataset.html !== pHtml) { el.dataset.html = pHtml; el.innerHTML = pHtml; }
@@ -20903,7 +20903,7 @@ ${ruleText}
           if (miss >= 3) alertText = `🆘 連錯 ${miss} 題`;
           else if (prog.live && stuck >= 5) alertText = `⏰ ${stuck} 分鐘沒交卷`;
         }
-        if (inPractice) alertText = '🛟 練習模式・需要老師協助'; // v4.1.0
+        if (inPractice) alertText = '🌱 練習模式・需要老師協助'; // v4.1.0
         const skin = alertText ? ['bg-rose-50/60 hover:bg-rose-50', 'border-rose-300', 'bg-rose-500 hover:bg-rose-600', 'bg-rose-100 text-rose-700']
           : state === 'pass' ? ['bg-white hover:bg-emerald-50/70', 'border-emerald-300', 'bg-emerald-600 hover:bg-emerald-700', 'bg-emerald-100 text-emerald-800']
           : state === 'doing' ? ['bg-white hover:bg-sky-50/70', 'border-sky-300', 'bg-sky-600 hover:bg-sky-700', 'bg-sky-100 text-sky-800']
