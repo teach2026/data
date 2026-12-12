@@ -563,6 +563,8 @@
     /* v2.2.0：滿分後舊題目與作答區模糊 */
     #student-workspace-grid { transition: filter .35s ease, opacity .35s ease; }
     #student-workspace-grid.graded-blur { filter: blur(4px); opacity: .55; pointer-events: none; user-select: none; }
+    #student-side-stats { transition: filter .3s, opacity .3s; }
+    #student-side-stats.answer-blur { filter: blur(4px); opacity: .55; pointer-events: none; user-select: none; } /* v4.2.4：作答中右側成績、徽章模糊 */
     /* v2.2.5：除法錯誤提示動畫播放時要看清楚格子，暫時取消模糊 */
     /* v2.2.7：【三上四則】錯題診斷的「更換題目」格變灰 */
     #diag-card5-box.diag-card-disabled { background: #f1f5f9 !important; border-color: #cbd5e1 !important; filter: grayscale(1); opacity: .7; }
@@ -702,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.2.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.2.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4483,6 +4485,12 @@
     function setGradedBlur(on) {
       const grid = document.getElementById('student-workspace-grid');
       if (grid) grid.classList.toggle('graded-blur', !!on);
+      syncSideStatsBlur();
+    }
+    // v4.2.4：作答中（還沒批改）右側「我的平均＋徽章區」模糊，減少干擾；批改後恢復清楚
+    function syncSideStatsBlur() {
+      const side = document.getElementById('student-side-stats');
+      if (side) side.classList.toggle('answer-blur', currentMode === 'student' && !isGraded && !!activeQuestion);
     }
 
     let isDoodleModeActive = false;
@@ -8924,6 +8932,7 @@
         if (medalEl.parentElement !== topBar) topBar.appendChild(medalEl);
         side.classList.add('hidden');
       }
+      syncSideStatsBlur();
     }
     (function initStudentSideStats() {
       const start = () => {
@@ -11376,7 +11385,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const prevStats = computeStudentStats(seat, statsCategory);
       const prevUnlockedSet = new Set(prevStats.unlockedMedals);
 
-      isGraded = true;
+      isGraded = true; syncSideStatsBlur(); // v4.2.4
       correctionsRevealed = false; // v18.1：剛批改完先顯示學生自己的答案，之後再公布正確答案
       syncAiWideHandwritingLayout();
       activeCellKey = null;
