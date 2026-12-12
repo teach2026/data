@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.2.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3195,6 +3195,30 @@
         if (op1000) op1000.classList.toggle('hidden', b4);
         if (opOut && b4) opOut.textContent = getQuestionOpSymbol(q);
       }
+      // v4.3.0：加、減、乘的符號一律放在「位數最多的那個數」左邊一格，不會放在數字下面；
+      //   最長的數已經佔滿每一欄（如 3 欄的 345 + 28、4 欄的 6983 + 623）→ 符號放到格子外面左邊，第 2 列沒有數字的位數留空格
+      const sym = getQuestionOpSymbol(q);
+      const outside = Math.max(String(Number(q.dividend) || 0).length, String(Number(q.divisor) || 0).length) >= (on ? 4 : 3);
+      const bHas100 = hasArithB100(q), bHas1000 = hasArithB1000(q);
+      const show = (el, v) => { if (el) el.classList.toggle('hidden', !v); };
+      const b100Cell = document.getElementById('cell-ar_b100');
+      if (on) {
+        show(b1000Cell, bHas1000);
+        show(op1000, !bHas1000); // 千位沒有數字：符號在格子裡就寫符號，在外面就留空格
+        if (op1000) op1000.textContent = outside ? '' : sym;
+        show(opCell, false);
+        show(b100Cell, bHas100);
+        show(b100Blank, !bHas100);
+      } else {
+        show(b1000Cell, false);
+        show(op1000, false);
+        show(b100Cell, bHas100);
+        show(opCell, !bHas100 && !outside);
+        show(b100Blank, !bHas100 && outside);
+      }
+      show(opOut, outside);
+      if (opOut) opOut.textContent = sym;
+      if (wrap && on && window.innerWidth < 640) wrap.style.maxWidth = outside ? '290px' : '315px'; // 符號在外面時，手機版格子窄一點，符號才不會被切掉
     }
     function getQuestionSubGrade(q) { return getSubGradeOf((q && (q.unitGrade || q.wordGrade)) || ((Number(q && q.dividend) || 0) >= 100 ? '3a' : '2a')); }
     function toSubGrade2aKey(key) { return String(key || '').replace(/^3a\|sub\|/, '2a|sub|'); }
@@ -13334,7 +13358,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         if (hundredLent && b < 100) { // v3.5.2：減數沒有百位（三減二、三減一），百位借完直接寫下來
           steps.push({
             cells: ['ar_c100'],
-            borrowFlow: { strike: 'ar_a100', strikeNote: String(hTop), sub: 'ar_b100', subId: 'arith-grid-op-cell', result: 'ar_c100', answer: hAns, side: 'left' },
+            borrowFlow: { strike: 'ar_a100', strikeNote: String(hTop), sub: 'ar_b100', subId: 'arith-b100-blank', result: 'ar_c100', answer: hAns, side: 'left' },
             title: '百位被借走 1 了',
             body: `剛才向百位借了 1，百位的 ${hintNum(a100)} 只剩下 ${hintNum(hTop)}。百位下面沒有數字，不用減。${zeroNote}`,
             tip: check
