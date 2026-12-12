@@ -702,7 +702,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.1.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.1.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2646,8 +2646,7 @@
   <!-- v3.7.0：觀念提示卡（沒有更基礎的題目可以補底時） -->
   <div id="concept-tip-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeConceptTip()">
     <div class="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-4 border-amber-400 text-center flex flex-col max-h-[92vh]">
-      <div class="w-14 h-14 mx-auto rounded-3xl bg-amber-100 flex items-center justify-center text-3xl mb-1.5 shadow-inner shrink-0">💡</div>
-      <h3 id="concept-tip-title" class="text-2xl font-black text-indigo-700 shrink-0">觀念提示卡</h3>
+      <div class="flex items-center justify-center gap-2.5 shrink-0"><div class="w-11 h-11 rounded-2xl bg-amber-100 flex items-center justify-center text-2xl shadow-inner shrink-0">💡</div><h3 id="concept-tip-title" class="text-2xl font-black text-indigo-700">觀念提示卡</h3></div> <!-- v4.1.8：燈泡移到標題左邊，省上下空間 -->
       <p id="concept-tip-intro" class="text-sm sm:text-base font-bold text-slate-600 mt-1 leading-relaxed shrink-0"></p>
       <div id="concept-tip-body" class="mt-3 flex flex-col gap-2 text-left overflow-y-auto"></div>
       <button type="button" onclick="closeConceptTip()"
@@ -17150,7 +17149,7 @@ ${ruleText}
     //   第二次還沒達標 → 通知老師（需要老師協助），學生仍可繼續練習。
     const CONCEPT_TIPS = {
       cap: { title: '公升和毫升', key: '小東西用「毫升（mL）」，大東西用「公升（L）」。1 公升＝1000 毫升',
-        rows: [['🥄', '喝藥水的小湯匙', '大約 5 毫升'], ['🧴', '一瓶養樂多', '大約 100 毫升'], ['🥤', '超商的瓶裝飲料', '大約 600 毫升'], ['🥛', '大盒的鮮奶', '大約 1 公升（1000 毫升）'], ['🪣', '打掃用的水桶', '大約 10 公升'], ['🛁', '裝滿水的浴缸', '大約 200 公升']],
+        rows: [['🥄', '喝藥水的小湯匙', '大約 5 毫升'], ['🧴', '一瓶養樂多', '大約 100 毫升'], ['🥤', '超商的瓶裝飲料', '大約 600 毫升'], ['🥛', '大盒的鮮奶', '大約 1 公升（1000 毫升）'], ['🧹', '打掃用的水桶', '大約 10 公升'], ['🛁', '裝滿水的浴缸', '大約 200 公升']],
         tips: { unit: '你常常把「公升」和「毫升」弄混。先想：這個東西一隻手拿得起來嗎？小小的就用毫升。', amount: '你的單位選對了，但數字差太多。跟養樂多（100 毫升）或大盒鮮奶（1 公升）比一比，是大還是小？', both: '先想單位（大還是小），再想數字（跟養樂多、鮮奶比一比）。', item: '比大小前，先換成一樣的單位：1 公升＝1000 毫升，別只看數字大不大。' } },
       len: { title: '長度的單位', key: '1 公分＝10 毫米，1 公尺＝100 公分',
         rows: [['💳', '一張卡片的厚度', '大約 1 毫米'], ['☝️', '一根手指頭的寬', '大約 1 公分'], ['✏️', '一枝新鉛筆', '大約 18 公分'], ['🧍', '張開雙手的長度', '大約 130 公分']],
@@ -17196,7 +17195,10 @@ ${ruleText}
       const introEl = document.getElementById('concept-tip-intro');
       introEl.textContent = intro || '';
       introEl.classList.toggle('hidden', !intro);
-      document.getElementById('concept-tip-body').innerHTML = `<p class="rounded-2xl bg-amber-50 border-2 border-amber-300 px-3 py-2 text-base font-black text-amber-900 text-center leading-relaxed">${escapeLockHtml(tip.key)}</p>`
+      // v4.1.8：重點句一句一行、靠左；單位換算（有「＝」的）各自換行
+      const keyLines = String(tip.key || '').split('。').map((x) => x.trim()).filter(Boolean)
+        .flatMap((x) => (x.includes('＝') ? x.split('，') : [x])).map((x) => x.trim()).filter(Boolean);
+      document.getElementById('concept-tip-body').innerHTML = `<p class="rounded-2xl bg-amber-50 border-2 border-amber-300 px-3 py-2 text-base font-black text-amber-900 text-left leading-relaxed">${keyLines.map((x) => escapeLockHtml(x)).join('<br>')}</p>`
         + `<div class="flex flex-col gap-1">${tip.rows.map(([ic, a, b]) => `<div class="flex items-center gap-2.5 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5"><span class="text-xl shrink-0">${ic}</span><span class="text-sm sm:text-base font-bold text-slate-700 flex-1">${escapeLockHtml(a)}</span><span class="text-sm sm:text-base font-black text-blue-700 text-right">${escapeLockHtml(b)}</span></div>`).join('')}</div>`
         + (hint ? `<p class="rounded-2xl bg-sky-50 border-2 border-sky-300 px-3 py-2 text-sm sm:text-base font-bold text-sky-900 leading-relaxed">👉 ${escapeLockHtml(hint)}</p>` : '');
       document.getElementById('concept-tip-modal').classList.remove('hidden');
