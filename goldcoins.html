@@ -89,12 +89,13 @@
             50% { background-color: #C4B5FD; box-shadow: 0 0 0 3px rgba(139,92,246,0.35); }
         }
         .credit-flash { animation: creditFlash 1s ease-in-out infinite; }
-        /* 信用指數頭像外框：低於70橘色閃爍、低於60紅色閃爍、高於90藍色 */
+        /* 信用指數頭像外框：低於70橘色閃爍、低於60紅色閃爍、90以上綠色、100藍色 */
         @keyframes ringOrange { 0%, 100% { box-shadow: 0 0 0 3px #FB923C; } 50% { box-shadow: 0 0 0 3px rgba(251,146,60,0.1); } }
         @keyframes ringRed { 0%, 100% { box-shadow: 0 0 0 3px #EF4444; } 50% { box-shadow: 0 0 0 3px rgba(239,68,68,0.1); } }
         .credit-ring-orange { animation: ringOrange 1s ease-in-out infinite; }
         .credit-ring-red { animation: ringRed 0.7s ease-in-out infinite; }
         .credit-ring-blue { box-shadow: 0 0 0 3px #3B82F6; }
+        .credit-ring-green { box-shadow: 0 0 0 3px #10B981; }
         /* 手機：隱藏座號區上方說明文字，空間平均分給座號按鈕（座號區整體大小不變） */
         .phone-mode #seat-grid-section > div:first-child { display: none; }
         .phone-mode #mobile-student-grid { max-height: 170px; }
@@ -162,7 +163,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.5.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -864,7 +865,7 @@
         // 信用卡：預借 1 枚金幣
         // ==========================================
         // 信用指數：開局 80；一般每天 +1（最高 100）；凍結卡每天 -2（六日也算）
-        // 低於 60 不能用信用卡借金幣；頭像外框 <70 橘閃、<60 紅閃、>90 藍框
+        // 低於 60 不能用信用卡借金幣；頭像外框 <70 橘閃、<60 紅閃、90以上綠框、100 藍框
         // ==========================================
         const CREDIT_DEFAULT = 80;
         const CREDIT_MIN_BORROW = 60;
@@ -901,7 +902,8 @@
             const c = getCredit(s);
             if (c < 60) return 'credit-ring-red';
             if (c < 70) return 'credit-ring-orange';
-            if (c > 90) return 'credit-ring-blue';
+            if (c >= 100) return 'credit-ring-blue';
+            if (c >= 90) return 'credit-ring-green';
             return '';
         }
 
@@ -910,9 +912,9 @@
             const s = getStudent(id);
             if (!s) return;
             const c = getCredit(s);
-            const color = c < 60 ? 'bg-red-500' : c < 70 ? 'bg-orange-400' : c > 90 ? 'bg-blue-500' : 'bg-emerald-500';
-            const textColor = c < 60 ? 'text-red-600' : c < 70 ? 'text-orange-500' : c > 90 ? 'text-blue-600' : 'text-emerald-600';
-            const tip = c < 60 ? '信用不足，暫時不能用信用卡借金幣' : c < 70 ? '信用偏低，要多加油喔！' : c > 90 ? '信用優良！' : '信用正常';
+            const color = c < 60 ? 'bg-red-500' : c < 70 ? 'bg-orange-400' : c >= 100 ? 'bg-blue-500' : c >= 90 ? 'bg-emerald-500' : 'bg-amber-400';
+            const textColor = c < 60 ? 'text-red-600' : c < 70 ? 'text-orange-500' : c >= 100 ? 'text-blue-600' : c >= 90 ? 'text-emerald-600' : 'text-amber-600';
+            const tip = c < 60 ? '信用不足，暫時不能用信用卡借金幣' : c < 70 ? '信用偏低，要多加油喔！' : c >= 100 ? '信用滿分！' : c >= 90 ? '信用優良！' : '信用正常';
             const cardText = s.card ? CARD_PLAIN[s.card] : '無';
             const row = (label, value) => `<div class="flex justify-between items-center px-3 py-2 rounded-xl bg-amber-50"><span class="text-xs font-extrabold text-amber-800">${label}</span><span class="font-num text-base font-black text-choco">${value}</span></div>`;
             openModal(
