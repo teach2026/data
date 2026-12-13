@@ -6,6 +6,8 @@
     <title>星光獎勵屋｜可愛班級經營與獎勵小幫手</title>
     <!-- 引入 Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 SheetJS (Excel 匯出匯入) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <!-- 引入可愛圓體字型 -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -106,7 +108,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.1.7</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.1.8</span>
                     <p id="today-date-label" class="text-sm font-bold text-amber-600">
                         今日紀錄中
                     </p>
@@ -128,15 +130,15 @@
                 </button>
 
                 <!-- 匯出 / 匯入學生獎勵資料 -->
-                <button onclick="exportData()" title="匯出資料（下載備份檔）"
+                <button onclick="exportData()" title="匯出 Excel 備份檔"
                     class="btn-bounce px-3 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold text-xs sm:text-sm shadow-cute-sm flex items-center gap-1">
                     <span>📤</span><span class="hidden sm:inline">匯出</span>
                 </button>
-                <button onclick="document.getElementById('import-file-input').click()" title="匯入資料（讀取備份檔）"
+                <button onclick="document.getElementById('import-file-input').click()" title="匯入 Excel 備份檔"
                     class="btn-bounce px-3 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold text-xs sm:text-sm shadow-cute-sm flex items-center gap-1">
                     <span>📥</span><span class="hidden sm:inline">匯入</span>
                 </button>
-                <input id="import-file-input" type="file" accept=".json,application/json" class="hidden" style="display:none" onchange="handleImportFile(this)">
+                <input id="import-file-input" type="file" accept=".xlsx,.xls" class="hidden" style="display:none" onchange="handleImportFile(this)">
 
                 <!-- 模式切換器 (手機快速端 vs 教師總表端) -->
                 <div class="bg-amber-100/80 p-1 rounded-2xl flex items-center border border-amber-200">
@@ -1156,6 +1158,7 @@
                                 <button onclick="handleLikeAction('good', '${s.id}')" title="好表現讚 +1" class="btn-bounce px-2 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-700 text-xs font-black">+讚</button>
                                 <button onclick="handleLikeAction('bad', '${s.id}')" title="扣讚 +1" class="btn-bounce px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black">-讚</button>
                                 <button onclick="handleCoinAction('earn', '${s.id}')" title="加金幣 +1" class="btn-bounce px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-black">+幣</button>
+                                <button onclick="handleCoinAction('deduct', '${s.id}')" title="扣金幣 +1" class="btn-bounce px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black">-幣</button>
                                 <button onclick="handleCoinAction('redeem', '${s.id}')" title="兌換獎品 (-1可用幣)" class="btn-bounce px-2 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black">兌換</button>
                                 <button onclick="openEditStudentModal('${s.id}')" title="細部編輯" class="btn-bounce px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-black">✏️</button>
                             </div>
@@ -1248,27 +1251,32 @@
         }
 
         // ==========================================
-        // 8. 匯出 / 匯入 (JSON 備份檔)
+        // 8. 匯出 / 匯入 (Excel 備份檔，使用 SheetJS)
         // ==========================================
+        // Excel 欄位（標題 ↔ 資料欄位），「目前可用金幣」僅供閱讀，匯入時自動重新計算
+        const EXCEL_COLUMNS = [
+            ['座號', 'no'], ['姓名', 'name'], ['頭像', 'avatar'],
+            ['好表現讚', 'goodLikes'], ['已換成幣的讚數', 'convertedLikes'], ['被扣讚', 'badLikes'],
+            ['累計獲得金幣', 'earnedCoins'], ['被扣金幣', 'deductedCoins'], ['已兌換金幣', 'redeemedCoins'],
+            ['目前可用金幣', null], ['系統編號(請勿修改)', 'id']
+        ];
+
         function exportData() {
-            const payload = {
-                app: '星光獎勵屋',
-                version: document.getElementById('appVersionLabel').textContent,
-                exportedAt: new Date().toISOString(),
-                students, historyLikes, historyCoins, selectedStudentId, soundEnabled,
-                date: getTodayStr()
-            };
-            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
+            if (typeof XLSX === 'undefined') {
+                showToast('Excel 功能載入失敗，請檢查網路後重新整理', 'warn');
+                return;
+            }
+            const rows = [EXCEL_COLUMNS.map(c => c[0])];
+            students.forEach(s => {
+                rows.push(EXCEL_COLUMNS.map(([label, key]) => key ? s[key] : getCurrentCoins(s)));
+            });
+            const ws = XLSX.utils.aoa_to_sheet(rows);
+            ws['!cols'] = EXCEL_COLUMNS.map(([label]) => ({ wch: Math.max(8, label.length * 2 + 2) }));
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, '學生獎勵資料');
             const now = new Date();
             const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-            a.href = url;
-            a.download = `星光獎勵屋備份_${stamp}.json`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            XLSX.writeFile(wb, `星光獎勵屋備份_${stamp}.xlsx`);
             showToast(`已匯出 ${students.length} 位學生的獎勵資料 📤`, 'success');
         }
 
@@ -1278,26 +1286,42 @@
             const file = input.files && input.files[0];
             input.value = ''; // 允許重複選同一個檔
             if (!file) return;
+            if (typeof XLSX === 'undefined') {
+                showToast('Excel 功能載入失敗，請檢查網路後重新整理', 'warn');
+                return;
+            }
             const reader = new FileReader();
             reader.onload = () => {
-                let data;
+                let list = [];
                 try {
-                    data = JSON.parse(reader.result);
+                    const wb = XLSX.read(new Uint8Array(reader.result), { type: 'array' });
+                    const ws = wb.Sheets[wb.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+                    rows.forEach((r, idx) => {
+                        const name = String(r['姓名'] ?? '').trim();
+                        if (!name) return; // 略過空白列
+                        const s = { avatar: '🐻' };
+                        EXCEL_COLUMNS.forEach(([label, key]) => { if (key && r[label] !== undefined && r[label] !== '') s[key] = r[label]; });
+                        s.name = name;
+                        if (!s.id) s.id = 's_' + Date.now() + '_' + idx; // Excel 新增的學生自動給編號
+                        list.push(s);
+                    });
                 } catch (e) {
                     showToast('檔案格式不正確，無法匯入！', 'warn');
                     return;
                 }
-                const valid = data && Array.isArray(data.students) && data.students.length > 0 &&
-                    data.students.every(s => s && s.id && s.name !== undefined);
-                if (!valid) {
-                    showToast('這不是星光獎勵屋的備份檔喔！', 'warn');
+                if (list.length === 0) {
+                    showToast('Excel 裡找不到學生資料（需要「姓名」欄）！', 'warn');
                     return;
                 }
+                // 編號重複時重新給號，避免學生資料互相覆蓋
+                const seen = new Set();
+                list.forEach((s, idx) => { s.id = String(s.id); if (seen.has(s.id)) s.id = 's_' + Date.now() + '_d' + idx; seen.add(s.id); });
+                const data = { students: list };
                 pendingImport = data;
-                const when = data.exportedAt ? new Date(data.exportedAt).toLocaleString('zh-TW') : '未知時間';
                 openModal(
-                    '📥 匯入備份資料？',
-                    `<p class="leading-relaxed">備份時間：<strong>${when}</strong><br>學生人數：<strong>${data.students.length}</strong> 位</p>
+                    '📥 匯入 Excel 資料？',
+                    `<p class="leading-relaxed">檔案：<strong>${file.name.replace(/</g, '&lt;')}</strong><br>學生人數：<strong>${data.students.length}</strong> 位</p>
                      <p class="leading-relaxed mt-2 text-rose-600 font-bold">匯入後會<strong>取代目前所有學生資料</strong>，建議先按「匯出」備份現在的資料。</p>`,
                     `
                     <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
@@ -1306,7 +1330,7 @@
                 );
             };
             reader.onerror = () => showToast('讀取檔案失敗！', 'warn');
-            reader.readAsText(file);
+            reader.readAsArrayBuffer(file);
         }
 
         function confirmImport() {
@@ -1319,6 +1343,13 @@
                 goodLikes: num(s.goodLikes), convertedLikes: num(s.convertedLikes), badLikes: num(s.badLikes),
                 earnedCoins: num(s.earnedCoins), deductedCoins: num(s.deductedCoins), redeemedCoins: num(s.redeemedCoins)
             }));
+            // 已換幣讚數不可超過好表現讚
+            data.students.forEach(s => { s.convertedLikes = Math.min(s.convertedLikes, s.goodLikes); });
+            // 匯入後清空回復紀錄（舊紀錄對不上新資料）
+            data.date = getTodayStr();
+            data.historyLikes = [];
+            data.historyCoins = [];
+            data.selectedStudentId = selectedStudentId;
             applyLoadedData(data, true);
             closeModal();
             renderAll(); // 一併寫入本機與雲端
