@@ -173,7 +173,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.6.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.6.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1518,7 +1518,7 @@
             const coinsToAdd = Math.floor(availLikes / 5);
 
             if (coinsToAdd <= 0) {
-                showToast(`目前可換讚數為 ${availLikes} 個，滿 5 個才能換 1 枚金幣喔！`, 'warn');
+                showToast(`目前讚數扣除被扣讚後還不滿 5 個，滿 5 個才能換 1 枚金幣喔！`, 'warn');
                 return;
             }
 
@@ -1910,7 +1910,7 @@
 
             // 4. 更新金幣區數字
             const canConvertCoins = Math.floor(availLikes / 5);
-            document.getElementById('coin-tab-avail-likes').textContent = v(() => fmtNum(availLikes));
+            document.getElementById('coin-tab-avail-likes').textContent = v(() => Math.floor(availLikes / 5) * 5); // 只顯示滿 5 的倍數
             document.getElementById('coin-tab-can-convert').textContent = v(() => canConvertCoins);
             document.getElementById('btn-convert-likes').disabled = canConvertCoins <= 0;
 
@@ -1987,7 +1987,7 @@
                         </td>` : `
                         <td class="py-3 px-3 text-center">
                             <span class="inline-flex items-center justify-center gap-1"><span class="font-num text-lg font-black text-sky-600">${fmtNum(s.goodLikes)}</span>${card === 'encourage' ? '<span class="encourage-blink px-1.5 py-0.5 rounded-lg border-2 border-amber-300 bg-white text-amber-600 font-num text-xs font-black leading-none">×1.5</span>' : ''}</span>
-                            <div class="text-[11px] text-sky-500">可換: ${fmtNum(availLikes)} ${canConvert > 0 ? `<button onclick="convertAllLikesToCoins('${s.id}')" class="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-choco font-black hover:bg-amber-500">換${canConvert}幣</button>` : ''}</div>
+                            <div class="text-[11px] text-sky-500">${canConvert > 0 ? `可換: ${canConvert * 5}` : ''} ${canConvert > 0 ? `<button onclick="convertAllLikesToCoins('${s.id}')" class="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-choco font-black hover:bg-amber-500">換${canConvert}幣</button>` : ''}</div>
                         </td>
                         <td class="py-3 px-3 text-center">
                             <span class="font-num text-lg font-black text-rose-500">${s.badLikes}</span>
