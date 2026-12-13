@@ -149,7 +149,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.3.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.3.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -258,7 +258,7 @@
         <section id="mobile-active-card" class="order-first relative bg-gradient-to-br from-white to-amber-50 rounded-3xl p-4 border-2 border-amber-300 shadow-cute transition-all">
             <div class="flex items-center justify-between">
                 <div class="flex items-center gap-3">
-                    <div id="active-student-avatar" class="w-14 h-14 rounded-2xl bg-amber-200 flex items-center justify-center text-3xl shadow-inner border-2 border-white">
+                    <div id="active-student-avatar" onclick="if (selectedStudentId) openAvatarModal(selectedStudentId)" title="點選可變更圖像" class="cursor-pointer hover:ring-2 hover:ring-amber-400 transition w-14 h-14 rounded-2xl bg-amber-200 flex items-center justify-center text-3xl shadow-inner border-2 border-white">
                         🐻
                     </div>
                     <div>
@@ -535,6 +535,8 @@
         // 1. 狀態管理與初始資料結構
         // ==========================================
         const AVATARS = ['🐻', '🐰', '🐧', '🐶', '🐱', '🦖', '🦊', '🐼', '🐨', '🦁', '🐸', '🦄', '🐷', '🐯', '🐙', '🐝'];
+        // 可選頭像（只用各裝置都能顯示的常見表情符號；不提供上傳圖片，避免雲端資料超過 1MB）
+        const AVATAR_CHOICES = AVATARS.concat(['🐵', '🐔', '🐤', '🦉', '🐢', '🐬', '🐳', '🦋', '🐞', '🐌', '🦀', '🐠', '🐹', '🐭', '🐮', '🐴', '🦒', '🐘', '🦓', '🐿️', '🌻', '🍎', '🍓', '🍉', '🍩', '🍦', '⚽', '🏀', '🚀', '🚗', '🌈', '⭐', '🎈', '🎸', '🤖', '👻']);
 
         // 預設可愛班級名單 (所有指標完全獨立累計，不互相抵銷)
         let students = [
@@ -852,6 +854,30 @@
             }
             renderAll();
             showToast(`${s.no}號 已設定為：${CARD_LABELS[s.card]}`);
+        }
+
+        // 變更學生圖像
+        function openAvatarModal(id) {
+            const s = getStudent(id);
+            if (!s) return;
+            const items = AVATAR_CHOICES.map(a => `
+                <button onclick="setStudentAvatar('${s.id}', '${a}')"
+                    class="btn-bounce w-10 h-10 rounded-xl border-2 flex items-center justify-center text-xl transition-all ${a === s.avatar ? 'bg-amber-300 border-choco scale-110' : 'bg-amber-50 border-transparent hover:bg-amber-100'}">${a}</button>
+            `).join('');
+            openModal(
+                `🖼️ 變更 ${s.no}號 的圖像`,
+                `<div class="grid grid-cols-7 sm:grid-cols-8 gap-1.5 max-h-72 overflow-y-auto p-1">${items}</div>`,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>`
+            );
+        }
+
+        function setStudentAvatar(id, avatar) {
+            const s = getStudent(id);
+            if (!s) return;
+            s.avatar = avatar;
+            closeModal();
+            renderAll();
+            showToast(`${s.no}號 的圖像已換成 ${avatar}`, 'success');
         }
 
         function setFreezeAction(id, value) {
@@ -1573,7 +1599,7 @@
                     <tr class="hover:bg-amber-50/70 transition-colors ${isTransferred ? 'opacity-45 grayscale' : ''}">
                         <td class="py-3 px-4 whitespace-nowrap">
                             <div class="flex items-center gap-2.5">
-                                <span class="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-xl">${s.avatar}</span>
+                                <button onclick="openAvatarModal('${s.id}')" title="點選可變更圖像" class="btn-bounce w-9 h-9 rounded-xl bg-amber-100 hover:bg-amber-200 hover:ring-2 hover:ring-amber-400 flex items-center justify-center text-xl">${s.avatar}</button>
                                 <div>
                                     <span class="font-num text-base font-black text-choco">${s.no}號</span>${isTransferred
                                         ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-gray-200 text-gray-600 text-[10px] font-extrabold">已轉學</span>'
