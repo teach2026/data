@@ -149,7 +149,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1501,16 +1501,16 @@
             // 1. 渲染簡易學生選單 (不含複雜統計表，僅顯示座號、頭像、姓名與小提示點)
             const grid = document.getElementById('mobile-student-grid');
             ensureActiveSelection();
-            const shown = students.filter(s => getStatus(s) !== 'hidden');
+            const shown = students.filter(s => getStatus(s) !== 'hidden' && !(getStatus(s) === 'transferred' && s.hideInGrid));
             const activeCount = shown.filter(s => getStatus(s) === 'active').length;
             document.getElementById('mobile-student-count').textContent = `共 ${activeCount} 位`;
 
             grid.innerHTML = shown.map(s => {
                 if (getStatus(s) === 'transferred') {
-                    // 已轉學：灰色、不能點
+                    // 已轉學：灰色、不能紀錄；點一下可從座號區隱藏（教師總表不受影響）
                     return `
-                    <button disabled title="${s.no}號（已轉學）"
-                        class="relative flex items-center justify-center py-1.5 rounded-xl border-2 bg-gray-100 border-gray-200 cursor-not-allowed">
+                    <button onclick="hideTransferred('${s.id}', 'grid')" title="${s.no}號（已轉學）：點一下從座號區隱藏"
+                        class="relative flex items-center justify-center py-1.5 rounded-xl border-2 bg-gray-100 border-gray-200 cursor-pointer">
                         <span class="font-num text-base font-black text-gray-300 leading-none line-through">${s.no}</span>
                     </button>`;
                 }
@@ -1602,7 +1602,7 @@
 
             // 渲染全班總表
             const tbody = document.getElementById('teacher-table-body');
-            tbody.innerHTML = students.filter(s => getStatus(s) !== 'hidden').map(s => {
+            tbody.innerHTML = students.filter(s => getStatus(s) !== 'hidden' && !(getStatus(s) === 'transferred' && s.hideInTable)).map(s => {
                 const isTransferred = getStatus(s) === 'transferred';
                 const availLikes = getAvailableLikes(s);
                 const canConvert = isTransferred ? 0 : Math.floor(availLikes / 5);
@@ -1617,10 +1617,10 @@
                             <div class="flex items-center gap-2.5">
                                 <button onclick="openAvatarModal('${s.id}')" title="點選可變更圖像" class="btn-bounce w-9 h-9 rounded-xl bg-amber-100 hover:bg-amber-200 hover:ring-2 hover:ring-amber-400 flex items-center justify-center text-xl">${s.avatar}</button>
                                 <div>
-                                    <span class="font-num text-base font-black text-choco">${s.no}號</span>${isTransferred
-                                        ? '<span class="ml-1.5 inline-block px-2 py-0.5 rounded-lg border-2 border-gray-300 bg-gray-100 text-gray-500 text-base font-black">已轉學</span>'
+                                    ${isTransferred ? `<button onclick="hideTransferred('${s.id}', 'table')" title="點一下從總表隱藏（座號區不受影響）" class="font-num text-base font-black text-choco hover:underline cursor-pointer">${s.no}號</button>` : `<span class="font-num text-base font-black text-choco">${s.no}號</span>`}${isTransferred
+                                        ? '<span class="ml-1.5 inline-flex items-center justify-center w-[112px] px-1.5 py-0.5 rounded-lg border-2 border-gray-300 bg-gray-100 text-gray-500 text-base font-black align-middle">已轉學</span>'
                                         : `<select onchange="setStudentCard('${s.id}', this.value)" title="設定卡片"
-                                            class="ml-1.5 px-1.5 py-0.5 rounded-lg border-2 text-base font-black cursor-pointer focus:outline-none ${card === 'freeze' ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : card === 'encourage' ? 'bg-yellow-50 border-yellow-300 text-yellow-700' : card === 'credit' ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-white border-amber-200 text-gray-400'}">
+                                            class="ml-1.5 w-[112px] px-1.5 py-0.5 rounded-lg border-2 text-base font-black cursor-pointer focus:outline-none ${card === 'freeze' ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : card === 'encourage' ? 'bg-yellow-50 border-yellow-300 text-yellow-700' : card === 'credit' ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-white border-amber-200 text-gray-400'}">
                                             ${Object.entries(CARD_LABELS).map(([k, label]) => `<option value="${k}" ${k === card ? 'selected' : ''}>${k === '' ? '卡　片' : label}</option>`).join('')}
                                         </select>`}
                                 </div>
@@ -1919,6 +1919,17 @@
             );
         }
 
+        // 已轉學學生：分別從「座號區」或「教師總表」隱藏（兩邊互不影響）
+        // 要恢復顯示：到「設定 → 座號設定」再按一次該生的「已轉學」
+        function hideTransferred(id, where) {
+            const s = getStudent(id);
+            if (!s || getStatus(s) !== 'transferred') return;
+            if (where === 'grid') s.hideInGrid = true;
+            else s.hideInTable = true;
+            renderAll();
+            showToast(`已從${where === 'grid' ? '座號區' : '教師總表'}隱藏 ${s.no}號（可到「座號設定」再按一次「已轉學」恢復）`);
+        }
+
         function setStudentStatus(id, status) {
             const s = students.find(x => x.id === id);
             if (!s) return;
@@ -1927,6 +1938,9 @@
                 return;
             }
             s.status = status;
+            // 重新設定狀態時，取消「已轉學」在座號區／總表的個別隱藏
+            delete s.hideInGrid;
+            delete s.hideInTable;
             renderAll();
             openSeatSettingsModal();
         }
