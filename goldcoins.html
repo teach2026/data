@@ -149,7 +149,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.3.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -194,7 +194,13 @@
     </header>
 
     <!-- 浮動提示訊息 (Toast) -->
-    <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-11/12 max-w-sm"></div>
+    <!-- 上鎖狀態鎖頭（右下角半透明；上鎖時整個系統不能操作） -->
+    <button id="app-lock-btn" type="button" onclick="onLockButtonClick()" title="已上鎖"
+        class="fixed bottom-6 right-6 z-[65] w-20 h-20 rounded-full bg-slate-900/30 hover:bg-slate-900/45 backdrop-blur-md border-2 border-white/60 shadow-xl flex items-center justify-center text-4xl text-white/90 select-none transition-colors">
+        <span id="app-lock-icon">🔒</span>
+    </button>
+
+    <div id="toast-container"class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-11/12 max-w-sm"></div>
 
     <!-- ========================================== -->
     <!-- 模式一：手機端簡易快速操作介面 (Mobile View) -->
@@ -2151,6 +2157,74 @@
             }
         }
 
+        // ==========================================
+        // 10. 上鎖保護：每次開啟預設上鎖，防止學生亂點
+        //     解鎖：只有「手機（觸控、窄螢幕）＋快速操作模式」下，連點雲端標籤 5 下
+        //     電腦版、大螢幕（寬度 768 以上或沒有觸控）都無法解鎖
+        // ==========================================
+        let appLocked = true;
+        let unlockTaps = [];
+        const UNLOCK_TAP_COUNT = 5;
+        const UNLOCK_TAP_WINDOW = 2500; // 5 下需在 2.5 秒內點完
+
+        function canUnlockHere() {
+            // 必須是手機瀏覽器（Android / iPhone）、有觸控、螢幕窄，且在快速操作模式
+            // 有觸控螢幕的筆電、平板式大螢幕、電腦把視窗縮窄，都不能解鎖
+            const isPhoneUA = /Android|iPhone|iPod|Mobile/i.test(navigator.userAgent || '');
+            const isTouch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+            return isPhoneUA && isTouch && window.innerWidth < 768 && currentAppMode === 'mobile';
+        }
+
+        function renderLockState() {
+            const icon = document.getElementById('app-lock-icon');
+            const btn = document.getElementById('app-lock-btn');
+            if (icon) icon.textContent = appLocked ? '🔒' : '🔓';
+            if (btn) btn.title = appLocked ? '已上鎖' : '已解鎖（點一下重新上鎖）';
+        }
+
+        function onLockButtonClick() {
+            if (appLocked) {
+                showToast('🔒 目前已上鎖，無法操作', 'warn');
+                return;
+            }
+            appLocked = true;
+            closeModal();
+            renderLockState();
+            playTone('undo');
+            showToast('🔒 已重新上鎖');
+        }
+
+        function onCloudBadgeTap() {
+            if (!appLocked) return;
+            if (!canUnlockHere()) return; // 電腦版、大螢幕：不提示、不解鎖
+            const now = Date.now();
+            unlockTaps = unlockTaps.filter(t => now - t < UNLOCK_TAP_WINDOW);
+            unlockTaps.push(now);
+            if (unlockTaps.length >= UNLOCK_TAP_COUNT) {
+                unlockTaps = [];
+                appLocked = false;
+                renderLockState();
+                playTone('like');
+                showToast('🔓 已解鎖，可以開始紀錄囉！', 'success');
+            }
+        }
+
+        // 上鎖時攔截所有點擊、按鍵（只放行雲端標籤與鎖頭），畫面仍可捲動瀏覽
+        function lockGuard(e) {
+            if (!appLocked) return;
+            const t = e.target;
+            if (t && t.closest && (t.closest('#app-lock-btn') || t.closest('#cloud-status-badge'))) {
+                if (e.type === 'click' && t.closest('#cloud-status-badge')) onCloudBadgeTap();
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.type === 'click') showToast('🔒 目前已上鎖，無法操作', 'warn');
+        }
+        ['click', 'dblclick', 'mousedown', 'keydown', 'change', 'input', 'submit', 'contextmenu'].forEach(type => {
+            window.addEventListener(type, lockGuard, true);
+        });
+
         // 初始化日期顯示與預設畫面
         window.onload = function () {
             const dateStr = getTodayStr();
@@ -2164,6 +2238,7 @@
             // 定時自動備份：開啟時先檢查一次，之後每 5 分鐘檢查是否到了備份時間
             checkAutoBackup();
             setInterval(checkAutoBackup, 5 * 60 * 1000);
+            renderLockState(); // 每次開啟預設為上鎖
         };
     </script>
 
