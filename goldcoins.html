@@ -89,6 +89,12 @@
             50% { background-color: #C4B5FD; box-shadow: 0 0 0 3px rgba(139,92,246,0.35); }
         }
         .credit-flash { animation: creditFlash 1s ease-in-out infinite; }
+        /* 信用指數頭像外框：低於70橘色閃爍、低於60紅色閃爍、高於90藍色 */
+        @keyframes ringOrange { 0%, 100% { box-shadow: 0 0 0 3px #FB923C; } 50% { box-shadow: 0 0 0 3px rgba(251,146,60,0.1); } }
+        @keyframes ringRed { 0%, 100% { box-shadow: 0 0 0 3px #EF4444; } 50% { box-shadow: 0 0 0 3px rgba(239,68,68,0.1); } }
+        .credit-ring-orange { animation: ringOrange 1s ease-in-out infinite; }
+        .credit-ring-red { animation: ringRed 0.7s ease-in-out infinite; }
+        .credit-ring-blue { box-shadow: 0 0 0 3px #3B82F6; }
         /* 手機：隱藏座號區上方說明文字，空間平均分給座號按鈕（座號區整體大小不變） */
         .phone-mode #seat-grid-section > div:first-child { display: none; }
         .phone-mode #mobile-student-grid { max-height: 170px; }
@@ -156,7 +162,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -856,9 +862,97 @@
         }
 
         // 信用卡：預借 1 枚金幣
+        // ==========================================
+        // 信用指數：開局 80；一般每天 +1（最高 100）；凍結卡每天 -2（六日也算）
+        // 低於 60 不能用信用卡借金幣；頭像外框 <70 橘閃、<60 紅閃、>90 藍框
+        // ==========================================
+        const CREDIT_DEFAULT = 80;
+        const CREDIT_MIN_BORROW = 60;
+
+        function getCredit(s) {
+            return typeof s.credit === 'number' ? s.credit : CREDIT_DEFAULT;
+        }
+
+        function dayIndex(dateStr) {
+            const [y, m, d] = String(dateStr).split('/').map(Number);
+            return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+        }
+
+        // 依上次計算日期補算到今天（沒開網頁的日子也會補上），有變動回傳 true
+        function updateDailyCredits() {
+            const today = getTodayStr();
+            let changed = false;
+            students.forEach(s => {
+                if (typeof s.credit !== 'number') { s.credit = CREDIT_DEFAULT; changed = true; }
+                if (!s.creditDate) { s.creditDate = today; changed = true; return; }
+                const days = dayIndex(today) - dayIndex(s.creditDate);
+                if (!(days > 0)) return;
+                if (getStatus(s) !== 'transferred') {
+                    const perDay = s.card === 'freeze' ? -2 : 1;
+                    s.credit = Math.max(0, Math.min(100, s.credit + perDay * days));
+                }
+                s.creditDate = today;
+                changed = true;
+            });
+            return changed;
+        }
+
+        function creditRingClass(s) {
+            const c = getCredit(s);
+            if (c < 60) return 'credit-ring-red';
+            if (c < 70) return 'credit-ring-orange';
+            if (c > 90) return 'credit-ring-blue';
+            return '';
+        }
+
+        // 點座號：個人整體資訊
+        function openStudentInfo(id) {
+            const s = getStudent(id);
+            if (!s) return;
+            const c = getCredit(s);
+            const color = c < 60 ? 'bg-red-500' : c < 70 ? 'bg-orange-400' : c > 90 ? 'bg-blue-500' : 'bg-emerald-500';
+            const textColor = c < 60 ? 'text-red-600' : c < 70 ? 'text-orange-500' : c > 90 ? 'text-blue-600' : 'text-emerald-600';
+            const tip = c < 60 ? '信用不足，暫時不能用信用卡借金幣' : c < 70 ? '信用偏低，要多加油喔！' : c > 90 ? '信用優良！' : '信用正常';
+            const cardText = s.card ? CARD_PLAIN[s.card] : '無';
+            const row = (label, value) => `<div class="flex justify-between items-center px-3 py-2 rounded-xl bg-amber-50"><span class="text-xs font-extrabold text-amber-800">${label}</span><span class="font-num text-base font-black text-choco">${value}</span></div>`;
+            openModal(
+                `📋 ${s.no}號 個人資訊`,
+                `
+                <div class="flex items-center gap-3 mb-3">
+                    <div class="${creditRingClass(s)} w-14 h-14 rounded-2xl bg-amber-100 flex items-center justify-center text-3xl">${s.avatar}</div>
+                    <div class="flex-1">
+                        <div class="flex items-baseline justify-between">
+                            <span class="text-sm font-extrabold text-amber-800">信用指數</span>
+                            <span class="font-num text-2xl font-black ${textColor}">${c}<span class="text-xs text-gray-400"> / 100</span></span>
+                        </div>
+                        <div class="h-2.5 rounded-full bg-gray-100 overflow-hidden mt-1"><div class="h-full ${color}" style="width:${c}%"></div></div>
+                        <p class="text-[11px] font-bold ${textColor} mt-1">${tip}</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                    ${row('卡片', cardText)}
+                    ${row('狀態', STATUS_LABELS[getStatus(s)] || '正常')}
+                    ${row('好表現讚', fmtNum(s.goodLikes))}
+                    ${row('被扣讚', fmtNum(s.badLikes))}
+                    ${row('累計獲得金幣', s.earnedCoins)}
+                    ${row('目前可用金幣', getCurrentCoins(s))}
+                    ${row('已兌換金幣', s.redeemedCoins)}
+                    ${row('信用卡借用', (s.borrowedCoins || 0) + ' 枚')}
+                </div>
+                ${s.card === 'freeze' ? `<p class="mt-2 px-3 py-2 rounded-xl bg-cyan-50 text-xs font-bold text-cyan-800">❄️ 凍結處理：${escapeHtml(s.freezeAction || '')}${s.freezeNote ? '｜' + escapeHtml(s.freezeNote) : ''}</p>` : ''}
+                <p class="text-[11px] font-bold text-amber-700/80 mt-2 leading-relaxed">信用指數每天 +1（最高 100）；凍結卡期間每天 −2（假日也算）。低於 60 不能用信用卡借金幣。</p>
+                `,
+                `<button onclick="closeModal()" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">關閉</button>`
+            );
+        }
+
         function borrowCoin(id) {
             const s = getStudent(id);
             if (!s) return;
+            if (getCredit(s) < CREDIT_MIN_BORROW) {
+                showToast(`🚫 ${s.no}號 信用指數 ${getCredit(s)}，低於 ${CREDIT_MIN_BORROW} 不能借金幣`, 'warn');
+                return;
+            }
             s.borrowedCoins = (s.borrowedCoins || 0) + 1;
             historyCoins.push({ studentId: s.id, type: 'borrow', coinsDelta: 1, desc: `${s.no}號 信用卡預借金幣 1 枚` });
             playTone('coin');
@@ -1565,6 +1659,9 @@
             const v = (fn) => active ? fn(active) : '–';
 
             document.getElementById('active-student-avatar').textContent = active ? active.avatar : '👆';
+            const avEl = document.getElementById('active-student-avatar');
+            avEl.classList.remove('credit-ring-orange', 'credit-ring-red', 'credit-ring-blue');
+            if (active && creditRingClass(active)) avEl.classList.add(creditRingClass(active));
             document.getElementById('active-student-no').textContent = active ? `${active.no}號` : '--號';
             document.getElementById('active-student-name').textContent = active ? `${active.no}號` : '請先點選座號';
 
@@ -1626,9 +1723,9 @@
                     <tr class="hover:bg-amber-50/70 transition-colors ${isTransferred ? 'opacity-45 grayscale' : ''}">
                         <td class="py-3 px-4 whitespace-nowrap">
                             <div class="flex items-center gap-2.5">
-                                <button onclick="openAvatarModal('${s.id}')" title="點選可變更圖像" class="btn-bounce w-9 h-9 rounded-xl bg-amber-100 hover:bg-amber-200 hover:ring-2 hover:ring-amber-400 flex items-center justify-center text-xl">${s.avatar}</button>
+                                <button onclick="openAvatarModal('${s.id}')" title="點選可變更圖像" class="${creditRingClass(s)} btn-bounce w-9 h-9 rounded-xl bg-amber-100 hover:bg-amber-200 hover:ring-2 hover:ring-amber-400 flex items-center justify-center text-xl">${s.avatar}</button>
                                 <div>
-                                    ${isTransferred ? `<button onclick="hideTransferred('${s.id}', 'table')" title="點一下從總表隱藏（座號區不受影響）" class="font-num text-base font-black text-choco hover:underline cursor-pointer">${s.no}號</button>` : `<span class="font-num text-base font-black text-choco">${s.no}號</span>`}${isTransferred
+                                    ${isTransferred ? `<button onclick="hideTransferred('${s.id}', 'table')" title="點一下從總表隱藏（座號區不受影響）" class="font-num text-base font-black text-choco hover:underline cursor-pointer">${s.no}號</button>` : `<button onclick="openStudentInfo('${s.id}')" title="點選查看個人資訊" class="font-num text-base font-black text-choco hover:underline cursor-pointer">${s.no}號</button>`}${isTransferred
                                         ? '<span class="ml-1.5 inline-flex items-center justify-center w-[112px] px-1.5 py-0.5 rounded-lg border-2 border-gray-300 bg-gray-100 text-gray-500 text-base font-black align-middle">已轉學</span>'
                                         : `<select onchange="setStudentCard('${s.id}', this.value)" title="設定卡片"
                                             class="ml-1.5 w-[112px] px-1.5 py-0.5 rounded-lg border-2 text-base font-black cursor-pointer focus:outline-none ${card === 'freeze' ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : card === 'encourage' ? 'bg-yellow-50 border-yellow-300 text-yellow-700' : card === 'credit' ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-white border-amber-200 text-gray-400'}">
@@ -1784,6 +1881,10 @@
             if (data.backups && typeof data.backups === 'object') {
                 backups = data.backups;
             }
+            // 信用指數：補算沒開網頁那幾天的增減（假日也算）
+            if (updateDailyCredits() && localLoaded) {
+                setTimeout(() => saveData(), 0);
+            }
             if (!noRender) {
                 renderAll(true);
                 checkAutoBackup(); // 讀到（雲端）資料後檢查是否需要補備份
@@ -1823,6 +1924,7 @@
         }
 
         function checkAutoBackup() {
+            if (localLoaded && updateDailyCredits()) { saveData(); renderAll(); } // 跨日時更新信用指數
             if (!localLoaded) return;
             // 雲端模式下要等讀到雲端資料後才備份，避免用舊資料備份
             if (typeof __firebase_config !== 'undefined' && !window.cloudReady) return;
@@ -2026,6 +2128,8 @@
                 s.deductedCoins = 0;
                 s.redeemedCoins = 0;
                 s.borrowedCoins = 0;
+                s.credit = CREDIT_DEFAULT;
+                s.creditDate = getTodayStr();
             });
             historyLikes = [];
             historyCoins = [];
@@ -2073,7 +2177,7 @@
             ['座號', 'no'], ['姓名', 'name'], ['頭像', 'avatar'],
             ['好表現讚', 'goodLikes'], ['已換成幣的讚數', 'convertedLikes'], ['被扣讚', 'badLikes'],
             ['累計獲得金幣', 'earnedCoins'], ['被扣金幣', 'deductedCoins'], ['已兌換金幣', 'redeemedCoins'],
-            ['目前可用金幣', null], ['狀態(正常/已轉學/隱藏)', 'status'], ['卡片(凍結卡/鼓勵卡/信用卡)', 'card'], ['凍結處理', 'freezeAction'], ['凍結說明', 'freezeNote'], ['信用卡借用金幣', 'borrowedCoins'], ['系統編號(請勿修改)', 'id']
+            ['目前可用金幣', null], ['狀態(正常/已轉學/隱藏)', 'status'], ['卡片(凍結卡/鼓勵卡/信用卡)', 'card'], ['凍結處理', 'freezeAction'], ['凍結說明', 'freezeNote'], ['信用卡借用金幣', 'borrowedCoins'], ['信用指數', 'credit'], ['系統編號(請勿修改)', 'id']
         ];
 
         function exportData() {
@@ -2163,7 +2267,9 @@
                 card: Object.keys(CARD_PLAIN).find(k => k && (k === s.card || CARD_PLAIN[k] === String(s.card ?? '').trim())) || '',
                 freezeAction: FREEZE_ACTIONS.includes(String(s.freezeAction ?? '').trim()) ? String(s.freezeAction).trim() : FREEZE_ACTIONS[0],
                 freezeNote: String(s.freezeNote ?? '').slice(0, 100),
-                borrowedCoins: num(s.borrowedCoins)
+                borrowedCoins: num(s.borrowedCoins),
+                credit: (s.credit === '' || s.credit == null || isNaN(parseInt(s.credit))) ? CREDIT_DEFAULT : Math.max(0, Math.min(100, parseInt(s.credit))),
+                creditDate: getTodayStr()
             }));
             // 已換幣讚數不可超過好表現讚
             data.students.forEach(s => { s.convertedLikes = Math.min(s.convertedLikes, s.goodLikes); });
