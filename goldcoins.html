@@ -102,11 +102,11 @@
                 <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-400 flex items-center justify-center text-2xl shadow-cute-sm animate-wiggle">
                     🌟
                 </div>
-                <div>
-                    <h1 class="text-lg sm:text-xl font-black tracking-tight text-choco leading-none">
-                        星光獎勵屋 <span id="appVersionLabel" class="font-num text-xs font-bold text-amber-500 align-middle">v0.1.5</span>
+                <div class="flex items-center flex-wrap gap-x-3 gap-y-1">
+                    <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
+                        星光獎勵屋 <span id="appVersionLabel" class="font-num text-xs font-bold text-amber-500 align-middle">v0.1.6</span>
                     </h1>
-                    <p id="today-date-label" class="text-xs font-bold text-amber-600 mt-1">
+                    <p id="today-date-label" class="text-xs font-bold text-amber-600">
                         今日紀錄中
                     </p>
                 </div>
@@ -119,6 +119,17 @@
                     class="btn-bounce p-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold text-sm shadow-cute-sm">
                     🔊
                 </button>
+
+                <!-- 匯出 / 匯入學生獎勵資料 -->
+                <button onclick="exportData()" title="匯出資料（下載備份檔）"
+                    class="btn-bounce px-3 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold text-xs sm:text-sm shadow-cute-sm flex items-center gap-1">
+                    <span>📤</span><span class="hidden sm:inline">匯出</span>
+                </button>
+                <button onclick="document.getElementById('import-file-input').click()" title="匯入資料（讀取備份檔）"
+                    class="btn-bounce px-3 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold text-xs sm:text-sm shadow-cute-sm flex items-center gap-1">
+                    <span>📥</span><span class="hidden sm:inline">匯入</span>
+                </button>
+                <input id="import-file-input" type="file" accept=".json,application/json" class="hidden" style="display:none" onchange="handleImportFile(this)">
 
                 <!-- 模式切換器 (手機快速端 vs 教師總表端) -->
                 <div class="bg-amber-100/80 p-1 rounded-2xl flex items-center border border-amber-200">
@@ -1227,6 +1238,85 @@
                 document.getElementById('btn-sound-toggle').textContent = soundEnabled ? '🔊' : '🔇';
             }
             if (!noRender) renderAll(true);
+        }
+
+        // ==========================================
+        // 8. 匯出 / 匯入 (JSON 備份檔)
+        // ==========================================
+        function exportData() {
+            const payload = {
+                app: '星光獎勵屋',
+                version: document.getElementById('appVersionLabel').textContent,
+                exportedAt: new Date().toISOString(),
+                students, historyLikes, historyCoins, selectedStudentId, soundEnabled,
+                date: getTodayStr()
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const now = new Date();
+            const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+            a.href = url;
+            a.download = `星光獎勵屋備份_${stamp}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast(`已匯出 ${students.length} 位學生的獎勵資料 📤`, 'success');
+        }
+
+        let pendingImport = null;
+
+        function handleImportFile(input) {
+            const file = input.files && input.files[0];
+            input.value = ''; // 允許重複選同一個檔
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                let data;
+                try {
+                    data = JSON.parse(reader.result);
+                } catch (e) {
+                    showToast('檔案格式不正確，無法匯入！', 'warn');
+                    return;
+                }
+                const valid = data && Array.isArray(data.students) && data.students.length > 0 &&
+                    data.students.every(s => s && s.id && s.name !== undefined);
+                if (!valid) {
+                    showToast('這不是星光獎勵屋的備份檔喔！', 'warn');
+                    return;
+                }
+                pendingImport = data;
+                const when = data.exportedAt ? new Date(data.exportedAt).toLocaleString('zh-TW') : '未知時間';
+                openModal(
+                    '📥 匯入備份資料？',
+                    `<p class="leading-relaxed">備份時間：<strong>${when}</strong><br>學生人數：<strong>${data.students.length}</strong> 位</p>
+                     <p class="leading-relaxed mt-2 text-rose-600 font-bold">匯入後會<strong>取代目前所有學生資料</strong>，建議先按「匯出」備份現在的資料。</p>`,
+                    `
+                    <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                    <button onclick="confirmImport()" class="btn-bounce px-4 py-2 rounded-xl bg-sky-500 text-white font-extrabold shadow-cute-sm">確定匯入</button>
+                    `
+                );
+            };
+            reader.onerror = () => showToast('讀取檔案失敗！', 'warn');
+            reader.readAsText(file);
+        }
+
+        function confirmImport() {
+            if (!pendingImport) return;
+            const data = pendingImport;
+            pendingImport = null;
+            const num = v => Math.max(0, parseInt(v) || 0);
+            data.students = data.students.map(s => ({
+                id: String(s.id), no: String(s.no ?? ''), name: String(s.name), avatar: s.avatar || '🐻',
+                goodLikes: num(s.goodLikes), convertedLikes: num(s.convertedLikes), badLikes: num(s.badLikes),
+                earnedCoins: num(s.earnedCoins), deductedCoins: num(s.deductedCoins), redeemedCoins: num(s.redeemedCoins)
+            }));
+            applyLoadedData(data, true);
+            closeModal();
+            renderAll(); // 一併寫入本機與雲端
+            playTone('coin');
+            showToast(`已匯入 ${students.length} 位學生的獎勵資料！`, 'success');
         }
 
         function loadData() {
