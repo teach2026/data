@@ -149,7 +149,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1715,6 +1715,7 @@
                 soundEnabled,
                 backups,
                 rewardLog,
+                desktopLocked,
                 date: getTodayStr()
             };
             try {
@@ -1761,6 +1762,10 @@
             if (typeof data.soundEnabled === 'boolean') {
                 soundEnabled = data.soundEnabled;
                 document.getElementById('btn-sound-toggle').textContent = soundEnabled ? '🔊' : '🔇';
+            }
+            if (typeof data.desktopLocked === 'boolean') {
+                desktopLocked = data.desktopLocked;
+                if (typeof refreshLock === 'function') refreshLock();
             }
             if (Array.isArray(data.rewardLog)) {
                 rewardLog = data.rewardLog.slice(-REWARD_LOG_LIMIT);
@@ -2172,65 +2177,68 @@
         }
 
         // ==========================================
-        // 10. 上鎖保護：每次開啟預設上鎖，防止學生亂點
-        //     解鎖：只有「手機（觸控、窄螢幕）＋快速操作模式」下，連點雲端標籤 5 下
-        //     電腦版、大螢幕（寬度 768 以上或沒有觸控）都無法解鎖
+        // 10. 上鎖保護（依裝置區分）
+        //     手機：本身永不上鎖；快速點鎖頭兩下 = 切換「電腦網頁端」的上鎖／解鎖（經雲端同步）
+        //     平板：永遠上鎖
+        //     電腦：依手機設定的 desktopLocked（預設上鎖）
         // ==========================================
+        function detectDeviceType() {
+            const ua = navigator.userAgent || '';
+            const touch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+            const isTablet = /iPad|Tablet/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua)) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+            if (isTablet) return 'tablet';
+            const shortSide = Math.min(screen.width || window.innerWidth, screen.height || window.innerHeight);
+            if (/Android|iPhone|iPod|Mobile/i.test(ua) && touch && shortSide < 600) return 'phone';
+            if (/Android/i.test(ua) && touch) return 'tablet'; // 大螢幕 Android 視為平板
+            return 'desktop';
+        }
+        let DEVICE_TYPE = detectDeviceType();
+        let desktopLocked = true; // 電腦網頁端是否上鎖（存入資料、雲端同步）
         let appLocked = true;
-        let unlockTaps = [];
-        const UNLOCK_TAP_COUNT = 5;
-        const UNLOCK_TAP_WINDOW = 2500; // 5 下需在 2.5 秒內點完
+        let lockTapTime = 0;
 
-        function canUnlockHere() {
-            // 必須是手機瀏覽器（Android / iPhone）、有觸控、螢幕窄，且在快速操作模式
-            // 有觸控螢幕的筆電、平板式大螢幕、電腦把視窗縮窄，都不能解鎖
-            const isPhoneUA = /Android|iPhone|iPod|Mobile/i.test(navigator.userAgent || '');
-            const isTouch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
-            return isPhoneUA && isTouch && window.innerWidth < 768 && currentAppMode === 'mobile';
+        function refreshLock() {
+            appLocked = DEVICE_TYPE === 'phone' ? false : DEVICE_TYPE === 'tablet' ? true : desktopLocked;
+            if (appLocked) closeModal();
+            renderLockState();
         }
 
         function renderLockState() {
             const icon = document.getElementById('app-lock-icon');
             const btn = document.getElementById('app-lock-btn');
+            if (DEVICE_TYPE === 'phone') {
+                // 手機顯示的是「電腦網頁端」的狀態
+                if (icon) icon.textContent = desktopLocked ? '🔒' : '🔓';
+                if (btn) btn.title = desktopLocked ? '電腦網頁端已上鎖（快速點兩下解鎖）' : '電腦網頁端已解鎖（快速點兩下上鎖）';
+                return;
+            }
             if (icon) icon.textContent = appLocked ? '🔒' : '🔓';
-            if (btn) btn.title = appLocked ? '已上鎖' : '已解鎖（點一下重新上鎖）';
+            if (btn) btn.title = DEVICE_TYPE === 'tablet' ? '平板永遠上鎖' : (appLocked ? '已上鎖' : '已解鎖');
         }
 
         function onLockButtonClick() {
-            if (appLocked) {
-                showToast('🔒 目前已上鎖，無法操作', 'warn');
+            if (DEVICE_TYPE !== 'phone') {
+                if (appLocked) showToast('🔒 目前已上鎖，無法操作', 'warn');
                 return;
             }
-            appLocked = true;
-            closeModal();
-            renderLockState();
-            playTone('undo');
-            showToast('🔒 已重新上鎖');
-        }
-
-        function onCloudBadgeTap() {
-            if (!appLocked) return;
-            if (!canUnlockHere()) return; // 電腦版、大螢幕：不提示、不解鎖
             const now = Date.now();
-            unlockTaps = unlockTaps.filter(t => now - t < UNLOCK_TAP_WINDOW);
-            unlockTaps.push(now);
-            if (unlockTaps.length >= UNLOCK_TAP_COUNT) {
-                unlockTaps = [];
-                appLocked = false;
+            if (now - lockTapTime < 400) {
+                lockTapTime = 0;
+                desktopLocked = !desktopLocked;
                 renderLockState();
-                playTone('like');
-                showToast('🔓 已解鎖，可以開始紀錄囉！', 'success');
+                saveData();
+                playTone(desktopLocked ? 'undo' : 'like');
+                showToast(desktopLocked ? '🔒 電腦網頁端已上鎖' : '🔓 電腦網頁端已解鎖', desktopLocked ? undefined : 'success');
+            } else {
+                lockTapTime = now;
             }
         }
 
-        // 上鎖時攔截所有點擊、按鍵（只放行雲端標籤與鎖頭），畫面仍可捲動瀏覽
+        // 上鎖時攔截所有點擊、按鍵（只放行鎖頭），畫面仍可捲動瀏覽
         function lockGuard(e) {
             if (!appLocked) return;
             const t = e.target;
-            if (t && t.closest && (t.closest('#app-lock-btn') || t.closest('#cloud-status-badge'))) {
-                if (e.type === 'click' && t.closest('#cloud-status-badge')) onCloudBadgeTap();
-                return;
-            }
+            if (t && t.closest && t.closest('#app-lock-btn')) return;
             e.preventDefault();
             e.stopPropagation();
             if (e.type === 'click') showToast('🔒 目前已上鎖，無法操作', 'warn');
@@ -2238,6 +2246,13 @@
         ['click', 'dblclick', 'mousedown', 'keydown', 'change', 'input', 'submit', 'contextmenu'].forEach(type => {
             window.addEventListener(type, lockGuard, true);
         });
+
+        // 手機：一打開就隱藏上方標題區，增加可操作區
+        function applyDeviceLayout() {
+            DEVICE_TYPE = detectDeviceType();
+            if (DEVICE_TYPE === 'phone')
+            document.querySelector('header')?.classList.add('hidden');
+        }
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
@@ -2252,7 +2267,8 @@
             // 定時自動備份：開啟時先檢查一次，之後每 5 分鐘檢查是否到了備份時間
             checkAutoBackup();
             setInterval(checkAutoBackup, 5 * 60 * 1000);
-            renderLockState(); // 每次開啟預設為上鎖
+            applyDeviceLayout();
+            refreshLock(); // 依裝置決定是否上鎖
         };
     </script>
 
