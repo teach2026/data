@@ -176,7 +176,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.4</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2555,7 +2555,7 @@
             ['座號', 'no'], ['姓名', 'name'], ['頭像', 'avatar'],
             ['好表現讚', 'goodLikes'], ['累計已換成幣的讚數', 'convertedLikes'], ['被扣讚', 'badLikes'],
             ['累計獲得金幣', 'earnedCoins'], ['被扣金幣', 'deductedCoins'], ['已兌換金幣', 'redeemedCoins'],
-            ['目前可用金幣', null], ['狀態(正常/已轉學/隱藏)', 'status'], ['卡片(凍結卡/鼓勵卡/信用卡)', 'card'], ['凍結處理', 'freezeAction'], ['凍結說明', 'freezeNote'], ['信用卡借用金幣', 'borrowedCoins'], ['信用指數', 'credit'], ['系統編號(請勿修改)', 'id']
+            ['目前可用金幣', null], ['狀態(正常/已轉學/隱藏)', 'status'], ['卡片(凍結卡/鼓勵卡/信用卡)', 'card'], ['凍結處理', 'freezeAction'], ['凍結說明', 'freezeNote'], ['信用卡借用金幣', 'borrowedCoins'], ['信用指數', 'credit'], ['金幣未給(正數=要給,負數=要收回)', 'pendingIn'], ['系統編號(請勿修改)', 'id']
         ];
 
         function exportData() {
@@ -2565,7 +2565,7 @@
             }
             const rows = [EXCEL_COLUMNS.map(c => c[0])];
             students.forEach(s => {
-                rows.push(EXCEL_COLUMNS.map(([label, key]) => key === 'status' ? STATUS_LABELS[getStatus(s)] : key === 'card' ? CARD_PLAIN[getCard(s)] : key === 'borrowedCoins' ? (s.borrowedCoins || 0) : key ? (s[key] ?? '') : getCurrentCoins(s)));
+                rows.push(EXCEL_COLUMNS.map(([label, key]) => key === 'status' ? STATUS_LABELS[getStatus(s)] : key === 'card' ? CARD_PLAIN[getCard(s)] : key === 'borrowedCoins' ? (s.borrowedCoins || 0) : key === 'pendingIn' ? (pendingCoins[s.id] || 0) : key ? (s[key] ?? '') : getCurrentCoins(s)));
             });
             const ws = XLSX.utils.aoa_to_sheet(rows);
             ws['!cols'] = EXCEL_COLUMNS.map(([label]) => ({ wch: Math.max(8, label.length * 2 + 2) }));
@@ -2654,6 +2654,11 @@
             pendingImport = null;
             const num = v => Math.max(0, parseInt(v) || 0);
             const numF = v => Math.max(0, Math.round((parseFloat(v) || 0) * 2) / 2); // 讚數可有 0.5（鼓勵卡）
+            // 金幣未給：依匯入檔的欄位重建清單（舊版檔案沒有此欄則維持目前清單）
+            if (data.students.some(s => s.pendingIn !== undefined && s.pendingIn !== '')) {
+                data.pendingCoins = {};
+                data.students.forEach(s => { const n = parseInt(s.pendingIn) || 0; if (n) data.pendingCoins[String(s.id)] = n; });
+            }
             data.students = data.students.map(s => ({
                 id: String(s.id), no: String(s.no ?? ''), name: String(s.name), avatar: s.avatar || '🐻',
                 goodLikes: s.oldLikes ? Math.max(0, numF(s.goodLikes) - num(s.convertedLikes)) : numF(s.goodLikes), lv2: true, convertedLikes: num(s.convertedLikes), badLikes: num(s.badLikes),
