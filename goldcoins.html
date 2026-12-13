@@ -176,7 +176,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -512,6 +512,11 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
+                <button onclick="openPendingCoinsModal()"
+                    class="btn-bounce relative px-4 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
+                    <span class="gold-coin"></span><span>金幣未給</span>
+                    <span id="pending-coins-badge" class="hidden absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 rounded-full bg-white text-rose-600 border-2 border-rose-500 font-num text-xs font-black leading-[18px] text-center"></span>
+                </button>
                 <button onclick="openRewardLogModal()"
                     class="btn-bounce px-4 py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
                     <span>📜</span><span>獎勵明細</span>
@@ -2176,6 +2181,7 @@
                 rewardLog,
                 groups,
                 groupNames: GROUP_NAMES,
+                pendingCoins,
                 desktopLocked,
                 date: getTodayStr()
             };
@@ -2228,6 +2234,9 @@
             if (typeof data.desktopLocked === 'boolean') {
                 desktopLocked = data.desktopLocked;
                 if (typeof refreshLock === 'function') refreshLock();
+            }
+            if (data.pendingCoins && typeof data.pendingCoins === 'object') {
+                pendingCoins = data.pendingCoins;
             }
             if (data.groups && typeof data.groups === 'object') {
                 groups = data.groups;
@@ -2901,6 +2910,85 @@
             tagManualAction(historyCoins, before);
             return r;
         };
+
+        // ===== 金幣未給：記錄實體代幣還沒發給學生（+）或還沒跟學生收回（−），加減會互相抵銷 =====
+        let pendingCoins = {}; // { 學生編號: 淨數量 }（存檔、雲端同步）
+        let pendingTrackDepth = 0;
+        const coinNet = s => (s.earnedCoins || 0) - (s.deductedCoins || 0);
+
+        // 包住會改變金幣的動作：比較動作前後每位學生「獲得 − 被扣」的變化，記入清單
+        function trackPendingCoins(fn) {
+            return function (...args) {
+                if (pendingTrackDepth > 0) return fn.apply(this, args);
+                const before = {};
+                students.forEach(s => { before[s.id] = coinNet(s); });
+                pendingTrackDepth++;
+                let r;
+                try { r = fn.apply(this, args); } finally { pendingTrackDepth--; }
+                let changed = false;
+                students.forEach(s => {
+                    const d = coinNet(s) - (before[s.id] ?? coinNet(s));
+                    if (!d) return;
+                    pendingCoins[s.id] = (pendingCoins[s.id] || 0) + d;
+                    if (!pendingCoins[s.id]) delete pendingCoins[s.id];
+                    changed = true;
+                });
+                if (changed) { saveData(); updatePendingBadge(); }
+                return r;
+            };
+        }
+        handleCoinAction = trackPendingCoins(handleCoinAction);
+        convertAllLikesToCoins = trackPendingCoins(convertAllLikesToCoins);
+        undoZoneAction = trackPendingCoins(undoZoneAction);
+        quickUndo = trackPendingCoins(quickUndo);
+        selectStudent = trackPendingCoins(selectStudent);
+        applyGroupQuick = trackPendingCoins(applyGroupQuick);
+        clearQuickAll = trackPendingCoins(clearQuickAll);
+
+        function pendingList() {
+            return students
+                .filter(s => pendingCoins[s.id])
+                .sort((a, b) => (parseInt(a.no) || 0) - (parseInt(b.no) || 0))
+                .map(s => ({ s, n: pendingCoins[s.id] }));
+        }
+
+        function updatePendingBadge() {
+            const badge = document.getElementById('pending-coins-badge');
+            if (!badge) return;
+            const count = pendingList().length;
+            badge.textContent = count;
+            badge.classList.toggle('hidden', count === 0);
+        }
+        const _origRenderAllPending = renderAll;
+        renderAll = function (...args) { const r = _origRenderAllPending.apply(this, args); updatePendingBadge(); return r; };
+
+        function openPendingCoinsModal() {
+            const list = pendingList();
+            const give = list.filter(x => x.n > 0).reduce((a, x) => a + x.n, 0);
+            const take = list.filter(x => x.n < 0).reduce((a, x) => a - x.n, 0);
+            const rows = list.map(({ s, n }) => `
+                <div class="flex items-center justify-between px-3 py-2 rounded-xl ${n > 0 ? 'bg-amber-50' : 'bg-rose-50'}">
+                    <span class="font-num text-base font-black text-choco">${s.no}號</span>
+                    <span class="font-num text-base font-black ${n > 0 ? 'text-amber-600' : 'text-rose-600'}">${n > 0 ? `要給 +${n}` : `要收回 ${n}`}</span>
+                </div>`).join('');
+            openModal(
+                '🪙 金幣未給',
+                list.length
+                    ? `<p class="text-xs font-bold text-amber-800 mb-2">要發給學生 <span class="font-num text-amber-600">${give}</span> 枚、要收回 <span class="font-num text-rose-600">${take}</span> 枚（依座號排列）</p>
+                       <div class="space-y-1.5 max-h-72 overflow-y-auto pr-1">${rows}</div>`
+                    : `<p class="text-sm font-bold text-gray-500 text-center py-6">目前沒有未給或未收回的金幣 🎉</p>`,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>
+                 ${list.length ? `<button onclick="clearPendingCoins()" class="btn-bounce px-4 py-2 rounded-xl bg-emerald-500 text-white font-extrabold shadow-cute-sm">✅ 發完並回收金幣</button>` : ''}`
+            );
+        }
+
+        function clearPendingCoins() {
+            pendingCoins = {};
+            saveData();
+            updatePendingBadge();
+            closeModal();
+            showToast('✅ 已全部發完並回收，清單已清空', 'success');
+        }
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
