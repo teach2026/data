@@ -126,6 +126,8 @@
             100% { transform: scale(1); }
         }
         .badge-press { animation: badgePress 0.65s ease-out; }
+        @keyframes pickFly { 0% { right: calc(100% - 26px); background: #9ca3af; } 100% { right: -4px; } }
+        .pick-fly { animation: pickFly 0.55s ease-out; }
 
         /* 飄浮加分特效 */
         @keyframes floatUp {
@@ -176,7 +178,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.7</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.8</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2034,12 +2036,12 @@
                         class="w-full btn-bounce relative flex items-center justify-center py-1.5 rounded-xl border-2 transition-all ${
                             isSelected
                                 ? 'bg-amber-300/90 border-choco shadow-cute-sm'
-                                : 'bg-amber-50/70 border-amber-200/80 hover:bg-amber-100'
+                                : (!quickMode && pickCounts[s.id] > 0) ? 'bg-amber-100 border-amber-300' : 'bg-amber-50/70 border-amber-200/80 hover:bg-amber-100'
                         }">
-                        ${quickMode ? '' : (manualBadge(s) || quickBadge(s, canConvert))}
+                        ${quickMode ? '' : (flyBadge(s) || quickBadge(s, canConvert))}
                         <span class="font-num text-base font-black text-choco leading-none">${s.no}</span>
                     </button>
-                    ${quickMode ? quickBadge(s, canConvert) : ''}
+                    ${quickMode ? quickBadge(s, canConvert) : pickBadge(s)}
                     </div>
                 `;
             }).join('');
@@ -3048,7 +3050,7 @@
                     <span class="font-num text-base font-black ${n > 0 ? 'text-amber-600' : 'text-rose-600'}">${n > 0 ? `要給 +${n}` : `要收回 ${n}`}</span>
                 </div>`).join('');
             openModal(
-                '🪙 金幣未給',
+                '<span class="gold-coin"></span> 金幣未給',
                 list.length
                     ? `<p class="text-xs font-bold text-amber-800 mb-2">要發給學生 <span class="font-num text-amber-600">${give}</span> 枚、要收回 <span class="font-num text-rose-600">${take}</span> 枚（依座號排列）</p>
                        <div class="space-y-1.5 max-h-72 overflow-y-auto pr-1">${rows}</div>`
@@ -3065,6 +3067,146 @@
             closeModal();
             showToast('✅ 已全部發完並回收，清單已清空', 'success');
         }
+
+        // ===== 一般模式：先點座號（可多人、可重複點），再按加讚／扣讚／加金幣／扣金幣一次套用 =====
+        let pickCounts = {};   // { 學生編號: 被點次數 }（座號左上角灰色 +N）
+        let flyCounts = null;  // 剛套用的結果：{ ids: {編號: N}, sign: 1|-1 }，短暫顯示在右上角
+        let lastBatch = null;  // 最近一次套用：{ zone, bid, desc }，可「復原」
+        let pickBusy = false;
+
+        const _selectStudentPick = selectStudent;
+        selectStudent = function (id) {
+            if (quickMode || redeemMode) return _selectStudentPick(id);
+            pickCounts[id] = (pickCounts[id] || 0) + 1;
+            selectedStudentId = id; // 最後點的座號顯示橘黃底
+            flyCounts = null;
+            renderAll();
+        };
+
+        // 點灰色 +N：減 1（歸零就取消選取）
+        function pickUndo(id) {
+            if (!(pickCounts[id] > 0)) return;
+            pickCounts[id] -= 1;
+            if (pickCounts[id] <= 0) { delete pickCounts[id]; if (selectedStudentId === id) selectedStudentId = null; }
+            playTone('undo');
+            renderAll();
+        }
+
+        function pickBadge(s) {
+            const n = pickCounts[s.id] || 0;
+            if (n <= 0) return '';
+            return `<span onclick="pickUndo('${s.id}')" title="點這裡減 1"
+                class="absolute -top-1 -left-1 min-w-[22px] h-[18px] px-1 rounded-full bg-gray-400 text-white font-num text-[11px] font-black leading-[18px] text-center shadow cursor-pointer z-10 select-none">+${n}</span>`;
+        }
+
+        function flyBadge(s) {
+            const n = flyCounts && flyCounts.ids[s.id];
+            if (!n) return '';
+            const color = flyCounts.sign > 0 ? 'bg-blue-500' : 'bg-rose-500';
+            return `<span class="pick-fly absolute -top-1 -right-1 min-w-[22px] h-[18px] px-1 rounded-full ${color} text-white font-num text-[11px] font-black leading-[18px] text-center shadow z-10 pointer-events-none">${flyCounts.sign > 0 ? '+' : '-'}${n}</span>`;
+        }
+
+        // 把點過的座號一次套用到加減鈕
+        function applyPicks(zone, type, fn) {
+            const hist = zone === 'likes' ? historyLikes : historyCoins;
+            const before = hist.length;
+            const bid = 'b' + Date.now();
+            const ids = {};
+            pickBusy = true;
+            try {
+                Object.keys(pickCounts).forEach(id => {
+                    for (let i = 0; i < pickCounts[id]; i++) {
+                        const len = hist.length;
+                        fn(type, id);
+                        if (hist.length > len) ids[id] = (ids[id] || 0) + 1;
+                    }
+                });
+            } finally { pickBusy = false; }
+            hist.slice(before).forEach(h => { h.bid = bid; });
+            pickCounts = {};
+            selectedStudentId = null;
+            const total = Object.values(ids).reduce((a, n) => a + n, 0);
+            if (total) {
+                const label = { good: '加讚', bad: '扣讚', earn: '加金幣', deduct: '扣金幣' }[type];
+                lastBatch = { zone, bid, desc: `${label}（${Object.keys(ids).length} 人，共 ${total} 次）` };
+                flyCounts = { ids, sign: (type === 'good' || type === 'earn') ? 1 : -1 };
+                setTimeout(() => { flyCounts = null; renderAll(); }, 1300); // 記錄完畢，右上角數字自動清除
+            }
+            renderAll();
+        }
+
+        const _likePick = handleLikeAction;
+        handleLikeAction = function (type, targetId) {
+            if (arguments.length <= 1 && !pickBusy && !quickMode && !redeemMode && (type === 'good' || type === 'bad') && Object.keys(pickCounts).length) {
+                return applyPicks('likes', type, _likePick);
+            }
+            return _likePick.apply(this, arguments);
+        };
+        const _coinPick = handleCoinAction;
+        handleCoinAction = function (type, targetId) {
+            if (arguments.length <= 1 && !pickBusy && !quickMode && !redeemMode && (type === 'earn' || type === 'deduct') && Object.keys(pickCounts).length) {
+                return applyPicks('coins', type, _coinPick);
+            }
+            return _coinPick.apply(this, arguments);
+        };
+
+        // 右上角按鈕：有點選座號時是「清除」，套用後是「復原」
+        const _openQuickClearPick = openQuickClearModal;
+        openQuickClearModal = function () {
+            if (quickMode || redeemMode) return _openQuickClearPick();
+            if (Object.keys(pickCounts).length) {
+                pickCounts = {}; selectedStudentId = null; playTone('undo'); renderAll(); return;
+            }
+            if (!lastBatch) return;
+            openModal(
+                '↩️ 復原剛才的操作？',
+                `<p class="text-sm font-bold text-choco leading-relaxed">會取消剛才的${lastBatch.desc}。</p>`,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                 <button onclick="undoLastBatch()" class="btn-bounce px-4 py-2 rounded-xl bg-rose-500 text-white font-extrabold shadow-cute-sm">確定復原</button>`
+            );
+        };
+
+        function undoLastBatch() {
+            closeModal();
+            if (!lastBatch) return;
+            const { zone, bid, desc } = lastBatch;
+            const hist = () => zone === 'likes' ? historyLikes : historyCoins;
+            let guard = 500;
+            // 只撤回這一批的紀錄；若中間又做過其他動作，從紀錄中找出這批逐筆撤回
+            while (guard-- > 0) {
+                const h = hist();
+                const idx = h.map(x => x.bid === bid).lastIndexOf(true);
+                if (idx < 0) break;
+                const moved = h.splice(idx, 1)[0];
+                h.push(moved);
+                undoZoneAction(zone);
+            }
+            lastBatch = null;
+            selectedStudentId = null;
+            renderAll();
+            showToast(`↩️ 已復原：${desc}`, 'success');
+        }
+
+        const _toggleQuickPick = toggleQuickMode;
+        toggleQuickMode = function (...args) { pickCounts = {}; flyCounts = null; return _toggleQuickPick.apply(this, args); };
+
+        const _renderAllPick = renderAll;
+        renderAll = function (...args) {
+            const r = _renderAllPick.apply(this, args);
+            if (!quickMode && !redeemMode) {
+                const btn = document.getElementById('quick-clear-btn');
+                const hasPick = Object.keys(pickCounts).length > 0;
+                if (btn) {
+                    btn.classList.toggle('hidden', !hasPick && !lastBatch);
+                    btn.innerHTML = hasPick ? '🧹 清除' : '↩️ 復原';
+                    btn.title = hasPick ? '清除目前點選的座號' : '取消剛才的加減';
+                }
+            } else {
+                const btn = document.getElementById('quick-clear-btn');
+                if (btn) { btn.innerHTML = '🧹 清除'; btn.title = '把這次快速模式的加減全部取消'; }
+            }
+            return r;
+        };
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
