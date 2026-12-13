@@ -107,7 +107,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.2.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.2.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -211,7 +211,7 @@
                     </div>
                     <div>
                         <div class="flex items-center gap-2">
-                            <span id="active-student-no" class="px-2 py-0.5 rounded-full bg-amber-400 text-white font-num font-bold text-xs">
+                            <span id="active-student-no" style="display:none" class="px-2 py-0.5 rounded-full bg-amber-400 text-white font-num font-bold text-xs">
                                 01號
                             </span>
                             <h2 id="active-student-name" class="text-xl font-black text-choco">
@@ -486,14 +486,14 @@
 
         // 預設可愛班級名單 (所有指標完全獨立累計，不互相抵銷)
         let students = [
-            { id: 's1', no: '01', name: '熊大寶', avatar: '🐻', goodLikes: 12, convertedLikes: 10, badLikes: 1, earnedCoins: 3, deductedCoins: 0, redeemedCoins: 1 },
-            { id: 's2', no: '02', name: '白兔糖', avatar: '🐰', goodLikes: 8,  convertedLikes: 5,  badLikes: 0, earnedCoins: 2, deductedCoins: 0, redeemedCoins: 0 },
-            { id: 's3', no: '03', name: '企鵝仔', avatar: '🐧', goodLikes: 5,  convertedLikes: 0,  badLikes: 2, earnedCoins: 1, deductedCoins: 1, redeemedCoins: 0 },
-            { id: 's4', no: '04', name: '柴犬君', avatar: '🐶', goodLikes: 14, convertedLikes: 10, badLikes: 3, earnedCoins: 4, deductedCoins: 0, redeemedCoins: 2 },
-            { id: 's5', no: '05', name: '橘貓咪', avatar: '🐱', goodLikes: 4,  convertedLikes: 0,  badLikes: 0, earnedCoins: 1, deductedCoins: 0, redeemedCoins: 0 },
-            { id: 's6', no: '06', name: '小恐龍', avatar: '🦖', goodLikes: 9,  convertedLikes: 5,  badLikes: 1, earnedCoins: 2, deductedCoins: 0, redeemedCoins: 1 },
-            { id: 's7', no: '07', name: '小狐狸', avatar: '🦊', goodLikes: 6,  convertedLikes: 5,  badLikes: 0, earnedCoins: 2, deductedCoins: 0, redeemedCoins: 0 },
-            { id: 's8', no: '08', name: '圓滾熊貓', avatar: '🐼', goodLikes: 10, convertedLikes: 5, badLikes: 1, earnedCoins: 3, deductedCoins: 0, redeemedCoins: 1 },
+            { id: 's1', no: '01', name: '', avatar: '🐻', goodLikes: 12, convertedLikes: 10, badLikes: 1, earnedCoins: 3, deductedCoins: 0, redeemedCoins: 1 },
+            { id: 's2', no: '02', name: '', avatar: '🐰', goodLikes: 8,  convertedLikes: 5,  badLikes: 0, earnedCoins: 2, deductedCoins: 0, redeemedCoins: 0 },
+            { id: 's3', no: '03', name: '', avatar: '🐧', goodLikes: 5,  convertedLikes: 0,  badLikes: 2, earnedCoins: 1, deductedCoins: 1, redeemedCoins: 0 },
+            { id: 's4', no: '04', name: '', avatar: '🐶', goodLikes: 14, convertedLikes: 10, badLikes: 3, earnedCoins: 4, deductedCoins: 0, redeemedCoins: 2 },
+            { id: 's5', no: '05', name: '', avatar: '🐱', goodLikes: 4,  convertedLikes: 0,  badLikes: 0, earnedCoins: 1, deductedCoins: 0, redeemedCoins: 0 },
+            { id: 's6', no: '06', name: '', avatar: '🦖', goodLikes: 9,  convertedLikes: 5,  badLikes: 1, earnedCoins: 2, deductedCoins: 0, redeemedCoins: 1 },
+            { id: 's7', no: '07', name: '', avatar: '🦊', goodLikes: 6,  convertedLikes: 5,  badLikes: 0, earnedCoins: 2, deductedCoins: 0, redeemedCoins: 0 },
+            { id: 's8', no: '08', name: '', avatar: '🐼', goodLikes: 10, convertedLikes: 5, badLikes: 1, earnedCoins: 3, deductedCoins: 0, redeemedCoins: 1 },
         ];
 
         // 當天操作歷史紀錄堆疊 (分開紀錄按讚區與金幣區，可一路回復到當天一開始)
@@ -725,7 +725,7 @@
                     studentId: student.id,
                     type: 'good',
                     delta: 1,
-                    desc: `${student.name} 好表現讚 +1`
+                    desc: `${student.no}號 好表現讚 +1`
                 });
                 playTone('like');
                 if (targetId === selectedStudentId) {
@@ -737,7 +737,7 @@
                     studentId: student.id,
                     type: 'bad',
                     delta: 1,
-                    desc: `${student.name} 被扣讚 +1`
+                    desc: `${student.no}號 被扣讚 +1`
                 });
                 playTone('bad');
                 if (targetId === selectedStudentId) {
@@ -758,7 +758,7 @@
                     studentId: student.id,
                     type: 'earn',
                     coinsDelta: 1,
-                    desc: `${student.name} 獲得金幣 +1`
+                    desc: `${student.no}號 獲得金幣 +1`
                 });
                 playTone('coin');
                 if (targetId === selectedStudentId) {
@@ -767,7 +767,7 @@
             } else if (type === 'deduct') {
                 const avail = getCurrentCoins(student);
                 if (avail <= 0) {
-                    showToast(`${student.name} 目前沒有可用金幣可扣囉！`, 'warn');
+                    showToast(`${student.no}號 目前沒有可用金幣可扣囉！`, 'warn');
                     return;
                 }
                 student.deductedCoins += 1;
@@ -775,7 +775,7 @@
                     studentId: student.id,
                     type: 'deduct',
                     coinsDelta: 1,
-                    desc: `${student.name} 被扣金幣 +1`
+                    desc: `${student.no}號 被扣金幣 +1`
                 });
                 playTone('bad');
                 if (targetId === selectedStudentId) {
@@ -784,7 +784,7 @@
             } else if (type === 'redeem') {
                 const avail = getCurrentCoins(student);
                 if (avail <= 0) {
-                    showToast(`${student.name} 目前可用金幣為 0，無法兌換獎品喔！`, 'warn');
+                    showToast(`${student.no}號 目前可用金幣為 0，無法兌換獎品喔！`, 'warn');
                     return;
                 }
                 student.redeemedCoins += 1;
@@ -792,7 +792,7 @@
                     studentId: student.id,
                     type: 'redeem',
                     coinsDelta: 1,
-                    desc: `${student.name} 兌換使用 1 枚金幣`
+                    desc: `${student.no}號 兌換使用 1 枚金幣`
                 });
                 playTone('coin');
                 if (targetId === selectedStudentId) {
@@ -825,14 +825,14 @@
                 type: 'convert',
                 likesConsumed: likesConsumed,
                 coinsAdded: coinsToAdd,
-                desc: `${student.name} 用 ${likesConsumed} 讚換成 ${coinsToAdd} 枚金幣`
+                desc: `${student.no}號 用 ${likesConsumed} 讚換成 ${coinsToAdd} 枚金幣`
             });
 
             playTone('coin');
             if (targetId === selectedStudentId) {
                 triggerFloatingBadge(`+${coinsToAdd} 🪙 兌換成功!`, 'text-amber-600 border-amber-400');
             }
-            showToast(`太棒了！${student.name} 用 ${likesConsumed} 個讚一次換得 ${coinsToAdd} 枚金幣！`, 'success');
+            showToast(`太棒了！${student.no}號 用 ${likesConsumed} 個讚一次換得 ${coinsToAdd} 枚金幣！`, 'success');
             renderAll();
         }
 
@@ -916,7 +916,7 @@
                         type: 'convert',
                         likesConsumed: consumed,
                         coinsAdded: coins,
-                        desc: `[全班兌換] ${s.name} 用 ${consumed} 讚換 ${coins} 幣`
+                        desc: `[全班兌換] ${s.no}號 用 ${consumed} 讚換 ${coins} 幣`
                     });
                     totalConvertedStudents++;
                     totalNewCoins += coins;
@@ -974,8 +974,8 @@
                             <input id="input-student-no" type="text" value="${nextNo}" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-num font-bold focus:outline-none focus:border-amber-400">
                         </div>
                         <div class="col-span-2">
-                            <label class="block text-xs font-extrabold text-amber-800 mb-1">學生姓名</label>
-                            <input id="input-student-name" type="text" placeholder="例如：小企鵝" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-bold focus:outline-none focus:border-amber-400">
+                            
+                            <input id="input-student-name" type="hidden" placeholder="例如：小企鵝" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-bold focus:outline-none focus:border-amber-400">
                         </div>
                     </div>
                     <div>
@@ -997,10 +997,6 @@
             const avatarEl = document.querySelector('input[name="student-avatar"]:checked');
             const avatar = avatarEl ? avatarEl.value : '🐻';
 
-            if (!name) {
-                showToast('請輸入學生姓名喔！', 'warn');
-                return;
-            }
 
             const newId = 's_' + Date.now();
             students.push({
@@ -1018,7 +1014,7 @@
             selectedStudentId = newId;
             closeModal();
             playTone('like');
-            showToast(`歡迎 ${avatar} ${name} 加入星光小鎮！`, 'success');
+            showToast(`歡迎 ${avatar} ${no}號 加入星光獎勵屋！`, 'success');
             renderAll();
         }
 
@@ -1028,7 +1024,7 @@
             if (!s) return;
 
             openModal(
-                `✏️ 細部調整：${s.avatar} ${s.no}號 ${s.name}`,
+                `✏️ 細部調整：${s.avatar} ${s.no}號`,
                 `
                 <div class="space-y-3 text-xs font-bold">
                     <div class="grid grid-cols-2 gap-2.5">
@@ -1037,8 +1033,8 @@
                             <input id="edit-no" type="text" value="${s.no}" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-num">
                         </div>
                         <div>
-                            <label class="block text-amber-800 mb-1">姓名</label>
-                            <input id="edit-name" type="text" value="${s.name}" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200">
+                            
+                            <input id="edit-name" type="hidden" value="${s.name}" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200">
                         </div>
                     </div>
                     <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-amber-100">
@@ -1090,7 +1086,7 @@
             s.redeemedCoins = Math.max(0, parseInt(document.getElementById('edit-redeemed-coins').value) || 0);
 
             closeModal();
-            showToast(`已更新 ${s.name} 的紀錄！`, 'success');
+            showToast(`已更新 ${s.no}號 的紀錄！`, 'success');
             renderAll();
         }
 
@@ -1134,7 +1130,7 @@
                 if (getStatus(s) === 'transferred') {
                     // 已轉學：灰色、不能點
                     return `
-                    <button disabled title="${s.no}號 ${s.name}（已轉學）"
+                    <button disabled title="${s.no}號（已轉學）"
                         class="relative flex items-center justify-center py-1.5 rounded-xl border-2 bg-gray-100 border-gray-200 cursor-not-allowed">
                         <span class="font-num text-base font-black text-gray-300 leading-none line-through">${s.no}</span>
                     </button>`;
@@ -1143,7 +1139,7 @@
                 const canConvert = getAvailableLikes(s) >= 5;
                 return `
                     <button onclick="selectStudent('${s.id}')"
-                        title="${s.no}號 ${s.name}"
+                        title="${s.no}號"
                         class="btn-bounce relative flex items-center justify-center py-1.5 rounded-xl border-2 transition-all ${
                             isSelected
                                 ? 'bg-amber-300/90 border-choco shadow-cute-sm'
@@ -1170,7 +1166,7 @@
 
             document.getElementById('active-student-avatar').textContent = active ? active.avatar : '👆';
             document.getElementById('active-student-no').textContent = active ? `${active.no}號` : '--號';
-            document.getElementById('active-student-name').textContent = active ? active.name : '請先點選座號';
+            document.getElementById('active-student-name').textContent = active ? `${active.no}號` : '請先點選座號';
 
             // 3. 更新按讚區數字
             const availLikes = active ? getAvailableLikes(active) : 0;
@@ -1229,8 +1225,7 @@
                             <div class="flex items-center gap-2.5">
                                 <span class="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-xl">${s.avatar}</span>
                                 <div>
-                                    <span class="font-num text-xs font-extrabold text-amber-600">${s.no}號</span>${isTransferred ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-gray-200 text-gray-600 text-[10px] font-extrabold">已轉學</span>' : ''}
-                                    <div class="font-black text-choco">${s.name}</div>
+                                    <span class="font-num text-base font-black text-choco">${s.no}號</span>${isTransferred ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-gray-200 text-gray-600 text-[10px] font-extrabold">已轉學</span>' : ''}
                                 </div>
                             </div>
                         </td>
@@ -1479,7 +1474,7 @@
             };
             const rows = students.map(s => `
                 <div class="flex items-center justify-between gap-2 py-1.5 border-b border-amber-100 last:border-0">
-                    <span class="font-num font-black text-choco text-sm whitespace-nowrap">${s.no}號 <span class="font-sans text-xs text-amber-700">${s.name}</span></span>
+                    <span class="font-num font-black text-choco text-sm whitespace-nowrap">${s.no}號</span>
                     <span class="inline-flex gap-0.5 bg-gray-100 p-0.5 rounded-xl shrink-0">
                         ${seg(s, 'active', 'bg-emerald-500 text-white')}${seg(s, 'transferred', 'bg-gray-500 text-white')}${seg(s, 'hidden', 'bg-amber-500 text-white')}
                     </span>
@@ -1528,7 +1523,7 @@
                 const no = String(i).padStart(2, '0');
                 if (!students.some(s => (parseInt(s.no) || 0) === i)) {
                     students.push({
-                        id: 's_' + Date.now() + '_' + i, no, name: `${no}號`, avatar: AVATARS[(i - 1) % AVATARS.length],
+                        id: 's_' + Date.now() + '_' + i, no, name: '', avatar: AVATARS[(i - 1) % AVATARS.length],
                         goodLikes: 0, convertedLikes: 0, badLikes: 0, earnedCoins: 0, deductedCoins: 0, redeemedCoins: 0,
                         status: 'active'
                     });
@@ -1619,7 +1614,8 @@
                     const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
                     rows.forEach((r, idx) => {
                         const name = String(r['姓名'] ?? '').trim();
-                        if (!name) return; // 略過空白列
+                        const seatNo = String(r['座號'] ?? '').trim();
+                        if (!seatNo) return; // 略過沒有座號的空白列
                         const s = { avatar: '🐻' };
                         EXCEL_COLUMNS.forEach(([label, key]) => { if (key && r[label] !== undefined && r[label] !== '') s[key] = r[label]; });
                         s.name = name;
@@ -1631,7 +1627,7 @@
                     return;
                 }
                 if (list.length === 0) {
-                    showToast('Excel 裡找不到學生資料（需要「姓名」欄）！', 'warn');
+                    showToast('Excel 裡找不到學生資料（需要「座號」欄）！', 'warn');
                     return;
                 }
                 // 編號重複時重新給號，避免學生資料互相覆蓋
