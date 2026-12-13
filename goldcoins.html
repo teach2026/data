@@ -82,6 +82,9 @@
         }
         .quick-flash-like { animation: quickFlashLike 1s ease-in-out infinite; }
         .quick-flash-coin { animation: quickFlashCoin 1s ease-in-out infinite; }
+        /* 理由下拉選單：不顯示箭頭、文字置中，外觀維持原本按鈕樣式 */
+        .reason-select { -webkit-appearance: none; -moz-appearance: none; appearance: none; background-image: none; text-align: center; text-align-last: center; }
+        .reason-select::-ms-expand { display: none; }
         @keyframes quickFlashRedeem {
             0%, 100% { border-color: #F43F5E; box-shadow: 0 0 0 3px rgba(244,63,94,0.4), 0 6px 0 rgba(74,59,50,0.12); }
             50% { border-color: #FECDD3; box-shadow: 0 0 0 0 rgba(244,63,94,0), 0 6px 0 rgba(74,59,50,0.12); }
@@ -170,7 +173,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.5.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.6.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -249,8 +252,8 @@
         <div class="grid grid-cols-1 min-[460px]:grid-cols-2 gap-2.5 bg-amber-200/60 p-1.5 rounded-3xl border-2 border-amber-200">
             <div class="flex items-stretch gap-1.5">
                 <!-- 按讚理由按鈕：沒按就是「黑板」 -->
-                <button id="reason-btn-likes" onclick="openReasonPicker('likes')" title="上下滑動選擇理由；點一下開啟選單"
-                    class="btn-bounce shrink-0 w-[68px] px-1 rounded-2xl border-2 border-blue-200 bg-white text-blue-700 text-base font-black leading-tight break-all">黑板</button>
+                <select id="reason-btn-likes" onchange="pickReason('likes', this.value, false)" title="點一下選擇理由"
+                    class="reason-select shrink-0 w-[68px] px-1 rounded-2xl border-2 border-blue-200 bg-white text-blue-700 text-base font-black leading-tight cursor-pointer focus:outline-none"></select>
                 <button id="tab-likes-zone" onclick="switchMobileZone('likes')"
                     class="flex-1 btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-gradient-to-r from-blue-400 to-blue-600 text-white shadow-cute-sm">
                     <span class="text-xl">👍</span>
@@ -265,8 +268,8 @@
             </div>
             <div class="flex items-stretch gap-1.5">
                 <!-- 加金幣理由按鈕：沒按就是「黑板」 -->
-                <button id="reason-btn-coins" onclick="openReasonPicker('coins')" title="上下滑動選擇理由；點一下開啟選單"
-                    class="btn-bounce shrink-0 w-[68px] px-1 rounded-2xl border-2 border-amber-300 bg-white text-amber-700 text-base font-black leading-tight break-all">黑板</button>
+                <select id="reason-btn-coins" onchange="pickReason('coins', this.value, false)" title="點一下選擇理由"
+                    class="reason-select shrink-0 w-[68px] px-1 rounded-2xl border-2 border-amber-300 bg-white text-amber-700 text-base font-black leading-tight cursor-pointer focus:outline-none"></select>
                 <button id="tab-coins-zone" onclick="switchMobileZone('coins')"
                     class="flex-1 btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-white/80 text-amber-800 hover:bg-white">
                     <span class="text-xl"><span class="gold-coin"></span></span>
@@ -734,7 +737,8 @@
         function cancelReasonText(zone) {
             closeModal();
             // 滑到「說明」卻沒輸入：回到黑板
-            if (reasonState[zone] === '說明') { reasonState[zone] = '黑板'; updateReasonSelect(zone); }
+            if (reasonState[zone] === '說明') reasonState[zone] = '黑板';
+            updateReasonSelect(zone); // 下拉選單回到原本的選項
         }
 
         function resetReason(zone) {
@@ -751,10 +755,12 @@
             const isNote = reasonState[zone] !== '黑板';
             const text = reasonState[zone];
             const shown = isNote ? (text.length > 6 ? text.slice(0, 6) + '…' : escapeHtml(text)) : '黑板';
-            btn.innerHTML = `<span class="block text-[9px] leading-none opacity-40">▲</span><span class="block py-0.5">${shown}</span><span class="block text-[9px] leading-none opacity-40">▼</span>`;
+            // 下拉選單：自訂說明文字顯示在「說明」選項上
+            btn.innerHTML = REASON_OPTIONS.map(o => `<option value="${o}">${o === '說明' && !REASON_OPTIONS.includes(text) ? shown : o}</option>`).join('');
+            btn.value = REASON_OPTIONS.includes(text) ? text : '說明';
             btn.title = `理由：${text}`;
             // 未設定時顯示大字「黑板」；顯示自訂理由文字時用小字以免擠不下
-            const base = `btn-bounce shrink-0 w-[68px] px-1 rounded-2xl border-2 leading-tight break-all ${isNote && text.length > 2 ? 'text-xs font-extrabold' : 'text-base font-black'}`;
+            const base = `reason-select shrink-0 w-[68px] px-1 rounded-2xl border-2 leading-tight cursor-pointer focus:outline-none ${isNote && text.length > 2 ? 'text-xs font-extrabold' : 'text-base font-black'}`;
             btn.className = zone === 'likes'
                 ? `${base} ${isNote ? 'bg-blue-100 border-blue-500 text-blue-800' : 'bg-white border-blue-200 text-blue-700'}`
                 : `${base} ${isNote ? 'bg-amber-100 border-amber-500 text-amber-900' : 'bg-white border-amber-300 text-amber-700'}`;
@@ -849,8 +855,6 @@
             btn.addEventListener('pointercancel', end);
             btn.addEventListener('wheel', e => { if (appLocked) return; e.preventDefault(); step(e.deltaY > 0 ? 1 : -1); }, { passive: false });
         }
-        setupReasonSwipe('likes');
-        setupReasonSwipe('coins');
 
         // 設定 → 群組標記
         let groupEditing = GROUP_NAMES[0];
@@ -2685,6 +2689,8 @@
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
+            updateReasonSelect('likes'); // 理由下拉選單選項
+            updateReasonSelect('coins');
             const dateStr = getTodayStr();
             document.getElementById('today-date-label').textContent = `📅 ${dateStr} 班級紀錄中`;
 
