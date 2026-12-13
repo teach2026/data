@@ -132,7 +132,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.3.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.3.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1617,6 +1617,52 @@
             openSeatSettingsModal();
         }
 
+        // 清空所有記錄：需輸入「清空」兩字才能執行，避免誤按
+        function openClearAllModal() {
+            openModal(
+                '⚠️ 清空所有記錄？',
+                `
+                <div class="bg-rose-50 border-2 border-rose-200 rounded-2xl p-3 mb-3">
+                    <p class="leading-relaxed font-bold text-rose-700">這會把<strong>全班所有學生</strong>的以下記錄全部歸零：</p>
+                    <p class="leading-relaxed text-rose-600 text-xs font-bold mt-1">好表現讚、已換幣讚數、被扣讚、累計獲得金幣、被扣金幣、已兌換金幣，以及今天的「回復上一步」紀錄。</p>
+                    <p class="leading-relaxed text-rose-700 text-xs font-extrabold mt-2">座號、已轉學／隱藏設定與自動備份會保留。清空後無法用回復鍵復原。</p>
+                </div>
+                <p class="text-xs font-bold text-amber-700/90 mb-2">建議先到「設定」按「匯出 Excel」備份現在的資料。</p>
+                <label class="block text-xs font-extrabold text-amber-800 mb-1">請輸入「清空」兩個字以確認：</label>
+                <input id="input-clear-confirm" type="text" placeholder="清空" autocomplete="off"
+                    class="w-full px-3 py-2 rounded-xl border-2 border-rose-200 font-bold focus:outline-none focus:border-rose-400">
+                `,
+                `
+                <button onclick="openSettingsModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                <button onclick="clearAllRecords()" class="btn-bounce px-4 py-2 rounded-xl bg-rose-500 text-white font-extrabold shadow-cute-sm">確定清空</button>
+                `
+            );
+        }
+
+        function clearAllRecords() {
+            const input = document.getElementById('input-clear-confirm');
+            if (!input || input.value.trim() !== '清空') {
+                showToast('請輸入「清空」兩個字才能執行喔！', 'warn');
+                if (input) input.focus();
+                return;
+            }
+            students.forEach(s => {
+                s.goodLikes = 0;
+                s.convertedLikes = 0;
+                s.badLikes = 0;
+                s.earnedCoins = 0;
+                s.deductedCoins = 0;
+                s.redeemedCoins = 0;
+            });
+            historyLikes = [];
+            historyCoins = [];
+            quickCounts = {};
+            closeModal();
+            renderAll(); // 一併寫入本機與雲端
+            playTone('undo');
+            showToast('已清空全班所有記錄，重新開始囉！', 'success');
+        }
+
         // 設定視窗
         function openSettingsModal() {
             const btn = 'btn-bounce w-full px-4 py-3 rounded-2xl font-extrabold text-sm shadow-cute-sm flex items-center gap-3 text-left';
@@ -1635,6 +1681,9 @@
                     </button>
                     <button onclick="closeModal(); document.getElementById('import-file-input').click()" class="${btn} bg-sky-100 hover:bg-sky-200 text-sky-800">
                         <span class="text-xl">📥</span><span>匯入 Excel<br><span class="text-xs font-bold opacity-80">讀取備份檔，取代目前資料</span></span>
+                    </button>
+                    <button onclick="openClearAllModal()" class="${btn} bg-rose-100 hover:bg-rose-200 text-rose-700 border-2 border-rose-200">
+                        <span class="text-xl">🗑️</span><span>清空所有記錄<br><span class="text-xs font-bold opacity-80">全班讚數、金幣全部歸零（需再次確認）</span></span>
                     </button>
                 </div>
                 `,
