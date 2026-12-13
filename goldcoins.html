@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>星光小鎮｜可愛班級經營與獎勵小幫手</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入可愛圓體字型 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', '"Fredoka"', 'sans-serif'],
+                        num: ['"Fredoka"', '"Noto Sans TC"', 'sans-serif'],
+                    },
+                    colors: {
+                        cream: '#FFFDF7',
+                        sunshine: '#FFD166',
+                        coral: '#FF6B6B',
+                        mint: '#06D6A0',
+                        sky: '#4CC9F0',
+                        grape: '#9B5DE5',
+                        choco: '#4A3B32',
+                    },
+                    boxShadow: {
+                        'cute': '0 6px 0 rgba(74, 59, 50, 0.12)',
+                        'cute-sm': '0 4px 0 rgba(74, 59, 50, 0.12)',
+                        'cute-lg': '0 10px 25px -5px rgba(255, 183, 3, 0.25)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #FFF9EB;
+            background-image: radial-gradient(#FDE68A 1.5px, transparent 1.5px);
+            background-size: 24px 24px;
+            color: #4A3B32;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        /* 按鈕按壓 Q 彈效果 */
+        .btn-bounce {
+            transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease;
+        }
+        .btn-bounce:active:not(:disabled) {
+            transform: translateY(4px) scale(0.97);
+            box-shadow: 0 1px 0 rgba(74, 59, 50, 0.15);
+        }
+
+        /* 飄浮加分特效 */
+        @keyframes floatUp {
+            0% { opacity: 1; transform: translateY(0) scale(0.8); }
+            50% { opacity: 1; transform: translateY(-28px) scale(1.15); }
+            100% { opacity: 0; transform: translateY(-52px) scale(1); }
+        }
+        .animate-float {
+            animation: floatUp 0.85s ease-out forwards;
+            pointer-events: none;
+        }
+
+        /* 徽章搖擺動畫 */
+        @keyframes wiggle {
+            0%, 100% { transform: rotate(-3deg); }
+            50% { transform: rotate(3deg); }
+        }
+        .animate-wiggle {
+            animation: wiggle 2.5s ease-in-out infinite;
+        }
+
+        /* 自訂捲軸 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #FEF3C7;
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #F59E0B;
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- 頂部導覽列 -->
+    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b-2 border-amber-200 px-4 py-3 shadow-sm">
+        <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <!-- 品牌標題 -->
+            <div class="flex items-center gap-2.5">
+                <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-400 flex items-center justify-center text-2xl shadow-cute-sm animate-wiggle">
+                    🌟
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-black tracking-tight text-choco leading-none">
+                        星光小鎮獎勵屋 <span id="appVersionLabel" class="font-num text-xs font-bold text-amber-500 align-middle">v0.1.2</span>
+                    </h1>
+                    <p id="today-date-label" class="text-xs font-bold text-amber-600 mt-1">
+                        今日紀錄中
+                    </p>
+                </div>
+            </div>
+
+            <!-- 視圖切換與音效開關 -->
+            <div class="flex items-center gap-2">
+                <!-- 音效開關 -->
+                <button id="btn-sound-toggle" onclick="toggleSound()" title="切換音效"
+                    class="btn-bounce p-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold text-sm shadow-cute-sm">
+                    🔊
+                </button>
+
+                <!-- 模式切換器 (手機快速端 vs 教師總表端) -->
+                <div class="bg-amber-100/80 p-1 rounded-2xl flex items-center border border-amber-200">
+                    <button id="nav-mobile-mode" onclick="switchAppMode('mobile')"
+                        class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-1.5 bg-white text-choco shadow-sm">
+                        <span>📱</span><span>快速操作</span>
+                    </button>
+                    <button id="nav-teacher-mode" onclick="switchAppMode('teacher')"
+                        class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-1.5 text-amber-800/70 hover:text-choco">
+                        <span>🖥️</span><span>教師總表</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 浮動提示訊息 (Toast) -->
+    <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-11/12 max-w-sm"></div>
+
+    <!-- ========================================== -->
+    <!-- 模式一：手機端簡易快速操作介面 (Mobile View) -->
+    <!-- ========================================== -->
+    <main id="view-mobile" class="flex-1 max-w-lg w-full mx-auto px-4 pt-4 pb-24 flex flex-col gap-4">
+        
+        <!-- 1. 學生快速點選列 (橫向或小網格選擇，無複雜報表) -->
+        <section class="bg-white rounded-3xl p-3.5 border-2 border-amber-200 shadow-cute">
+            <div class="flex items-center justify-between mb-2.5 px-1">
+                <span class="text-xs font-extrabold text-amber-700 flex items-center gap-1">
+                    <span>🧸</span> 點選要紀錄的小朋友：
+                </span>
+                <span id="mobile-student-count" class="text-xs font-bold text-amber-500">共 8 位</span>
+            </div>
+            <div id="mobile-student-grid" class="grid grid-cols-5 gap-1.5 max-h-32 overflow-y-auto pr-1">
+                <!-- 由 JS 動態生成可愛學生頭像按鈕 -->
+            </div>
+        </section>
+
+        <!-- 3. 兩大功能分頁切換：第一頁「按讚區」 / 第二頁「金幣區」 -->
+        <div class="grid grid-cols-2 gap-2.5 bg-amber-200/60 p-1.5 rounded-3xl border-2 border-amber-200">
+            <button id="tab-likes-zone" onclick="switchMobileZone('likes')"
+                class="btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-gradient-to-r from-sky-400 to-blue-500 text-white shadow-cute-sm">
+                <span class="text-xl">👍</span>
+                <span>按讚區</span>
+            </button>
+            <button id="tab-coins-zone" onclick="switchMobileZone('coins')"
+                class="btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-white/80 text-amber-800 hover:bg-white">
+                <span class="text-xl">🪙</span>
+                <span>金幣區</span>
+            </button>
+        </div>
+
+        <!-- 2. 當前選中學生資訊卡 (簡潔清晰，不混雜全班數據) -->
+        <section id="mobile-active-card" class="relative bg-gradient-to-br from-white to-amber-50 rounded-3xl p-4 border-2 border-amber-300 shadow-cute transition-all">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div id="active-student-avatar" class="w-14 h-14 rounded-2xl bg-amber-200 flex items-center justify-center text-3xl shadow-inner border-2 border-white">
+                        🐻
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span id="active-student-no" class="px-2 py-0.5 rounded-full bg-amber-400 text-white font-num font-bold text-xs">
+                                01號
+                            </span>
+                            <h2 id="active-student-name" class="text-xl font-black text-choco">
+                                熊大寶
+                            </h2>
+                        </div>
+                        <p id="active-zone-hint" class="text-xs font-bold text-amber-700/80 mt-1">
+                            好表現與待改進分開累計喔！
+                        </p>
+                    </div>
+                </div>
+                <!-- 飄浮動畫容器 -->
+                <div id="floating-fx-anchor" class="relative w-12 h-12 flex items-center justify-center"></div>
+            </div>
+        </section>
+
+        <!-- ===================================== -->
+        <!-- 第一頁：按讚區 (好表現讚 vs 待改進扣讚) -->
+        <!-- ===================================== -->
+        <section id="panel-likes-zone" class="flex-1 flex flex-col gap-3.5">
+            <!-- 獨立雙計數器 (不抵銷！) -->
+            <div class="grid grid-cols-2 gap-3">
+                <!-- 好表現累積讚 -->
+                <div class="bg-sky-50 border-2 border-sky-200 rounded-3xl p-4 text-center shadow-cute-sm relative overflow-hidden">
+                    <div class="text-xs font-extrabold text-sky-600 mb-1">✨ 好表現累積讚</div>
+                    <div id="like-good-count" class="font-num text-4xl font-black text-sky-600 my-1">0</div>
+                    <div class="text-[11px] font-bold text-sky-500 bg-sky-100/80 rounded-full py-0.5 px-2 inline-block">
+                        可換金幣讚數：<span id="like-convertible-count" class="font-num font-extrabold">0</span>
+                    </div>
+                </div>
+
+                <!-- 壞表現被扣讚 (獨立計算) -->
+                <div class="bg-rose-50 border-2 border-rose-200 rounded-3xl p-4 text-center shadow-cute-sm relative overflow-hidden">
+                    <div class="text-xs font-extrabold text-rose-500 mb-1">💦 被扣讚紀錄</div>
+                    <div id="like-bad-count" class="font-num text-4xl font-black text-rose-500 my-1">0</div>
+                    <div class="text-[11px] font-bold text-rose-400 bg-rose-100/80 rounded-full py-0.5 px-2 inline-block">
+                        獨立統計不抵銷
+                    </div>
+                </div>
+            </div>
+
+            <!-- 按讚 / 扣讚 大按鈕 -->
+            <div class="order-first grid grid-cols-2 gap-3">
+                <button onclick="handleLikeAction('good')"
+                    class="btn-bounce bg-gradient-to-b from-sky-400 to-sky-500 hover:from-sky-500 hover:to-sky-600 text-white rounded-3xl p-5 shadow-cute border-b-4 border-sky-700 flex flex-col items-center justify-center gap-1.5">
+                    <span class="text-4xl drop-shadow">👍</span>
+                    <span class="text-lg font-black tracking-wide">按讚 +1</span>
+                    <span class="text-xs font-bold text-sky-100">好表現加分</span>
+                </button>
+
+                <button onclick="handleLikeAction('bad')"
+                    class="btn-bounce bg-gradient-to-b from-rose-400 to-rose-500 hover:from-rose-500 hover:to-rose-600 text-white rounded-3xl p-5 shadow-cute border-b-4 border-rose-700 flex flex-col items-center justify-center gap-1.5">
+                    <span class="text-4xl drop-shadow">👎</span>
+                    <span class="text-lg font-black tracking-wide">扣讚 +1</span>
+                    <span class="text-xs font-bold text-rose-100">提醒再加油</span>
+                </button>
+            </div>
+
+            <!-- 按讚區專屬：回復鍵 -->
+            <div class="mt-1">
+                <button id="btn-undo-likes" onclick="undoZoneAction('likes')" disabled
+                    class="w-full btn-bounce py-3.5 px-4 rounded-2xl bg-white border-2 border-amber-300 disabled:opacity-45 disabled:pointer-events-none text-amber-900 font-extrabold text-sm shadow-cute-sm flex items-center justify-center gap-2">
+                    <span class="text-lg">↩️</span>
+                    <span>回復按讚區上一步</span>
+                    <span id="undo-likes-badge" class="ml-1 px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 font-num text-xs">0</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- ====================================================== -->
+        <!-- 第二頁：金幣區 (5讚換1幣 + 加金幣 / 扣金幣 / 已兌換 獨立) -->
+        <!-- ====================================================== -->
+        <section id="panel-coins-zone" class="hidden flex-1 flex flex-col gap-3.5">
+            
+            <!-- 滿 5 讚一鍵換金幣橫幅 -->
+            <div class="bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 rounded-3xl p-4 border-2 border-amber-500 shadow-cute flex items-center justify-between gap-3">
+                <div>
+                    <div class="text-xs font-black text-amber-900 flex items-center gap-1">
+                        <span>✨</span> 集滿 5 個好讚換 1 金幣
+                    </div>
+                    <div class="text-sm font-extrabold text-amber-950 mt-1">
+                        目前可換讚數：<span id="coin-tab-avail-likes" class="font-num text-xl text-rose-600 font-black">0</span> 個
+                        <span class="text-xs text-amber-800">(可換 <span id="coin-tab-can-convert" class="font-num font-black">0</span> 枚)</span>
+                    </div>
+                </div>
+                <button id="btn-convert-likes" onclick="convertAllLikesToCoins()"
+                    class="btn-bounce shrink-0 px-4 py-3 rounded-2xl bg-choco text-amber-300 font-black text-sm shadow-cute-sm disabled:opacity-40 disabled:pointer-events-none flex flex-col items-center">
+                    <span>🔄 一鍵全換</span>
+                    <span class="text-[10px] text-amber-100 font-bold">滿5讚換1幣</span>
+                </button>
+            </div>
+
+            <!-- 金幣三項獨立統計 (不抵銷！) + 目前可用餘額 -->
+            <div class="bg-white rounded-3xl p-3.5 border-2 border-amber-200 shadow-cute-sm">
+                <div class="flex items-center justify-between border-b border-amber-100 pb-2 mb-2.5">
+                    <span class="text-xs font-extrabold text-amber-700">💰 目前身上可用金幣：</span>
+                    <span class="font-num text-2xl font-black text-amber-500"><span id="coin-current-balance">0</span> 枚</span>
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <!-- 1. 累計獲得 (最高紀錄) -->
+                    <div class="bg-amber-50 rounded-2xl p-2 border border-amber-200">
+                        <div class="text-[11px] font-extrabold text-amber-700">🏆 累計獲得</div>
+                        <div id="coin-earned-count" class="font-num text-2xl font-black text-amber-600 mt-0.5">0</div>
+                        <div class="text-[10px] font-bold text-amber-500">最高累積紀錄</div>
+                    </div>
+                    <!-- 2. 扣金幣 (獨立統計) -->
+                    <div class="bg-rose-50 rounded-2xl p-2 border border-rose-200">
+                        <div class="text-[11px] font-extrabold text-rose-600">⚡ 被扣金幣</div>
+                        <div id="coin-deducted-count" class="font-num text-2xl font-black text-rose-500 mt-0.5">0</div>
+                        <div class="text-[10px] font-bold text-rose-400">獨立統計</div>
+                    </div>
+                    <!-- 3. 已兌換 (花掉換獎品) -->
+                    <div class="bg-emerald-50 rounded-2xl p-2 border border-emerald-200">
+                        <div class="text-[11px] font-extrabold text-emerald-700">🎁 已兌換</div>
+                        <div id="coin-redeemed-count" class="font-num text-2xl font-black text-emerald-600 mt-0.5">0</div>
+                        <div class="text-[10px] font-bold text-emerald-500">已換獎品數</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 金幣區三顆獨立操作鈕：加金幣 / 扣金幣 / 兌換使用 -->
+            <div class="order-first grid grid-cols-3 gap-2.5">
+                <button onclick="handleCoinAction('earn')"
+                    class="btn-bounce bg-gradient-to-b from-amber-400 to-amber-500 text-white rounded-3xl py-4 px-2 shadow-cute border-b-4 border-amber-700 flex flex-col items-center justify-center gap-1">
+                    <span class="text-3xl">🪙</span>
+                    <span class="text-sm font-black">加金幣 +1</span>
+                    <span class="text-[10px] font-bold text-amber-100">直接獎勵</span>
+                </button>
+
+                <button onclick="handleCoinAction('deduct')"
+                    class="btn-bounce bg-gradient-to-b from-rose-400 to-rose-500 text-white rounded-3xl py-4 px-2 shadow-cute border-b-4 border-rose-700 flex flex-col items-center justify-center gap-1">
+                    <span class="text-3xl">💸</span>
+                    <span class="text-sm font-black">扣金幣 +1</span>
+                    <span class="text-[10px] font-bold text-rose-100">違規扣除</span>
+                </button>
+
+                <button onclick="handleCoinAction('redeem')"
+                    class="btn-bounce bg-gradient-to-b from-emerald-400 to-emerald-500 text-white rounded-3xl py-4 px-2 shadow-cute border-b-4 border-emerald-700 flex flex-col items-center justify-center gap-1">
+                    <span class="text-3xl">🎁</span>
+                    <span class="text-sm font-black">兌換 -1幣</span>
+                    <span class="text-[10px] font-bold text-emerald-100">計入已兌換</span>
+                </button>
+            </div>
+
+            <!-- 金幣區專屬：回復鍵 -->
+            <div class="mt-1">
+                <button id="btn-undo-coins" onclick="undoZoneAction('coins')" disabled
+                    class="w-full btn-bounce py-3.5 px-4 rounded-2xl bg-white border-2 border-amber-300 disabled:opacity-45 disabled:pointer-events-none text-amber-900 font-extrabold text-sm shadow-cute-sm flex items-center justify-center gap-2">
+                    <span class="text-lg">↩️</span>
+                    <span>回復金幣區上一步</span>
+                    <span id="undo-coins-badge" class="ml-1 px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 font-num text-xs">0</span>
+                </button>
+            </div>
+        </section>
+    </main>
+
+    <!-- =================================================== -->
+    <!-- 模式二：電腦／平板教師端完整總表與細部管理 (Desktop) -->
+    <!-- =================================================== -->
+    <main id="view-teacher" class="hidden flex-1 max-w-6xl w-full mx-auto px-4 py-6 flex flex-col gap-6">
+        
+        <!-- 教師端頂部統計卡片與管理工具列 -->
+        <section class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div class="bg-white rounded-3xl p-4 border-2 border-sky-200 shadow-cute-sm flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-sky-100 text-2xl flex items-center justify-center">👍</div>
+                <div>
+                    <div class="text-xs font-extrabold text-sky-600">全班累計好表現讚</div>
+                    <div id="stat-total-good-likes" class="font-num text-2xl font-black text-choco">0</div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-3xl p-4 border-2 border-rose-200 shadow-cute-sm flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-rose-100 text-2xl flex items-center justify-center">💦</div>
+                <div>
+                    <div class="text-xs font-extrabold text-rose-500">全班待改進扣讚</div>
+                    <div id="stat-total-bad-likes" class="font-num text-2xl font-black text-choco">0</div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-3xl p-4 border-2 border-amber-200 shadow-cute-sm flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-amber-100 text-2xl flex items-center justify-center">🏆</div>
+                <div>
+                    <div class="text-xs font-extrabold text-amber-600">全班最高累積總金幣</div>
+                    <div id="stat-total-earned-coins" class="font-num text-2xl font-black text-choco">0</div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-3xl p-4 border-2 border-emerald-200 shadow-cute-sm flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-2xl flex items-center justify-center">🎁</div>
+                <div>
+                    <div class="text-xs font-extrabold text-emerald-600">全班已兌換獎品金幣</div>
+                    <div id="stat-total-redeemed-coins" class="font-num text-2xl font-black text-choco">0</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 教師操作按鈕列 -->
+        <section class="bg-white rounded-3xl p-4 border-2 border-amber-200 shadow-cute flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+                <span class="text-xl">📋</span>
+                <div>
+                    <h2 class="text-lg font-black text-choco">全班榮譽與金幣總表</h2>
+                    <p class="text-xs font-bold text-amber-700/80">所有加減與兌換皆獨立呈現，讓孩子看見完整成長軌跡</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button onclick="openAddStudentModal()"
+                    class="btn-bounce px-4 py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
+                    <span>➕</span><span>新增學生</span>
+                </button>
+
+                <button onclick="batchConvertAllStudents()"
+                    class="btn-bounce px-4 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-500 text-choco font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
+                    <span>🔄</span><span>全班滿5讚一鍵換幣</span>
+                </button>
+
+                <button onclick="confirmStartNewDay()"
+                    class="btn-bounce px-4 py-2.5 rounded-2xl bg-purple-100 hover:bg-purple-200 text-purple-800 border border-purple-300 font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
+                    <span>🌅</span><span>開啟新的一天 (重設回復起點)</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- 全班學生完整統計總表 -->
+        <section class="bg-white rounded-3xl border-2 border-amber-200 shadow-cute overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-amber-100/90 text-choco text-xs sm:text-sm font-black border-b-2 border-amber-200">
+                            <th class="py-3.5 px-4">座號 / 學生</th>
+                            <th class="py-3.5 px-3 text-center text-sky-700">👍 好表現讚<br><span class="text-[10px] font-bold">(累計 / 可換)</span></th>
+                            <th class="py-3.5 px-3 text-center text-rose-600">👎 被扣讚<br><span class="text-[10px] font-bold">(獨立統計)</span></th>
+                            <th class="py-3.5 px-3 text-center text-amber-700">🏆 最高累積金幣<br><span class="text-[10px] font-bold">(總獲得)</span></th>
+                            <th class="py-3.5 px-3 text-center text-rose-600">💸 被扣金幣<br><span class="text-[10px] font-bold">(獨立統計)</span></th>
+                            <th class="py-3.5 px-3 text-center text-emerald-700">🎁 已兌換金幣<br><span class="text-[10px] font-bold">(已換獎品)</span></th>
+                            <th class="py-3.5 px-3 text-center bg-amber-200/60 text-amber-950">💰 目前可用金幣</th>
+                            <th class="py-3.5 px-4 text-center">快速微調 / 管理</th>
+                        </tr>
+                    </thead>
+                    <tbody id="teacher-table-body" class="divide-y divide-amber-100 text-sm font-bold">
+                        <!-- 由 JS 動態生成學生列 -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- ===================================== -->
+    <!-- 自訂彈跳視窗 (新增/編輯學生 & 確認對話框) -->
+    <!-- ===================================== -->
+    <div id="custom-modal-backdrop" class="hidden fixed inset-0 z-50 bg-choco/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div id="custom-modal-box" class="bg-white rounded-3xl max-w-md w-full p-6 border-4 border-amber-300 shadow-2xl transform transition-all">
+            <h3 id="modal-title" class="text-xl font-black text-choco mb-2">標題</h3>
+            <div id="modal-content" class="text-sm text-choco/90 mb-5">內容</div>
+            <div id="modal-actions" class="flex justify-end gap-2.5"></div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 狀態管理與初始資料結構
+        // ==========================================
+        const AVATARS = ['🐻', '🐰', '🐧', '🐶', '🐱', '🦖', '🦊', '🐼', '🐨', '🦁', '🐸', '🦄', '🐷', '🐯', '🐙', '🐝'];
+
+        // 預設可愛班級名單 (所有指標完全獨立累計，不互相抵銷)
+        let students = [
+            { id: 's1', no: '01', name: '熊大寶', avatar: '🐻', goodLikes: 12, convertedLikes: 10, badLikes: 1, earnedCoins: 3, deductedCoins: 0, redeemedCoins: 1 },
+            { id: 's2', no: '02', name: '白兔糖', avatar: '🐰', goodLikes: 8,  convertedLikes: 5,  badLikes: 0, earnedCoins: 2, deductedCoins: 0, redeemedCoins: 0 },
+            { id: 's3', no: '03', name: '企鵝仔', avatar: '🐧', goodLikes: 5,  convertedLikes: 0,  badLikes: 2, earnedCoins: 1, deductedCoins: 1, redeemedCoins: 0 },
+            { id: 's4', no: '04', name: '柴犬君', avatar: '🐶', goodLikes: 14, convertedLikes: 10, badLikes: 3, earnedCoins: 4, deductedCoins: 0, redeemedCoins: 2 },
+            { id: 's5', no: '05', name: '橘貓咪', avatar: '🐱', goodLikes: 4,  convertedLikes: 0,  badLikes: 0, earnedCoins: 1, deductedCoins: 0, redeemedCoins: 0 },
+            { id: 's6', no: '06', name: '小恐龍', avatar: '🦖', goodLikes: 9,  convertedLikes: 5,  badLikes: 1, earnedCoins: 2, deductedCoins: 0, redeemedCoins: 1 },
+            { id: 's7', no: '07', name: '小狐狸', avatar: '🦊', goodLikes: 6,  convertedLikes: 5,  badLikes: 0, earnedCoins: 2, deductedCoins: 0, redeemedCoins: 0 },
+            { id: 's8', no: '08', name: '圓滾熊貓', avatar: '🐼', goodLikes: 10, convertedLikes: 5, badLikes: 1, earnedCoins: 3, deductedCoins: 0, redeemedCoins: 1 },
+        ];
+
+        // 當天操作歷史紀錄堆疊 (分開紀錄按讚區與金幣區，可一路回復到當天一開始)
+        let historyLikes = [];
+        let historyCoins = [];
+
+        // UI 狀態
+        let selectedStudentId = 's1';
+        let currentMobileZone = 'likes'; // 'likes' | 'coins'
+        let currentAppMode = window.innerWidth >= 768 ? 'teacher' : 'mobile';
+        let soundEnabled = true;
+
+        // ==========================================
+        // 2. Web Audio API 可愛音效合成 (免外部檔案)
+        // ==========================================
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        let audioCtx = null;
+
+        function playTone(type) {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) audioCtx = new AudioCtx();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                const now = audioCtx.currentTime;
+
+                if (type === 'like') {
+                    // 清脆可愛上升音
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(523.25, now); // C5
+                    osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.12); // G5
+                    gain.gain.setValueAtTime(0.18, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.16);
+                    osc.start(now);
+                    osc.stop(now + 0.16);
+                } else if (type === 'bad') {
+                    // 溫和提醒低音
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(330, now);
+                    osc.frequency.linearRampToValueAtTime(240, now + 0.18);
+                    gain.gain.setValueAtTime(0.16, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                    osc.start(now);
+                    osc.stop(now + 0.2);
+                } else if (type === 'coin') {
+                    // 金幣叮咚聲 (B5 -> E6)
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(987.77, now);
+                    osc.frequency.setValueAtTime(1318.51, now + 0.08);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.32);
+                    osc.start(now);
+                    osc.stop(now + 0.32);
+                } else if (type === 'undo') {
+                    // 回復倒帶音效
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(600, now);
+                    osc.frequency.exponentialRampToValueAtTime(350, now + 0.14);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                    osc.start(now);
+                    osc.stop(now + 0.15);
+                }
+            } catch (e) {
+                // 忽略瀏覽器音訊限制錯誤
+            }
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            const btn = document.getElementById('btn-sound-toggle');
+            btn.textContent = soundEnabled ? '🔊' : '🔇';
+            saveData();
+            showToast(soundEnabled ? '已開啟可愛音效 🎵' : '已切換為靜音模式 🔇');
+        }
+
+        // ==========================================
+        // 3. 輔助計算函式
+        // ==========================================
+        function getStudent(id) {
+            return students.find(s => s.id === id) || students[0];
+        }
+
+        // 計算尚未換成金幣的可兌換讚數
+        function getAvailableLikes(student) {
+            return Math.max(0, student.goodLikes - student.convertedLikes);
+        }
+
+        // 計算目前可用金幣 = 累計獲得 - 被扣金幣 - 已兌換金幣
+        function getCurrentCoins(student) {
+            return Math.max(0, student.earnedCoins - student.deductedCoins - student.redeemedCoins);
+        }
+
+        // 飄浮視覺回饋
+        function triggerFloatingBadge(text, colorClass) {
+            const anchor = document.getElementById('floating-fx-anchor');
+            if (!anchor) return;
+            const badge = document.createElement('div');
+            badge.className = `animate-float absolute font-num font-black text-xl whitespace-nowrap px-2.5 py-1 rounded-full bg-white shadow-md border-2 ${colorClass}`;
+            badge.textContent = text;
+            anchor.appendChild(badge);
+            setTimeout(() => badge.remove(), 900);
+        }
+
+        // 頂部 Toast 訊息
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgMap = {
+                info: 'bg-choco text-amber-200 border-amber-400',
+                success: 'bg-emerald-600 text-white border-emerald-300',
+                warn: 'bg-rose-500 text-white border-rose-200'
+            };
+            toast.className = `${bgMap[type] || bgMap.info} border-2 px-4 py-2.5 rounded-2xl shadow-lg font-extrabold text-xs sm:text-sm text-center transition-all duration-300 transform translate-y-0 opacity-100`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2200);
+        }
+
+        // ==========================================
+        // 4. 手機端核心操作邏輯 (按讚區 & 金幣區)
+        // ==========================================
+        function selectStudent(id) {
+            selectedStudentId = id;
+            renderAll();
+        }
+
+        function switchMobileZone(zone) {
+            currentMobileZone = zone;
+            const tabLikes = document.getElementById('tab-likes-zone');
+            const tabCoins = document.getElementById('tab-coins-zone');
+            const panelLikes = document.getElementById('panel-likes-zone');
+            const panelCoins = document.getElementById('panel-coins-zone');
+            const hint = document.getElementById('active-zone-hint');
+
+            if (zone === 'likes') {
+                tabLikes.className = 'btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-gradient-to-r from-sky-400 to-blue-500 text-white shadow-cute-sm';
+                tabCoins.className = 'btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-white/80 text-amber-800 hover:bg-white';
+                panelLikes.classList.remove('hidden');
+                panelCoins.classList.add('hidden');
+                hint.textContent = '👍 好表現與待改進分開累計，不互相抵銷！';
+            } else {
+                tabCoins.className = 'btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-gradient-to-r from-amber-400 to-orange-400 text-white shadow-cute-sm';
+                tabLikes.className = 'btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-white/80 text-amber-800 hover:bg-white';
+                panelCoins.classList.remove('hidden');
+                panelLikes.classList.add('hidden');
+                hint.textContent = '🪙 滿5讚可換金幣，獲得/扣除/兌換獨立統計！';
+            }
+            renderMobileView();
+        }
+
+        // 按讚區操作：'good' (好表現+1) | 'bad' (被扣讚+1)
+        function handleLikeAction(type, targetId = selectedStudentId) {
+            const student = getStudent(targetId);
+            if (!student) return;
+
+            if (type === 'good') {
+                student.goodLikes += 1;
+                historyLikes.push({
+                    studentId: student.id,
+                    type: 'good',
+                    delta: 1,
+                    desc: `${student.name} 好表現讚 +1`
+                });
+                playTone('like');
+                if (targetId === selectedStudentId) {
+                    triggerFloatingBadge('+1 👍', 'text-sky-600 border-sky-300');
+                }
+            } else if (type === 'bad') {
+                student.badLikes += 1;
+                historyLikes.push({
+                    studentId: student.id,
+                    type: 'bad',
+                    delta: 1,
+                    desc: `${student.name} 被扣讚 +1`
+                });
+                playTone('bad');
+                if (targetId === selectedStudentId) {
+                    triggerFloatingBadge('扣讚 +1 💦', 'text-rose-500 border-rose-300');
+                }
+            }
+            renderAll();
+        }
+
+        // 金幣區操作：'earn' (加金幣+1) | 'deduct' (扣金幣+1) | 'redeem' (兌換獎品-1可用幣，已兌換+1)
+        function handleCoinAction(type, targetId = selectedStudentId) {
+            const student = getStudent(targetId);
+            if (!student) return;
+
+            if (type === 'earn') {
+                student.earnedCoins += 1;
+                historyCoins.push({
+                    studentId: student.id,
+                    type: 'earn',
+                    coinsDelta: 1,
+                    desc: `${student.name} 獲得金幣 +1`
+                });
+                playTone('coin');
+                if (targetId === selectedStudentId) {
+                    triggerFloatingBadge('+1 🪙', 'text-amber-600 border-amber-300');
+                }
+            } else if (type === 'deduct') {
+                const avail = getCurrentCoins(student);
+                if (avail <= 0) {
+                    showToast(`${student.name} 目前沒有可用金幣可扣囉！`, 'warn');
+                    return;
+                }
+                student.deductedCoins += 1;
+                historyCoins.push({
+                    studentId: student.id,
+                    type: 'deduct',
+                    coinsDelta: 1,
+                    desc: `${student.name} 被扣金幣 +1`
+                });
+                playTone('bad');
+                if (targetId === selectedStudentId) {
+                    triggerFloatingBadge('扣金幣 +1 💸', 'text-rose-500 border-rose-300');
+                }
+            } else if (type === 'redeem') {
+                const avail = getCurrentCoins(student);
+                if (avail <= 0) {
+                    showToast(`${student.name} 目前可用金幣為 0，無法兌換獎品喔！`, 'warn');
+                    return;
+                }
+                student.redeemedCoins += 1;
+                historyCoins.push({
+                    studentId: student.id,
+                    type: 'redeem',
+                    coinsDelta: 1,
+                    desc: `${student.name} 兌換使用 1 枚金幣`
+                });
+                playTone('coin');
+                if (targetId === selectedStudentId) {
+                    triggerFloatingBadge('已兌換 +1 🎁', 'text-emerald-600 border-emerald-300');
+                }
+            }
+            renderAll();
+        }
+
+        // 第二頁面：一鍵將全部滿 5 個的讚一次換成金幣
+        function convertAllLikesToCoins(targetId = selectedStudentId) {
+            const student = getStudent(targetId);
+            if (!student) return;
+
+            const availLikes = getAvailableLikes(student);
+            const coinsToAdd = Math.floor(availLikes / 5);
+
+            if (coinsToAdd <= 0) {
+                showToast(`目前可換讚數為 ${availLikes} 個，滿 5 個才能換 1 枚金幣喔！`, 'warn');
+                return;
+            }
+
+            const likesConsumed = coinsToAdd * 5;
+            student.convertedLikes += likesConsumed;
+            student.earnedCoins += coinsToAdd;
+
+            // 寫入「金幣區」回復紀錄，按一下回復鍵即可完整還原這次一鍵兌換！
+            historyCoins.push({
+                studentId: student.id,
+                type: 'convert',
+                likesConsumed: likesConsumed,
+                coinsAdded: coinsToAdd,
+                desc: `${student.name} 用 ${likesConsumed} 讚換成 ${coinsToAdd} 枚金幣`
+            });
+
+            playTone('coin');
+            if (targetId === selectedStudentId) {
+                triggerFloatingBadge(`+${coinsToAdd} 🪙 兌換成功!`, 'text-amber-600 border-amber-400');
+            }
+            showToast(`太棒了！${student.name} 用 ${likesConsumed} 個讚一次換得 ${coinsToAdd} 枚金幣！`, 'success');
+            renderAll();
+        }
+
+        // 分區回復鍵：按一下回復一次操作，可一路回到當天一開始尚未加減或兌換的狀態
+        function undoZoneAction(zone) {
+            if (zone === 'likes') {
+                if (historyLikes.length === 0) return;
+                const lastAction = historyLikes.pop();
+                const student = getStudent(lastAction.studentId);
+                if (student) {
+                    if (lastAction.type === 'good') {
+                        student.goodLikes = Math.max(0, student.goodLikes - lastAction.delta);
+                    } else if (lastAction.type === 'bad') {
+                        student.badLikes = Math.max(0, student.badLikes - lastAction.delta);
+                    }
+                    selectedStudentId = student.id;
+                }
+                playTone('undo');
+                showToast(`已回復：${lastAction.desc}`);
+            } else if (zone === 'coins') {
+                if (historyCoins.length === 0) return;
+                const lastAction = historyCoins.pop();
+                const student = getStudent(lastAction.studentId);
+                if (student) {
+                    if (lastAction.type === 'earn') {
+                        student.earnedCoins = Math.max(0, student.earnedCoins - lastAction.coinsDelta);
+                    } else if (lastAction.type === 'deduct') {
+                        student.deductedCoins = Math.max(0, student.deductedCoins - lastAction.coinsDelta);
+                    } else if (lastAction.type === 'redeem') {
+                        student.redeemedCoins = Math.max(0, student.redeemedCoins - lastAction.coinsDelta);
+                    } else if (lastAction.type === 'convert') {
+                        student.convertedLikes = Math.max(0, student.convertedLikes - lastAction.likesConsumed);
+                        student.earnedCoins = Math.max(0, student.earnedCoins - lastAction.coinsAdded);
+                    }
+                    selectedStudentId = student.id;
+                }
+                playTone('undo');
+                showToast(`已回復：${lastAction.desc}`);
+            }
+            renderAll();
+        }
+
+        // ==========================================
+        // 5. 教師端管理功能 (全班換幣 / 新增編輯 / 新的一天)
+        // ==========================================
+        function switchAppMode(mode) {
+            currentAppMode = mode;
+            const viewMobile = document.getElementById('view-mobile');
+            const viewTeacher = document.getElementById('view-teacher');
+            const navMobile = document.getElementById('nav-mobile-mode');
+            const navTeacher = document.getElementById('nav-teacher-mode');
+
+            if (mode === 'mobile') {
+                viewMobile.classList.remove('hidden');
+                viewTeacher.classList.add('hidden');
+                navMobile.className = 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-1.5 bg-white text-choco shadow-sm';
+                navTeacher.className = 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-1.5 text-amber-800/70 hover:text-choco';
+            } else {
+                viewMobile.classList.add('hidden');
+                viewTeacher.classList.remove('hidden');
+                navTeacher.className = 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-1.5 bg-white text-choco shadow-sm';
+                navMobile.className = 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-1.5 text-amber-800/70 hover:text-choco';
+            }
+            renderAll();
+        }
+
+        function batchConvertAllStudents() {
+            let totalConvertedStudents = 0;
+            let totalNewCoins = 0;
+
+            students.forEach(s => {
+                const avail = getAvailableLikes(s);
+                const coins = Math.floor(avail / 5);
+                if (coins > 0) {
+                    const consumed = coins * 5;
+                    s.convertedLikes += consumed;
+                    s.earnedCoins += coins;
+                    historyCoins.push({
+                        studentId: s.id,
+                        type: 'convert',
+                        likesConsumed: consumed,
+                        coinsAdded: coins,
+                        desc: `[全班兌換] ${s.name} 用 ${consumed} 讚換 ${coins} 幣`
+                    });
+                    totalConvertedStudents++;
+                    totalNewCoins += coins;
+                }
+            });
+
+            if (totalConvertedStudents === 0) {
+                showToast('目前全班沒有滿 5 個未兌換的讚喔！', 'warn');
+            } else {
+                playTone('coin');
+                showToast(`成功幫 ${totalConvertedStudents} 位學生兌換了共 ${totalNewCoins} 枚金幣！`, 'success');
+                renderAll();
+            }
+        }
+
+        function confirmStartNewDay() {
+            openModal(
+                '🌅 開啟新的一天？',
+                `<p class="leading-relaxed">這將會把目前所有的累積讚數與金幣設為<strong>「今日初始基準」</strong>，並清空手機端的「回復上一步」暫存紀錄（學生的所有累計資料都會完整保留）。</p>`,
+                `
+                <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                <button onclick="startNewDay()" class="btn-bounce px-4 py-2 rounded-xl bg-purple-600 text-white font-extrabold shadow-cute-sm">確定開啟新的一天</button>
+                `
+            );
+        }
+
+        function startNewDay() {
+            historyLikes = [];
+            historyCoins = [];
+            closeModal();
+            playTone('like');
+            showToast('已重設今日起點，祝今天班級經營順利！🌟', 'success');
+            renderAll();
+        }
+
+        // 新增學生視窗
+        function openAddStudentModal() {
+            const nextNo = String(students.length + 1).padStart(2, '0');
+            const avatarOptions = AVATARS.map((a, idx) => `
+                <label class="cursor-pointer">
+                    <input type="radio" name="student-avatar" value="${a}" class="peer sr-only" ${idx === 0 ? 'checked' : ''}>
+                    <div class="w-10 h-10 rounded-xl bg-amber-50 peer-checked:bg-amber-300 peer-checked:scale-110 border-2 border-transparent peer-checked:border-choco flex items-center justify-center text-xl transition-all">
+                        ${a}
+                    </div>
+                </label>
+            `).join('');
+
+            openModal(
+                '➕ 新增班級小朋友',
+                `
+                <div class="space-y-3">
+                    <div class="grid grid-cols-3 gap-2">
+                        <div>
+                            <label class="block text-xs font-extrabold text-amber-800 mb-1">座號</label>
+                            <input id="input-student-no" type="text" value="${nextNo}" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-num font-bold focus:outline-none focus:border-amber-400">
+                        </div>
+                        <div class="col-span-2">
+                            <label class="block text-xs font-extrabold text-amber-800 mb-1">學生姓名</label>
+                            <input id="input-student-name" type="text" placeholder="例如：小企鵝" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-bold focus:outline-none focus:border-amber-400">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-extrabold text-amber-800 mb-1.5">選擇可愛代表頭像</label>
+                        <div class="grid grid-cols-8 gap-1.5">${avatarOptions}</div>
+                    </div>
+                </div>
+                `,
+                `
+                <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                <button onclick="saveNewStudent()" class="btn-bounce px-4 py-2 rounded-xl bg-sky-500 text-white font-extrabold shadow-cute-sm">新增學生</button>
+                `
+            );
+        }
+
+        function saveNewStudent() {
+            const no = document.getElementById('input-student-no').value.trim() || String(students.length + 1).padStart(2, '0');
+            const name = document.getElementById('input-student-name').value.trim();
+            const avatarEl = document.querySelector('input[name="student-avatar"]:checked');
+            const avatar = avatarEl ? avatarEl.value : '🐻';
+
+            if (!name) {
+                showToast('請輸入學生姓名喔！', 'warn');
+                return;
+            }
+
+            const newId = 's_' + Date.now();
+            students.push({
+                id: newId,
+                no: no,
+                name: name,
+                avatar: avatar,
+                goodLikes: 0,
+                convertedLikes: 0,
+                badLikes: 0,
+                earnedCoins: 0,
+                deductedCoins: 0,
+                redeemedCoins: 0
+            });
+            selectedStudentId = newId;
+            closeModal();
+            playTone('like');
+            showToast(`歡迎 ${avatar} ${name} 加入星光小鎮！`, 'success');
+            renderAll();
+        }
+
+        // 教師細部編輯學生數值視窗
+        function openEditStudentModal(id) {
+            const s = getStudent(id);
+            if (!s) return;
+
+            openModal(
+                `✏️ 細部調整：${s.avatar} ${s.no}號 ${s.name}`,
+                `
+                <div class="space-y-3 text-xs font-bold">
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-amber-800 mb-1">座號</label>
+                            <input id="edit-no" type="text" value="${s.no}" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-num">
+                        </div>
+                        <div>
+                            <label class="block text-amber-800 mb-1">姓名</label>
+                            <input id="edit-name" type="text" value="${s.name}" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-amber-100">
+                        <div>
+                            <label class="block text-sky-700 mb-1">👍 好表現累計讚</label>
+                            <input id="edit-good-likes" type="number" min="0" value="${s.goodLikes}" class="w-full px-3 py-2 rounded-xl border-2 border-sky-200 font-num">
+                        </div>
+                        <div>
+                            <label class="block text-sky-700 mb-1">🔄 已換成幣的讚數</label>
+                            <input id="edit-converted-likes" type="number" min="0" value="${s.convertedLikes}" class="w-full px-3 py-2 rounded-xl border-2 border-sky-200 font-num">
+                        </div>
+                        <div>
+                            <label class="block text-rose-600 mb-1">👎 被扣讚 (獨立)</label>
+                            <input id="edit-bad-likes" type="number" min="0" value="${s.badLikes}" class="w-full px-3 py-2 rounded-xl border-2 border-rose-200 font-num">
+                        </div>
+                        <div>
+                            <label class="block text-amber-700 mb-1">🏆 最高累積金幣 (總獲得)</label>
+                            <input id="edit-earned-coins" type="number" min="0" value="${s.earnedCoins}" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-num">
+                        </div>
+                        <div>
+                            <label class="block text-rose-600 mb-1">💸 被扣金幣 (獨立)</label>
+                            <input id="edit-deducted-coins" type="number" min="0" value="${s.deductedCoins}" class="w-full px-3 py-2 rounded-xl border-2 border-rose-200 font-num">
+                        </div>
+                        <div>
+                            <label class="block text-emerald-700 mb-1">🎁 已兌換金幣 (獨立)</label>
+                            <input id="edit-redeemed-coins" type="number" min="0" value="${s.redeemedCoins}" class="w-full px-3 py-2 rounded-xl border-2 border-emerald-200 font-num">
+                        </div>
+                    </div>
+                </div>
+                `,
+                `
+                <button onclick="deleteStudent('${s.id}')" class="mr-auto px-3 py-2 rounded-xl bg-rose-100 text-rose-600 font-extrabold hover:bg-rose-200">刪除學生</button>
+                <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                <button onclick="saveEditStudent('${s.id}')" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">儲存變更</button>
+                `
+            );
+        }
+
+        function saveEditStudent(id) {
+            const s = getStudent(id);
+            if (!s) return;
+            s.no = document.getElementById('edit-no').value.trim() || s.no;
+            s.name = document.getElementById('edit-name').value.trim() || s.name;
+            s.goodLikes = Math.max(0, parseInt(document.getElementById('edit-good-likes').value) || 0);
+            s.convertedLikes = Math.min(s.goodLikes, Math.max(0, parseInt(document.getElementById('edit-converted-likes').value) || 0));
+            s.badLikes = Math.max(0, parseInt(document.getElementById('edit-bad-likes').value) || 0);
+            s.earnedCoins = Math.max(0, parseInt(document.getElementById('edit-earned-coins').value) || 0);
+            s.deductedCoins = Math.max(0, parseInt(document.getElementById('edit-deducted-coins').value) || 0);
+            s.redeemedCoins = Math.max(0, parseInt(document.getElementById('edit-redeemed-coins').value) || 0);
+
+            closeModal();
+            showToast(`已更新 ${s.name} 的紀錄！`, 'success');
+            renderAll();
+        }
+
+        function deleteStudent(id) {
+            if (students.length <= 1) {
+                showToast('班級至少需要保留一位學生喔！', 'warn');
+                return;
+            }
+            students = students.filter(s => s.id !== id);
+            if (selectedStudentId === id) {
+                selectedStudentId = students[0].id;
+            }
+            closeModal();
+            showToast('已移除該位學生資料');
+            renderAll();
+        }
+
+        function openModal(title, contentHtml, actionsHtml) {
+            document.getElementById('modal-title').innerHTML = title;
+            document.getElementById('modal-content').innerHTML = contentHtml;
+            document.getElementById('modal-actions').innerHTML = actionsHtml;
+            document.getElementById('custom-modal-backdrop').classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('custom-modal-backdrop').classList.add('hidden');
+        }
+
+        // ==========================================
+        // 6. 畫面渲染 (Render)
+        // ==========================================
+        function renderMobileView() {
+            // 1. 渲染簡易學生選單 (不含複雜統計表，僅顯示座號、頭像、姓名與小提示點)
+            const grid = document.getElementById('mobile-student-grid');
+            document.getElementById('mobile-student-count').textContent = `共 ${students.length} 位`;
+
+            grid.innerHTML = students.map(s => {
+                const isSelected = s.id === selectedStudentId;
+                const canConvert = getAvailableLikes(s) >= 5;
+                return `
+                    <button onclick="selectStudent('${s.id}')"
+                        title="${s.no}號 ${s.name}"
+                        class="btn-bounce relative flex items-center justify-center py-1.5 rounded-xl border-2 transition-all ${
+                            isSelected
+                                ? 'bg-amber-300/90 border-choco shadow-cute-sm'
+                                : 'bg-amber-50/70 border-amber-200/80 hover:bg-amber-100'
+                        }">
+                        ${canConvert ? `<span title="滿5讚可換幣!" class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500 shadow"></span>` : ''}
+                        <span class="font-num text-base font-black text-choco leading-none">${s.no}</span>
+                    </button>
+                `;
+            }).join('');
+
+            // 2. 更新目前選中學生資料
+            const active = getStudent(selectedStudentId);
+            if (!active) return;
+
+            document.getElementById('active-student-avatar').textContent = active.avatar;
+            document.getElementById('active-student-no').textContent = `${active.no}號`;
+            document.getElementById('active-student-name').textContent = active.name;
+
+            // 3. 更新按讚區數字
+            const availLikes = getAvailableLikes(active);
+            document.getElementById('like-good-count').textContent = active.goodLikes;
+            document.getElementById('like-convertible-count').textContent = availLikes;
+            document.getElementById('like-bad-count').textContent = active.badLikes;
+
+            // 4. 更新金幣區數字
+            const canConvertCoins = Math.floor(availLikes / 5);
+            document.getElementById('coin-tab-avail-likes').textContent = availLikes;
+            document.getElementById('coin-tab-can-convert').textContent = canConvertCoins;
+            document.getElementById('btn-convert-likes').disabled = canConvertCoins <= 0;
+
+            document.getElementById('coin-current-balance').textContent = getCurrentCoins(active);
+            document.getElementById('coin-earned-count').textContent = active.earnedCoins;
+            document.getElementById('coin-deducted-count').textContent = active.deductedCoins;
+            document.getElementById('coin-redeemed-count').textContent = active.redeemedCoins;
+
+            // 5. 更新兩區的回復鍵狀態
+            const btnUndoLikes = document.getElementById('btn-undo-likes');
+            btnUndoLikes.disabled = historyLikes.length === 0;
+            document.getElementById('undo-likes-badge').textContent = historyLikes.length;
+
+            const btnUndoCoins = document.getElementById('btn-undo-coins');
+            btnUndoCoins.disabled = historyCoins.length === 0;
+            document.getElementById('undo-coins-badge').textContent = historyCoins.length;
+        }
+
+        function renderTeacherView() {
+            // 計算全班加總指標
+            let sumGood = 0, sumBad = 0, sumEarned = 0, sumRedeemed = 0;
+            students.forEach(s => {
+                sumGood += s.goodLikes;
+                sumBad += s.badLikes;
+                sumEarned += s.earnedCoins;
+                sumRedeemed += s.redeemedCoins;
+            });
+
+            document.getElementById('stat-total-good-likes').textContent = sumGood;
+            document.getElementById('stat-total-bad-likes').textContent = sumBad;
+            document.getElementById('stat-total-earned-coins').textContent = sumEarned;
+            document.getElementById('stat-total-redeemed-coins').textContent = sumRedeemed;
+
+            // 渲染全班總表
+            const tbody = document.getElementById('teacher-table-body');
+            tbody.innerHTML = students.map(s => {
+                const availLikes = getAvailableLikes(s);
+                const canConvert = Math.floor(availLikes / 5);
+                const currentCoins = getCurrentCoins(s);
+
+                return `
+                    <tr class="hover:bg-amber-50/70 transition-colors">
+                        <td class="py-3 px-4 whitespace-nowrap">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-xl">${s.avatar}</span>
+                                <div>
+                                    <span class="font-num text-xs font-extrabold text-amber-600">${s.no}號</span>
+                                    <div class="font-black text-choco">${s.name}</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="py-3 px-3 text-center">
+                            <span class="font-num text-lg font-black text-sky-600">${s.goodLikes}</span>
+                            <div class="text-[11px] text-sky-500">可換: ${availLikes} ${canConvert > 0 ? `<button onclick="convertAllLikesToCoins('${s.id}')" class="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-choco font-black hover:bg-amber-500">換${canConvert}幣</button>` : ''}</div>
+                        </td>
+                        <td class="py-3 px-3 text-center">
+                            <span class="font-num text-lg font-black text-rose-500">${s.badLikes}</span>
+                        </td>
+                        <td class="py-3 px-3 text-center">
+                            <span class="font-num text-lg font-black text-amber-600">${s.earnedCoins}</span>
+                        </td>
+                        <td class="py-3 px-3 text-center">
+                            <span class="font-num text-lg font-black text-rose-500">${s.deductedCoins}</span>
+                        </td>
+                        <td class="py-3 px-3 text-center">
+                            <span class="font-num text-lg font-black text-emerald-600">${s.redeemedCoins}</span>
+                        </td>
+                        <td class="py-3 px-3 text-center bg-amber-50/80">
+                            <span class="inline-block px-3 py-1 rounded-full bg-amber-300 text-choco font-num text-base font-black shadow-2xs">
+                                ${currentCoins} 枚
+                            </span>
+                        </td>
+                        <td class="py-3 px-4 text-center whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1">
+                                <button onclick="handleLikeAction('good', '${s.id}')" title="好表現讚 +1" class="btn-bounce px-2 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-700 text-xs font-black">+讚</button>
+                                <button onclick="handleLikeAction('bad', '${s.id}')" title="扣讚 +1" class="btn-bounce px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black">-讚</button>
+                                <button onclick="handleCoinAction('earn', '${s.id}')" title="加金幣 +1" class="btn-bounce px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-black">+幣</button>
+                                <button onclick="handleCoinAction('redeem', '${s.id}')" title="兌換獎品 (-1可用幣)" class="btn-bounce px-2 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black">兌換</button>
+                                <button onclick="openEditStudentModal('${s.id}')" title="細部編輯" class="btn-bounce px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-black">✏️</button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderAll() {
+            renderMobileView();
+            renderTeacherView();
+            saveData();
+        }
+
+        // ==========================================
+        // 7. 資料儲存 (localStorage，自動儲存於本機瀏覽器)
+        // ==========================================
+        const STORAGE_KEY = 'starTownRewardHouse_v1';
+        const HISTORY_LIMIT = 300; // 每區回復紀錄上限，避免資料無限累積
+        let saveWarned = false;
+
+        function getTodayStr() {
+            const now = new Date();
+            return `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
+        }
+
+        function saveData() {
+            if (historyLikes.length > HISTORY_LIMIT) historyLikes = historyLikes.slice(-HISTORY_LIMIT);
+            if (historyCoins.length > HISTORY_LIMIT) historyCoins = historyCoins.slice(-HISTORY_LIMIT);
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    students, historyLikes, historyCoins, selectedStudentId, soundEnabled,
+                    date: getTodayStr()
+                }));
+                saveWarned = false;
+            } catch (e) {
+                if (!saveWarned) {
+                    showToast('⚠️ 資料儲存失敗！可能是瀏覽器空間不足或無痕模式', 'warn');
+                    saveWarned = true;
+                }
+            }
+        }
+
+        function loadData() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const data = JSON.parse(raw);
+                if (Array.isArray(data.students) && data.students.length > 0) students = data.students;
+                // 跨日自動開啟新的一天：清空回復紀錄，累計資料保留
+                if (data.date === getTodayStr()) {
+                    historyLikes = Array.isArray(data.historyLikes) ? data.historyLikes : [];
+                    historyCoins = Array.isArray(data.historyCoins) ? data.historyCoins : [];
+                }
+                if (students.some(s => s.id === data.selectedStudentId)) selectedStudentId = data.selectedStudentId;
+                else selectedStudentId = students[0].id;
+                if (typeof data.soundEnabled === 'boolean') {
+                    soundEnabled = data.soundEnabled;
+                    document.getElementById('btn-sound-toggle').textContent = soundEnabled ? '🔊' : '🔇';
+                }
+            } catch (e) {
+                showToast('⚠️ 讀取儲存資料失敗，已使用預設名單', 'warn');
+            }
+        }
+
+        // 初始化日期顯示與預設畫面
+        window.onload = function () {
+            loadData();
+            const dateStr = getTodayStr();
+            document.getElementById('today-date-label').textContent = `📅 ${dateStr} 班級紀錄中`;
+
+            // 依據螢幕寬度自動進入最適合的預設檢視 (手機自動進快速操作，平板/電腦自動進教師總表)
+            switchAppMode(window.innerWidth >= 768 ? 'teacher' : 'mobile');
+        };
+    </script>
+</body>
+</html>
