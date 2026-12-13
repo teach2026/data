@@ -102,13 +102,20 @@
                 <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-400 flex items-center justify-center text-2xl shadow-cute-sm animate-wiggle">
                     🌟
                 </div>
-                <div class="flex items-center flex-wrap gap-x-3 gap-y-1">
+                <div class="flex items-baseline flex-wrap gap-x-2.5 gap-y-1">
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
-                        星光獎勵屋 <span id="appVersionLabel" class="font-num text-xs font-bold text-amber-500 align-middle">v0.1.6</span>
+                        星光獎勵屋
                     </h1>
-                    <p id="today-date-label" class="text-xs font-bold text-amber-600">
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.1.7</span>
+                    <p id="today-date-label" class="text-sm font-bold text-amber-600">
                         今日紀錄中
                     </p>
+                    <!-- 雲端連線狀態 -->
+                    <span id="cloud-status-badge" title="資料儲存狀態"
+                        class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
+                        <span id="cloud-status-dot" class="w-2 h-2 rounded-full bg-gray-400"></span>
+                        <span id="cloud-status-text">僅本機儲存</span>
+                    </span>
                 </div>
             </div>
 
@@ -1368,7 +1375,7 @@
                 saveWarned = false;
             } catch (err) {
                 if (!saveWarned) {
-                    showToast('⚠️ 雲端資料儲存失敗，請檢查網路連線', 'warn');
+                    setCloudStatus('error'); showToast('⚠️ 雲端資料儲存失敗，請檢查網路連線', 'warn');
                     saveWarned = true;
                 }
             }
@@ -1382,7 +1389,8 @@
             if (cloudInitStarted) return;
             cloudInitStarted = true;
             try {
-                if (typeof __firebase_config === 'undefined') return; // 無雲端設定：僅使用本機儲存
+                if (typeof __firebase_config === 'undefined') { setCloudStatus('local'); return; } // 無雲端設定：僅使用本機儲存
+                setCloudStatus('connecting');
                 const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
                 const firebaseConfig = JSON.parse(__firebase_config);
 
@@ -1407,7 +1415,13 @@
                 // 監聽雲端即時變更 (附帶錯誤回呼)
                 onSnapshot(
                     stateDocRef,
+                    { includeMetadataChanges: true },
                     (snapshot) => {
+                        // 資料來自本機快取＝沒連上雲端；有未送出的變更＝同步中
+                        if (snapshot.metadata.fromCache) setCloudStatus('offline');
+                        else if (snapshot.metadata.hasPendingWrites) setCloudStatus('syncing');
+                        else setCloudStatus('online');
+                        if (snapshot.metadata.fromCache && !isInitialSnapshotHandled) return; // 等到真正讀到雲端再套用
                         const isFirst = !isInitialSnapshotHandled;
                         isInitialSnapshotHandled = true;
                         window.cloudReady = true;
@@ -1424,13 +1438,44 @@
                         }
                     },
                     (error) => {
-                        showToast('⚠️ 讀取雲端資料失敗，目前使用預設名單', 'warn');
+                        setCloudStatus('error');
+                        showToast('⚠️ 讀取雲端資料失敗，目前只存在這台裝置', 'warn');
                     }
                 );
             } catch (e) {
+                setCloudStatus('error');
                 showToast('⚠️ 雲端連線初始化失敗', 'warn');
             }
         };
+
+        // 雲端連線狀態標籤
+        const CLOUD_STATUS = {
+            local:      { text: '僅本機儲存',     box: 'bg-gray-50 text-gray-500 border-gray-200',          dot: 'bg-gray-400',    tip: '沒有雲端設定，資料只存在這台裝置，不會同步到其他裝置' },
+            connecting: { text: '雲端連線中…',    box: 'bg-amber-50 text-amber-700 border-amber-200',       dot: 'bg-amber-400 animate-pulse', tip: '正在連線雲端' },
+            online:     { text: '雲端即時連線',   box: 'bg-emerald-50 text-emerald-700 border-emerald-300', dot: 'bg-emerald-500', tip: '已連上雲端，各裝置資料即時同步' },
+            syncing:    { text: '同步中…',        box: 'bg-sky-50 text-sky-700 border-sky-200',             dot: 'bg-sky-400 animate-pulse', tip: '變更正在上傳雲端' },
+            offline:    { text: '離線・未同步',   box: 'bg-rose-50 text-rose-600 border-rose-300',          dot: 'bg-rose-500',    tip: '目前沒連上雲端，變更暫存在這台裝置，恢復連線後會自動上傳' },
+            error:      { text: '雲端連線失敗',   box: 'bg-rose-50 text-rose-600 border-rose-300',          dot: 'bg-rose-500',    tip: '無法連上雲端，資料只存在這台裝置，其他裝置看不到' }
+        };
+        let cloudStatus = 'local';
+        function setCloudStatus(state) {
+            const cfg = CLOUD_STATUS[state];
+            if (!cfg) return;
+            const prev = cloudStatus;
+            cloudStatus = state;
+            const badge = document.getElementById('cloud-status-badge');
+            if (!badge) return;
+            badge.className = `self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold ${cfg.box}`;
+            badge.title = cfg.tip;
+            document.getElementById('cloud-status-dot').className = `w-2 h-2 rounded-full ${cfg.dot}`;
+            document.getElementById('cloud-status-text').textContent = cfg.text;
+            // 從連線狀態掉線時跳出提醒
+            if ((state === 'offline' || state === 'error') && (prev === 'online' || prev === 'syncing')) {
+                showToast('⚠️ 雲端連線中斷！現在的變更不會同步到其他裝置', 'warn');
+            }
+        }
+        window.setCloudStatus = setCloudStatus;
+        window.addEventListener('offline', () => { if (cloudStatus !== 'local') setCloudStatus('offline'); });
 
         // 主程式若已先要求啟動雲端（模組較晚載入時），在此補啟動
         if (window.cloudInitRequested) window.initCloudSync();
