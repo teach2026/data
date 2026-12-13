@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.0</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -13822,6 +13822,8 @@
 
             document.getElementById('qText').innerHTML = formatQuestionText(qObj.q);
             document.getElementById('feedbackCard').classList.add('hidden');
+            clearWrongAnswerNextLock(); // v2.8.0
+            if (state.qIndex === 0) state.pendingStarGain = 0; // v2.8.0
 
             const submitBox = document.getElementById('submitAnswerBox');
             const confirmBtn = document.getElementById('btnConfirmAnswer');
@@ -14022,8 +14024,11 @@
             showQuestionPraise(getQuestionPraiseText(qObj, isCorrect)); // v2.0.5：每題小鼓勵
 
             const isLast = (state.qIndex === state.currentQuestions.length - 1);
-            document.getElementById('btnNextQuestion').textContent = isLast ? '查看專屬戰績卡 🏆' : '下一題 →';
+            const nextLabel = isLast ? '查看專屬戰績卡 🏆' : '下一題 →';
+            document.getElementById('btnNextQuestion').textContent = nextLabel;
             fbCard.classList.remove('hidden');
+            // v2.8.0：答錯時「下一題／查看戰績卡」先停留 3 秒，讓學生先看清楚錯在哪裡、讀一下解析
+            if (!isCorrect) startWrongAnswerNextLock(nextLabel, 3);
 
             syncCurrentStudentState(isLast ? 'done' : 'playing');
             if (isLast) {
@@ -14031,18 +14036,43 @@
                 const finalCorrectCount = state.records.filter(r => r.isCorrect).length;
                 const finalSessionScore = finalCorrectCount * SCORE_PER_QUESTION;
                 const gainedStars = getStarsRewardForScore(finalSessionScore);
-                if (gainedStars > 0) {
-                    const totalAvailStars = getStudentAvailableStars(classStudentsMap[state.studentKey]);
-                    // 若最後一題同時有連擊獎勵，稍延後 1.2 秒接續跳出獲得兌換星星與星星飛入動畫
-                    const delayMs = (isCorrect && getStreakBonusCoins(state.streak) > 0) ? 1200 : 150;
-                    setTimeout(() => {
-                        triggerStarGainCelebration(gainedStars, totalAvailStars);
-                    }, delayMs);
-                }
+                // v2.8.0：兌換星星慶祝延後到按「查看專屬戰績卡」之後才跳出，避免最後一題答錯時被慶祝畫面蓋掉對錯與解析
+                state.pendingStarGain = gainedStars > 0 ? gainedStars : 0;
             }
         }
 
+        let wrongAnswerNextLockTimer = null;
+        function clearWrongAnswerNextLock() {
+            if (wrongAnswerNextLockTimer) { clearInterval(wrongAnswerNextLockTimer); wrongAnswerNextLockTimer = null; }
+            const btn = document.getElementById('btnNextQuestion');
+            if (btn) {
+                btn.disabled = false;
+                btn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+        function startWrongAnswerNextLock(label, seconds) {
+            clearWrongAnswerNextLock();
+            const btn = document.getElementById('btnNextQuestion');
+            if (!btn) return;
+            let left = seconds;
+            btn.disabled = true;
+            btn.classList.add('opacity-50', 'cursor-not-allowed');
+            btn.textContent = `先看解析（${left}）`;
+            wrongAnswerNextLockTimer = setInterval(() => {
+                left--;
+                if (left <= 0) {
+                    clearWrongAnswerNextLock();
+                    btn.textContent = label;
+                } else {
+                    btn.textContent = `先看解析（${left}）`;
+                }
+            }, 1000);
+        }
+
         function nextQuestion() {
+            const nextBtn = document.getElementById('btnNextQuestion');
+            if (nextBtn && nextBtn.disabled) return;
+            clearWrongAnswerNextLock();
             if (state.qIndex < state.currentQuestions.length - 1) {
                 state.qIndex++;
                 loadQuestion();
@@ -14056,6 +14086,14 @@
             state.isQuizActive = false;
             setTimeout(updateStudentBatteryState, 800); // v1.7.5：完成一篇扣一格電量，用完幾秒後休眠
             playSound('finish');
+            // v2.8.0：兌換星星慶祝改在戰績卡出現後才跳出
+            const pendingStars = Number(state.pendingStarGain) || 0;
+            state.pendingStarGain = 0;
+            if (pendingStars > 0) {
+                setTimeout(() => {
+                    triggerStarGainCelebration(pendingStars, getStudentAvailableStars(classStudentsMap[state.studentKey]));
+                }, 700);
+            }
 
             const portalStuEl = document.getElementById('portal-student');
             if (portalStuEl) {
