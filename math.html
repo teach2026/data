@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -18104,7 +18104,7 @@ ${ruleText}
 
     function tickTeacherLockAssignments() {
       try {
-        if (currentMode !== 'teacher') return;
+        if (currentMode !== 'teacher' || !ids.length) return;
         try { checkChargeAssignments(); } catch (e) { console.warn('checkChargeAssignments', e); } // v3.6.6：取代 v2.7.3 自動鎖定
         try { checkLockPassNotices(); } catch (e) {} // v2.7.9
         const assignments = getLockAssignments();
@@ -23500,6 +23500,7 @@ ${ruleText}
     var syncFitting = false;
     var lastSyncTooLargeWarnAt = 0;
     var lastHbBody = '', lastHbMqttAt = 0, lastHbCloudAt = 0; // v4.3.3：心跳內容沒變就不整份重送
+    var hbResendCount = 0, HB_RESEND_MAX = 3, cloudRoomDirty = false; // v4.3.5：內容沒變最多補送 3 次；雲端寫入失敗才補寫
     var refreshCloudListeners = null; // v4.3.4：雲端監聽依身分／座號切換（initCloudSync 裡設定）
     // v4.3.4：學生端只處理、只存自己座號的作答紀錄（老師端照舊保留全班）
     function isOwnSeatRecord(rec) {
@@ -23715,7 +23716,25 @@ ${ruleText}
       }
     }
 
-    function broadcastTeacherState(forceReset = false, isHeartbeat = false, targetClientId = '') {
+    // v4.3.5：學生索取目前題目（打開頁面、重新連線、喚醒、按「同步」）時，老師端的回覆會送到全班共用的頻道，
+    //   每台平板都收得到。上課一開始全班同時打開頁面，就會有 25 份回覆、每份 25 台都收 → 流量暴增。
+    //   現在 0.8 秒內的請求合併：只有一位就照舊指定回覆給他；兩位以上就送一份給全班（學生端處理方式相同，新舊版都看得懂）。
+    var syncReplyTimer = null, syncReplyTargets = new Set(), forcedReplyAt = {};
+    function queueSyncReply(senderId) {
+      syncReplyTargets.add(String(senderId || ''));
+      if (syncReplyTimer) return;
+      syncReplyTimer = setTimeout(() => {
+        const nowTs = Date.now();
+        const ids = Array.from(syncReplyTargets).filter((id) => !(id && nowTs - (forcedReplyAt[id] || 0) < 2000)); // 剛被強制回覆過的略過
+        Object.keys(forcedReplyAt).forEach((id) => { if (nowTs - forcedReplyAt[id] > 10000) delete forcedReplyAt[id]; });
+        syncReplyTargets.clear();
+        syncReplyTimer = null;
+        if (currentMode !== 'teacher' || !ids.length) return;
+        if (ids.length === 1 && ids[0]) broadcastTeacherState(false, true, ids[0]);
+        else broadcastTeacherState(false, true, '', true);
+      }, 800);
+    }
+    function broadcastTeacherState(forceReset = false, isHeartbeat = false, targetClientId = '', forceSend = false) { // v4.3.5：forceSend＝回覆同步請求，內容沒變也要送
       const currentQId = classQuestion && classQuestion.id ? String(classQuestion.id) : '';
       const currentQCode = getQuestionConfirmCode(classQuestion);
       const isExplicitDispatch = !isHeartbeat;
@@ -23741,9 +23760,12 @@ ${ruleText}
       if (!targetClientId) {
         latestTeacherStatePayload = { ...payload, isHeartbeat: true, isExplicitDispatch: false };
       }
-      // v4.3.3：心跳（每 5 秒）內容跟上一次一樣時不必整份重送：即時伺服器 15 秒補送一次、雲端 5 分鐘補寫一次。
+      // v4.3.3：心跳（每 5 秒）內容跟上一次一樣時不必整份重送（v4.3.5 起的補送規則見下方）。
       //   以前每 5 秒都把整份老師狀態（題庫、鎖定任務…）送出並寫入雲端，資料一大就佔滿頻寬、被伺服器切斷。
       //   內容一有變動（派題、學生確認、鎖定變更…）照常在下一次心跳立刻送出；學生重新連線、按「同步」也照常拿得到。
+      // v4.3.5：內容沒變時，每次變動後最多補送 3 次（約第 15、30、45 秒），之後完全停止，直到下一次有變動。
+      //   遲到、斷線重連、平板喚醒的學生會自動向老師索取；仍漏收的少數學生按「🔄 同步」，或老師再按一次派題（只補送給還沒收到的學生）。
+      //   雲端資料庫：內容沒變就不重寫；只有上一次寫入失敗時，才在下一次檢查時補寫。
       let skipMqttState = false, skipCloud = false;
       if (!targetClientId) {
         const nowTs = Date.now();
@@ -23751,10 +23773,12 @@ ${ruleText}
         try { body = JSON.stringify({ ...latestTeacherStatePayload, sentAt: 0, forceReset: false }); } catch (e) {}
         const same = !!body && body === lastHbBody;
         if (isHeartbeat && !forceReset && same) {
-          skipMqttState = !!(mqttClient && mqttConnected && !pendingMqttStateSync) && (nowTs - lastHbMqttAt < 15000); // v4.3.4：30 秒→15 秒，漏收派題的學生最慢 15 秒補到
-          skipCloud = (nowTs - lastHbCloudAt < 5 * 60 * 1000);
+          const linkOk = !!(mqttClient && mqttConnected && !pendingMqttStateSync);
+          skipMqttState = !forceSend && linkOk && (hbResendCount >= HB_RESEND_MAX || nowTs - lastHbMqttAt < 15000);
+          skipCloud = !cloudRoomDirty;
+          if (!skipMqttState && !forceSend && linkOk) hbResendCount += 1;
         }
-        if (!same) lastHbBody = body;
+        if (!same) { lastHbBody = body; hbResendCount = 0; }
         if (!skipMqttState) lastHbMqttAt = nowTs;
         if (!skipCloud) lastHbCloudAt = nowTs;
       }
@@ -24002,13 +24026,14 @@ ${ruleText}
           }
           saveLocalState();
           broadcastTeacherState(true, false, reqClientId);
+          if (reqClientId) forcedReplyAt[String(reqClientId)] = Date.now(); // v4.3.5：同一次按「同步」的一般索取不必再回一份
           if (reqSeat) {
             showToast(`🔄 已強制自動派發目前題目給 ${getSeatDisplayLabel(reqSeat)}`);
           }
         }
       } else if (data.type === 'REQUEST_SYNC') {
         if (currentMode === 'teacher') {
-          broadcastTeacherState(false, true, data.senderId || '');
+          queueSyncReply(data.senderId || ''); // v4.3.5：短時間內多位學生索取，合併成一次回覆
         } else if (currentMode === 'student') {
           broadcastStudentActiveQuestion();
           if (classQuestion && classQuestion.id && (handledQuestionIds.has(classQuestion.id) || (activeQuestion && activeQuestion.id === classQuestion.id))) {
@@ -24600,7 +24625,8 @@ ${ruleText}
                 setDoc(roomStateRef, roomUpdateData, { mergeFields: Object.keys(roomUpdateData) }),
                 payload.teacherSettings ? this.pushPriorityConfig(payload.teacherSettings) : Promise.resolve()
               ]);
-            } catch (e) { reportCloudWriteError(e); } // v4.3.3：資料過大寫入失敗時提醒老師
+              cloudRoomDirty = false; // v4.3.5：寫入成功
+            } catch (e) { cloudRoomDirty = true; reportCloudWriteError(e); } // v4.3.3：資料過大寫入失敗時提醒老師；v4.3.5：失敗就在下一次檢查時補寫
           },
           async pullRoomState(isManual = false) {
             try {
