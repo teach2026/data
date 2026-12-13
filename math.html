@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3550,6 +3550,23 @@
     // v2.3.1：橫式答案格當成一個數字從右邊填入（打 1、9 → 19；只打 9 → 個位 9）
     function isArithEqKey(key) {
       return key === 'ar_eq1000' || key === 'ar_eq100' || key === 'ar_eq10' || key === 'ar_eq1';
+    }
+    // v4.3.8：橫式答案格從左邊開始填、右邊留空（例如 4 格填成「9 9 7 □」）時，數字本身是對的（997），
+    //   送出前自動靠右對齊成「□ 9 9 7」再批改。只處理「數字連續、空格只在右邊」的情況；中間有空格的不動。
+    function alignArithEqRight(q = activeQuestion) {
+      if (!q || !isArithmeticQuestion(q)) return false;
+      const keys = getArithActiveEqKeys(q);
+      if (keys.length < 2) return false;
+      const vals = keys.map((k) => String(studentAnswers[k] || '').trim());
+      const filled = vals.map((v, i) => (v !== '' ? i : -1)).filter((i) => i >= 0);
+      if (!filled.length) return false;
+      const first = filled[0], last = filled[filled.length - 1];
+      if (last === keys.length - 1) return false; // 已經填到個位
+      if (filled.length !== last - first + 1) return false; // 中間有空格
+      const digits = vals.slice(first, last + 1);
+      const pad = keys.length - digits.length;
+      keys.forEach((k, i) => { studentAnswers[k] = i < pad ? '' : digits[i - pad]; });
+      return true;
     }
     // v2.3.4：改成「選哪一格就填哪一格」，填好跳到右邊下一格（不再把數字推到個位）
     function pushArithEqDigit(digit) {
@@ -11415,6 +11432,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         }
       }
 
+      if (!isGeneralAiQuestion(activeQuestion) && alignArithEqRight(activeQuestion)) renderStudentCells(); // v4.3.8：答案格靠左填、右邊留空 → 先靠右對齊再批改
       if (isGeneralAiQuestion(activeQuestion)) {
         const submitBtn = document.getElementById('btn-submit');
         let score = 0;
