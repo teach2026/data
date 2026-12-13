@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.6</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1431,16 +1431,33 @@
                     </div>
                 </div>
 
-                <!-- 選項三：匯入完整備份資料（Excel / JSON 皆可） -->
-                <button type="button" data-ei-section="import" onclick="closeExportImportModal(); triggerImportBackupFile();" class="w-full text-left bg-sky-50/70 hover:bg-sky-100/80 border border-sky-200 rounded-2xl p-4 flex items-center justify-between gap-3 transition group">
+                <!-- 選項三：匯入備份資料（Excel / JSON 皆可）；v2.7.6：細分為只匯入設定／作答紀錄／題庫，或全部完整匯入 -->
+                <div data-ei-section="import" class="bg-sky-50/70 border border-sky-200 rounded-2xl p-4 space-y-2.5">
                     <div>
                         <h4 class="text-sm font-black text-sky-900 flex items-center gap-1.5">
-                            <span>📥</span> 匯入完整資料備份（Excel / JSON）
+                            <span>📥</span> 匯入資料備份（Excel / JSON）
                         </h4>
-                        <p class="text-xs text-sky-700 mt-0.5">從先前匯出的 Excel 或 JSON 備份檔，還原文章題庫、名單、教師設定與作答紀錄。</p>
+                        <p class="text-xs text-sky-700 mt-0.5">從先前匯出的備份檔還原。請先選擇要匯入的部分，選取的部分會以備份檔的內容取代目前資料，其他部分保持不變。</p>
                     </div>
-                    <span class="w-8 h-8 rounded-xl bg-white text-sky-700 font-black flex items-center justify-center shrink-0 shadow-2xs group-hover:translate-x-0.5 transition">→</span>
-                </button>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="closeExportImportModal(); triggerImportBackupFile('settings');" class="text-left px-3 py-2.5 rounded-xl bg-white hover:bg-sky-100 border border-sky-200 transition active:scale-95">
+                            <span class="block text-xs font-black text-sky-900">⚙️ 只匯入設定</span>
+                            <span class="block text-[11px] text-sky-700 mt-0.5 leading-snug">卷別、人數、座號、已轉學、標記、特效等設定</span>
+                        </button>
+                        <button type="button" onclick="closeExportImportModal(); triggerImportBackupFile('records');" class="text-left px-3 py-2.5 rounded-xl bg-white hover:bg-sky-100 border border-sky-200 transition active:scale-95">
+                            <span class="block text-xs font-black text-sky-900">📝 只匯入作答紀錄</span>
+                            <span class="block text-[11px] text-sky-700 mt-0.5 leading-snug">全班作答紀錄、金幣與派發紀錄</span>
+                        </button>
+                        <button type="button" onclick="closeExportImportModal(); triggerImportBackupFile('bank');" class="text-left px-3 py-2.5 rounded-xl bg-white hover:bg-sky-100 border border-sky-200 transition active:scale-95">
+                            <span class="block text-xs font-black text-sky-900">📚 只匯入題庫</span>
+                            <span class="block text-[11px] text-sky-700 mt-0.5 leading-snug">文章與題目（同一篇覆蓋，其他文章保留）</span>
+                        </button>
+                        <button type="button" onclick="closeExportImportModal(); triggerImportBackupFile('all');" class="text-left px-3 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 border border-sky-600 transition active:scale-95">
+                            <span class="block text-xs font-black text-white">📦 全部完整匯入</span>
+                            <span class="block text-[11px] text-sky-100 mt-0.5 leading-snug">設定＋作答紀錄＋題庫一次還原</span>
+                        </button>
+                    </div>
+                </div>
 
                 <div class="flex justify-end pt-1">
                     <button type="button" onclick="closeExportImportModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">
@@ -8247,9 +8264,11 @@
             showGlobalToast('🎯 卷別設定已儲存');
         }
 
-        function triggerImportBackupFile() {
+        // v2.7.6：scope＝'settings' 只匯入設定、'records' 只匯入作答紀錄、'bank' 只匯入題庫、'all' 全部完整匯入
+        function triggerImportBackupFile(scope = 'all') {
             const inputEl = document.getElementById('importDataFileInput');
             if (!inputEl) return;
+            pendingBackupImportScope = BACKUP_IMPORT_SCOPE_META[scope] ? scope : 'all';
             inputEl.value = '';
             if (typeof inputEl.showPicker === 'function') {
                 try {
@@ -9028,7 +9047,8 @@
                 classRoster: CLASS_ROSTER,
                 studentTiers: exportedStudentTiers,
                 minDisplayTier: exportedMinDisplayTier,
-                classStudentsMap: stripTestAccountRecords(classStudentsMap) // v1.6.9：匯出忽略測試專用帳號
+                classStudentsMap: stripTestAccountRecords(classStudentsMap), // v1.6.9：匯出忽略測試專用帳號
+                deviceSettings: getBackupDeviceSettings() // v2.7.6：本機設定（特效開關、開啟時預設介面）
             };
         }
 
@@ -9232,7 +9252,8 @@
                 classRoster: CLASS_ROSTER,
                 studentTiers: exportedStudentTiers,
                 minDisplayTier: exportedMinDisplayTier,
-                classStudentsMap: stripTestAccountRecords(classStudentsMap) // v1.6.9：匯出忽略測試專用帳號
+                classStudentsMap: stripTestAccountRecords(classStudentsMap), // v1.6.9：匯出忽略測試專用帳號
+                deviceSettings: getBackupDeviceSettings() // v2.7.6：本機設定（特效開關、開啟時預設介面）
             };
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
@@ -9248,9 +9269,121 @@
 
         let isImportingBackupData = false;
 
+        // ---- v2.7.6：部分匯入（只匯入設定／作答紀錄／題庫，或全部完整匯入） ----
+        var BACKUP_IMPORT_SCOPE_META = {
+            settings: { icon: '⚙️', name: '設定' },
+            records: { icon: '📝', name: '作答紀錄' },
+            bank: { icon: '📚', name: '題庫' },
+            all: { icon: '📦', name: '全部資料' }
+        };
+        var pendingBackupImportScope = 'all';
+        // 設定：名單（人數／座號）、卷別、已轉學／僅顯示／標記、分享網址、派發與看板選項、每日篇數、自動上鎖、測試帳號、教師密碼
+        var BACKUP_SETTING_KEYS = [
+            'allowedTiers', 'showTierCards', 'transferredSeats', 'displayOnlySeats', 'markedSeats',
+            'shareUrl', 'shareUrlUpdatedAt', 'cooldownSec', 'onlyUnanswered', 'showEarlierRounds', 'highlightNegation',
+            'dailyArticleLimit', 'dailyLessonLimit', 'dailyBoost', 'studentBoardSort',
+            'autoLockEnabled', 'pauseAutoLock', 'testAccountEnabled', 'testAccountLimits', 'customTeacherPassword'
+        ];
+        // 作答紀錄：除了全班作答資料，也包含派發紀錄（派發過哪些文章、派發給誰、鎖定順序）
+        var BACKUP_RECORD_KEYS = ['dispatchedStoryIds', 'dispatchedAtMap', 'dispatchTargetsMap', 'lockedStoryIds', 'lockedStoryId', 'trapClearedStories'];
+        // 題庫：文章與題目之外，文章的刪除／還原／隱藏／封存狀態
+        var BACKUP_BANK_KEYS = ['deletedStoryIds', 'storyRestoredAt', 'storyDeletedAt', 'hiddenStoryIds', 'archivedStoryIds'];
+
+        function pickBackupConfigKeys(cfg, keys) {
+            const out = {};
+            if (!cfg || typeof cfg !== 'object') return out;
+            keys.forEach(k => { if (cfg[k] !== undefined) out[k] = cfg[k]; });
+            return out;
+        }
+
+        // 本機設定（只存在這台裝置）：特效開關、開啟時預設介面
+        function getBackupDeviceSettings() {
+            return { effectsOff: !state.soundEnabled, defaultRole: getSavedDefaultRole() };
+        }
+
+        function applyBackupDeviceSettings(ds) {
+            if (!ds || typeof ds !== 'object') return;
+            if (typeof ds.effectsOff === 'boolean' && state.soundEnabled === ds.effectsOff) toggleSound();
+            if (ds.defaultRole === 'teacher' || ds.defaultRole === 'student') {
+                try { localStorage.setItem(LOCAL_DEFAULT_ROLE_KEY, ds.defaultRole); } catch (e) {}
+            }
+        }
+
+        function getBackupFileRoster(parsed) {
+            if (Array.isArray(parsed?.classRoster) && parsed.classRoster.length > 0) return parsed.classRoster;
+            if (Array.isArray(parsed?.activeConfig?.classRoster) && parsed.activeConfig.classRoster.length > 0) return parsed.activeConfig.classRoster;
+            return null;
+        }
+
+        // 確認視窗的說明：檔案內容與這次會變動／不變動的部分
+        function describeBackupImport(parsed, scope) {
+            const storyCount = Object.keys({ ...(parsed.customStories || {}), ...(parsed.activeConfig?.customStories || {}) }).length;
+            const recordCount = Object.keys(stripTestAccountRecords(parsed.classStudentsMap || {}, getBackupFileRoster(parsed) || CLASS_ROSTER)).length;
+            const roster = getBackupFileRoster(parsed);
+            const lines = [];
+            const t = Date.parse(parsed.exportedAt || '');
+            if (!isNaN(t)) {
+                const d = new Date(t);
+                const p = (x) => String(x).padStart(2, '0');
+                lines.push(`備份檔匯出時間：${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`);
+            }
+            if (scope === 'settings') {
+                lines.push(`將以備份檔的設定取代目前設定${roster ? `（名單 ${roster.length} 人）` : ''}：卷別、人數、座號、已轉學、標記、特效等。`);
+                lines.push('作答紀錄與題庫不會變動。');
+            } else if (scope === 'records') {
+                lines.push(`將以備份檔的作答紀錄（${recordCount} 位學生）取代目前全班的作答紀錄與派發紀錄。`);
+                lines.push('目前有、但備份檔沒有的作答紀錄會被清除（測試帳號除外）。');
+                if (recordCount === 0) lines.push('⚠️ 備份檔中沒有任何學生作答紀錄，匯入後全班作答紀錄會被清空！');
+                lines.push('設定與題庫不會變動。');
+            } else if (scope === 'bank') {
+                lines.push(`將匯入備份檔中的 ${storyCount} 篇文章：同一篇以備份檔覆蓋，其他文章保留不變。`);
+                lines.push('設定與作答紀錄不會變動。');
+            } else {
+                lines.push(`將以備份檔取代目前的設定${roster ? `（名單 ${roster.length} 人）` : ''}與作答紀錄（${recordCount} 位學生），並匯入 ${storyCount} 篇文章（同一篇覆蓋，其他保留）。`);
+                if (recordCount === 0) lines.push('⚠️ 備份檔中沒有任何學生作答紀錄，匯入後全班作答紀錄會被清空！');
+            }
+            return lines.join('\n');
+        }
+
         function importAllTeacherData(event) {
             const file = event.target.files?.[0];
             if (!file || isImportingBackupData) return;
+            const scope = BACKUP_IMPORT_SCOPE_META[pendingBackupImportScope] ? pendingBackupImportScope : 'all';
+            pendingBackupImportScope = 'all';
+
+            isImportingBackupData = true;
+            const readTimer = setTimeout(() => {
+                if (isImportingBackupData) showGlobalLoading('讀取備份檔中，請稍候...');
+            }, 180);
+
+            (async () => {
+                let parsed = null;
+                try {
+                    parsed = await readBackupPayloadFromFile(file);
+                    if (!parsed || typeof parsed.classStudentsMap !== 'object') throw new Error('Invalid backup format');
+                } catch (err) {
+                    console.error(err);
+                    parsed = null;
+                    showGlobalToast('⚠️ 匯入失敗：檔案格式不符');
+                } finally {
+                    clearTimeout(readTimer);
+                    hideGlobalLoading();
+                    isImportingBackupData = false;
+                    event.target.value = '';
+                }
+                if (!parsed) return;
+                const meta = BACKUP_IMPORT_SCOPE_META[scope];
+                openModal(meta.icon, scope === 'all' ? '確定全部完整匯入？' : `確定只匯入${meta.name}？`, describeBackupImport(parsed, scope), () => {
+                    runBackupImport(parsed, scope);
+                });
+            })();
+        }
+
+        async function runBackupImport(parsed, scope) {
+            if (isImportingBackupData) return;
+            const doSettings = scope === 'settings' || scope === 'all';
+            const doRecords = scope === 'records' || scope === 'all';
+            const doBank = scope === 'bank' || scope === 'all';
 
             isImportingBackupData = true;
             let loadingTimer = setTimeout(() => {
@@ -9259,15 +9392,13 @@
                 }
             }, 180);
 
-            (async () => {
                 try {
-                    const parsed = await readBackupPayloadFromFile(file);
-                    if (!parsed || typeof parsed.classStudentsMap !== 'object') {
-                        throw new Error('Invalid backup format');
-                    }
+                    const backupCloudWrites = [];
 
                     // 1. 一次解析與還原所有文章題庫
-                    const restoredStories = {
+                    let restoredStories = {};
+                    if (doBank) {
+                    restoredStories = {
                         ...(parsed.customStories || {}),
                         ...(parsed.activeConfig?.customStories || {})
                     };
@@ -9295,26 +9426,35 @@
                         parsed.activeConfig.deletedStoryIds = parsed.activeConfig.deletedStoryIds.filter(id => !restoredIds.includes(id));
                     }
                     syncCustomStoriesFromConfig(restoredStories);
+                    // 文章各自上傳到 reading_stories（設定檔不再夾帶文章）
+                    if (useFirestore && currentUser) {
+                        Object.values(restoredStories).forEach(s => {
+                            if (s && s.id) backupCloudWrites.push(saveStoryDocToCloud(s));
+                        });
+                    }
+                    }
+
+                    const fileRoster = getBackupFileRoster(parsed);
 
                     // 2. 一次整理並寫入全班所有學生作答紀錄（不逐筆刷新畫面）
                     // v1.6.9：匯入時忽略檔案中測試專用帳號的資料，並保留目前測試帳號自己的資料不被覆蓋
-                    const importRoster = (Array.isArray(parsed.classRoster) && parsed.classRoster.length > 0)
-                        ? parsed.classRoster
-                        : ((Array.isArray(parsed.activeConfig?.classRoster) && parsed.activeConfig.classRoster.length > 0) ? parsed.activeConfig.classRoster : CLASS_ROSTER);
-                    const importedStudents = stripTestAccountRecords(parsed.classStudentsMap || {}, importRoster);
+                    let importedEntries = [];
+                    if (doRecords) {
+                    const importedStudents = stripTestAccountRecords(parsed.classStudentsMap || {}, fileRoster || CLASS_ROSTER);
                     const keptTestRecords = {};
                     Object.entries(classStudentsMap).forEach(([k, v]) => {
                         if (v && isTestAccountSeat(getRecordSeat(k, v))) keptTestRecords[k] = v;
                     });
-                    const importedEntries = Object.entries(importedStudents);
+                    importedEntries = Object.entries(importedStudents);
+                    // v2.7.6：「取代」＝備份檔沒有的作答紀錄也要從雲端刪除，否則雲端舊資料會在同步後又出現
+                    const removedKeys = Object.keys(classStudentsMap).filter(k => !(k in importedStudents) && !(k in keptTestRecords));
                     classStudentsMap = { ...importedStudents, ...keptTestRecords };
                     try {
                         localStorage.setItem(LOCAL_STUDENTS_STORAGE_KEY, JSON.stringify(classStudentsMap));
                     } catch (err) {}
 
                     // 儲存規則1.0：所有雲端寫入同時送出，最後一起等待（逾時改由右下角小元件繼續顯示）
-                    const backupCloudWrites = [];
-                    if (useFirestore && currentUser && importedEntries.length > 0) {
+                    if (useFirestore && currentUser) {
                         importedEntries.forEach(([k, rec]) => {
                             const payload = sanitizeForFirestore(rec);
                             backupCloudWrites.push(trackCloudWrite(
@@ -9322,46 +9462,65 @@
                                 'student:' + k
                             ));
                         });
-                    }
-                    // 文章各自上傳到 reading_stories（設定檔不再夾帶文章）
-                    if (useFirestore && currentUser) {
-                        Object.values(restoredStories).forEach(s => {
-                            if (s && s.id) backupCloudWrites.push(saveStoryDocToCloud(s));
+                        removedKeys.forEach(k => {
+                            backupCloudWrites.push(trackCloudWrite(
+                                () => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', k)),
+                                'delstudent:' + k
+                            ));
                         });
+                    }
                     }
 
                     // 3. 一次套用班級名單、卷別與文章設定
-                    const restoredRoster = (Array.isArray(parsed.classRoster) && parsed.classRoster.length > 0)
-                        ? parsed.classRoster
-                        : ((Array.isArray(parsed.activeConfig?.classRoster) && parsed.activeConfig.classRoster.length > 0)
-                            ? parsed.activeConfig.classRoster
-                            : CLASS_ROSTER);
-
-                    if (parsed.activeConfig || parsed.studentTiers || parsed.classRoster) {
-                        const restoredTiers = (parsed.studentTiers && Object.keys(parsed.studentTiers).length > 0)
-                            ? { ...parsed.studentTiers }
-                            : ((parsed.activeConfig?.studentTiers && Object.keys(parsed.activeConfig.studentTiers).length > 0)
-                                ? { ...parsed.activeConfig.studentTiers }
-                                : {});
-                        const restoredMinTier = parsed.minDisplayTier || parsed.activeConfig?.minDisplayTier || activeConfig.minDisplayTier || 'tier1';
+                    const restoredTiers = (parsed.studentTiers && Object.keys(parsed.studentTiers).length > 0)
+                        ? { ...parsed.studentTiers }
+                        : ((parsed.activeConfig?.studentTiers && Object.keys(parsed.activeConfig.studentTiers).length > 0)
+                            ? { ...parsed.activeConfig.studentTiers }
+                            : {});
+                    const restoredMinTier = parsed.minDisplayTier || parsed.activeConfig?.minDisplayTier || activeConfig.minDisplayTier || 'tier1';
+                    if (doSettings) {
                         if (Object.keys(restoredTiers).length > 0) {
                             backupCloudWrites.push(persistTierSettingsDedicated(restoredTiers, restoredMinTier));
                         }
                         if (parsed.activeConfig?.shareUrl) {
                             backupCloudWrites.push(persistShareUrlDedicated(parsed.activeConfig.shareUrl).then(arr => (Array.isArray(arr) ? arr.every(ok => ok !== false) : arr)));
                         }
-                        await persistConfig({
-                            ...(parsed.activeConfig || {}),
-                            storyId: '',
-                            activeStoryData: null,
-                            dispatchedAt: 0,
-                            classRoster: restoredRoster,
-                            studentTiers: Object.keys(restoredTiers).length > 0 ? restoredTiers : activeConfig.studentTiers,
-                            minDisplayTier: restoredMinTier,
-                            tierUpdatedAt: activeConfig.tierUpdatedAt,
-                            tierConfigured: true,
-                            customStories: restoredStories
-                        });
+                        applyBackupDeviceSettings(parsed.deviceSettings); // v2.7.6：特效開關、開啟時預設介面
+                    }
+
+                    if (scope === 'all') {
+                        // 全部完整匯入：與先前版本相同，整份設定一起還原
+                        if (parsed.activeConfig || parsed.studentTiers || parsed.classRoster) {
+                            await persistConfig({
+                                ...(parsed.activeConfig || {}),
+                                storyId: '',
+                                activeStoryData: null,
+                                dispatchedAt: 0,
+                                classRoster: fileRoster || CLASS_ROSTER,
+                                studentTiers: Object.keys(restoredTiers).length > 0 ? restoredTiers : activeConfig.studentTiers,
+                                minDisplayTier: restoredMinTier,
+                                tierUpdatedAt: activeConfig.tierUpdatedAt,
+                                tierConfigured: true,
+                                customStories: restoredStories
+                            });
+                        }
+                    } else {
+                        // v2.7.6：部分匯入只套用該部分的設定欄位，其他欄位維持目前的內容
+                        const cfgPatch = {};
+                        if (doSettings) {
+                            Object.assign(cfgPatch, pickBackupConfigKeys(parsed.activeConfig, BACKUP_SETTING_KEYS));
+                            if (fileRoster) cfgPatch.classRoster = fileRoster;
+                            if (Object.keys(restoredTiers).length > 0) cfgPatch.studentTiers = restoredTiers;
+                            cfgPatch.minDisplayTier = restoredMinTier;
+                            cfgPatch.tierUpdatedAt = activeConfig.tierUpdatedAt;
+                            cfgPatch.tierConfigured = true;
+                        }
+                        if (doRecords) Object.assign(cfgPatch, pickBackupConfigKeys(parsed.activeConfig, BACKUP_RECORD_KEYS));
+                        if (doBank) {
+                            Object.assign(cfgPatch, pickBackupConfigKeys(parsed.activeConfig, BACKUP_BANK_KEYS));
+                            cfgPatch.customStories = restoredStories;
+                        }
+                        if (Object.keys(cfgPatch).length > 0) await persistConfig(cfgPatch);
                     }
 
                     // 等待雲端寫入完成（最多 30 秒）
@@ -9372,16 +9531,23 @@
 
                     // 4. 全部資料就緒後一次性渲染畫面
                     renderTeacherDashboard();
+                    const meta = BACKUP_IMPORT_SCOPE_META[scope];
                     if (backupCloudOk === false) {
                         cloudFailureAlertShown = true;
                         openAlertModal('⚠️', '匯入完成，但部分資料未存到雲端', '資料已完整還原到這台電腦，但有部分資料尚未存到雲端，學生端可能收不到。\n請確認網路後，按右下角「⚠️ 同步失敗，點此重試」。');
-                    } else {
+                    } else if (scope === 'all') {
                         // v1.8.3：顯示這次匯入了幾位學生的作答資料；檔案裡沒有作答資料時明確提醒
                         if (importedEntries.length === 0) {
                             openAlertModal('⚠️', '匯入完成，但檔案中沒有學生作答資料', '這個備份檔只還原了文章、名單與設定，裡面沒有任何學生的作答紀錄。\n可能是匯出當時教師端沒有讀到學生資料（例如教師與學生用的不是同一個連結）。');
                         } else {
                             showGlobalToast(`📥 完整資料已匯入（${importedEntries.length} 位學生的作答資料）`);
                         }
+                    } else if (scope === 'records') {
+                        showGlobalToast(`${meta.icon} 作答紀錄已匯入（${importedEntries.length} 位學生）`);
+                    } else if (scope === 'bank') {
+                        showGlobalToast(`${meta.icon} 題庫已匯入（${Object.keys(restoredStories).length} 篇文章）`);
+                    } else {
+                        showGlobalToast(`${meta.icon} 設定已匯入`);
                     }
                 } catch (err) {
                     console.error(err);
@@ -9390,9 +9556,7 @@
                     clearTimeout(loadingTimer);
                     hideGlobalLoading();
                     isImportingBackupData = false;
-                    event.target.value = '';
                 }
-            })();
         }
 
         async function sendPraiseToStudent(studentKey, event) {
