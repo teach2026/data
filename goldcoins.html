@@ -178,7 +178,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -990,8 +990,8 @@
             rewardLogFilter = filter;
             sortStudentsByNo();
             const list = rewardLog.filter(e => !filter || e.s === filter).slice().reverse();
-            let sumL = 0, sumC = 0;
-            list.forEach(e => { if (e.k === 'l') sumL += e.a; else sumC += e.a; });
+            let sumL = 0, sumC = 0, sumBL = 0, sumBC = 0;
+            list.forEach(e => { if (e.k === 'l') { if (e.a < 0) sumBL -= e.a; else sumL += e.a; } else { if (e.a < 0) sumBC -= e.a; else sumC += e.a; } });
             const options = [`<option value="">全部座號</option>`].concat(
                 students.filter(s => getStatus(s) !== 'hidden').map(s => `<option value="${s.id}" ${s.id === filter ? 'selected' : ''}>${s.no}號</option>`)
             ).join('');
@@ -1002,15 +1002,15 @@
                         <td class="py-1.5 px-2 font-num text-xs whitespace-nowrap">${fmtDateTime(e.t)}</td>
                         <td class="py-1.5 px-2 font-num font-black text-choco whitespace-nowrap">${escapeHtml(e.n)}號</td>
                         <td class="py-1.5 px-2 text-xs font-bold ${e.r === '黑板' ? 'text-gray-500' : 'text-choco'}">${escapeHtml(e.r)}</td>
-                        <td class="py-1.5 px-2 text-center font-num font-black text-blue-600">${e.k === 'l' ? '+' + fmtNum(e.a) : ''}</td>
-                        <td class="py-1.5 px-2 text-center font-num font-black text-amber-600">${e.k === 'c' ? '+' + fmtNum(e.a) : ''}</td>
+                        <td class="py-1.5 px-2 text-center font-num font-black ${e.a < 0 ? 'text-rose-600' : 'text-blue-600'}">${e.k === 'l' ? (e.a < 0 ? fmtNum(e.a) : '+' + fmtNum(e.a)) : ''}</td>
+                        <td class="py-1.5 px-2 text-center font-num font-black ${e.a < 0 ? 'text-rose-600' : 'text-amber-600'}">${e.k === 'c' ? (e.a < 0 ? fmtNum(e.a) : '+' + fmtNum(e.a)) : ''}</td>
                     </tr>`).join('');
             openModal(
-                '📜 獎勵明細',
+                '📜 獎勵、提醒與處罰明細',
                 `
                 <div class="flex flex-wrap items-center gap-2 mb-2">
                     <select onchange="openRewardLogModal(this.value)" class="px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">${options}</select>
-                    <span class="text-xs font-extrabold text-amber-800">共 ${list.length} 筆｜讚 <span class="text-blue-600">+${fmtNum(sumL)}</span>｜金幣 <span class="text-amber-600">+${fmtNum(sumC)}</span></span>
+                    <span class="text-xs font-extrabold text-amber-800">共 ${list.length} 筆｜讚 <span class="text-blue-600">+${fmtNum(sumL)}</span>｜扣讚 <span class="text-rose-600">-${fmtNum(sumBL)}</span>｜金幣 <span class="text-amber-600">+${fmtNum(sumC)}</span>｜扣金幣 <span class="text-rose-600">-${fmtNum(sumBC)}</span></span>
                 </div>
                 <div class="max-h-80 overflow-y-auto rounded-2xl border border-amber-100">
                     <table class="w-full text-left text-sm">
@@ -1605,6 +1605,7 @@
                     studentId: student.id,
                     type: 'bad',
                     delta: 1,
+                    logId: addRewardLog(student, 'l', -1),
                     desc: `${student.no}號 被扣讚 +1`
                 });
                 playTone('bad');
@@ -1649,6 +1650,7 @@
                     studentId: student.id,
                     type: 'deduct',
                     coinsDelta: 1,
+                    logId: addRewardLog(student, 'c', -1),
                     desc: `${student.no}號 被扣金幣 +1`
                 });
                 playTone('bad');
@@ -1728,6 +1730,7 @@
                         removeRewardLog(lastAction.logId);
                     } else if (lastAction.type === 'bad') {
                         student.badLikes = Math.max(0, student.badLikes - lastAction.delta);
+                        removeRewardLog(lastAction.logId);
                     }
                     selectedStudentId = student.id;
                 }
@@ -1745,6 +1748,7 @@
                         student.borrowedCoins = Math.max(0, (student.borrowedCoins || 0) - lastAction.coinsDelta);
                     } else if (lastAction.type === 'deduct') {
                         student.deductedCoins = Math.max(0, student.deductedCoins - lastAction.coinsDelta);
+                        removeRewardLog(lastAction.logId);
                     } else if (lastAction.type === 'redeem') {
                         student.redeemedCoins = Math.max(0, student.redeemedCoins - lastAction.coinsDelta);
                     } else if (lastAction.type === 'convert') {
