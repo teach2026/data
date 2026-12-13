@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -15262,6 +15262,29 @@ ${ruleText}
         });
     }
 
+    // v4.3.1：內建選擇題（10000以內的數、分數、角）的題庫每台裝置都能用同一套規則產生（題目、專屬編號都一樣），
+    //   派題、鎖定任務同步時不再把整份題庫（約 10～18KB）傳出去，只留記號 builtinPool，學生端收到後自己補回來。
+    function isBuiltinOnlyPool(pool) {
+      return Array.isArray(pool) && pool.length > 0 && pool.every((c) => c && String(c.u || '').startsWith('bi-'));
+    }
+    function stripBuiltinPool(q) {
+      if (!q || typeof q !== 'object' || !isBuiltinOnlyPool(q.bankPool)) return q;
+      const d0 = q.bankPool[0].d;
+      const oneDiff = q.bankPool.every((c) => c.d === d0);
+      return { ...q, bankPool: [], builtinPool: { s: String(q.bankScope || ''), d: oneDiff ? d0 : '' } };
+    }
+    function hydrateBuiltinPool(q) {
+      if (!q || typeof q !== 'object' || !q.builtinPool || (Array.isArray(q.bankPool) && q.bankPool.length)) return q;
+      const bp = typeof q.builtinPool === 'object' ? q.builtinPool : {};
+      const [op, grade] = String(bp.s || q.bankScope || '').split('|');
+      if (!isBuiltinChoiceOp(op)) return q;
+      q.bankPool = getBuiltinChoiceItems()
+        .filter((it) => it.op === op && it.grade === grade && (!bp.d || it.difficulty === bp.d))
+        .sort((a, b) => (BANK_DIFF_ORDER.indexOf(a.difficulty) - BANK_DIFF_ORDER.indexOf(b.difficulty)) || (a.no - b.no))
+        .map((it) => ({ u: it.uid, n: it.no, d: it.difficulty, q: it.question, a: it.answer, ...(Array.isArray(it.options) && it.options.length ? { o: it.options } : {}) }));
+      return q;
+    }
+
     function compactBankToPoolEntry(c) {
       return bankItemToPoolEntry({ uid: c.u, no: c.n, difficulty: c.d, question: c.q, answer: c.a, plusOne: !!c.p, options: Array.isArray(c.o) ? c.o : undefined });
     }
@@ -16642,7 +16665,7 @@ ${ruleText}
       seed.isExtra = true;
       // 鎖定任務只出這個難度，題庫只帶這個難度的題目（資料量較小）
       if (Array.isArray(seed.bankPool)) seed.bankPool = seed.bankPool.filter((c) => c && c.d === difficulty);
-      return { seed };
+      return { seed: stripBuiltinPool(seed) }; // v4.3.1：內建題庫不存進鎖定任務，出題時再補回來
     }
 
     window.openLockAssignModal = function() {
@@ -18062,7 +18085,7 @@ ${ruleText}
           avoidDivisor: sameTask ? prevQ.divisor : 0
         });
       } else if (t.seed) {
-        const base = sameTask ? prevQ : { ...t.seed, wordBankUid: '' };
+        const base = sameTask ? hydrateBuiltinPool(prevQ) : hydrateBuiltinPool({ ...t.seed, wordBankUid: '' });
         // 題庫：接著出這位學生在這個難度還沒做過的題目
         if (Array.isArray(base.bankPool) && base.bankPool.length && base.bankScope) {
           const picked = pickStudentBankEntry(seat, base, t.difficulty);
@@ -18070,7 +18093,7 @@ ${ruleText}
         }
         if (!q && !sameTask) {
           extraQuestionCounter += 1;
-          q = { ...t.seed, id: `lock_${nowTs}_${Math.random().toString(36).slice(2, 7)}`, index: extraQuestionCounter, isExtra: true, createdAt: nowTs };
+          q = { ...hydrateBuiltinPool({ ...t.seed }), id: `lock_${nowTs}_${Math.random().toString(36).slice(2, 7)}`, index: extraQuestionCounter, isExtra: true, createdAt: nowTs };
         }
         if (!q) {
           // 沒有題庫：輪流出老師端準備好的備用題（四則照原本的算法順序規則）
@@ -18103,7 +18126,7 @@ ${ruleText}
             };
           } else {
             extraQuestionCounter += 1;
-            q = { ...t.seed, id: `lock_${nowTs}_${Math.random().toString(36).slice(2, 7)}`, index: extraQuestionCounter, isExtra: true, createdAt: nowTs };
+            q = { ...hydrateBuiltinPool({ ...t.seed }), id: `lock_${nowTs}_${Math.random().toString(36).slice(2, 7)}`, index: extraQuestionCounter, isExtra: true, createdAt: nowTs };
           }
         }
       }
@@ -23223,7 +23246,7 @@ ${ruleText}
       // v2.8.0：鎖定清單另外合併：學生端綁定別的老師分頁／裝置、或是舊場次的訊息時，整包狀態會被略過，鎖定清單卻不能跟著被略過
       try { if (state.teacherSettings && state.teacherSettings.lockUpdatedAt) mergeIncomingLockSnapshot(getLockSnapshot(state.teacherSettings)); } catch (e) {}
       if (state.classQuestion && state.classQuestion.id) {
-        state = { ...state, classQuestion: sanitizeMixedClassQuestion(state.classQuestion) };
+        state = { ...state, classQuestion: hydrateBuiltinPool(sanitizeMixedClassQuestion({ ...state.classQuestion })) }; // v4.3.1：補回內建題庫
       }
       const incomingOwnerToken = String(
         (state.classQuestion && state.classQuestion.teacherOwnerId) ||
@@ -23401,19 +23424,35 @@ ${ruleText}
       }
     }
 
-    function serializeTeacherAssignedRecords() {
+    // v4.3.1：同步（MQTT、雲端資料庫）只送最近的派題確認紀錄。以前每次派題都送「整學期」的紀錄，
+    //   資料越積越大，超過雲端單則／單一文件約 1MB 的上限後，派題整則送不出去，全班都收不到新任務。
+    //   （老師端自己的完整紀錄、備份檔不受影響，只有傳出去的份量變小）
+    const SYNC_ACK_KEEP = 40;
+    function serializeTeacherAssignedRecords(limit = 0) {
       const obj = {};
+      const curId = classQuestion && classQuestion.id ? String(classQuestion.id) : '';
       Object.entries(teacherAssignedRecordsMap).forEach(([seat, qSet]) => {
         if (qSet instanceof Set && qSet.size > 0) {
-          obj[seat] = Array.from(qSet);
+          let list = Array.from(qSet);
+          if (limit > 0 && list.length > limit) {
+            const keep = list.slice(-limit);
+            if (curId && qSet.has(curId) && !keep.includes(curId)) keep.push(curId);
+            list = keep;
+          }
+          obj[seat] = list;
         }
       });
       return obj;
     }
 
-    function serializeTeacherAckedByConfirmCode() {
+    function serializeTeacherAckedByConfirmCode(limit = 0) {
       const obj = {};
-      Object.entries(teacherAckedByConfirmCode).forEach(([code, entry]) => {
+      let entries = Object.entries(teacherAckedByConfirmCode);
+      if (limit > 0 && entries.length > limit) {
+        const curCode = classQuestion ? getQuestionConfirmCode(classQuestion) : '';
+        entries = entries.filter(([code], i) => i >= entries.length - limit || (curCode && code === curCode));
+      }
+      entries.forEach(([code, entry]) => {
         if (!entry) return;
         const seats = entry.seats instanceof Set ? Array.from(entry.seats) : [];
         const clientIds = entry.clientIds instanceof Set ? Array.from(entry.clientIds) : [];
@@ -23559,11 +23598,11 @@ ${ruleText}
         teacherOwnerId: currentTeacherOwnerToken || teacherSettings.teacherOwnerId || '',
         targetClientId: targetClientId || '',
         sessionEpoch,
-        classQuestion,
+        classQuestion: stripBuiltinPool(classQuestion), // v4.3.1：內建題庫不傳，學生端自己補
         confirmCode: currentQCode,
         teacherSettings,
-        teacherAssignedRecordsObj: serializeTeacherAssignedRecords(),
-        teacherAckedByConfirmCodeObj: serializeTeacherAckedByConfirmCode(),
+        teacherAssignedRecordsObj: serializeTeacherAssignedRecords(SYNC_ACK_KEEP),
+        teacherAckedByConfirmCodeObj: serializeTeacherAckedByConfirmCode(SYNC_ACK_KEEP),
         excludeSeats: (currentQCode && !targetClientId) ? getAckedSeatsForConfirmCode(currentQCode, currentQId) : [],
         excludeClientIds: (currentQCode && !targetClientId) ? getAckedClientsForConfirmCode(currentQCode, currentQId) : [],
         forceReset,
@@ -24355,8 +24394,8 @@ ${ruleText}
               const s = ackPayload.seat ? String(parseInt(ackPayload.seat, 10) || ackPayload.seat) : '';
               recordTeacherQuestionAssigned(s, ackPayload.questionId || '', ackPayload.clientId || '', ackPayload.confirmCode || ackPayload.questionId || '');
               await setDoc(roomStateRef, {
-                teacherAssignedRecordsObj: serializeTeacherAssignedRecords(),
-                teacherAckedByConfirmCodeObj: serializeTeacherAckedByConfirmCode(),
+                teacherAssignedRecordsObj: serializeTeacherAssignedRecords(SYNC_ACK_KEEP),
+                teacherAckedByConfirmCodeObj: serializeTeacherAckedByConfirmCode(SYNC_ACK_KEEP),
                 updatedAt: Date.now()
               }, { merge: true });
             } catch (e) {}
@@ -24375,8 +24414,8 @@ ${ruleText}
                 confirmCode: payload.confirmCode || '',
                 teacherOwnerId: payload.teacherOwnerId || '',
                 teacherSettings: payload.teacherSettings,
-                teacherAssignedRecordsObj: payload.teacherAssignedRecordsObj || serializeTeacherAssignedRecords(),
-                teacherAckedByConfirmCodeObj: payload.teacherAckedByConfirmCodeObj || serializeTeacherAckedByConfirmCode(),
+                teacherAssignedRecordsObj: payload.teacherAssignedRecordsObj || serializeTeacherAssignedRecords(SYNC_ACK_KEEP),
+                teacherAckedByConfirmCodeObj: payload.teacherAckedByConfirmCodeObj || serializeTeacherAckedByConfirmCode(SYNC_ACK_KEEP),
                 isHeartbeat: !!payload.isHeartbeat,
                 isExplicitDispatch: !!payload.isExplicitDispatch,
                 updatedBy: tabClientId
