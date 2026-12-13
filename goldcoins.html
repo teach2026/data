@@ -176,7 +176,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -204,6 +204,7 @@
                     <span>⚙️</span><span class="hidden sm:inline">設定</span>
                 </button>
                 <input id="import-file-input" type="file" accept=".xlsx,.xls" class="hidden" style="display:none" onchange="handleImportFile(this)">
+                <input id="import-log-input" type="file" accept=".xlsx,.xls" class="hidden" style="display:none" onchange="importRewardLog(this)">
 
                 <!-- 模式切換器 (手機快速端 vs 教師總表端) -->
                 <div class="bg-amber-100/80 p-1 rounded-2xl flex items-center border border-amber-200">
@@ -1019,7 +1020,9 @@
                 <p class="text-[11px] font-bold text-amber-700/80 mt-2">最多保留最近 ${REWARD_LOG_LIMIT} 筆；需要長期保存請按「匯出 Excel」。</p>
                 `,
                 `
-                <button onclick="exportRewardLog()" class="btn-bounce mr-auto px-4 py-2 rounded-xl bg-amber-100 text-amber-900 font-extrabold shadow-cute-sm">📤 匯出 Excel</button>
+                <button onclick="exportRewardLog()" class="btn-bounce px-4 py-2 rounded-xl bg-amber-100 text-amber-900 font-extrabold shadow-cute-sm">📤 匯出 Excel</button>
+                <button onclick="document.getElementById('import-log-input').click()" class="btn-bounce px-4 py-2 rounded-xl bg-sky-100 text-sky-800 font-extrabold shadow-cute-sm">📥 匯入</button>
+                <button onclick="openClearRewardLogModal()" class="btn-bounce mr-auto px-4 py-2 rounded-xl bg-rose-100 text-rose-700 font-extrabold shadow-cute-sm">🗑️ 全部刪除</button>
                 <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>
                 `
             );
@@ -1043,6 +1046,72 @@
             const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
             XLSX.writeFile(wb, `星光獎勵屋獎勵明細_${stamp}.xlsx`);
             showToast(`已匯出 ${list.length} 筆獎勵明細 📤`, 'success');
+        }
+
+        // 匯入獎勵明細（格式同「匯出 Excel」）：加入目前明細，重複的紀錄自動略過；不會改動學生的讚數或金幣
+        function importRewardLog(input) {
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file) return;
+            if (typeof XLSX === 'undefined') {
+                showToast('Excel 功能載入失敗，請檢查網路後重新整理', 'warn');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = () => {
+                let added = 0, skipped = 0;
+                try {
+                    const wb = XLSX.read(new Uint8Array(reader.result), { type: 'array' });
+                    const ws = wb.Sheets['獎勵明細'] || wb.Sheets[wb.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+                    const key = e => `${Math.floor(e.t / 60000)}|${parseInt(e.n) || e.n}|${e.r}|${e.k}|${e.a}`; // 時間只比到分鐘（匯出檔只有到分）
+                    const exist = new Set(rewardLog.map(key));
+                    rows.forEach((r, idx) => {
+                        const m = String(r['日期'] ?? '').match(/(\d{4})\D(\d{1,2})\D(\d{1,2})\D+(\d{1,2}):(\d{2})/);
+                        const no = String(r['座號'] ?? '').trim();
+                        if (!m || !no) { skipped++; return; }
+                        const t = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+                        const stu = students.find(s => (parseInt(s.no) || 0) === (parseInt(no) || -1));
+                        const n = stu ? stu.no : no.padStart(2, '0');
+                        const reason = String(r['理由'] ?? '').trim() || '黑板';
+                        [['l', r['加讚']], ['c', r['加金幣']]].forEach(([k, v]) => {
+                            const a = parseFloat(v);
+                            if (!a) return;
+                            const e = { id: 'r' + t.toString(36) + idx + k, t, s: stu ? stu.id : '', n, r: reason, k, a };
+                            if (exist.has(key(e))) { skipped++; return; }
+                            exist.add(key(e));
+                            rewardLog.push(e);
+                            added++;
+                        });
+                    });
+                } catch (e) {
+                    showToast('檔案格式不正確，無法匯入！', 'warn');
+                    return;
+                }
+                rewardLog.sort((a, b) => a.t - b.t);
+                if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
+                saveData();
+                openRewardLogModal(rewardLogFilter);
+                showToast(`已匯入 ${added} 筆獎勵明細${skipped ? `（略過重複或空白 ${skipped} 筆）` : ''} 📥`, 'success');
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        // 全部刪除獎勵明細（需確認）
+        function openClearRewardLogModal() {
+            openModal(
+                '🗑️ 刪除全部獎勵明細？',
+                `<p class="text-sm font-bold text-choco leading-relaxed">會刪除全部 <span class="font-num text-rose-600">${rewardLog.length}</span> 筆獎勵明細，刪除後無法復原（學生的讚數和金幣不受影響）。<br>建議先按「匯出 Excel」備份。</p>`,
+                `<button onclick="openRewardLogModal(rewardLogFilter)" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                 <button onclick="clearRewardLog()" class="btn-bounce px-4 py-2 rounded-xl bg-rose-500 text-white font-extrabold shadow-cute-sm">確定刪除</button>`
+            );
+        }
+
+        function clearRewardLog() {
+            rewardLog = [];
+            saveData();
+            openRewardLogModal();
+            showToast('已刪除全部獎勵明細', 'success');
         }
 
         // ===== 卡片功能（凍結卡 / 鼓勵卡 / 信用卡） =====
