@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.7</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -3908,7 +3908,7 @@
             });
             // v1.9.2：依教師端「學生端排序」排列（短文、課文各自一列，都從左邊排起）
             //  編號課次：數字越大、課次越高越靠左　派發順序：最新派發越靠左
-            //  完成度：作答到一半的優先（越接近完成越靠左），其餘依編號課次
+            //  完成度：作答到一半的優先（越接近完成越靠左），其餘依派發順序（v2.7.7：最新派發越靠左，卡片多時新文章才找得到）
             const numKey = (p) => (p.numOrder === Number.MAX_SAFE_INTEGER ? -1 : p.numOrder);
             const byNumberDesc = (a, b) => (numKey(b) - numKey(a)) || (b.dispatchTs - a.dispatchTs) || (a.fallbackIdx - b.fallbackIdx);
             const byDispatch = (a, b) => (b.dispatchTs - a.dispatchTs) || (a.numOrder - b.numOrder) || (a.fallbackIdx - b.fallbackIdx);
@@ -3925,7 +3925,7 @@
                         if (ra !== rb) return rb - ra;
                         if ((b.total - b.answered) !== (a.total - a.answered)) return (a.total - a.answered) - (b.total - b.answered);
                     }
-                    return byNumberDesc(a, b);
+                    return byDispatch(a, b); // v2.7.7：原本依編號課次，改為最新派發越靠左
                 });
             } else {
                 pending.sort(byDispatch);
