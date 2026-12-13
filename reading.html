@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.8</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -13043,6 +13043,11 @@
         window.addEventListener('pointerup', handleStoryPointerUp);
         window.addEventListener('touchend', handleStoryPointerUp);
 
+        function isStudyTestTipCard(story) {
+            const t = cleanStoryTitle(story?.title || '');
+            return /^學力檢測/.test(t) && /卷\s*[AaBbＡＢａｂ](?![A-Za-zＡ-Ｚａ-ｚ])/.test(t);
+        }
+
         function renderStory() {
             syncCustomStoriesFromConfig(activeConfig.customStories, activeConfig.activeStoryData);
             const targetStoryId = getEffectiveStudentStoryId();
@@ -13065,6 +13070,8 @@
             const isShortPoem = !isLesson && (story.poemByLine === true || String(story.genre || '').includes('詩歌'));
             const isPoem = story.isPoem === true || isShortPoem;
             const sentences = isPoem ? formatShortPoemLines(rawSentences) : rawSentences;
+            // v2.7.8：「學力檢測」卷A、卷B 左欄是解題秘笈卡（說明，不是文章）→ 每段開頭不空兩格；卷C 是微短文，維持文章排版
+            const isTipCard = isStudyTestTipCard(story);
 
             if (isPoem) {
                 container.classList.remove('space-y-4');
@@ -13086,7 +13093,7 @@
                     const pDiv = document.createElement('p');
                     pDiv.className = 'sentence-chip block';
                     const cleanPara = String(paragraph || '').replace(/^[\s　]+/, '');
-                    const indentedText = `　　${cleanPara}`;
+                    const indentedText = isTipCard ? cleanPara : `　　${cleanPara}`; // v2.7.8：學力檢測秘笈卡不空兩格
                     Array.from(indentedText).forEach(ch => {
                         const chSpan = document.createElement('span');
                         chSpan.className = 'char-chip';
