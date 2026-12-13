@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4557,18 +4557,43 @@
       }
     })();
     let sessionEpoch = 'epoch_v5_init';
+    // v4.3.7：分頁代號防撞號。代號存在分頁自己的暫存區（重新整理不變），但「複製分頁」或從本頁開新分頁時，
+    //   瀏覽器會把暫存區一起複製，兩個分頁就拿到同一個代號；程式會略過「自己送出的訊息」，結果老師端和學生端互相收不到。
+    //   現在每個開著的分頁每 2 秒在本機登記「這個代號正在使用」，新開的分頁若發現代號已被另一個還開著的分頁使用，就換新代號。
+    //   重新整理時舊頁面會先清掉自己的登記，所以重新整理仍沿用原代號。
+    const TAB_ID_LIVE_KEY = 'div_quiz_live_tab_ids_v1';
+    const tabInstanceId = `inst_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    function readLiveTabIds() { try { return JSON.parse(localStorage.getItem(TAB_ID_LIVE_KEY) || '{}') || {}; } catch (e) { return {}; } }
     const tabClientId = (() => {
+      const makeId = () => `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       try {
         let id = sessionStorage.getItem(SESSION_CLIENT_ID_KEY);
+        if (id) {
+          const live = readLiveTabIds()[id];
+          if (live && live.inst !== tabInstanceId && Date.now() - (Number(live.at) || 0) < 75000) id = ''; // 另一個開著的分頁正在用 → 換新代號（背景分頁計時器可能 1 分鐘才跑一次，所以放寬到 75 秒）
+        }
         if (!id) {
-          id = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          id = makeId();
           sessionStorage.setItem(SESSION_CLIENT_ID_KEY, id);
         }
         return id;
       } catch (e) {
-        return `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        return makeId();
       }
     })();
+    function markTabIdLive(remove = false) {
+      try {
+        const map = readLiveTabIds();
+        const now = Date.now();
+        Object.keys(map).forEach((k) => { if (!map[k] || now - (Number(map[k].at) || 0) > 120000) delete map[k]; });
+        if (remove) { if (map[tabClientId] && map[tabClientId].inst === tabInstanceId) delete map[tabClientId]; }
+        else map[tabClientId] = { inst: tabInstanceId, at: now };
+        localStorage.setItem(TAB_ID_LIVE_KEY, JSON.stringify(map));
+      } catch (e) {}
+    }
+    markTabIdLive();
+    setInterval(() => markTabIdLive(), 2000);
+    window.addEventListener('pagehide', () => markTabIdLive(true));
 
     let teacherBtnClickCount = 0;
     let teacherBtnClickTimer = null;
