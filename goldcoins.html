@@ -156,7 +156,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -207,8 +207,10 @@
         <span id="app-lock-icon">🔒</span>
     </button>
 
-    <!-- 手機端：尚未雲端即時連線時，畫面中間顯示浮動「同步中…」 -->
-    <div id="cloud-sync-float" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[79] bg-rose-600/85 backdrop-blur-sm text-white px-5 py-3 rounded-2xl shadow-lg text-sm font-bold items-center gap-2 pointer-events-none select-none">☁️ 同步中…</div>
+    <!-- 手機端：尚未雲端即時連線時，畫面中間顯示「同步中…」，背景模糊並擋住點擊，避免誤按 -->
+    <div id="cloud-sync-float" class="hidden fixed inset-0 z-[79] bg-white/30 backdrop-blur-md items-center justify-center select-none" onclick="event.stopPropagation()">
+        <div class="bg-rose-600/85 backdrop-blur-sm text-white px-5 py-3 rounded-2xl shadow-lg text-sm font-bold flex items-center gap-2">☁️ 同步中…</div>
+    </div>
     <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-11/12 max-w-sm"></div>
 
     <!-- ========================================== -->
@@ -2459,8 +2461,14 @@
             const syncFloat = document.getElementById('cloud-sync-float');
             if (syncFloat) {
                 const show = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone' && state !== 'online' && state !== 'local';
-                syncFloat.classList.toggle('hidden', !show);
-                syncFloat.classList.toggle('flex', show);
+                const setShow = v => { syncFloat.classList.toggle('hidden', !v); syncFloat.classList.toggle('flex', v); };
+                clearTimeout(window.syncFloatTimer);
+                if (show && state === 'syncing' && prev === 'online') {
+                    // 平常按讚上傳很快就完成：超過 0.8 秒還在同步才顯示遮罩，避免連續點座號時被擋住
+                    window.syncFloatTimer = setTimeout(() => { if (cloudStatus === 'syncing') setShow(true); }, 800);
+                } else {
+                    setShow(show);
+                }
             }
             // 從連線狀態掉線時跳出提醒
             if ((state === 'offline' || state === 'error') && (prev === 'online' || prev === 'syncing')) {
