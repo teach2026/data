@@ -170,7 +170,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.5.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.5.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -682,9 +682,9 @@
             return students.find(s => s.id === id) || null;
         }
 
-        // 計算尚未換成金幣的可兌換讚數
+        // 計算可兌換讚數：好表現讚 − 被扣讚 − 已換成金幣的讚（先扣除被扣讚才能 5 比 1 換金幣）
         function getAvailableLikes(student) {
-            return Math.max(0, student.goodLikes - student.convertedLikes);
+            return Math.max(0, (student.goodLikes || 0) - (student.badLikes || 0) - (student.convertedLikes || 0));
         }
 
         // 計算目前可用金幣 = 累計獲得 - 被扣金幣 - 已兌換金幣 + 信用卡尚未歸還的借用金幣
