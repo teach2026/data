@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.0</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.1</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1937,6 +1937,22 @@
         </div>
     </div>
 
+    <!-- v2.8.1：學生卡片 🔒 → 個別學生的鎖定指派作答順序（拖曳或 ▲▼ 調整） -->
+    <div id="lockOrderModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[95] flex items-center justify-center p-4" onclick="if (event.target === this) closeStudentLockOrderModal()">
+        <div class="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
+            <div class="text-center space-y-1 shrink-0">
+                <div class="text-4xl">🔒</div>
+                <h3 id="lockOrderTitle" class="text-lg font-black text-slate-800">鎖定指派</h3>
+                <p class="text-xs font-bold text-slate-400">由上到下依序作答・拖曳或按 ▲▼ 調整順序（只影響這位學生）</p>
+            </div>
+            <div id="lockOrderList" class="space-y-2 overflow-y-auto min-h-0"></div>
+            <div class="flex gap-3 pt-1 shrink-0">
+                <button onclick="closeStudentLockOrderModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+                <button onclick="saveStudentLockOrder()" class="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm">儲存順序</button>
+            </div>
+        </div>
+    </div>
+
     <!-- v1.9.2：優先關懷名單 → 學生問題分析 -->
     <div id="careAnalysisModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[95] flex items-center justify-center p-4" onclick="if (event.target === this) closeCareAnalysisModal()">
         <div class="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
@@ -3280,6 +3296,123 @@
             return Array.from(new Set(ids)).filter(id => STORIES[id]);
         }
 
+        // v2.8.1：個別學生的鎖定作答順序（老師在學生卡片的 🔒 調整）
+        //  activeConfig.studentLockOrderMap＝{ 學生key: [文章id 依作答順序] }；只調整順序，鎖定哪些文章仍以全班鎖定清單為準
+        //  清單中沒有的（之後才鎖定的）文章，依全班鎖定順序接在後面
+        function getStudentLockedQueue(studentKey) {
+            const base = getLockedQueue().filter(id => isStoryDispatchedToStudent(id, studentKey));
+            const custom = activeConfig.studentLockOrderMap?.[studentKey];
+            if (!Array.isArray(custom) || custom.length === 0) return base;
+            const inBase = new Set(base);
+            const ordered = Array.from(new Set(custom.filter(id => inBase.has(id))));
+            base.forEach(id => { if (!ordered.includes(id)) ordered.push(id); });
+            return ordered;
+        }
+
+        // 這位學生還沒完成的鎖定文章（依他的作答順序）
+        function getStudentPendingLockedIds(studentKey) {
+            return getStudentLockedQueue(studentKey).filter(id => STORIES[id] && !hasStudentCompletedArticle(studentKey, id));
+        }
+
+        let lockOrderModalState = null; // { studentKey, label, ids }
+        function openStudentLockOrderModal(studentKey, label, event) {
+            if (event) { event.stopPropagation(); event.preventDefault(); }
+            const ids = getStudentPendingLockedIds(studentKey);
+            if (ids.length === 0) { showGlobalToast('這位學生目前沒有待完成的鎖定指派'); return; }
+            lockOrderModalState = { studentKey, label, ids: ids.slice() };
+            document.getElementById('lockOrderTitle').textContent = `${label} 的鎖定指派`;
+            renderStudentLockOrderList();
+            document.getElementById('lockOrderModal').classList.remove('hidden');
+        }
+
+        function closeStudentLockOrderModal() {
+            document.getElementById('lockOrderModal').classList.add('hidden');
+            lockOrderModalState = null;
+        }
+
+        function renderStudentLockOrderList() {
+            const listEl = document.getElementById('lockOrderList');
+            if (!listEl || !lockOrderModalState) return;
+            const ids = lockOrderModalState.ids;
+            const circled = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩', '⑪', '⑫', '⑬', '⑭', '⑮', '⑯', '⑰', '⑱', '⑲', '⑳'];
+            const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+            listEl.innerHTML = ids.map((id, i) => {
+                const st = STORIES[id];
+                const title = esc(st ? formatStoryDisplayLabel(st) : id);
+                const kind = st && isLessonStoryObj(st) ? '課文' : '短文';
+                return `<div data-lock-idx="${i}" style="touch-action: none;" class="lock-order-item flex items-center gap-2 px-3 py-2.5 rounded-2xl border-2 border-amber-300 bg-amber-50 text-amber-900 shadow-xs cursor-grab active:cursor-grabbing select-none transition-transform">
+                    <span class="text-base font-black shrink-0">${circled[i] || (i + 1)}</span>
+                    <span class="flex-1 min-w-0 text-left text-sm font-black leading-snug">${title}<span class="ml-1 text-[10px] font-bold text-amber-600">${kind}</span></span>
+                    <span class="flex flex-col gap-0.5 shrink-0">
+                        <button type="button" onclick="moveStudentLockOrderItem(${i}, -1)" ${i === 0 ? 'disabled' : ''} class="w-7 h-6 rounded-lg text-xs font-black leading-none ${i === 0 ? 'bg-slate-100 text-slate-300 cursor-not-allowed' : 'bg-white border border-amber-300 text-amber-700 hover:bg-amber-100 active:scale-95'}" title="往上移">▲</button>
+                        <button type="button" onclick="moveStudentLockOrderItem(${i}, 1)" ${i === ids.length - 1 ? 'disabled' : ''} class="w-7 h-6 rounded-lg text-xs font-black leading-none ${i === ids.length - 1 ? 'bg-slate-100 text-slate-300 cursor-not-allowed' : 'bg-white border border-amber-300 text-amber-700 hover:bg-amber-100 active:scale-95'}" title="往下移">▼</button>
+                    </span>
+                </div>`;
+            }).join('');
+            // 按住上下拉動調整順序（滑鼠、手指都可以；▲▼ 按鈕不觸發拖曳）
+            listEl.querySelectorAll('.lock-order-item').forEach(el => {
+                el.addEventListener('pointerdown', (e) => {
+                    if (e.target.closest('button') || !lockOrderModalState) return;
+                    e.preventDefault();
+                    let from = Number(el.dataset.lockIdx);
+                    el.classList.add('ring-2', 'ring-amber-400', 'scale-[1.02]');
+
+                    const onMove = (ev) => {
+                        const items = Array.from(listEl.querySelectorAll('.lock-order-item'));
+                        let to = items.findIndex(it => { const r = it.getBoundingClientRect(); return ev.clientY >= r.top && ev.clientY <= r.bottom; });
+                        if (to < 0) {
+                            const firstR = items[0].getBoundingClientRect();
+                            to = ev.clientY < firstR.top ? 0 : (ev.clientY > items[items.length - 1].getBoundingClientRect().bottom ? items.length - 1 : -1);
+                        }
+                        if (to < 0 || to === from) return;
+                        const arr = lockOrderModalState.ids;
+                        const [moved] = arr.splice(from, 1);
+                        arr.splice(to, 0, moved);
+                        // 只移動畫面上的這一格（不重畫，拖曳才不會中斷），放開後再重畫編號
+                        if (to > from) items[to].after(el); else items[to].before(el);
+                        from = to;
+                    };
+                    const onUp = () => {
+                        document.removeEventListener('pointermove', onMove);
+                        document.removeEventListener('pointerup', onUp);
+                        document.removeEventListener('pointercancel', onUp);
+                        renderStudentLockOrderList();
+                    };
+                    document.addEventListener('pointermove', onMove);
+                    document.addEventListener('pointerup', onUp);
+                    document.addEventListener('pointercancel', onUp);
+                });
+            });
+        }
+
+        function moveStudentLockOrderItem(idx, dir) {
+            if (!lockOrderModalState) return;
+            const arr = lockOrderModalState.ids;
+            const to = idx + dir;
+            if (to < 0 || to >= arr.length) return;
+            [arr[idx], arr[to]] = [arr[to], arr[idx]];
+            renderStudentLockOrderList();
+        }
+
+        async function saveStudentLockOrder() {
+            if (!lockOrderModalState) return;
+            const { studentKey, label, ids } = lockOrderModalState;
+            // 只保留仍在鎖定中的學生順序，避免資料越存越多
+            const map = {};
+            const oldMap = activeConfig.studentLockOrderMap || {};
+            Object.keys(oldMap).forEach(k => {
+                const kept = (Array.isArray(oldMap[k]) ? oldMap[k] : []).filter(id => getLockedOrder(id) > 0);
+                if (kept.length) map[k] = kept;
+            });
+            // 已完成的鎖定文章留在前面（學生端「第 N／M 篇」進度才正確），後面接老師調整的順序
+            const doneIds = getStudentLockedQueue(studentKey).filter(id => !ids.includes(id) && hasStudentCompletedArticle(studentKey, id));
+            map[studentKey] = [...doneIds, ...ids];
+            closeStudentLockOrderModal();
+            await persistConfig({ studentLockOrderMap: map, updatedAt: Date.now() });
+            renderTeacherDashboard();
+            showGlobalToast(`🔒 已更新 ${label} 的鎖定作答順序`);
+        }
+
         // 第幾篇鎖定（1 起算）；不在鎖定清單＝0
         function getLockedOrder(storyId) {
             return getLockedQueue().indexOf(storyId) + 1;
@@ -3961,7 +4094,7 @@
             // v1.9.3：只有「鎖定派發」的文章會鎖住其他文章，直到該生完成作答
             // v2.0.2：多篇鎖定依序作答：鎖在「鎖定清單中第一篇這位學生還沒完成」的文章；完成後自動換下一篇
             //  只派發給部分學生的鎖定文章：沒派給這位學生的，不在他的待完成清單中，自動跳過
-            const myQueue = getLockedQueue().filter(id => isStoryDispatchedToStudent(id, stuInfo.key));
+            const myQueue = getStudentLockedQueue(stuInfo.key); // v2.8.1：依老師替這位學生調整的鎖定順序
             let lockedId = myQueue.find(id => pending.some(p => p.storyId === id)) || null;
             let lockProgress = lockedId ? { current: myQueue.indexOf(lockedId) + 1, total: myQueue.length } : null;
             // v2.6.6：老師提問中、這位學生還沒回答 → 提問卡放最前面並鎖住其他文章
@@ -9285,7 +9418,7 @@
             'autoLockEnabled', 'pauseAutoLock', 'testAccountEnabled', 'testAccountLimits', 'customTeacherPassword'
         ];
         // 作答紀錄：除了全班作答資料，也包含派發紀錄（派發過哪些文章、派發給誰、鎖定順序）
-        var BACKUP_RECORD_KEYS = ['dispatchedStoryIds', 'dispatchedAtMap', 'dispatchTargetsMap', 'lockedStoryIds', 'lockedStoryId', 'trapClearedStories'];
+        var BACKUP_RECORD_KEYS = ['dispatchedStoryIds', 'dispatchedAtMap', 'dispatchTargetsMap', 'lockedStoryIds', 'lockedStoryId', 'studentLockOrderMap', 'trapClearedStories'];
         // 題庫：文章與題目之外，文章的刪除／還原／隱藏／封存狀態
         var BACKUP_BANK_KEYS = ['deletedStoryIds', 'storyRestoredAt', 'storyDeletedAt', 'hiddenStoryIds', 'archivedStoryIds'];
 
@@ -11126,6 +11259,9 @@
                                             ? `<h4 class="text-sm font-black text-slate-800 tracking-tight truncate" title="${s._storyLabel}">${s._storyLabel}</h4>`
                                             : `<span class="text-sm font-black ${s._unanswered ? 'text-red-600 blink-alert' : 'text-slate-600'} shrink-0">${s.seat}${s.name ? '' : '號'}</span>
                                         <h4 class="text-sm font-black text-slate-800 tracking-tight truncate">${s.name || ''}</h4>`}
+                                        ${(sortBy === 'seat' && !s._storyLabel && s.key && getStudentPendingLockedIds(s.key).length > 0)
+                                            ? `<button type="button" onclick="openStudentLockOrderModal('${safeJsKey}', '${String(s.seat).replace(/'/g, '')}號${String(s.name || '').replace(/'/g, '')}', event)" class="shrink-0 inline-flex items-center justify-center w-5 h-5 rounded-md bg-amber-100 hover:bg-amber-200 border border-amber-300 text-[11px] leading-none active:scale-90 transition" title="鎖定指派 ${getStudentPendingLockedIds(s.key).length} 篇：點一下調整作答順序">🔒</button>`
+                                            : ''}
                                         ${isMarkedSeat(s.seat) ? '<span class="unanswered-dim text-xs shrink-0" title="已標記">🚩</span>' : ''}
                                     </div>
                                     <span data-pill-marquee="1" class="ml-auto text-[10px] font-bold text-slate-600 min-w-0 overflow-hidden whitespace-nowrap text-right" style="flex-shrink: 10;" title="${statusPillText}"><span class="inline-block">${statusPillText}</span></span>
@@ -12538,7 +12674,31 @@
             }
         }
 
+        // v2.8.1：「挑戰下一篇」直接開啟下一篇（不再只是回首頁）
+        //  1. 有鎖定指派（教師指定）→ 開啟鎖定順序中的下一篇
+        //  2. 沒有鎖定：剛完成課文卷1 → 開啟同一課的卷2（下一卷）
+        //  3. 其他：開啟首頁短文列最左邊、尚未作答（或作答一半）的短文
+        //  找不到可開啟的文章（或電量用完）→ 回首頁文章方塊區讓學生自己選
+        function pickChallengeNextStoryId(stuInfo, finishedStoryId) {
+            const { pending, lockedId } = getStudentArticleBoardData(stuInfo);
+            if (lockedId) return lockedId;
+            const finishedObj = finishedStoryId ? STORIES[finishedStoryId] : null;
+            if (finishedObj && isLessonStoryObj(finishedObj)) {
+                const fInfo = getLessonVolumeInfo(finishedObj);
+                if (fInfo) {
+                    const nextVol = pending
+                        .map(p => ({ p, info: getLessonVolumeInfo(p.storyObj) }))
+                        .filter(x => x.info && x.info.lessonKey === fInfo.lessonKey && x.info.vol > fInfo.vol)
+                        .sort((a, b) => a.info.vol - b.info.vol)[0];
+                    if (nextVol) return nextVol.p.storyId;
+                }
+            }
+            const firstShort = pending.find(p => !isLessonStoryObj(p.storyObj) && !isQuestionGroupId(p.storyId));
+            return firstShort ? firstShort.storyId : null;
+        }
+
         async function challengeNextStoryInner() {
+            const finishedStoryId = state.activeQuizStoryId || getEffectiveStudentStoryId(); // v2.8.1：剛完成的那篇
             state.activeQuizStoryId = null;
             state.overrideStoryId = null;
             await refreshLatestConfigBeforeStart(true);
@@ -12557,6 +12717,17 @@
                 }
                 returnHome();
                 showUnansweredArticlesChallengePrompt(seat, name, studentKey, unansweredList);
+                // v2.8.1：依序直接開啟下一篇
+                const stuInfo = getBoardStudentFromRoster();
+                const nextId = stuInfo ? pickChallengeNextStoryId(stuInfo, finishedStoryId) : null;
+                if (nextId) {
+                    if (isQuestionGroupId(nextId)) { await startAssignedQuiz(nextId); return; }
+                    selectBoardArticle(nextId); // 電量或課文上限不足時會提示，且不會選取
+                    if (state.boardSelectedStoryId === nextId) {
+                        hideGlobalLoading();
+                        await startAssignedQuiz(nextId);
+                    }
+                }
                 return;
             }
 
@@ -14327,6 +14498,10 @@
         // 將事件函式掛載至全域 window 供 HTML 呼叫
         window.switchRole = switchRole;
         window.selectBoardArticle = selectBoardArticle;
+        window.openStudentLockOrderModal = openStudentLockOrderModal; // v2.8.1
+        window.closeStudentLockOrderModal = closeStudentLockOrderModal;
+        window.moveStudentLockOrderItem = moveStudentLockOrderItem;
+        window.saveStudentLockOrder = saveStudentLockOrder;
         window.openStudentReviewModal = openStudentReviewModal;
         window.closeStudentReviewModal = closeStudentReviewModal;
         window.handleTeacherRoleClick = handleTeacherRoleClick;
