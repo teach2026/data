@@ -149,7 +149,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.3.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.3.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -217,11 +217,9 @@
         <!-- 3. 兩大功能分頁切換：第一頁「按讚區」 / 第二頁「金幣區」 -->
         <div class="grid grid-cols-1 min-[460px]:grid-cols-2 gap-2.5 bg-amber-200/60 p-1.5 rounded-3xl border-2 border-amber-200">
             <div class="flex items-stretch gap-1.5">
-                <!-- 按讚理由：黑板 / 說明 -->
-                <select id="reason-select-likes" onchange="onReasonChange('likes', this.value)" title="按讚理由"
-                    class="shrink-0 w-[68px] px-1 rounded-2xl border-2 border-blue-200 bg-white text-blue-700 text-xs font-extrabold focus:outline-none cursor-pointer">
-                    <option value="黑板">黑板</option><option value="說明">說明</option>
-                </select>
+                <!-- 按讚理由按鈕：沒按就是「黑板」 -->
+                <button id="reason-btn-likes" onclick="openReasonModal('likes')" title="理由：黑板"
+                    class="btn-bounce shrink-0 w-[68px] px-1 rounded-2xl border-2 border-blue-200 bg-white text-blue-700 text-xs font-extrabold leading-tight break-all">理由</button>
                 <button id="tab-likes-zone" onclick="switchMobileZone('likes')"
                     class="flex-1 btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-gradient-to-r from-blue-400 to-blue-600 text-white shadow-cute-sm">
                     <span class="text-xl">👍</span>
@@ -235,11 +233,9 @@
                 </button>
             </div>
             <div class="flex items-stretch gap-1.5">
-                <!-- 加金幣理由：黑板 / 說明 -->
-                <select id="reason-select-coins" onchange="onReasonChange('coins', this.value)" title="加金幣理由"
-                    class="shrink-0 w-[68px] px-1 rounded-2xl border-2 border-amber-300 bg-white text-amber-700 text-xs font-extrabold focus:outline-none cursor-pointer">
-                    <option value="黑板">黑板</option><option value="說明">說明</option>
-                </select>
+                <!-- 加金幣理由按鈕：沒按就是「黑板」 -->
+                <button id="reason-btn-coins" onclick="openReasonModal('coins')" title="理由：黑板"
+                    class="btn-bounce shrink-0 w-[68px] px-1 rounded-2xl border-2 border-amber-300 bg-white text-amber-700 text-xs font-extrabold leading-tight break-all">理由</button>
                 <button id="tab-coins-zone" onclick="switchMobileZone('coins')"
                     class="flex-1 btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-white/80 text-amber-800 hover:bg-white">
                     <span class="text-xl"><span class="gold-coin"></span></span>
@@ -671,12 +667,9 @@
         const REWARD_LOG_LIMIT = 3000; // 明細上限，避免資料超過雲端 1MB 上限；超過時刪除最舊的紀錄
         let rewardLog = []; // [{ id, t: 時間戳, s: 學生編號, n: 座號, r: 理由, k: 'l' 讚 | 'c' 金幣, a: 數量 }]
 
-        function onReasonChange(zone, value) {
-            if (value === '黑板') {
-                reasonState[zone] = '黑板';
-                updateReasonSelect(zone);
-                return;
-            }
+        // 按「理由」按鈕：彈出輸入視窗；沒有設定時預設理由為「黑板」
+        function openReasonModal(zone) {
+            const isNote = reasonState[zone] !== '黑板';
             openModal(
                 zone === 'likes' ? '📝 按讚理由說明' : '📝 加金幣理由說明',
                 `
@@ -684,9 +677,10 @@
                 <input id="input-reason-text" type="text" maxlength="30" autocomplete="off" value="${reasonState[zone] !== '黑板' ? escapeHtml(reasonState[zone]) : ''}"
                     class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-bold focus:outline-none focus:border-amber-400"
                     onkeydown="if(event.key==='Enter'){saveReasonText('${zone}')}">
-                <p class="text-[11px] font-bold text-amber-700/80 mt-2 leading-relaxed">設定後，這一區接下來的${zone === 'likes' ? '按讚' : '加金幣'}（含快速模式、多位學生）都會記錄這個理由，直到改回「黑板」。</p>
+                <p class="text-[11px] font-bold text-amber-700/80 mt-2 leading-relaxed">設定後，這一區接下來的${zone === 'likes' ? '按讚' : '加金幣'}（含快速模式、多位學生）都會記錄這個理由；沒有設定理由時，一律記為「黑板」。</p>
                 `,
                 `
+                ${isNote ? `<button onclick="resetReason('${zone}')" class="mr-auto px-3 py-2 rounded-xl bg-gray-100 font-bold text-gray-600 hover:bg-gray-200">改回黑板</button>` : ''}
                 <button onclick="cancelReasonText('${zone}')" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
                 <button onclick="saveReasonText('${zone}')" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定</button>
                 `
@@ -708,17 +702,27 @@
 
         function cancelReasonText(zone) {
             closeModal();
-            updateReasonSelect(zone); // 恢復成原本的選項
         }
 
-        // 下拉選單顯示目前理由：選「說明」後，選項文字改成「說明：xxx」
+        function resetReason(zone) {
+            reasonState[zone] = '黑板';
+            closeModal();
+            updateReasonSelect(zone);
+            showToast('理由已改回「黑板」');
+        }
+
+        // 理由按鈕顯示：未設定時寫「理由」；設定後顯示理由文字並加深底色提醒
         function updateReasonSelect(zone) {
-            const sel = document.getElementById(`reason-select-${zone}`);
-            if (!sel) return;
+            const btn = document.getElementById(`reason-btn-${zone}`);
+            if (!btn) return;
             const isNote = reasonState[zone] !== '黑板';
-            sel.options[1].textContent = isNote ? `說明：${reasonState[zone]}` : '說明';
-            sel.value = isNote ? '說明' : '黑板';
-            sel.title = isNote ? `理由：${reasonState[zone]}` : '理由：黑板';
+            const text = reasonState[zone];
+            btn.textContent = isNote ? (text.length > 6 ? text.slice(0, 6) + '…' : text) : '理由';
+            btn.title = `理由：${text}`;
+            const base = 'btn-bounce shrink-0 w-[68px] px-1 rounded-2xl border-2 text-xs font-extrabold leading-tight break-all';
+            btn.className = zone === 'likes'
+                ? `${base} ${isNote ? 'bg-blue-100 border-blue-500 text-blue-800' : 'bg-white border-blue-200 text-blue-700'}`
+                : `${base} ${isNote ? 'bg-amber-100 border-amber-500 text-amber-900' : 'bg-white border-amber-300 text-amber-700'}`;
         }
 
         // 新增一筆明細，回傳編號（給回復鍵使用）
