@@ -170,7 +170,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.5.7</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.5.8</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1248,14 +1248,14 @@
         }
 
         // 座號右上角：快速模式顯示 +N（可點按減 1），一般模式顯示可換幣金幣
-        // 一般模式（單獨選座號）：依今天在目前分頁的操作次數，在座號右上角顯示 +N（藍色）或 −N（紅色）
+        // 一般模式（單獨選座號）：依這次開啟後、實際按下的操作次數（還沒按的不顯示），在座號右上角顯示 +N（藍色）或 −N（紅色）
         // 按讚區：按讚 +1、扣讚 −1；金幣區：加金幣 +1、扣金幣／兌換 −1（按回復鍵會自動跟著減少）
         function manualBadge(s) {
             let n = 0;
             if (currentMobileZone === 'likes') {
-                historyLikes.forEach(h => { if (h.studentId === s.id) n += h.type === 'good' ? 1 : h.type === 'bad' ? -1 : 0; });
+                historyLikes.forEach(h => { if (h.studentId === s.id && manualIds.has(h.mid)) n += h.type === 'good' ? 1 : h.type === 'bad' ? -1 : 0; });
             } else {
-                historyCoins.forEach(h => { if (h.studentId === s.id) n += h.type === 'earn' ? 1 : (h.type === 'deduct' || h.type === 'redeem') ? -1 : 0; });
+                historyCoins.forEach(h => { if (h.studentId === s.id && manualIds.has(h.mid)) n += h.type === 'earn' ? 1 : (h.type === 'deduct' || h.type === 'redeem') ? -1 : 0; });
             }
             if (n === 0) return '';
             const color = n > 0 ? 'bg-blue-500' : 'bg-rose-500';
@@ -2657,6 +2657,31 @@
             document.querySelector('header')?.classList.add('hidden');
             if (typeof window.setCloudStatus === 'function') window.setCloudStatus(window.cloudStatusNow || 'connecting'); // 依裝置更新「同步中…」浮動提示
         }
+
+        // 記錄「這次開啟後、一般模式下實際按下」的操作（給座號右上角 +N／−N 使用；重新整理後歸零）
+        const manualIds = new Set();
+        function tagManualAction(list, before) {
+            if (quickMode || list.length <= before) return;
+            const h = list[list.length - 1];
+            h.mid = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+            manualIds.add(h.mid);
+            saveData();
+            renderAll();
+        }
+        const _origLikeAction = handleLikeAction;
+        handleLikeAction = function (...args) {
+            const before = historyLikes.length;
+            const r = _origLikeAction.apply(this, args);
+            tagManualAction(historyLikes, before);
+            return r;
+        };
+        const _origCoinAction = handleCoinAction;
+        handleCoinAction = function (...args) {
+            const before = historyCoins.length;
+            const r = _origCoinAction.apply(this, args);
+            tagManualAction(historyCoins, before);
+            return r;
+        };
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
