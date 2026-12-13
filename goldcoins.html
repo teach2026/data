@@ -173,7 +173,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.6.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.6.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -532,7 +532,7 @@
                     <thead>
                         <tr class="bg-amber-100/90 text-choco text-xs sm:text-sm font-black border-b-2 border-amber-200">
                             <th class="py-3.5 px-4">座號 / 學生</th>
-                            <th class="py-3.5 px-3 text-center text-sky-700">👍 好表現讚<br><span class="text-[10px] font-bold">(累計 / 可換)</span></th>
+                            <th class="py-3.5 px-3 text-center text-sky-700">👍 好表現讚<br><span class="text-[10px] font-bold">(目前 / 可換)</span></th>
                             <th class="py-3.5 px-3 text-center text-rose-600">👎 被扣讚<br><span class="text-[10px] font-bold">(獨立統計)</span></th>
                             <th class="py-3.5 px-3 text-center text-amber-700">🏆 最高累積金幣<br><span class="text-[10px] font-bold">(總獲得)</span></th>
                             <th class="py-3.5 px-3 text-center text-rose-600">💸 被扣金幣<br><span class="text-[10px] font-bold">(獨立統計)</span></th>
@@ -685,9 +685,21 @@
             return students.find(s => s.id === id) || null;
         }
 
-        // 計算可兌換讚數：好表現讚 − 被扣讚 − 已換成金幣的讚（先扣除被扣讚才能 5 比 1 換金幣）
+        // 舊資料轉換（只做一次）：以前「好表現讚」是累計數，現在改為目前數量 → 扣掉已換成金幣的讚
+        function migrateLikesModel() {
+            let changed = false;
+            students.forEach(s => {
+                if (s.lv2) return;
+                s.goodLikes = Math.max(0, (s.goodLikes || 0) - (s.convertedLikes || 0));
+                s.lv2 = true;
+                changed = true;
+            });
+            return changed;
+        }
+
+        // 計算可兌換讚數：目前好表現讚（換過金幣會減少）− 被扣讚，滿 5 個可換 1 枚金幣
         function getAvailableLikes(student) {
-            return Math.max(0, (student.goodLikes || 0) - (student.badLikes || 0) - (student.convertedLikes || 0));
+            return Math.max(0, (student.goodLikes || 0) - (student.badLikes || 0));
         }
 
         // 計算目前可用金幣 = 累計獲得 - 被扣金幣 - 已兌換金幣 + 信用卡尚未歸還的借用金幣
@@ -1187,7 +1199,7 @@
         // ===== 鼓勵卡資格：目前讚數換算金幣（5 讚 = 1 幣）＋曾經得過的金幣，全班最低的 20% =====
         function getEncourageEligibleIds() {
             const list = students.filter(s => getStatus(s) === 'active')
-                .map(s => ({ id: s.id, score: Math.max(0, (s.goodLikes || 0) - (s.convertedLikes || 0)) / 5 + (s.earnedCoins || 0) }))
+                .map(s => ({ id: s.id, score: getAvailableLikes(s) / 5 + (s.earnedCoins || 0) }))
                 .sort((a, b) => a.score - b.score);
             if (list.length === 0) return new Set();
             const count = Math.max(1, Math.ceil(list.length * 0.2));
@@ -1291,7 +1303,7 @@
             if (quickMode === 'like') {
                 const idx = historyLikes.map(h => h.studentId === id && h.type === 'good').lastIndexOf(true);
                 const delta = idx >= 0 ? historyLikes[idx].delta : 1;
-                if (s.goodLikes - delta < s.convertedLikes) {
+                if (s.goodLikes - delta < 0) {
                     showToast(`${s.no}號 的讚已換成金幣，無法再減囉！`, 'warn');
                     return;
                 }
@@ -1511,7 +1523,8 @@
             }
 
             const likesConsumed = coinsToAdd * 5;
-            student.convertedLikes += likesConsumed;
+            student.goodLikes = Math.max(0, student.goodLikes - likesConsumed); // 換過金幣的讚從好表現讚扣掉
+            student.convertedLikes += likesConsumed; // 累計已換成金幣的讚（紀錄用）
             const repaid = addEarnedCoins(student, coinsToAdd);
 
             // 寫入「金幣區」回復紀錄，按一下回復鍵即可完整還原這次一鍵兌換！
@@ -1565,6 +1578,7 @@
                         student.redeemedCoins = Math.max(0, student.redeemedCoins - lastAction.coinsDelta);
                     } else if (lastAction.type === 'convert') {
                         student.convertedLikes = Math.max(0, student.convertedLikes - lastAction.likesConsumed);
+                        student.goodLikes += lastAction.likesConsumed; // 讚還回去
                         removeEarnedCoins(student, lastAction.coinsAdded, lastAction.repaid);
                     }
                     selectedStudentId = student.id;
@@ -1609,6 +1623,7 @@
                 const coins = Math.floor(avail / 5);
                 if (coins > 0) {
                     const consumed = coins * 5;
+                    s.goodLikes = Math.max(0, s.goodLikes - consumed);
                     s.convertedLikes += consumed;
                     const repaid = addEarnedCoins(s, coins);
                     historyCoins.push({
@@ -1707,6 +1722,7 @@
                 avatar: avatar,
                 goodLikes: 0,
                 convertedLikes: 0,
+                lv2: true,
                 badLikes: 0,
                 earnedCoins: 0,
                 deductedCoins: 0,
@@ -1780,7 +1796,7 @@
             s.no = document.getElementById('edit-no').value.trim() || s.no;
             s.name = document.getElementById('edit-name').value.trim() || s.name;
             s.goodLikes = Math.max(0, parseFloat(document.getElementById('edit-good-likes').value) || 0);
-            s.convertedLikes = Math.min(s.goodLikes, Math.max(0, parseInt(document.getElementById('edit-converted-likes').value) || 0));
+            s.convertedLikes = Math.max(0, parseInt(document.getElementById('edit-converted-likes').value) || 0);
             s.badLikes = Math.max(0, parseInt(document.getElementById('edit-bad-likes').value) || 0);
             s.earnedCoins = Math.max(0, parseInt(document.getElementById('edit-earned-coins').value) || 0);
             s.deductedCoins = Math.max(0, parseInt(document.getElementById('edit-deducted-coins').value) || 0);
@@ -2089,6 +2105,7 @@
             if (!data) return;
             if (Array.isArray(data.students) && data.students.length > 0) {
                 students = data.students;
+                if (migrateLikesModel()) setTimeout(() => saveData(), 0);
             }
             // 跨日自動開啟新的一天：清空回復紀錄，累計資料保留
             if (data.date === getTodayStr()) {
@@ -2313,7 +2330,7 @@
                 if (!students.some(s => (parseInt(s.no) || 0) === i)) {
                     students.push({
                         id: 's_' + Date.now() + '_' + i, no, name: '', avatar: AVATARS[(i - 1) % AVATARS.length],
-                        goodLikes: 0, convertedLikes: 0, badLikes: 0, earnedCoins: 0, deductedCoins: 0, redeemedCoins: 0,
+                        goodLikes: 0, convertedLikes: 0, badLikes: 0, earnedCoins: 0, deductedCoins: 0, redeemedCoins: 0, lv2: true,
                         status: 'active'
                     });
                     added++;
@@ -2416,7 +2433,7 @@
         // Excel 欄位（標題 ↔ 資料欄位），「目前可用金幣」僅供閱讀，匯入時自動重新計算
         const EXCEL_COLUMNS = [
             ['座號', 'no'], ['姓名', 'name'], ['頭像', 'avatar'],
-            ['好表現讚', 'goodLikes'], ['已換成幣的讚數', 'convertedLikes'], ['被扣讚', 'badLikes'],
+            ['好表現讚', 'goodLikes'], ['累計已換成幣的讚數', 'convertedLikes'], ['被扣讚', 'badLikes'],
             ['累計獲得金幣', 'earnedCoins'], ['被扣金幣', 'deductedCoins'], ['已兌換金幣', 'redeemedCoins'],
             ['目前可用金幣', null], ['狀態(正常/已轉學/隱藏)', 'status'], ['卡片(凍結卡/鼓勵卡/信用卡)', 'card'], ['凍結處理', 'freezeAction'], ['凍結說明', 'freezeNote'], ['信用卡借用金幣', 'borrowedCoins'], ['信用指數', 'credit'], ['系統編號(請勿修改)', 'id']
         ];
@@ -2463,6 +2480,8 @@
                         if (!seatNo) return; // 略過沒有座號的空白列
                         const s = { avatar: '🐻' };
                         EXCEL_COLUMNS.forEach(([label, key]) => { if (key && r[label] !== undefined && r[label] !== '') s[key] = r[label]; });
+                        // 舊版匯出檔（好表現讚為累計數）：匯入時扣掉已換成金幣的讚
+                        if (r['已換成幣的讚數'] !== undefined && r['已換成幣的讚數'] !== '') { s.convertedLikes = r['已換成幣的讚數']; s.oldLikes = true; }
                         s.name = name;
                         if (!s.id) s.id = 's_' + Date.now() + '_' + idx; // Excel 新增的學生自動給編號
                         list.push(s);
@@ -2502,7 +2521,7 @@
             const numF = v => Math.max(0, Math.round((parseFloat(v) || 0) * 2) / 2); // 讚數可有 0.5（鼓勵卡）
             data.students = data.students.map(s => ({
                 id: String(s.id), no: String(s.no ?? ''), name: String(s.name), avatar: s.avatar || '🐻',
-                goodLikes: numF(s.goodLikes), convertedLikes: num(s.convertedLikes), badLikes: num(s.badLikes),
+                goodLikes: s.oldLikes ? Math.max(0, numF(s.goodLikes) - num(s.convertedLikes)) : numF(s.goodLikes), lv2: true, convertedLikes: num(s.convertedLikes), badLikes: num(s.badLikes),
                 earnedCoins: num(s.earnedCoins), deductedCoins: num(s.deductedCoins), redeemedCoins: num(s.redeemedCoins),
                 status: Object.keys(STATUS_LABELS).find(k => k === s.status || STATUS_LABELS[k] === String(s.status ?? '').trim()) || 'active',
                 card: Object.keys(CARD_PLAIN).find(k => k && (k === s.card || CARD_PLAIN[k] === String(s.card ?? '').trim())) || '',
@@ -2513,7 +2532,7 @@
                 creditDate: getTodayStr()
             }));
             // 已換幣讚數不可超過好表現讚
-            data.students.forEach(s => { s.convertedLikes = Math.min(s.convertedLikes, s.goodLikes); });
+            // （好表現讚已是扣除換幣後的目前數量，不需再限制）
             // 匯入後清空回復紀錄（舊紀錄對不上新資料）
             data.date = getTodayStr();
             data.historyLikes = [];
@@ -2757,6 +2776,7 @@
             document.getElementById('today-date-label').textContent = `📅 ${dateStr} 班級紀錄中`;
 
             loadLocalData(); // 先讀本機資料，再畫畫面
+            if (migrateLikesModel()) saveData(); // 預設名單也轉換成新的讚數算法
             switchMobileZone(currentMobileZone); // 學生資訊卡放到操作鈕下方
             // 依據螢幕寬度自動進入最適合的預設檢視 (手機自動進快速操作，平板/電腦自動進教師總表)
             switchAppMode(window.innerWidth >= 768 ? 'teacher' : 'mobile');
