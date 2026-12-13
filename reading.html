@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.7.9</span></h1>
                     <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -13089,17 +13089,47 @@
             } else if (isLesson || story.paragraphMode) {
                 // 課文模式：每一段開頭空兩格（兩個全形空格），並確實呈現跳行分段
                 container.classList.add('space-y-4');
-                sentences.forEach(paragraph => {
-                    const pDiv = document.createElement('p');
-                    pDiv.className = 'sentence-chip block';
-                    const cleanPara = String(paragraph || '').replace(/^[\s　]+/, '');
-                    const indentedText = isTipCard ? cleanPara : `　　${cleanPara}`; // v2.7.8：學力檢測秘笈卡不空兩格
-                    Array.from(indentedText).forEach(ch => {
+                const appendChars = (parent, text) => {
+                    Array.from(text).forEach(ch => {
                         const chSpan = document.createElement('span');
                         chSpan.className = 'char-chip';
                         chSpan.textContent = ch;
-                        pDiv.appendChild(chSpan);
+                        parent.appendChild(chSpan);
                     });
+                };
+                sentences.forEach((paragraph, pIdx) => {
+                    const pDiv = document.createElement('p');
+                    pDiv.className = 'sentence-chip block';
+                    const cleanPara = String(paragraph || '').replace(/^[\s　]+/, '');
+                    // v2.7.9：秘笈卡第一行（如「【字詞句快攻・上】闖關秘笈卡」）用琥珀色框標示成卡片標題，讓學生一眼看出這不是文章
+                    if (isTipCard && pIdx === 0 && cleanPara.length <= 30) {
+                        pDiv.className = 'sentence-chip block';
+                        const frame = document.createElement('span');
+                        frame.className = 'inline-flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 rounded-2xl bg-amber-100 border-2 border-amber-300 text-amber-900 font-black';
+                        const icon = document.createElement('span');
+                        icon.textContent = '💡';
+                        icon.setAttribute('aria-hidden', 'true');
+                        frame.appendChild(icon);
+                        const bracketEnd = cleanPara.lastIndexOf('】');
+                        const head = bracketEnd >= 0 ? cleanPara.slice(0, bracketEnd + 1) : '';
+                        const label = bracketEnd >= 0 ? cleanPara.slice(bracketEnd + 1).trim() : cleanPara;
+                        if (head) {
+                            const headSpan = document.createElement('span');
+                            appendChars(headSpan, head);
+                            frame.appendChild(headSpan);
+                        }
+                        if (label) {
+                            const pill = document.createElement('span');
+                            pill.className = 'px-2.5 py-0.5 rounded-xl bg-amber-500 text-white shadow-sm';
+                            appendChars(pill, label);
+                            frame.appendChild(pill);
+                        }
+                        pDiv.appendChild(frame);
+                        container.appendChild(pDiv);
+                        return;
+                    }
+                    const indentedText = isTipCard ? cleanPara : `　　${cleanPara}`; // v2.7.8：學力檢測秘笈卡不空兩格
+                    appendChars(pDiv, indentedText);
                     container.appendChild(pDiv);
                 });
             } else {
