@@ -92,6 +92,9 @@
         .quick-flash-redeem { animation: quickFlashRedeem 1s ease-in-out infinite; }
         /* 兌換模式：手機也顯示座號區提示文字 */
         .phone-mode #seat-grid-section.redeem-mode > div:first-child { display: flex; }
+        /* 手機：快速模式有加減時顯示「清除」鈕（說明文字仍隱藏） */
+        .phone-mode #seat-grid-section.has-quick > div:first-child { display: flex; }
+        .phone-mode #seat-grid-section.has-quick:not(.redeem-mode) #seat-grid-hint-wrap { visibility: hidden; }
 
         /* 信用卡：+幣 鈕閃爍，提醒是借用金幣 */
         @keyframes creditFlash {
@@ -173,7 +176,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.6.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.6.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -238,10 +241,11 @@
         <!-- 1. 學生快速點選列 (橫向或小網格選擇，無複雜報表；快速模式時外框閃爍) -->
         <section id="seat-grid-section" class="bg-white rounded-3xl p-3.5 border-2 border-amber-200 shadow-cute">
             <div class="flex items-center justify-between mb-2.5 px-1">
-                <span class="text-xs font-extrabold text-amber-700 flex items-center gap-1">
+                <span id="seat-grid-hint-wrap" class="text-xs font-extrabold text-amber-700 flex items-center gap-1">
                     <span>🧸</span> <span id="seat-grid-hint">點選要紀錄的小朋友：</span>
                 </span>
                 <span id="mobile-student-count" class="hidden text-xs font-bold text-amber-500">共 8 位</span>
+                <button id="quick-clear-btn" onclick="openQuickClearModal()" title="把這次快速模式的加減全部取消" class="hidden btn-bounce px-3 py-1 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 border-2 border-rose-200 text-xs font-black">🧹 清除</button>
             </div>
             <div id="mobile-student-grid" class="grid grid-cols-5 gap-1.5 max-h-36 overflow-y-auto px-0.5 pt-1.5 pb-1 pr-1">
                 <!-- 由 JS 動態生成可愛學生頭像按鈕 -->
@@ -1303,6 +1307,39 @@
             renderAll();
         }
 
+        // 「清除」鈕：把這次快速模式（或兌換模式）的所有加減一次取消
+        function openQuickClearModal() {
+            const counts = redeemMode ? redeemCounts : quickCounts;
+            const total = Object.values(counts).reduce((a, n) => a + Math.max(0, n), 0);
+            if (total <= 0) return;
+            const what = redeemMode ? '兌換' : quickMode === 'like' ? '加讚' : '加金幣';
+            openModal(
+                '🧹 清除這次的加減？',
+                `<p class="text-sm font-bold text-choco leading-relaxed">會把這次快速模式中所有的${what}（共 ${total} 次）全部取消，座號右上角的數字也會清空。</p>`,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                 <button onclick="clearQuickAll()" class="btn-bounce px-4 py-2 rounded-xl bg-rose-500 text-white font-extrabold shadow-cute-sm">確定清除</button>`
+            );
+        }
+
+        function clearQuickAll() {
+            closeModal();
+            const counts = redeemMode ? redeemCounts : quickCounts;
+            const undo = redeemMode ? redeemUndo : quickUndo;
+            let failed = 0;
+            Object.keys(counts).forEach(id => {
+                let guard = 100;
+                while (counts[id] > 0 && guard-- > 0) {
+                    const before = counts[id];
+                    undo(id);
+                    if (counts[id] >= before) { failed++; break; } // 無法再減（例如金幣已被使用）
+                }
+            });
+            if (redeemMode) Object.keys(redeemCounts).forEach(id => { if (redeemCounts[id] <= 0 && selectedStudentId === id) selectedStudentId = null; });
+            selectedStudentId = null;
+            renderAll();
+            showToast(failed ? `已清除，但有 ${failed} 位無法完全減回（已被使用）` : '🧹 已清除這次的所有加減', failed ? 'warn' : 'success');
+        }
+
         function selectStudent(id) {
             selectedStudentId = id;
             if (redeemMode) { redeemBySeat(id); return; } // 兌換模式：點座號 = 兌換 1 枚
@@ -1946,6 +1983,10 @@
                     : '點選要紀錄的小朋友：';
                 hintEl.className = redeemMode ? 'text-rose-600 text-sm font-black' : quickMode === 'like' ? 'text-sky-600' : quickMode === 'coin' ? 'text-amber-600' : '';
             }
+            // 快速模式有加減時，右上角顯示「清除」鈕
+            const hasQuick = redeemMode ? Object.values(redeemCounts).some(n => n > 0) : (quickMode && Object.values(quickCounts).some(n => n > 0));
+            document.getElementById("quick-clear-btn")?.classList.toggle("hidden", !hasQuick);
+            document.getElementById("seat-grid-section")?.classList.toggle("has-quick", !!hasQuick);
 
             // 2. 更新目前選中學生資料（未選擇時顯示提示）
             const active = getStudent(selectedStudentId);
