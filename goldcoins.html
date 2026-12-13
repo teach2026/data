@@ -176,7 +176,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2301,6 +2301,7 @@
                 document.getElementById('btn-sound-toggle').textContent = soundEnabled ? '🔊' : '🔇';
             }
             if (typeof data.desktopLocked === 'boolean') {
+                if (data.desktopLocked !== desktopLocked) localLockState = null; // 手機切換上鎖／解鎖時，所有電腦改為跟隨手機
                 desktopLocked = data.desktopLocked;
                 if (typeof refreshLock === 'function') refreshLock();
             }
@@ -2792,7 +2793,7 @@
         let lockTapTime = 0;
 
         function refreshLock() {
-            appLocked = DEVICE_TYPE === 'phone' ? false : DEVICE_TYPE === 'tablet' ? true : (desktopLocked && !localUnlocked);
+            appLocked = DEVICE_TYPE === 'phone' ? false : DEVICE_TYPE === 'tablet' ? true : (localLockState ? localLockState === 'locked' : desktopLocked);
             if (appLocked && !lockPrompting) closeModal();
             renderLockState();
         }
@@ -2853,7 +2854,7 @@
 
         // 電腦網頁端：連按兩下鎖頭 → 輸入密碼解鎖（只解鎖這台電腦）；解鎖後再連按兩下重新上鎖
         const UNLOCK_PASSWORD = 'admin';
-        let localUnlocked = false;
+        let localLockState = null; // 這台電腦自己的上鎖狀態：null = 跟隨手機設定、'unlocked' = 密碼解鎖、'locked' = 自己重新上鎖
         let lockPrompting = false;
         let desktopLockTapTime = 0;
 
@@ -2866,7 +2867,7 @@
             }
             desktopLockTapTime = 0;
             if (!appLocked) {
-                localUnlocked = false;
+                localLockState = 'locked'; // 重新上鎖：不論手機設定，這台電腦都上鎖
                 refreshLock();
                 playTone('undo');
                 showToast('🔒 已重新上鎖');
@@ -2899,7 +2900,7 @@
                 return;
             }
             lockPrompting = false;
-            localUnlocked = true;
+            localLockState = 'unlocked';
             closeModal();
             refreshLock();
             playTone('like');
