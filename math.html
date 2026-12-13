@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -736,6 +736,11 @@
 
       <!-- 右側：年段下拉式按鈕 + 教師端工具按鈕 + 「學生端」與「教師端」切換鈕 -->
       <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
+        <!-- v4.3.6：選擇題時右側數字鍵盤（含「同步」鈕）會收起，改在這裡顯示「同步」，學生隨時能手動同步 -->
+        <button type="button" id="btn-header-sync" onclick="forceRefreshFromTeacher()" title="強制從老師端同步並接收最新派題"
+          class="hidden touch-manipulation px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-700 border border-emerald-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all items-center gap-1 whitespace-nowrap">
+          <span>🔄</span><span>同步</span>
+        </button>
         <div id="grade-track-dropdown-wrap" class="relative inline-flex items-center">
           <!-- v2.2.0：學生端年段選單暫時停用（灰色、不能點），按鈕先保留 -->
           <!-- v4.0.1：年段選單改成「單元」選單（鎖定指派＝橘黃色可選、過關＝灰色蓋章、一般指派＝自動跳到指派的單元） -->
@@ -4625,10 +4630,23 @@
       return !isAiModeRecord(q) && q.operation === 'sub';
     }
     // v2.2.1：【三上四則】選擇題用不到數字鍵盤：按「開始作答」後鍵盤變灰不能點，只留「同步」和「確認完成作答」
+    // v4.3.6：學生端右側數字鍵盤看不到時（選擇題、AI 寬版手寫、模糊化等），頂端顯示「同步」鈕
+    function syncHeaderSyncBtn() {
+      const btn = document.getElementById('btn-header-sync');
+      if (!btn) return;
+      const kp = document.getElementById('student-keypad-card');
+      const kpBtn = document.getElementById('btn-student-refresh');
+      const kpUsable = !!(kp && kpBtn && kp.offsetParent && kpBtn.offsetParent && !kp.classList.contains('opchoice-lock') && !document.getElementById('student-workspace-grid')?.classList.contains('graded-blur'));
+      const show = currentMode === 'student' && !kpUsable;
+      btn.classList.toggle('hidden', !show);
+      btn.classList.toggle('inline-flex', show);
+    }
+    setInterval(() => { try { syncHeaderSyncBtn(); } catch (e) {} }, 1000);
     function syncOpChoiceKeypadLock() {
       const card = document.getElementById('student-keypad-card');
       const lock = !!(activeQuestion && activeQuestion.isOpChoice && isStudentAnsweringStarted); // v2.2.4：按「開始作答」後才鎖（之前還要用鍵盤輸入座號）
       if (card) card.classList.toggle('opchoice-lock', lock);
+      try { syncHeaderSyncBtn(); } catch (e) {} // v4.3.6
       if (!(activeQuestion && activeQuestion.isOpChoice)) { const hd = document.getElementById('ai-board-header'); if (hd) hd.classList.remove('hidden'); }
     }
     function setGradedBlur(on) {
@@ -23968,6 +23986,40 @@ ${ruleText}
       }
     }
 
+    // v4.3.6：存活訊號。v4.3.5 起老師內容沒變只補送 3 次，學生若遇到「假連線」或剛好漏收，就再也沒機會補到。
+    //   老師每 15 秒送一則很小的訊號（約 0.2KB，只有目前任務代碼），不是整份資料：
+    //   學生比對代碼，跟自己的不同才主動向老師索取（之後間隔逐次加倍，最長 1 分鐘一次，補到為止；鎖定任務中的學生不索取）；
+    //   大家也靠這則訊號確認連線還活著（見假連線檢查）。舊版學生看不懂這則訊號，會直接略過。
+    var lastMqttRxAt = 0, teacherPingTick = 0, pingReqKey = '', pingReqCount = 0, pingReqAt = 0;
+    function sendTeacherPing() {
+      if (currentMode !== 'teacher' || !mqttClient || !mqttConnected) return;
+      const ping = {
+        type: 'TEACHER_PING',
+        senderId: tabClientId,
+        qid: classQuestion && classQuestion.id ? String(classQuestion.id) : '',
+        code: getQuestionConfirmCode(classQuestion) || '',
+        su: Number(teacherSettings.updatedAt) || 0,
+        sentAt: Date.now()
+      };
+      try { mqttClient.publish(`tw_math_div_v5/${roomCode}/events`, JSON.stringify(ping), { qos: 0 }); } catch (e) {}
+    }
+    function handleTeacherPing(data) {
+      if (currentMode !== 'student' || !getStudentSeat()) return;
+      try { if (isStudentLockActive()) return; } catch (e) {} // 鎖定任務中本來就不接一般派題，不必索取
+      const myQid = classQuestion && classQuestion.id ? String(classQuestion.id) : '';
+      const myCode = getQuestionConfirmCode(classQuestion) || '';
+      const mySu = Number(teacherSettings.updatedAt) || 0;
+      const qDiff = !!data.qid && (data.qid !== myQid || (!!data.code && data.code !== myCode));
+      const sDiff = (Number(data.su) || 0) > mySu;
+      if (!qDiff && !sDiff) { pingReqKey = ''; pingReqCount = 0; return; }
+      const key = `${data.qid}|${data.code}|${data.su}`;
+      if (key !== pingReqKey) { pingReqKey = key; pingReqCount = 0; }
+      const now = Date.now();
+      if (pingReqCount && now - pingReqAt < Math.min(60000, 10000 * Math.pow(2, pingReqCount - 1))) return; // 間隔 10、20、40、60 秒…最長 1 分鐘，直到補到為止
+      pingReqCount += 1;
+      pingReqAt = now;
+      requestTeacherSync();
+    }
     function requestTeacherSync() {
       const req = { type: 'REQUEST_SYNC', senderId: tabClientId, sentAt: Date.now() };
       if (syncChannel) {
@@ -23983,6 +24035,7 @@ ${ruleText}
     function handleIncomingSyncMessage(data, meta = {}) {
       if (!data || data.senderId === tabClientId) return;
 
+      if (data.type === 'TEACHER_PING') { handleTeacherPing(data); return; } // v4.3.6
       if (data.type === 'TEACHER_STATE') {
         if (currentMode === 'student') {
           if (data.targetClientId && data.targetClientId !== tabClientId) return;
@@ -24285,6 +24338,7 @@ ${ruleText}
           mqttClient.on('connect', () => {
             mqttConnected = true;
             syncProblem = ''; // v3.7.0
+            lastMqttRxAt = Date.now(); // v4.3.6
             updateSyncStatusBadge();
             mqttClient.subscribe([
               GLOBAL_PERSIST_SHARE_TOPIC,
@@ -24349,6 +24403,7 @@ ${ruleText}
           });
 
           mqttClient.on('message', (topic, messageBuf, packet) => {
+            if (thisClient === mqttClient) lastMqttRxAt = Date.now(); // v4.3.6：最後一次收到伺服器訊息的時間（判斷假連線）
             try {
               const data = JSON.parse(messageBuf.toString());
               if (topic === GLOBAL_PERSIST_SHARE_TOPIC || topic === `tw_math_div_v5/${roomCode}/share_url`) {
@@ -24428,6 +24483,20 @@ ${ruleText}
       }
 
       connectBroker();
+      // v4.3.6：假連線檢查：畫面顯示已連線，但超過 60 秒沒收到伺服器任何訊息（連自己送出的都沒收到），就整個重新連線。
+      //   老師每 15 秒送一次存活訊號、學生自己的心跳也會送回來，正常情況下不可能 60 秒都沒有訊息。
+      //   重新連線後，學生會自動向老師索取目前題目，老師會重送目前狀態。
+      setInterval(() => {
+        if (!mqttConnected || !lastMqttRxAt) return;
+        if (Date.now() - lastMqttRxAt < 60000) return;
+        if (!(currentMode === 'teacher' || (currentMode === 'student' && getStudentSeat()))) return;
+        lastMqttRxAt = Date.now();
+        mqttConnected = false;
+        syncProblem = '';
+        updateSyncStatusBadge();
+        brokerIdx = 0;
+        connectBroker();
+      }, 5000);
       // v3.6.9：卡住超過 30 秒還沒連上，就整個重新連線（還是連同一台伺服器，才收得到老師的題目）
       let lastOkAt = Date.now();
       setInterval(() => {
@@ -25342,6 +25411,8 @@ ${ruleText}
       teacherHeartbeatTimer = setInterval(() => {
         if (currentMode === 'teacher') {
           broadcastTeacherState(false, true);
+          teacherPingTick = (teacherPingTick + 1) % 3;
+          if (teacherPingTick === 0) sendTeacherPing(); // v4.3.6：每 15 秒一則存活訊號
         } else if (currentMode === 'student') {
           broadcastStudentActiveQuestion(true); // v4.3.4：定時心跳：內容沒變就 15 秒才送一次
         }
