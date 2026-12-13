@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3281,6 +3281,10 @@
     function migrateSubLockTasks(tasks) {
       let n = 0;
       Object.values(tasks || {}).forEach((t) => {
+        if (t && t.seed && typeof t.seed === 'object' && t.seed.builtinPool) { // v4.3.2：4.3.1 建立的鎖定任務沒有存內建題庫，補回完整題庫（之後照舊整份傳送）
+          if (!(Array.isArray(t.seed.bankPool) && t.seed.bankPool.length)) hydrateBuiltinPool(t.seed);
+          if (Array.isArray(t.seed.bankPool) && t.seed.bankPool.length) delete t.seed.builtinPool;
+        }
         if (t && t.op === 'sub' && !t.subV) {
           if (t.grade === '3a') { t.grade = '2a'; n += 1; }
           if (t.seed && typeof t.seed === 'object') { if (t.seed.wordGrade === '3a') t.seed.wordGrade = '2a'; if (t.seed.bankScope === 'sub|3a') t.seed.bankScope = 'sub|2a'; }
@@ -15262,17 +15266,8 @@ ${ruleText}
         });
     }
 
-    // v4.3.1：內建選擇題（10000以內的數、分數、角）的題庫每台裝置都能用同一套規則產生（題目、專屬編號都一樣），
-    //   派題、鎖定任務同步時不再把整份題庫（約 10～18KB）傳出去，只留記號 builtinPool，學生端收到後自己補回來。
-    function isBuiltinOnlyPool(pool) {
-      return Array.isArray(pool) && pool.length > 0 && pool.every((c) => c && String(c.u || '').startsWith('bi-'));
-    }
-    function stripBuiltinPool(q) {
-      if (!q || typeof q !== 'object' || !isBuiltinOnlyPool(q.bankPool)) return q;
-      const d0 = q.bankPool[0].d;
-      const oneDiff = q.bankPool.every((c) => c.d === d0);
-      return { ...q, bankPool: [], builtinPool: { s: String(q.bankScope || ''), d: oneDiff ? d0 : '' } };
-    }
+    // v4.3.2：相容處理。4.3.1 曾把內建選擇題題庫改成只送記號 builtinPool、由學生端自己產生；
+    //   4.3.2 起恢復由老師端整份傳送（只有一套題庫，以老師端為準）。這裡只用來補回 4.3.1 期間留下、只有記號的題目或鎖定任務。
     function hydrateBuiltinPool(q) {
       if (!q || typeof q !== 'object' || !q.builtinPool || (Array.isArray(q.bankPool) && q.bankPool.length)) return q;
       const bp = typeof q.builtinPool === 'object' ? q.builtinPool : {};
@@ -16665,7 +16660,7 @@ ${ruleText}
       seed.isExtra = true;
       // 鎖定任務只出這個難度，題庫只帶這個難度的題目（資料量較小）
       if (Array.isArray(seed.bankPool)) seed.bankPool = seed.bankPool.filter((c) => c && c.d === difficulty);
-      return { seed: stripBuiltinPool(seed) }; // v4.3.1：內建題庫不存進鎖定任務，出題時再補回來
+      return { seed };
     }
 
     window.openLockAssignModal = function() {
@@ -23598,7 +23593,7 @@ ${ruleText}
         teacherOwnerId: currentTeacherOwnerToken || teacherSettings.teacherOwnerId || '',
         targetClientId: targetClientId || '',
         sessionEpoch,
-        classQuestion: stripBuiltinPool(classQuestion), // v4.3.1：內建題庫不傳，學生端自己補
+        classQuestion, // v4.3.2：題庫照舊由老師端整份傳送（只有一套題庫，以老師端為準）
         confirmCode: currentQCode,
         teacherSettings,
         teacherAssignedRecordsObj: serializeTeacherAssignedRecords(SYNC_ACK_KEEP),
