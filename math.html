@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -17051,19 +17051,43 @@ ${ruleText}
       // v2.6.5；v2.8.0：一定比上一版大（老師換另一台時鐘較慢的電腦修改時，才不會被當成舊資料）
       teacherSettings.lockUpdatedAt = newTs;
       saveLockStore(); // v2.6.5：鎖定資料另存一份
-      if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushLockData === 'function') {
-        cloudApi.pushLockData(getLockSnapshot());
-      }
-      publishLockSnapshotMqtt(); // v2.8.0
+      scheduleLockNetworkPush(); // v4.3.3：短時間內連續變動（例如一次幫多位學生加補強任務）合併成一次送出
       markDurableDirty('locks'); // v3.3.6：兩台伺服器都存並確認
       commitSettingsChange();
     }
     // v2.8.0：鎖定清單另外用即時頻道（保留訊息）送出，學生一連線就能拿到最新的一份
     var lastMqttLockTs = 0; // v2.8.0：頻道上最新一份鎖定清單的時間
+    // v4.3.3：合併送出。以前每存一次鎖定清單，就立刻把整份鎖定清單＋整份老師狀態各送一次到即時伺服器和雲端；
+    //   自動補強一次幫很多位學生加任務時，幾秒內會送出幾十份大資料，連線會被伺服器切斷。
+    //   現在 0.4 秒內的連續變動只送最後一份（最久 1.5 秒一定送出），老師派題不受影響、照常立即送出。
+    var lockPushTimer = null, lockPushFirstAt = 0;
+    function flushLockNetworkPush() {
+      if (lockPushTimer) { clearTimeout(lockPushTimer); lockPushTimer = null; }
+      lockPushFirstAt = 0;
+      if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushLockData === 'function') {
+        cloudApi.pushLockData(getLockSnapshot());
+      }
+      publishLockSnapshotMqtt();
+    }
+    function scheduleLockNetworkPush() {
+      const now = Date.now();
+      if (!lockPushFirstAt) lockPushFirstAt = now;
+      if (lockPushTimer) clearTimeout(lockPushTimer);
+      const wait = Math.max(0, Math.min(400, lockPushFirstAt + 1500 - now));
+      lockPushTimer = setTimeout(flushLockNetworkPush, wait);
+    }
+    var settingsBcTimer = null, settingsBcFirstAt = 0;
     function publishLockSnapshotMqtt() {
       if (!mqttClient || !mqttConnected) return;
       try {
-        mqttClient.publish(`tw_math_div_v5/${roomCode}/locks`, JSON.stringify(getLockSnapshot()), { retain: true, qos: 1 });
+        let body = JSON.stringify(getLockSnapshot());
+        if (syncByteSize(body) > SYNC_SIZE_LIMIT && currentMode === 'teacher' && !syncFitting) { // v4.3.3：鎖定清單過大：題庫自動縮短（不解除鎖定）
+          syncFitting = true;
+          try { if (trimAllLockTaskPools(10)) saveLockData(getLockAssignments()); } catch (e) {} finally { syncFitting = false; }
+          body = JSON.stringify(getLockSnapshot());
+        }
+        if (syncByteSize(body) > SYNC_SIZE_LIMIT) warnSyncTooLarge(Math.round(syncByteSize(body) / 1024));
+        mqttClient.publish(`tw_math_div_v5/${roomCode}/locks`, body, { retain: true, qos: 1 });
       } catch (e) {}
     }
 
@@ -17223,7 +17247,7 @@ ${ruleText}
       if (!seats.length) return;
       const nowTs = Date.now();
       const taskId = `lt_${nowTs}_${Math.random().toString(36).slice(2, 7)}`;
-      teacherSettings.lockTasks = { ...getLockTasks(), [taskId]: { ...sel, ...(sel.op === 'sub' ? { subV: 2 } : {}), ...(sel.op === 'add' ? { addV: 2 } : {}), seed, createdAt: nowTs, mech: 2 } }; // v3.6.6：mech 2＝過關機制規則 1.0 // v3.4.3：所有減法任務都記 subV，不會被當成舊任務改成二上
+      teacherSettings.lockTasks = { ...getLockTasks(), [taskId]: { ...sel, ...(sel.op === 'sub' ? { subV: 2 } : {}), ...(sel.op === 'add' ? { addV: 2 } : {}), seed: seats.length === 1 ? trimLockSeedPool(seed, seats[0]) : seed, createdAt: nowTs, mech: 2 } }; // v4.3.3：只鎖一人時題庫只帶 15 題；多人共用同一個任務、只存一份 // v3.6.6：mech 2＝過關機制規則 1.0 // v3.4.3：所有減法任務都記 subV，不會被當成舊任務改成二上
       const assignments = { ...getLockAssignments() };
       let appended = 0;
       let resumed = 0;
@@ -17589,11 +17613,57 @@ ${ruleText}
       return Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([n, c]) => `${n} ×${c}`);
     }
     function getChargeLayerLabel(t) { return t && t.charge ? `第 ${Number(t.charge.layer) || 1} 層` : ''; }
+    // v4.3.3：鎖定任務（尤其是每位學生各一份的自動補強任務）只帶「夠用的題目」，不帶整份題庫。
+    //   一個任務做滿 6 題、最多再 3 題延長賽，帶 15 題就夠；從這位學生還沒做過的題目接著取，全部做過會自動從頭再輪。
+    //   題庫格式不變（只是題數變少），舊版學生裝置也能正常讀。
+    var LOCK_POOL_KEEP = 15;
+    function trimLockSeedPool(seed, seat, keep = LOCK_POOL_KEEP) {
+      if (!seed || typeof seed !== 'object' || !Array.isArray(seed.bankPool) || seed.bankPool.length <= keep) return seed;
+      const pool = seed.bankPool.filter(Boolean).slice().sort((a, b) => (Number(a.n) || 0) - (Number(b.n) || 0));
+      const diff = seed.difficulty || (pool[0] && pool[0].d) || '';
+      let done = new Set(), lastNo = 0;
+      if (seat && seed.bankScope) {
+        try { const p = getStudentBankProgress(seat, seed.bankScope, diff); done = p.done || done; lastNo = Number(p.lastNo) || 0; } catch (e) {}
+      }
+      const fresh = pool.filter((c) => !done.has(c.u));
+      const order = [...fresh.filter((c) => (Number(c.n) || 0) > lastNo), ...fresh.filter((c) => (Number(c.n) || 0) <= lastNo), ...pool.filter((c) => done.has(c.u))];
+      const picked = order.slice(0, keep).sort((a, b) => (Number(a.n) || 0) - (Number(b.n) || 0));
+      const out = { ...seed, bankPool: picked };
+      // 有題庫時，備用題（extraPool，只在換簡單題等找不到題庫題目時才用）留 5 題就夠（第二段精簡時留 3 題）
+      if (Array.isArray(seed.extraPool) && seed.extraPool.length) out.extraPool = seed.extraPool.slice(0, keep <= 10 ? 3 : 5);
+      return out;
+    }
+    // 目前存著的鎖定任務：題庫超過 keep 題的一律縮短（同步資料過大時才會用到；改的是真正的資料，各裝置一致）
+    function trimAllLockTaskPools(keep) {
+      const tasks = getLockTasks();
+      const seatsOf = {};
+      Object.entries(getLockAssignments()).forEach(([s, a]) => toLockArray(a && a.taskIds).forEach((id) => { (seatsOf[id] = seatsOf[id] || []).push(s); }));
+      let n = 0;
+      const next = {};
+      const touched = new Set();
+      Object.entries(tasks).forEach(([id, t]) => {
+        if (t && t.seed && Array.isArray(t.seed.bankPool) && t.seed.bankPool.length > keep) {
+          const seats = seatsOf[id] || [];
+          next[id] = { ...t, seed: trimLockSeedPool(t.seed, seats.length === 1 ? seats[0] : '', keep) }; n += 1;
+          seats.forEach((s) => touched.add(s));
+        } else next[id] = t;
+      });
+      if (n) {
+        teacherSettings.lockTasks = next;
+        // 這些學生的鎖定資料算「有更新」，其他老師裝置合併時才會採用縮短後的版本
+        const ts = Math.max(Date.now(), (Number(teacherSettings.lockUpdatedAt) || 0) + 1);
+        const seatTs = { ...((teacherSettings.lockSeatTs && typeof teacherSettings.lockSeatTs === 'object') ? teacherSettings.lockSeatTs : {}) };
+        touched.forEach((s) => { seatTs[s] = ts; });
+        teacherSettings.lockSeatTs = seatTs;
+      }
+      return n;
+    }
+
     function addChargeTaskToSeat(seat, sel, seed, meta) {
       const s = normLockSeat(seat);
       const nowTs = Date.now();
       const taskId = `lt_${nowTs}_${Math.random().toString(36).slice(2, 7)}`;
-      teacherSettings.lockTasks = { ...getLockTasks(), [taskId]: { ...sel, seed: seed || null, createdAt: nowTs, mech: 2, charge: meta } };
+      teacherSettings.lockTasks = { ...getLockTasks(), [taskId]: { ...sel, seed: trimLockSeedPool(seed, s) || null, createdAt: nowTs, mech: 2, charge: meta } };
       const all = { ...getLockAssignments() };
       const raw = all[s];
       const cur = getSeatLock(s);
@@ -23423,6 +23493,43 @@ ${ruleText}
     //   資料越積越大，超過雲端單則／單一文件約 1MB 的上限後，派題整則送不出去，全班都收不到新任務。
     //   （老師端自己的完整紀錄、備份檔不受影響，只有傳出去的份量變小）
     const SYNC_ACK_KEEP = 40;
+    // v4.3.3：送出前先量大小。雲端單一文件、公用即時伺服器單則上限都約 1MB，超過會整則送不出去。
+    //   超過 700KB 時自動精簡：①確認紀錄縮成最近 10 筆 ②鎖定任務題庫縮成 10 題（不解除任何鎖定）；
+    //   仍然過大才提醒老師（5 分鐘最多一次）。雲端因資料過大寫入失敗時也會提醒，不再無聲無息。
+    var SYNC_SIZE_LIMIT = 700 * 1024;
+    var syncFitting = false;
+    var lastSyncTooLargeWarnAt = 0;
+    var lastHbBody = '', lastHbMqttAt = 0, lastHbCloudAt = 0; // v4.3.3：心跳內容沒變就不整份重送
+    function syncByteSize(obj) {
+      try { const s = typeof obj === 'string' ? obj : JSON.stringify(obj); return new TextEncoder().encode(s).length; } catch (e) { return 0; }
+    }
+    function warnSyncTooLarge(kb) {
+      if (currentMode !== 'teacher') return;
+      const now = Date.now();
+      if (now - lastSyncTooLargeWarnAt < 5 * 60 * 1000) return;
+      lastSyncTooLargeWarnAt = now;
+      showCenterAlert('⚠️', '同步資料過大', `要送給學生的資料約 ${kb}KB，接近雲端上限（約 1MB），部分學生可能收不到新任務。系統已自動精簡，仍然偏大；若有學生沒收到，請學生按「🔄 同步」，或把已經不需要的鎖定任務解除。`);
+    }
+    function reportCloudWriteError(e) {
+      const msg = String((e && (e.message || e.code)) || e || '');
+      if (/exceed|too large|too big|maximum|size|bytes/i.test(msg)) warnSyncTooLarge(1024);
+    }
+    function fitTeacherPayload(payload) {
+      let size = syncByteSize(payload);
+      if (size <= SYNC_SIZE_LIMIT) return payload;
+      payload.teacherAssignedRecordsObj = serializeTeacherAssignedRecords(10);
+      payload.teacherAckedByConfirmCodeObj = serializeTeacherAckedByConfirmCode(10);
+      size = syncByteSize(payload);
+      if (size > SYNC_SIZE_LIMIT && currentMode === 'teacher' && !syncFitting) {
+        syncFitting = true;
+        try { if (trimAllLockTaskPools(10)) saveLockData(getLockAssignments()); } catch (e) {} finally { syncFitting = false; }
+        payload.teacherSettings = teacherSettings;
+        size = syncByteSize(payload);
+      }
+      if (size > SYNC_SIZE_LIMIT) warnSyncTooLarge(Math.round(size / 1024));
+      return payload;
+    }
+
     function serializeTeacherAssignedRecords(limit = 0) {
       const obj = {};
       const curId = classQuestion && classQuestion.id ? String(classQuestion.id) : '';
@@ -23605,13 +23712,31 @@ ${ruleText}
         isExplicitDispatch,
         sentAt: Date.now()
       };
+      fitTeacherPayload(payload); // v4.3.3：送出前先量大小，過大自動精簡
       if (!targetClientId) {
         latestTeacherStatePayload = { ...payload, isHeartbeat: true, isExplicitDispatch: false };
+      }
+      // v4.3.3：心跳（每 5 秒）內容跟上一次一樣時不必整份重送：即時伺服器 30 秒補送一次、雲端 5 分鐘補寫一次。
+      //   以前每 5 秒都把整份老師狀態（題庫、鎖定任務…）送出並寫入雲端，資料一大就佔滿頻寬、被伺服器切斷。
+      //   內容一有變動（派題、學生確認、鎖定變更…）照常在下一次心跳立刻送出；學生重新連線、按「同步」也照常拿得到。
+      let skipMqttState = false, skipCloud = false;
+      if (!targetClientId) {
+        const nowTs = Date.now();
+        let body = '';
+        try { body = JSON.stringify({ ...latestTeacherStatePayload, sentAt: 0, forceReset: false }); } catch (e) {}
+        const same = !!body && body === lastHbBody;
+        if (isHeartbeat && !forceReset && same) {
+          skipMqttState = !!(mqttClient && mqttConnected && !pendingMqttStateSync) && (nowTs - lastHbMqttAt < 30000);
+          skipCloud = (nowTs - lastHbCloudAt < 5 * 60 * 1000);
+        }
+        if (!same) lastHbBody = body;
+        if (!skipMqttState) lastHbMqttAt = nowTs;
+        if (!skipCloud) lastHbCloudAt = nowTs;
       }
       if (syncChannel) {
         try { syncChannel.postMessage(payload); } catch (e) {}
       }
-      if (mqttClient) {
+      if (mqttClient && !skipMqttState) {
         try {
           if (targetClientId) {
             mqttClient.publish(`tw_math_div_v5/${roomCode}/events`, JSON.stringify(payload), { qos: 1 });
@@ -23625,16 +23750,20 @@ ${ruleText}
         } catch (e) {
           if (!targetClientId) pendingMqttStateSync = true;
         }
-      } else if (!targetClientId) {
+      } else if (!mqttClient && !targetClientId) {
         pendingMqttStateSync = true;
       }
-      if (cloudSyncEnabled && cloudApi && !targetClientId) {
+      if (cloudSyncEnabled && cloudApi && !targetClientId && !skipCloud) {
         cloudApi.pushRoomState(payload);
       }
     }
 
     function broadcastSettingsOnly() {
-      broadcastTeacherState(false, true);
+      // v4.3.3：設定變動後的狀態廣播也合併送出（0.4 秒內只送最後一份，最久 1.5 秒）
+      const now = Date.now();
+      if (!settingsBcFirstAt) settingsBcFirstAt = now;
+      if (settingsBcTimer) clearTimeout(settingsBcTimer);
+      settingsBcTimer = setTimeout(() => { settingsBcTimer = null; settingsBcFirstAt = 0; broadcastTeacherState(false, true); }, Math.max(0, Math.min(400, settingsBcFirstAt + 1500 - now)));
     }
 
     function broadcastSeatReassign(oldSeat, newSeat) {
@@ -24375,7 +24504,7 @@ ${ruleText}
                 setDoc(lockDocRef, { json: JSON.stringify(snap), lockUpdatedAt: Number(snap.lockUpdatedAt) || 0 }).then(() => true),
                 new Promise((resolve) => setTimeout(() => resolve(false), 10000))
               ]);
-            } catch (e) { return false; }
+            } catch (e) { reportCloudWriteError(e); return false; } // v4.3.3
           },
           async pushStudentLiveStatus(payload) {
             try {
@@ -24423,7 +24552,7 @@ ${ruleText}
                 setDoc(roomStateRef, roomUpdateData, { mergeFields: Object.keys(roomUpdateData) }),
                 payload.teacherSettings ? this.pushPriorityConfig(payload.teacherSettings) : Promise.resolve()
               ]);
-            } catch (e) {}
+            } catch (e) { reportCloudWriteError(e); } // v4.3.3：資料過大寫入失敗時提醒老師
           },
           async pullRoomState(isManual = false) {
             try {
