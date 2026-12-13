@@ -176,7 +176,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.6.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2373,14 +2373,14 @@
                 return `<button onclick="setStudentStatus('${s.id}', '${st}')"
                     class="px-2 py-1 rounded-lg text-[11px] font-extrabold ${on ? color : 'bg-white text-gray-400 hover:bg-gray-100'}">${STATUS_LABELS[st]}</button>`;
             };
-            const rows = students.map(s => `
+            const rows = students.filter(s => !s.beyond).map(s => `
                 <div class="flex items-center justify-between gap-2 py-1.5 border-b border-amber-100 last:border-0">
                     <span class="font-num font-black text-choco text-sm whitespace-nowrap">${s.no}號</span>
                     <span class="inline-flex gap-0.5 bg-gray-100 p-0.5 rounded-xl shrink-0">
                         ${seg(s, 'active', 'bg-emerald-500 text-white')}${seg(s, 'transferred', 'bg-gray-500 text-white')}${seg(s, 'hidden', 'bg-amber-500 text-white')}
                     </span>
                 </div>`).join('');
-            const maxNo = students.reduce((m, s) => Math.max(m, parseInt(s.no) || 0), 0);
+            const maxNo = students.filter(s => !s.beyond).reduce((m, s) => Math.max(m, parseInt(s.no) || 0), 0);
             openModal(
                 '👥 座號設定',
                 `
@@ -2391,7 +2391,7 @@
                     </div>
                     <button onclick="applyClassSize()" class="btn-bounce px-4 py-2 rounded-xl bg-sky-500 text-white font-extrabold shadow-cute-sm">套用</button>
                 </div>
-                <p class="text-[11px] font-bold text-amber-700/80 mb-2 leading-relaxed">增加人數會自動新增座號；減少人數時，多出來的座號會設為「隱藏」（資料保留不刪除）。</p>
+                <p class="text-[11px] font-bold text-amber-700/80 mb-2 leading-relaxed">增加人數會自動新增座號；減少人數時，多出來的座號不再顯示（資料保留，人數加回來就會恢復）。</p>
                 <div class="max-h-72 overflow-y-auto pr-1 bg-amber-50/50 rounded-2xl px-3 py-1 border border-amber-100">${rows}</div>
                 `,
                 `
@@ -2444,14 +2444,16 @@
                     });
                     added++;
                 }
+                // 之前因人數減少而移除的座號：恢復顯示
+                students.forEach(s => { if ((parseInt(s.no) || 0) === i && s.beyond) { delete s.beyond; s.status = "active"; } });
             }
             students.forEach(s => {
                 const k = parseInt(s.no) || 0;
-                if (k > n && getStatus(s) !== 'hidden') { s.status = 'hidden'; hidden++; }
+                if (k > n && !s.beyond) { s.beyond = true; s.status = 'hidden'; hidden++; } // 超出人數：不顯示（資料保留）
             });
             sortStudentsByNo();
             renderAll();
-            showToast(`已設定全班 ${n} 人${added ? `，新增 ${added} 個座號` : ''}${hidden ? `，隱藏 ${hidden} 個座號` : ''}`, 'success');
+            showToast(`已設定全班 ${n} 人${added ? `，新增 ${added} 個座號` : ''}${hidden ? `，移除 ${hidden} 個座號` : ''}`, 'success');
             openSeatSettingsModal();
         }
 
