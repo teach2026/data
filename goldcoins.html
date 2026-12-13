@@ -178,7 +178,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.8.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3131,7 +3131,7 @@
             selectedStudentId = null;
             const total = Object.values(ids).reduce((a, n) => a + n, 0);
             if (total) {
-                const label = { good: '加讚', bad: '扣讚', earn: '加金幣', deduct: '扣金幣' }[type];
+                const label = { good: '加讚', bad: '扣讚', earn: '加金幣', deduct: '扣金幣', redeem: '兌換' }[type];
                 lastBatch = { zone, bid, desc: `${label}（${Object.keys(ids).length} 人，共 ${total} 次）` };
                 flyCounts = { ids, sign: (type === 'good' || type === 'earn') ? 1 : -1 };
                 setTimeout(() => { flyCounts = null; renderAll(); }, 1300); // 記錄完畢，右上角數字自動清除
@@ -3148,7 +3148,7 @@
         };
         const _coinPick = handleCoinAction;
         handleCoinAction = function (type, targetId) {
-            if (arguments.length <= 1 && !pickBusy && !quickMode && !redeemMode && (type === 'earn' || type === 'deduct') && Object.keys(pickCounts).length) {
+            if (arguments.length <= 1 && !pickBusy && !quickMode && !redeemMode && (type === 'earn' || type === 'deduct' || type === 'redeem') && Object.keys(pickCounts).length) {
                 return applyPicks('coins', type, _coinPick);
             }
             return _coinPick.apply(this, arguments);
