@@ -82,6 +82,13 @@
         }
         .quick-flash-like { animation: quickFlashLike 1s ease-in-out infinite; }
         .quick-flash-coin { animation: quickFlashCoin 1s ease-in-out infinite; }
+        @keyframes quickFlashRedeem {
+            0%, 100% { border-color: #F43F5E; box-shadow: 0 0 0 3px rgba(244,63,94,0.4), 0 6px 0 rgba(74,59,50,0.12); }
+            50% { border-color: #FECDD3; box-shadow: 0 0 0 0 rgba(244,63,94,0), 0 6px 0 rgba(74,59,50,0.12); }
+        }
+        .quick-flash-redeem { animation: quickFlashRedeem 1s ease-in-out infinite; }
+        /* 兌換模式：手機也顯示座號區提示文字 */
+        .phone-mode #seat-grid-section.redeem-mode > div:first-child { display: flex; }
 
         /* 信用卡：+幣 鈕閃爍，提醒是借用金幣 */
         @keyframes creditFlash {
@@ -163,7 +170,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.5.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.5.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1173,8 +1180,61 @@
         // ==========================================
         // 4. 手機端核心操作邏輯 (按讚區 & 金幣區)
         // ==========================================
+        // ===== 鼓勵卡資格：目前讚數換算金幣（5 讚 = 1 幣）＋曾經得過的金幣，全班最低的 20% =====
+        function getEncourageEligibleIds() {
+            const list = students.filter(s => getStatus(s) === 'active')
+                .map(s => ({ id: s.id, score: Math.max(0, (s.goodLikes || 0) - (s.convertedLikes || 0)) / 5 + (s.earnedCoins || 0) }))
+                .sort((a, b) => a.score - b.score);
+            if (list.length === 0) return new Set();
+            const count = Math.max(1, Math.ceil(list.length * 0.2));
+            const threshold = list[count - 1].score; // 同分的一起算入
+            return new Set(list.filter(x => x.score <= threshold).map(x => x.id));
+        }
+
+        // ===== 快速+金幣模式下按「兌換」：改為兌換模式，點座號 = 該生兌換 1 枚（右上角紅色 -N）=====
+        let redeemMode = false;
+        let redeemCounts = {};
+
+        function toggleRedeemMode() {
+            redeemMode = !redeemMode;
+            redeemCounts = {};
+            renderAll();
+            if (redeemMode) {
+                const sec = document.getElementById('seat-grid-section');
+                if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                showToast('🎁 請點選已兌換的座號喔！（再按一次「兌換」結束）', 'success');
+            } else {
+                showToast('兌換模式已結束，回到快速加金幣');
+            }
+        }
+
+        function redeemBySeat(id) {
+            const s = getStudent(id);
+            if (!s) return;
+            const before = s.redeemedCoins;
+            handleCoinAction('redeem', id);
+            if (s.redeemedCoins > before) {
+                redeemCounts[id] = (redeemCounts[id] || 0) + 1;
+                renderAll();
+            }
+        }
+
+        // 點紅色 -N：取消 1 次兌換
+        function redeemUndo(id) {
+            const s = getStudent(id);
+            if (!s || !(redeemCounts[id] > 0)) return;
+            const idx = historyCoins.map(h => h.studentId === id && h.type === 'redeem').lastIndexOf(true);
+            if (idx >= 0) historyCoins.splice(idx, 1);
+            s.redeemedCoins = Math.max(0, s.redeemedCoins - 1);
+            redeemCounts[id] -= 1;
+            playTone('undo');
+            renderAll();
+        }
+
         function selectStudent(id) {
             selectedStudentId = id;
+            if (redeemMode) { redeemBySeat(id); return; } // 兌換模式：點座號 = 兌換 1 枚
             // 快速模式：點座號直接 +1 讚 或 +1 金幣
             if (quickMode === 'like' || quickMode === 'coin') {
                 quickCounts[id] = (quickCounts[id] || 0) + 1;
@@ -1187,6 +1247,12 @@
 
         // 座號右上角：快速模式顯示 +N（可點按減 1），一般模式顯示可換幣金幣
         function quickBadge(s, canConvert) {
+            if (redeemMode) {
+                const n = redeemCounts[s.id] || 0;
+                if (n <= 0) return '';
+                return `<span id="qbadge-${s.id}" onclick="redeemUndo('${s.id}')" title="按錯了？點這裡取消 1 次兌換"
+                    class="absolute -top-1 -right-1 min-w-[22px] h-[18px] px-1 rounded-full bg-rose-500 text-white font-num text-[11px] font-black leading-[18px] text-center shadow cursor-pointer z-10 select-none">-${n}</span>`;
+            }
             if (quickMode) {
                 const n = quickCounts[s.id] || 0;
                 if (n <= 0) return '';
@@ -1247,6 +1313,8 @@
         function toggleQuickMode(mode) {
             quickMode = (quickMode === mode) ? null : mode;
             quickCounts = {}; // 換模式或關閉時，+N 計數重新開始
+            redeemMode = false; // 切換快速開關時結束兌換模式
+            redeemCounts = {};
             // 切換快速開關時，兩區的理由都回到預設「黑板」
             reasonState.likes = '黑板';
             reasonState.coins = '黑板';
@@ -1344,6 +1412,8 @@
 
         // 金幣區操作：'earn' (加金幣+1) | 'deduct' (扣金幣+1) | 'redeem' (兌換獎品-1可用幣，已兌換+1)
         function handleCoinAction(type, targetId = selectedStudentId) {
+            // 快速+金幣模式下按金幣區的「兌換」鈕：切換成兌換模式（教師總表的兌換不受影響）
+            if (type === 'redeem' && arguments.length === 1 && quickMode === 'coin') { toggleRedeemMode(); return; }
             const student = getStudent(targetId);
             if (!student) { warnNoStudent(); return; }
 
@@ -1768,16 +1838,19 @@
             const seatSection = document.getElementById('seat-grid-section');
             if (seatSection) {
                 seatSection.classList.toggle('quick-flash-like', quickMode === 'like');
-                seatSection.classList.toggle('quick-flash-coin', quickMode === 'coin');
+                seatSection.classList.toggle('quick-flash-coin', quickMode === 'coin' && !redeemMode);
+                seatSection.classList.toggle('quick-flash-redeem', redeemMode);
+                seatSection.classList.toggle('redeem-mode', redeemMode);
             }
 
             // 快速模式提示（座號區上方文字）
             const hintEl = document.getElementById('seat-grid-hint');
             if (hintEl) {
-                hintEl.textContent = quickMode === 'like' ? '⚡ 快速按讚中：點座號直接 +1 讚'
+                hintEl.textContent = redeemMode ? '🎁 請點選已兌換的座號喔！'
+                    : quickMode === 'like' ? '⚡ 快速按讚中：點座號直接 +1 讚'
                     : quickMode === 'coin' ? '⚡ 快速加金幣中：點座號直接 +1 金幣'
                     : '點選要紀錄的小朋友：';
-                hintEl.className = quickMode === 'like' ? 'text-sky-600' : quickMode === 'coin' ? 'text-amber-600' : '';
+                hintEl.className = redeemMode ? 'text-rose-600 text-sm font-black' : quickMode === 'like' ? 'text-sky-600' : quickMode === 'coin' ? 'text-amber-600' : '';
             }
 
             // 2. 更新目前選中學生資料（未選擇時顯示提示）
@@ -1835,6 +1908,7 @@
             document.getElementById('stat-total-redeemed-coins').textContent = sumRedeemed;
 
             // 渲染全班總表
+            const encourageIds = getEncourageEligibleIds(); // 鼓勵卡只開放給全班累計最低的 20%
             const tbody = document.getElementById('teacher-table-body');
             tbody.innerHTML = students.filter(s => getStatus(s) !== 'hidden' && !(getStatus(s) === 'transferred' && s.hideInTable)).map(s => {
                 const isTransferred = getStatus(s) === 'transferred';
@@ -1855,7 +1929,7 @@
                                         ? '<span class="ml-1.5 inline-flex items-center justify-center w-[112px] px-1.5 py-0.5 rounded-lg border-2 border-gray-300 bg-gray-100 text-gray-500 text-base font-black align-middle">已轉學</span>'
                                         : `<select onchange="setStudentCard('${s.id}', this.value)" title="設定卡片"
                                             class="ml-1.5 w-[112px] px-1.5 py-0.5 rounded-lg border-2 text-base font-black cursor-pointer focus:outline-none ${card === 'freeze' ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : card === 'encourage' ? 'bg-yellow-50 border-yellow-300 text-yellow-700' : card === 'credit' ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-white border-amber-200 text-gray-400'}">
-                                            ${Object.entries(CARD_LABELS).map(([k, label]) => `<option value="${k}" ${k === card ? 'selected' : ''}>${k === '' ? '卡　片' : label}</option>`).join('')}
+                                            ${Object.entries(CARD_LABELS).filter(([k]) => k !== 'encourage' || card === 'encourage' || encourageIds.has(s.id)).map(([k, label]) => `<option value="${k}" ${k === card ? 'selected' : ''}>${k === '' ? '\u3000 卡　片' : label}</option>`).join('')}
                                         </select>`}
                                 </div>
                             </div>
