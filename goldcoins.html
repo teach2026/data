@@ -176,7 +176,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -791,10 +791,11 @@
         // ===== 理由滑動選單＋群組標記 =====
         const DEFAULT_GROUP_NAMES = ['股長', '掃區', '廁所', '組一', '組二', '組三', '組四', '組五', '組六', '組七'];
         let GROUP_NAMES = DEFAULT_GROUP_NAMES.slice(); // 群組名稱可改（點兩下群組改名，存檔、雲端同步）
-        let REASON_OPTIONS = ['黑板', '說明'].concat(GROUP_NAMES);
+        const isUnnamedGroup = g => /^組[一二三四五六七]$/.test(g); // 未改名的預設組別（灰色、不列入理由選單）
+        let REASON_OPTIONS = ['黑板', '說明'].concat(GROUP_NAMES.filter(g => !isUnnamedGroup(g)));
         function setGroupNames(names) {
             GROUP_NAMES = names.slice();
-            REASON_OPTIONS = ['黑板', '說明'].concat(GROUP_NAMES);
+            REASON_OPTIONS = ['黑板', '說明'].concat(GROUP_NAMES.filter(g => !isUnnamedGroup(g)));
             if (!GROUP_NAMES.includes(groupEditing)) groupEditing = GROUP_NAMES[0];
         }
         let groups = {}; // { 股長: [學生編號...], 掃區: [...], ... }（存檔、雲端同步）
@@ -893,7 +894,7 @@
             if (name) groupEditing = name;
             const members = groups[groupEditing] || [];
             const tabs = GROUP_NAMES.map(g => `<button onclick="groupTabClick('${g}')" title="點兩下可改名稱"
-                class="px-2.5 py-1.5 rounded-xl border-2 text-sm font-black ${g === groupEditing ? 'bg-indigo-500 border-indigo-600 text-white' : 'bg-white border-indigo-200 text-indigo-700'}">${g}<span class="text-[10px] font-bold opacity-80"> ${(groups[g] || []).length}</span></button>`).join('');
+                class="px-2.5 py-1.5 rounded-xl border-2 text-sm font-black ${g === groupEditing ? 'bg-indigo-500 border-indigo-600 text-white' : isUnnamedGroup(g) ? 'bg-gray-50 border-gray-200 text-gray-400' : 'bg-white border-indigo-200 text-indigo-700'}">${g}<span class="text-[10px] font-bold opacity-80"> ${(groups[g] || []).length}</span></button>`).join('');
             const seats = students.filter(s => getStatus(s) === 'active').map(s => {
                 const on = members.includes(s.id);
                 return `<button onclick="toggleGroupMember('${s.id}')"
