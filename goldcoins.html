@@ -58,6 +58,18 @@
             box-shadow: 0 1px 0 rgba(74, 59, 50, 0.15);
         }
 
+        /* 金幣小圖（純 CSS 圓形金牌，不靠表情符號，各裝置都能顯示） */
+        .gold-coin {
+            display: inline-block;
+            width: 1em;
+            height: 1em;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 30%, #FFF6C2 0%, #FFD447 40%, #F2A900 75%, #C98200 100%);
+            box-shadow: inset 0 0 0 0.09em #B97A00, 0 0.05em 0.1em rgba(0,0,0,0.2);
+            vertical-align: -0.12em;
+            flex-shrink: 0;
+        }
+
         /* 飄浮加分特效 */
         @keyframes floatUp {
             0% { opacity: 1; transform: translateY(0) scale(0.8); }
@@ -107,7 +119,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.2.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.2.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -190,7 +202,7 @@
             <div class="flex items-stretch gap-1.5">
                 <button id="tab-coins-zone" onclick="switchMobileZone('coins')"
                     class="flex-1 btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-white/80 text-amber-800 hover:bg-white">
-                    <span class="text-xl">🪙</span>
+                    <span class="text-xl"><span class="gold-coin"></span></span>
                     <span>金幣區</span>
                 </button>
                 <!-- 快速加金幣開關：開啟後點座號直接 +1 金幣 -->
@@ -343,7 +355,7 @@
             <div id="coins-action-buttons" class="order-first grid grid-cols-3 gap-2.5">
                 <button onclick="handleCoinAction('earn')"
                     class="btn-bounce bg-gradient-to-b from-amber-400 to-amber-500 text-white rounded-2xl py-2 px-2 shadow-cute-sm border-b-4 border-amber-700 flex flex-col items-center justify-center gap-1">
-                    <span class="text-2xl">🪙</span>
+                    <span class="text-2xl"><span class="gold-coin"></span></span>
                     <span class="text-sm font-black">加金幣 +1</span>
                     <span class="text-[10px] font-bold text-amber-100">直接獎勵</span>
                 </button>
@@ -616,7 +628,7 @@
             if (!anchor) return;
             const badge = document.createElement('div');
             badge.className = `animate-float absolute font-num font-black text-xl whitespace-nowrap px-2.5 py-1 rounded-full bg-white shadow-md border-2 ${colorClass}`;
-            badge.textContent = text;
+            badge.innerHTML = text; // 只傳入程式內固定文字（含金幣小圖）
             anchor.appendChild(badge);
             setTimeout(() => badge.remove(), 900);
         }
@@ -709,7 +721,7 @@
                 panelCoins.classList.remove('hidden');
                 document.getElementById('coins-action-buttons').after(document.getElementById('mobile-active-card'));
                 panelLikes.classList.add('hidden');
-                hint.textContent = '🪙 滿5讚可換金幣，獲得/扣除/兌換獨立統計！';
+                hint.innerHTML = '<span class="gold-coin"></span> 滿5讚可換金幣，獲得/扣除/兌換獨立統計！';
             }
             renderMobileView();
         }
@@ -762,7 +774,7 @@
                 });
                 playTone('coin');
                 if (targetId === selectedStudentId) {
-                    triggerFloatingBadge('+1 🪙', 'text-amber-600 border-amber-300');
+                    triggerFloatingBadge('+1 <span class="gold-coin"></span>', 'text-amber-600 border-amber-300');
                 }
             } else if (type === 'deduct') {
                 const avail = getCurrentCoins(student);
@@ -830,7 +842,7 @@
 
             playTone('coin');
             if (targetId === selectedStudentId) {
-                triggerFloatingBadge(`+${coinsToAdd} 🪙 兌換成功!`, 'text-amber-600 border-amber-400');
+                triggerFloatingBadge(`+${coinsToAdd} <span class="gold-coin"></span> 兌換成功!`, 'text-amber-600 border-amber-400');
             }
             showToast(`太棒了！${student.no}號 用 ${likesConsumed} 個讚一次換得 ${coinsToAdd} 枚金幣！`, 'success');
             renderAll();
@@ -1145,7 +1157,7 @@
                                 ? 'bg-amber-300/90 border-choco shadow-cute-sm'
                                 : 'bg-amber-50/70 border-amber-200/80 hover:bg-amber-100'
                         }">
-                        ${canConvert ? `<span title="滿5讚可換幣!" class="absolute top-0.5 right-1 text-[11px] leading-none">🏅</span>` : ''}
+                        ${canConvert ? `<span title="滿5讚可換幣!" class="absolute top-0.5 right-1 text-[11px] leading-none"><span class="gold-coin"></span></span>` : ''}
                         <span class="font-num text-base font-black text-choco leading-none">${s.no}</span>
                     </button>
                 `;
