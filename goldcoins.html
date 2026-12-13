@@ -83,6 +83,23 @@
         .quick-flash-like { animation: quickFlashLike 1s ease-in-out infinite; }
         .quick-flash-coin { animation: quickFlashCoin 1s ease-in-out infinite; }
 
+        /* 信用卡：+幣 鈕閃爍，提醒是借用金幣 */
+        @keyframes creditFlash {
+            0%, 100% { background-color: #EDE9FE; box-shadow: 0 0 0 0 rgba(139,92,246,0); }
+            50% { background-color: #C4B5FD; box-shadow: 0 0 0 3px rgba(139,92,246,0.35); }
+        }
+        .credit-flash { animation: creditFlash 1s ease-in-out infinite; }
+
+        /* 快速模式：點 +N 減 1 時，數字轉紅閃爍一次 */
+        @keyframes badgePress {
+            0% { background-color: #EF4444; transform: scale(0.8); }
+            30% { background-color: #EF4444; transform: scale(1.15); }
+            55% { background-color: #FCA5A5; transform: scale(1); }
+            80% { background-color: #EF4444; }
+            100% { transform: scale(1); }
+        }
+        .badge-press { animation: badgePress 0.65s ease-out; }
+
         /* 飄浮加分特效 */
         @keyframes floatUp {
             0% { opacity: 1; transform: translateY(0) scale(0.8); }
@@ -132,7 +149,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.3.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.3.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -631,9 +648,79 @@
             return Math.max(0, student.goodLikes - student.convertedLikes);
         }
 
-        // 計算目前可用金幣 = 累計獲得 - 被扣金幣 - 已兌換金幣
+        // 計算目前可用金幣 = 累計獲得 - 被扣金幣 - 已兌換金幣 + 信用卡尚未歸還的借用金幣
         function getCurrentCoins(student) {
-            return Math.max(0, student.earnedCoins - student.deductedCoins - student.redeemedCoins);
+            return Math.max(0, student.earnedCoins - student.deductedCoins - student.redeemedCoins + (student.borrowedCoins || 0));
+        }
+
+        // ===== 卡片功能（凍結卡 / 鼓勵卡 / 信用卡） =====
+        const CARD_LABELS = { '': '無卡片', freeze: '❄️ 凍結卡', encourage: '🌟 鼓勵卡', credit: '💳 信用卡' };
+        const FREEZE_ACTIONS = ['跟同學和解', '寫提醒單', '找老師處理'];
+        const CARD_PLAIN = { '': '', freeze: '凍結卡', encourage: '鼓勵卡', credit: '信用卡' }; // Excel 用（不含圖示）
+        function getCard(s) { return (s && CARD_LABELS[s.card] && s.card) ? s.card : ''; }
+
+        // 數字顯示：整數照常，鼓勵卡產生的 0.5 顯示一位小數
+        function fmtNum(n) {
+            n = Number(n) || 0;
+            return Number.isInteger(n) ? String(n) : n.toFixed(1);
+        }
+
+        // 鼓勵卡：每按一次讚 = 1.5 個
+        function likeValue(s) { return getCard(s) === 'encourage' ? 1.5 : 1; }
+
+        // 新增金幣時，先自動歸還信用卡借用的金幣；回傳這次歸還了幾枚
+        function addEarnedCoins(s, n) {
+            s.earnedCoins += n;
+            const repaid = Math.min(s.borrowedCoins || 0, n);
+            s.borrowedCoins = (s.borrowedCoins || 0) - repaid;
+            return repaid;
+        }
+
+        // 復原新增金幣時，一併把當時歸還的借款加回去
+        function removeEarnedCoins(s, n, repaid) {
+            s.earnedCoins = Math.max(0, s.earnedCoins - n);
+            s.borrowedCoins = (s.borrowedCoins || 0) + (repaid || 0);
+        }
+
+        // 信用卡：預借 1 枚金幣
+        function borrowCoin(id) {
+            const s = getStudent(id);
+            if (!s) return;
+            s.borrowedCoins = (s.borrowedCoins || 0) + 1;
+            historyCoins.push({ studentId: s.id, type: 'borrow', coinsDelta: 1, desc: `${s.no}號 信用卡預借金幣 1 枚` });
+            playTone('coin');
+            showToast(`💳 ${s.no}號 預借 1 枚金幣（目前借用 ${s.borrowedCoins} 枚，之後獲得金幣會自動歸還）`, 'info');
+            renderAll();
+        }
+
+        function setStudentCard(id, card) {
+            const s = getStudent(id);
+            if (!s) return;
+            s.card = CARD_LABELS[card] ? card : '';
+            if (s.card === 'freeze') {
+                if (!s.freezeAction) s.freezeAction = FREEZE_ACTIONS[0];
+                if (s.freezeNote === undefined) s.freezeNote = '';
+            }
+            renderAll();
+            showToast(`${s.no}號 已設定為：${CARD_LABELS[s.card]}`);
+        }
+
+        function setFreezeAction(id, value) {
+            const s = getStudent(id);
+            if (!s) return;
+            s.freezeAction = value;
+            renderAll();
+        }
+
+        function setFreezeNote(id, value) {
+            const s = getStudent(id);
+            if (!s) return;
+            s.freezeNote = String(value).slice(0, 100); // 限制長度，避免資料過大
+            renderAll();
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         }
 
         // 飄浮視覺回饋
@@ -687,8 +774,9 @@
                 const n = quickCounts[s.id] || 0;
                 if (n <= 0) return '';
                 const color = quickMode === 'like' ? 'bg-blue-500' : 'bg-amber-500';
-                return `<span onclick="event.stopPropagation(); quickUndo('${s.id}')" title="按錯了？點這裡減 1"
-                    class="absolute -top-1 -right-1 min-w-[22px] h-[18px] px-1 rounded-full ${color} text-white font-num text-[11px] font-black leading-[18px] text-center shadow cursor-pointer z-10">+${n}</span>`;
+                // 放在座號按鈕外層（不是按鈕裡面），點它時座號按鈕不會有按下的動作
+                return `<span id="qbadge-${s.id}" onclick="quickUndo('${s.id}')" title="按錯了？點這裡減 1"
+                    class="absolute -top-1 -right-1 min-w-[22px] h-[18px] px-1 rounded-full ${color} text-white font-num text-[11px] font-black leading-[18px] text-center shadow cursor-pointer z-10 select-none">+${n}</span>`;
             }
             return canConvert ? `<span title="滿5讚可換幣!" class="absolute top-0.5 right-1 text-[11px] leading-none"><span class="gold-coin"></span></span>` : '';
         }
@@ -698,32 +786,44 @@
             const s = getStudent(id);
             if (!s || !(quickCounts[id] > 0)) return;
             if (quickMode === 'like') {
-                if (s.goodLikes - 1 < s.convertedLikes) {
+                const idx = historyLikes.map(h => h.studentId === id && h.type === 'good').lastIndexOf(true);
+                const delta = idx >= 0 ? historyLikes[idx].delta : 1;
+                if (s.goodLikes - delta < s.convertedLikes) {
                     showToast(`${s.no}號 的讚已換成金幣，無法再減囉！`, 'warn');
                     return;
                 }
-                s.goodLikes -= 1;
-                for (let i = historyLikes.length - 1; i >= 0; i--) {
-                    if (historyLikes[i].studentId === id && historyLikes[i].type === 'good') { historyLikes.splice(i, 1); break; }
-                }
-                triggerFloatingBadge('-1 👍', 'text-blue-600 border-blue-300');
+                s.goodLikes -= delta;
+                if (idx >= 0) historyLikes.splice(idx, 1);
             } else if (quickMode === 'coin') {
-                if (s.earnedCoins - 1 < s.deductedCoins + s.redeemedCoins) {
+                const idx = historyCoins.map(h => h.studentId === id && h.type === 'earn').lastIndexOf(true);
+                const repaid = idx >= 0 ? (historyCoins[idx].repaid || 0) : 0;
+                if (getCurrentCoins(s) < 1 - repaid) {
                     showToast(`${s.no}號 的金幣已被使用，無法再減囉！`, 'warn');
                     return;
                 }
-                s.earnedCoins -= 1;
-                for (let i = historyCoins.length - 1; i >= 0; i--) {
-                    if (historyCoins[i].studentId === id && historyCoins[i].type === 'earn') { historyCoins.splice(i, 1); break; }
-                }
-                triggerFloatingBadge('-1 <span class="gold-coin"></span>', 'text-amber-600 border-amber-300');
+                removeEarnedCoins(s, 1, repaid);
+                if (idx >= 0) historyCoins.splice(idx, 1);
             } else {
                 return;
             }
             quickCounts[id] -= 1;
-            selectedStudentId = id;
+            // 不改變目前選取的座號，只讓 +N 數字轉紅閃爍一次，表示已減 1
             playTone('undo');
             renderAll();
+            const badge = document.getElementById(`qbadge-${id}`);
+            if (badge) {
+                badge.classList.add('badge-press');
+            } else {
+                // 減到 0 時數字會消失，補一個短暫的紅色 -1 提示
+                const holder = document.getElementById(`seat-wrap-${id}`);
+                if (holder) {
+                    const fx = document.createElement('span');
+                    fx.className = 'absolute -top-1 -right-1 min-w-[22px] h-[18px] px-1 rounded-full bg-rose-500 text-white font-num text-[11px] font-black leading-[18px] text-center shadow z-10 badge-press pointer-events-none';
+                    fx.textContent = '-1';
+                    holder.appendChild(fx);
+                    setTimeout(() => fx.remove(), 700);
+                }
+            }
         }
 
         // 快速按讚 / 快速加金幣 開關（兩者互斥，只啟用最後打開的那個）
@@ -790,16 +890,17 @@
             if (!student) { warnNoStudent(); return; }
 
             if (type === 'good') {
-                student.goodLikes += 1;
+                const delta = likeValue(student); // 鼓勵卡 1.5 個
+                student.goodLikes += delta;
                 historyLikes.push({
                     studentId: student.id,
                     type: 'good',
-                    delta: 1,
-                    desc: `${student.no}號 好表現讚 +1`
+                    delta: delta,
+                    desc: `${student.no}號 好表現讚 +${fmtNum(delta)}`
                 });
                 playTone('like');
                 if (targetId === selectedStudentId) {
-                    triggerFloatingBadge('+1 👍', 'text-sky-600 border-sky-300');
+                    triggerFloatingBadge(`+${fmtNum(delta)} 👍`, 'text-sky-600 border-sky-300');
                 }
             } else if (type === 'bad') {
                 student.badLikes += 1;
@@ -823,13 +924,15 @@
             if (!student) { warnNoStudent(); return; }
 
             if (type === 'earn') {
-                student.earnedCoins += 1;
+                const repaid = addEarnedCoins(student, 1);
                 historyCoins.push({
                     studentId: student.id,
                     type: 'earn',
                     coinsDelta: 1,
-                    desc: `${student.no}號 獲得金幣 +1`
+                    repaid: repaid,
+                    desc: `${student.no}號 獲得金幣 +1${repaid ? '（自動歸還借用 1 枚）' : ''}`
                 });
+                if (repaid) showToast(`💳 ${student.no}號 歸還借用金幣 1 枚，尚欠 ${student.borrowedCoins || 0} 枚`, 'info');
                 playTone('coin');
                 if (targetId === selectedStudentId) {
                     triggerFloatingBadge('+1 <span class="gold-coin"></span>', 'text-amber-600 border-amber-300');
@@ -852,6 +955,10 @@
                     triggerFloatingBadge('扣金幣 +1 💸', 'text-rose-500 border-rose-300');
                 }
             } else if (type === 'redeem') {
+                if (getCard(student) === 'freeze') {
+                    showToast(`❄️ ${student.no}號 目前是凍結卡，獎勵保留但暫時不能兌換喔！`, 'warn');
+                    return;
+                }
                 const avail = getCurrentCoins(student);
                 if (avail <= 0) {
                     showToast(`${student.no}號 目前可用金幣為 0，無法兌換獎品喔！`, 'warn');
@@ -887,7 +994,7 @@
 
             const likesConsumed = coinsToAdd * 5;
             student.convertedLikes += likesConsumed;
-            student.earnedCoins += coinsToAdd;
+            const repaid = addEarnedCoins(student, coinsToAdd);
 
             // 寫入「金幣區」回復紀錄，按一下回復鍵即可完整還原這次一鍵兌換！
             historyCoins.push({
@@ -895,6 +1002,7 @@
                 type: 'convert',
                 likesConsumed: likesConsumed,
                 coinsAdded: coinsToAdd,
+                repaid: repaid,
                 desc: `${student.no}號 用 ${likesConsumed} 讚換成 ${coinsToAdd} 枚金幣`
             });
 
@@ -928,14 +1036,16 @@
                 const student = getStudent(lastAction.studentId);
                 if (student) {
                     if (lastAction.type === 'earn') {
-                        student.earnedCoins = Math.max(0, student.earnedCoins - lastAction.coinsDelta);
+                        removeEarnedCoins(student, lastAction.coinsDelta, lastAction.repaid);
+                    } else if (lastAction.type === 'borrow') {
+                        student.borrowedCoins = Math.max(0, (student.borrowedCoins || 0) - lastAction.coinsDelta);
                     } else if (lastAction.type === 'deduct') {
                         student.deductedCoins = Math.max(0, student.deductedCoins - lastAction.coinsDelta);
                     } else if (lastAction.type === 'redeem') {
                         student.redeemedCoins = Math.max(0, student.redeemedCoins - lastAction.coinsDelta);
                     } else if (lastAction.type === 'convert') {
                         student.convertedLikes = Math.max(0, student.convertedLikes - lastAction.likesConsumed);
-                        student.earnedCoins = Math.max(0, student.earnedCoins - lastAction.coinsAdded);
+                        removeEarnedCoins(student, lastAction.coinsAdded, lastAction.repaid);
                     }
                     selectedStudentId = student.id;
                 }
@@ -980,12 +1090,13 @@
                 if (coins > 0) {
                     const consumed = coins * 5;
                     s.convertedLikes += consumed;
-                    s.earnedCoins += coins;
+                    const repaid = addEarnedCoins(s, coins);
                     historyCoins.push({
                         studentId: s.id,
                         type: 'convert',
                         likesConsumed: consumed,
                         coinsAdded: coins,
+                        repaid: repaid,
                         desc: `[全班兌換] ${s.no}號 用 ${consumed} 讚換 ${coins} 幣`
                     });
                     totalConvertedStudents++;
@@ -1110,7 +1221,7 @@
                     <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-amber-100">
                         <div>
                             <label class="block text-sky-700 mb-1">👍 好表現累計讚</label>
-                            <input id="edit-good-likes" type="number" min="0" value="${s.goodLikes}" class="w-full px-3 py-2 rounded-xl border-2 border-sky-200 font-num">
+                            <input id="edit-good-likes" type="number" min="0" step="0.5" value="${s.goodLikes}" class="w-full px-3 py-2 rounded-xl border-2 border-sky-200 font-num">
                         </div>
                         <div>
                             <label class="block text-sky-700 mb-1">🔄 已換成幣的讚數</label>
@@ -1148,7 +1259,7 @@
             if (!s) return;
             s.no = document.getElementById('edit-no').value.trim() || s.no;
             s.name = document.getElementById('edit-name').value.trim() || s.name;
-            s.goodLikes = Math.max(0, parseInt(document.getElementById('edit-good-likes').value) || 0);
+            s.goodLikes = Math.max(0, parseFloat(document.getElementById('edit-good-likes').value) || 0);
             s.convertedLikes = Math.min(s.goodLikes, Math.max(0, parseInt(document.getElementById('edit-converted-likes').value) || 0));
             s.badLikes = Math.max(0, parseInt(document.getElementById('edit-bad-likes').value) || 0);
             s.earnedCoins = Math.max(0, parseInt(document.getElementById('edit-earned-coins').value) || 0);
@@ -1208,16 +1319,19 @@
                 const isSelected = s.id === selectedStudentId;
                 const canConvert = getAvailableLikes(s) >= 5;
                 return `
+                    <div id="seat-wrap-${s.id}" class="relative">
                     <button onclick="selectStudent('${s.id}')"
                         title="${s.no}號"
-                        class="btn-bounce relative flex items-center justify-center py-1.5 rounded-xl border-2 transition-all ${
+                        class="w-full btn-bounce relative flex items-center justify-center py-1.5 rounded-xl border-2 transition-all ${
                             isSelected
                                 ? 'bg-amber-300/90 border-choco shadow-cute-sm'
                                 : 'bg-amber-50/70 border-amber-200/80 hover:bg-amber-100'
                         }">
-                        ${quickBadge(s, canConvert)}
+                        ${quickMode ? '' : quickBadge(s, canConvert)}
                         <span class="font-num text-base font-black text-choco leading-none">${s.no}</span>
                     </button>
+                    ${quickMode ? quickBadge(s, canConvert) : ''}
+                    </div>
                 `;
             }).join('');
 
@@ -1247,13 +1361,13 @@
 
             // 3. 更新按讚區數字
             const availLikes = active ? getAvailableLikes(active) : 0;
-            document.getElementById('like-good-count').textContent = v(s => s.goodLikes);
-            document.getElementById('like-convertible-count').textContent = v(() => availLikes);
+            document.getElementById('like-good-count').textContent = v(s => fmtNum(s.goodLikes));
+            document.getElementById('like-convertible-count').textContent = v(() => fmtNum(availLikes));
             document.getElementById('like-bad-count').textContent = v(s => s.badLikes);
 
             // 4. 更新金幣區數字
             const canConvertCoins = Math.floor(availLikes / 5);
-            document.getElementById('coin-tab-avail-likes').textContent = v(() => availLikes);
+            document.getElementById('coin-tab-avail-likes').textContent = v(() => fmtNum(availLikes));
             document.getElementById('coin-tab-can-convert').textContent = v(() => canConvertCoins);
             document.getElementById('btn-convert-likes').disabled = canConvertCoins <= 0;
 
@@ -1295,6 +1409,9 @@
                 const availLikes = getAvailableLikes(s);
                 const canConvert = isTransferred ? 0 : Math.floor(availLikes / 5);
                 const currentCoins = getCurrentCoins(s);
+                const card = getCard(s);
+                const isFrozen = !isTransferred && card === 'freeze';
+                const borrowed = s.borrowedCoins || 0;
 
                 return `
                     <tr class="hover:bg-amber-50/70 transition-colors ${isTransferred ? 'opacity-45 grayscale' : ''}">
@@ -1302,13 +1419,31 @@
                             <div class="flex items-center gap-2.5">
                                 <span class="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-xl">${s.avatar}</span>
                                 <div>
-                                    <span class="font-num text-base font-black text-choco">${s.no}號</span>${isTransferred ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-gray-200 text-gray-600 text-[10px] font-extrabold">已轉學</span>' : ''}
+                                    <span class="font-num text-base font-black text-choco">${s.no}號</span>${isTransferred
+                                        ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-gray-200 text-gray-600 text-[10px] font-extrabold">已轉學</span>'
+                                        : `<select onchange="setStudentCard('${s.id}', this.value)" title="設定卡片"
+                                            class="ml-1.5 px-1.5 py-0.5 rounded-lg border-2 text-base font-black cursor-pointer focus:outline-none ${card === 'freeze' ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : card === 'encourage' ? 'bg-yellow-50 border-yellow-300 text-yellow-700' : card === 'credit' ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-white border-amber-200 text-gray-400'}">
+                                            ${Object.entries(CARD_LABELS).map(([k, label]) => `<option value="${k}" ${k === card ? 'selected' : ''}>${label}</option>`).join('')}
+                                        </select>`}
                                 </div>
                             </div>
                         </td>
+                        ${isFrozen ? `
+                        <td colspan="6" class="py-3 px-3 bg-cyan-50/60">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-sm font-black text-cyan-700 whitespace-nowrap">❄️ 凍結中：</span>
+                                <select onchange="setFreezeAction('${s.id}', this.value)"
+                                    class="px-2 py-1.5 rounded-xl border-2 border-cyan-200 bg-white text-sm font-extrabold text-choco focus:outline-none focus:border-cyan-400">
+                                    ${FREEZE_ACTIONS.map(a => `<option value="${a}" ${a === s.freezeAction ? 'selected' : ''}>${a}</option>`).join('')}
+                                </select>
+                                <input type="text" value="${escapeHtml(s.freezeNote)}" placeholder="輸入問題，例如：打人問題、罵人問題、糾紛" maxlength="100"
+                                    onchange="setFreezeNote('${s.id}', this.value)"
+                                    class="flex-1 min-w-[180px] px-3 py-1.5 rounded-xl border-2 border-cyan-200 bg-white text-sm font-bold focus:outline-none focus:border-cyan-400">
+                            </div>
+                        </td>` : `
                         <td class="py-3 px-3 text-center">
-                            <span class="font-num text-lg font-black text-sky-600">${s.goodLikes}</span>
-                            <div class="text-[11px] text-sky-500">可換: ${availLikes} ${canConvert > 0 ? `<button onclick="convertAllLikesToCoins('${s.id}')" class="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-choco font-black hover:bg-amber-500">換${canConvert}幣</button>` : ''}</div>
+                            <span class="font-num text-lg font-black text-sky-600">${fmtNum(s.goodLikes)}</span>${card === 'encourage' ? '<span class="ml-1 text-[10px] font-extrabold text-yellow-600">×1.5</span>' : ''}
+                            <div class="text-[11px] text-sky-500">可換: ${fmtNum(availLikes)} ${canConvert > 0 ? `<button onclick="convertAllLikesToCoins('${s.id}')" class="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-choco font-black hover:bg-amber-500">換${canConvert}幣</button>` : ''}</div>
                         </td>
                         <td class="py-3 px-3 text-center">
                             <span class="font-num text-lg font-black text-rose-500">${s.badLikes}</span>
@@ -1323,18 +1458,23 @@
                             <span class="font-num text-lg font-black text-emerald-600">${s.redeemedCoins}</span>
                         </td>
                         <td class="py-3 px-3 text-center bg-amber-50/80">
-                            <span class="inline-block px-3 py-1 rounded-full bg-amber-300 text-choco font-num text-base font-black shadow-2xs">
+                            <span class="relative inline-block px-3 py-1 rounded-full bg-amber-300 text-choco font-num text-base font-black shadow-2xs">
                                 ${currentCoins} 枚
+                                ${borrowed > 0 ? `<span title="信用卡借用 ${borrowed} 枚，之後獲得金幣會自動歸還" class="absolute -top-2.5 -right-3 min-w-[22px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[11px] font-black leading-[18px] text-center shadow">-${borrowed}</span>` : ''}
                             </span>
-                        </td>
+                        </td>`}
                         <td class="py-3 px-4 text-center whitespace-nowrap">
                             <div class="inline-flex items-center gap-1">
                                 ${isTransferred ? '' : `<span class="inline-flex items-center gap-1">
                                 <button onclick="handleLikeAction('good', '${s.id}')" title="好表現讚 +1" class="btn-bounce px-2 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-700 text-xs font-black">+讚</button>
                                 <button onclick="handleLikeAction('bad', '${s.id}')" title="扣讚 +1" class="btn-bounce px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black">-讚</button>
-                                <button onclick="handleCoinAction('earn', '${s.id}')" title="加金幣 +1" class="btn-bounce px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-black">+幣</button>
+                                ${card === 'credit'
+                                    ? `<button onclick="borrowCoin('${s.id}')" title="信用卡：按 +幣 是「預借」1 枚金幣，之後獲得金幣會自動歸還" class="btn-bounce credit-flash px-2 py-1 rounded-lg bg-violet-100 hover:bg-violet-200 text-violet-700 border-2 border-violet-400 text-xs font-black">+幣</button>`
+                                    : `<button onclick="handleCoinAction('earn', '${s.id}')" title="加金幣 +1" class="btn-bounce px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-black">+幣</button>`}
                                 <button onclick="handleCoinAction('deduct', '${s.id}')" title="扣金幣 +1" class="btn-bounce px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black">-幣</button>
-                                <button onclick="handleCoinAction('redeem', '${s.id}')" title="兌換獎品 (-1可用幣)" class="btn-bounce px-2 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black">兌換</button>
+                                ${isFrozen
+                                    ? `<button disabled title="凍結卡：獎勵保留，暫時不能兌換" class="px-2 py-1 rounded-lg bg-gray-200 text-gray-400 text-xs font-black cursor-not-allowed">兌換</button>`
+                                    : `<button onclick="handleCoinAction('redeem', '${s.id}')" title="兌換獎品 (-1可用幣)" class="btn-bounce px-2 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black">兌換</button>`}
                                 </span>`}
                                 <button onclick="openEditStudentModal('${s.id}')" title="細部編輯" class="btn-bounce px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-black">✏️</button>
                             </div>
@@ -1653,6 +1793,7 @@
                 s.earnedCoins = 0;
                 s.deductedCoins = 0;
                 s.redeemedCoins = 0;
+                s.borrowedCoins = 0;
             });
             historyLikes = [];
             historyCoins = [];
@@ -1699,7 +1840,7 @@
             ['座號', 'no'], ['姓名', 'name'], ['頭像', 'avatar'],
             ['好表現讚', 'goodLikes'], ['已換成幣的讚數', 'convertedLikes'], ['被扣讚', 'badLikes'],
             ['累計獲得金幣', 'earnedCoins'], ['被扣金幣', 'deductedCoins'], ['已兌換金幣', 'redeemedCoins'],
-            ['目前可用金幣', null], ['狀態(正常/已轉學/隱藏)', 'status'], ['系統編號(請勿修改)', 'id']
+            ['目前可用金幣', null], ['狀態(正常/已轉學/隱藏)', 'status'], ['卡片(凍結卡/鼓勵卡/信用卡)', 'card'], ['凍結處理', 'freezeAction'], ['凍結說明', 'freezeNote'], ['信用卡借用金幣', 'borrowedCoins'], ['系統編號(請勿修改)', 'id']
         ];
 
         function exportData() {
@@ -1709,7 +1850,7 @@
             }
             const rows = [EXCEL_COLUMNS.map(c => c[0])];
             students.forEach(s => {
-                rows.push(EXCEL_COLUMNS.map(([label, key]) => key === 'status' ? STATUS_LABELS[getStatus(s)] : key ? s[key] : getCurrentCoins(s)));
+                rows.push(EXCEL_COLUMNS.map(([label, key]) => key === 'status' ? STATUS_LABELS[getStatus(s)] : key === 'card' ? CARD_PLAIN[getCard(s)] : key === 'borrowedCoins' ? (s.borrowedCoins || 0) : key ? (s[key] ?? '') : getCurrentCoins(s)));
             });
             const ws = XLSX.utils.aoa_to_sheet(rows);
             ws['!cols'] = EXCEL_COLUMNS.map(([label]) => ({ wch: Math.max(8, label.length * 2 + 2) }));
@@ -1780,11 +1921,16 @@
             const data = pendingImport;
             pendingImport = null;
             const num = v => Math.max(0, parseInt(v) || 0);
+            const numF = v => Math.max(0, Math.round((parseFloat(v) || 0) * 2) / 2); // 讚數可有 0.5（鼓勵卡）
             data.students = data.students.map(s => ({
                 id: String(s.id), no: String(s.no ?? ''), name: String(s.name), avatar: s.avatar || '🐻',
-                goodLikes: num(s.goodLikes), convertedLikes: num(s.convertedLikes), badLikes: num(s.badLikes),
+                goodLikes: numF(s.goodLikes), convertedLikes: num(s.convertedLikes), badLikes: num(s.badLikes),
                 earnedCoins: num(s.earnedCoins), deductedCoins: num(s.deductedCoins), redeemedCoins: num(s.redeemedCoins),
-                status: Object.keys(STATUS_LABELS).find(k => k === s.status || STATUS_LABELS[k] === String(s.status ?? '').trim()) || 'active'
+                status: Object.keys(STATUS_LABELS).find(k => k === s.status || STATUS_LABELS[k] === String(s.status ?? '').trim()) || 'active',
+                card: Object.keys(CARD_PLAIN).find(k => k && (k === s.card || CARD_PLAIN[k] === String(s.card ?? '').trim())) || '',
+                freezeAction: FREEZE_ACTIONS.includes(String(s.freezeAction ?? '').trim()) ? String(s.freezeAction).trim() : FREEZE_ACTIONS[0],
+                freezeNote: String(s.freezeNote ?? '').slice(0, 100),
+                borrowedCoins: num(s.borrowedCoins)
             }));
             // 已換幣讚數不可超過好表現讚
             data.students.forEach(s => { s.convertedLikes = Math.min(s.convertedLikes, s.goodLikes); });
