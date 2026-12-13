@@ -108,7 +108,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.1.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.2.0</span>
                     <p id="today-date-label" class="text-sm font-bold text-amber-600">
                         今日紀錄中
                     </p>
@@ -129,14 +129,10 @@
                     🔊
                 </button>
 
-                <!-- 匯出 / 匯入學生獎勵資料 -->
-                <button onclick="exportData()" title="匯出 Excel 備份檔"
+                <!-- 設定（復原 / 匯出 / 匯入） -->
+                <button onclick="openSettingsModal()" title="設定"
                     class="btn-bounce px-3 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold text-xs sm:text-sm shadow-cute-sm flex items-center gap-1">
-                    <span>📤</span><span class="hidden sm:inline">匯出</span>
-                </button>
-                <button onclick="document.getElementById('import-file-input').click()" title="匯入 Excel 備份檔"
-                    class="btn-bounce px-3 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold text-xs sm:text-sm shadow-cute-sm flex items-center gap-1">
-                    <span>📥</span><span class="hidden sm:inline">匯入</span>
+                    <span>⚙️</span><span class="hidden sm:inline">設定</span>
                 </button>
                 <input id="import-file-input" type="file" accept=".xlsx,.xls" class="hidden" style="display:none" onchange="handleImportFile(this)">
 
@@ -1201,6 +1197,7 @@
                 historyCoins,
                 selectedStudentId,
                 soundEnabled,
+                backups,
                 date: getTodayStr()
             };
             try {
@@ -1249,7 +1246,144 @@
                 soundEnabled = data.soundEnabled;
                 document.getElementById('btn-sound-toggle').textContent = soundEnabled ? '🔊' : '🔇';
             }
-            if (!noRender) renderAll(true);
+            if (data.backups && typeof data.backups === 'object') {
+                backups = data.backups;
+            }
+            if (!noRender) {
+                renderAll(true);
+                checkAutoBackup(); // 讀到（雲端）資料後檢查是否需要補備份
+            }
+        }
+
+        // ==========================================
+        // 9. 定時自動備份（早上 8:00、中午 12:00、下午 4:00）與復原
+        //    網頁沒開時無法執行；開啟時會自動補做「最近一個已過時段」的備份
+        // ==========================================
+        const BACKUP_SLOTS = [
+            { id: '08', hour: 8,  label: '早上 8:00' },
+            { id: '12', hour: 12, label: '中午 12:00' },
+            { id: '16', hour: 16, label: '下午 4:00' }
+        ];
+        const BACKUP_KEEP_DAYS = 3; // 保留今天、昨天、前天，避免資料無限累積
+        let backups = {}; // { 'YYYY/MM/DD|08': { savedAt, students } }
+
+        function dateStrOf(d) {
+            return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+        }
+
+        function recentDays() {
+            const list = [];
+            for (let i = 0; i < BACKUP_KEEP_DAYS; i++) {
+                const d = new Date();
+                d.setHours(12, 0, 0, 0);
+                d.setDate(d.getDate() - i);
+                list.push({ str: dateStrOf(d), label: ['今天', '昨天', '前天'][i] });
+            }
+            return list;
+        }
+
+        function pruneBackups() {
+            const keep = new Set(recentDays().map(d => d.str));
+            Object.keys(backups).forEach(k => { if (!keep.has(k.split('|')[0])) delete backups[k]; });
+        }
+
+        function checkAutoBackup() {
+            if (!localLoaded) return;
+            // 雲端模式下要等讀到雲端資料後才備份，避免用舊資料備份
+            if (typeof __firebase_config !== 'undefined' && !window.cloudReady) return;
+            const now = new Date();
+            const today = getTodayStr();
+            // 只補「最近一個已經過的時段」：較早的時段若當時沒人開網頁，就不補（避免記錄到之後才改的資料）
+            const passed = BACKUP_SLOTS.filter(s => now.getHours() >= s.hour);
+            if (passed.length === 0) return;
+            const slot = passed[passed.length - 1];
+            const key = `${today}|${slot.id}`;
+            const before = Object.keys(backups).length;
+            pruneBackups();
+            if (backups[key]) {
+                if (Object.keys(backups).length !== before) saveData();
+                return;
+            }
+            backups[key] = { savedAt: now.toISOString(), students: JSON.parse(JSON.stringify(students)) };
+            saveData();
+        }
+
+        function openRestoreModal() {
+            pruneBackups();
+            const rows = recentDays().map(day => {
+                const btns = BACKUP_SLOTS.map(slot => {
+                    const key = `${day.str}|${slot.id}`;
+                    const b = backups[key];
+                    if (!b) {
+                        return `<button disabled class="px-2 py-2 rounded-xl bg-gray-100 text-gray-400 font-bold text-xs cursor-not-allowed">${slot.label}<br><span class="text-[10px]">無備份</span></button>`;
+                    }
+                    const t = new Date(b.savedAt);
+                    const tStr = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+                    return `<button onclick="confirmRestore('${key}')" class="btn-bounce px-2 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-extrabold text-xs shadow-cute-sm">${slot.label}<br><span class="text-[10px] font-bold text-amber-600">${tStr} 備份</span></button>`;
+                }).join('');
+                return `
+                    <div>
+                        <div class="text-xs font-extrabold text-amber-800 mb-1">${day.label}（${day.str}）</div>
+                        <div class="grid grid-cols-3 gap-2">${btns}</div>
+                    </div>`;
+            }).join('');
+            openModal(
+                '🕘 復原到哪個時間點？',
+                `<div class="space-y-3">${rows}</div>
+                 <p class="text-xs font-bold text-amber-700/80 mt-3 leading-relaxed">每天 8:00、12:00、16:00 自動備份；網頁沒開時會在下次開啟時補備份最近一個時段。</p>`,
+                `<button onclick="openSettingsModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">返回</button>`
+            );
+        }
+
+        function confirmRestore(key) {
+            const b = backups[key];
+            if (!b) return;
+            const [day, slotId] = key.split('|');
+            const slot = BACKUP_SLOTS.find(s => s.id === slotId);
+            openModal(
+                '🕘 確定要復原嗎？',
+                `<p class="leading-relaxed">將復原到 <strong>${day} ${slot ? slot.label : ''}</strong> 的備份（${b.students.length} 位學生）。</p>
+                 <p class="leading-relaxed mt-2 text-rose-600 font-bold">目前所有學生資料會被取代，建議先到「設定」按「匯出 Excel」備份現在的資料。</p>`,
+                `
+                <button onclick="openRestoreModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                <button onclick="doRestore('${key}')" class="btn-bounce px-4 py-2 rounded-xl bg-purple-600 text-white font-extrabold shadow-cute-sm">確定復原</button>
+                `
+            );
+        }
+
+        function doRestore(key) {
+            const b = backups[key];
+            if (!b) return;
+            students = JSON.parse(JSON.stringify(b.students));
+            historyLikes = [];
+            historyCoins = [];
+            if (!students.some(s => s.id === selectedStudentId)) selectedStudentId = students[0].id;
+            closeModal();
+            renderAll(); // 一併寫入本機與雲端
+            playTone('undo');
+            showToast('已復原到選擇的備份時間點！', 'success');
+        }
+
+        // 設定視窗
+        function openSettingsModal() {
+            const btn = 'btn-bounce w-full px-4 py-3 rounded-2xl font-extrabold text-sm shadow-cute-sm flex items-center gap-3 text-left';
+            openModal(
+                '⚙️ 設定',
+                `
+                <div class="space-y-2.5">
+                    <button onclick="openRestoreModal()" class="${btn} bg-purple-100 hover:bg-purple-200 text-purple-800">
+                        <span class="text-xl">🕘</span><span>復原<br><span class="text-xs font-bold opacity-80">回到今天、昨天或前天的自動備份</span></span>
+                    </button>
+                    <button onclick="closeModal(); exportData()" class="${btn} bg-amber-100 hover:bg-amber-200 text-amber-900">
+                        <span class="text-xl">📤</span><span>匯出 Excel<br><span class="text-xs font-bold opacity-80">下載全班獎勵資料備份檔</span></span>
+                    </button>
+                    <button onclick="closeModal(); document.getElementById('import-file-input').click()" class="${btn} bg-sky-100 hover:bg-sky-200 text-sky-800">
+                        <span class="text-xl">📥</span><span>匯入 Excel<br><span class="text-xs font-bold opacity-80">讀取備份檔，取代目前資料</span></span>
+                    </button>
+                </div>
+                `,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>`
+            );
         }
 
         // ==========================================
@@ -1377,6 +1511,9 @@
             // 依據螢幕寬度自動進入最適合的預設檢視 (手機自動進快速操作，平板/電腦自動進教師總表)
             switchAppMode(window.innerWidth >= 768 ? 'teacher' : 'mobile');
             loadData();
+            // 定時自動備份：開啟時先檢查一次，之後每分鐘檢查是否到了備份時間
+            checkAutoBackup();
+            setInterval(checkAutoBackup, 60 * 1000);
         };
     </script>
 
