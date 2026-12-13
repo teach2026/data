@@ -47,6 +47,11 @@
       font-family: 'Inter', 'Noto Sans TC', sans-serif;
       font-variant-numeric: tabular-nums;
     }
+    /* v4.3.9：分數改成上下式（分子在上、分母在下） */
+    .frac-v { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; line-height: 1.05; margin: 0 0.12em; font-variant-numeric: tabular-nums; }
+    .frac-v > span { display: block; padding: 0 0.15em; }
+    .frac-v > span:first-child { border-bottom: 0.09em solid currentColor; padding-bottom: 0.06em; }
+    .frac-v > span:last-child { padding-top: 0.06em; }
     /* 學生作答格狀態樣式 */
     /* v18.1：學生填的數字一律用藍色，紅色只留給訂正 */
     .answer-cell {
@@ -704,7 +709,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -4082,7 +4087,7 @@
       const numEl = document.getElementById('word-grid-q-number');
       const textEl = document.getElementById('word-grid-question-text');
       if (numEl) numEl.textContent = q.isExtra ? '★' : (q.index || 1);
-      if (textEl && textEl.textContent !== (q.questionText || '')) textEl.textContent = q.questionText || '';
+      if (textEl && textEl.dataset.src !== (q.questionText || '')) { const qt = q.questionText || ''; textEl.dataset.src = qt; if (/\d\s*分之\s*(\d|□)/.test(qt)) textEl.innerHTML = fracHtml(escChoiceText(qt)); else textEl.textContent = qt; } // v4.3.9：題目裡的分數也用上下式
       // v19.6：橫式的被除數、除數改成學生自己填的格子
       WORD_EXPR_KEYS.forEach((k) => {
         const btn = document.getElementById(`cell-${k}`);
@@ -4457,6 +4462,9 @@
     const MIX_CHOICE_BTN_LABELS = { add: '＋ 加法', sub: '− 減法', mul: '× 乘法', div: '÷ 除法' };
     const CHOICE_NUM_MARKS = ['①', '②', '③', '④', '⑤', '⑥'];
     const escChoiceText = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    // v4.3.9：已轉義的文字裡「7 分之 3」改成上下式分數（只改顯示，題目資料、批改、同步都不變）
+    const FRAC_TEXT_RE = /(\d+)\s*分之\s*(\d+|□)/g;
+    const fracHtml = (safe) => String(safe || '').replace(FRAC_TEXT_RE, (m, d, n) => `<span class="frac-v" aria-label="${d} 分之 ${n}"><span>${n}</span><span>${d}</span></span>`);
     function renderOpChoiceButtons() {
       const q = activeQuestion;
       const grid = document.getElementById('op-choice-grid');
@@ -4472,7 +4480,7 @@
       const submitRow = document.getElementById('op-choice-submit-row');
       if (submitRow) submitRow.className = grid.className; // v3.9.3：「確認作答」左右對齊最後一個選項
       grid.innerHTML = isText
-        ? q.choiceOptions.map((opt, i) => `<button type="button" id="op-choice-${i + 1}" onclick="selectOpChoice('${i + 1}')"><span class="text-base sm:text-lg opacity-70 mr-1">${CHOICE_NUM_MARKS[i] || ''}</span>${escChoiceText(opt)}</button>`).join('')
+        ? q.choiceOptions.map((opt, i) => `<button type="button" id="op-choice-${i + 1}" onclick="selectOpChoice('${i + 1}')"><span class="text-base sm:text-lg opacity-70 mr-1">${CHOICE_NUM_MARKS[i] || ''}</span>${fracHtml(escChoiceText(opt))}</button>`).join('')
         : MIX_CHOICES.map((c) => `<button type="button" id="op-choice-${c}" onclick="selectOpChoice('${c}')">${MIX_CHOICE_BTN_LABELS[c]}</button>`).join('');
     }
     function syncOpChoiceUI() {
@@ -9919,7 +9927,7 @@
         const modeBadge = document.getElementById('ai-grading-mode-badge');
 
         if (genNumEl) genNumEl.textContent = getStudentQuestionNo(q); // v3.9.9：依作答紀錄算第幾題
-        if (genTextEl) genTextEl.textContent = q.questionText || `${q.dividend} ÷ ${q.divisor}`;
+        if (genTextEl) { const gt = q.questionText || `${q.dividend} ÷ ${q.divisor}`; if (/\d\s*分之\s*(\d|□)/.test(gt)) genTextEl.innerHTML = fracHtml(escChoiceText(gt)); else genTextEl.textContent = gt; } // v4.3.9：題目裡的分數也用上下式
         if (feedbackBox) {
           feedbackBox.classList.add('hidden');
           feedbackBox.innerHTML = '';
@@ -10443,10 +10451,10 @@
       el.innerHTML = `
         <p class="text-lg sm:text-2xl font-black text-rose-700">❌ 錯誤解析：</p>
         ${trap ? `<p class="rounded-2xl bg-white border-2 border-rose-500 px-3.5 py-2.5 text-lg sm:text-2xl font-black text-slate-800 leading-relaxed">⚠️ 小心看題目！題目問的是 <span class="choice-trap-word">${escChoiceText(trap.word)}</span></p>` : ''}
-        <div class="rounded-2xl bg-rose-50 border-2 border-rose-200 px-3.5 py-2.5 text-base sm:text-xl font-bold text-slate-800 leading-relaxed">${lines.map((t) => `<p class="flex items-start gap-1.5"><span class="shrink-0">👉</span><span class="min-w-0 flex-1">${escChoiceText(t)}</span></p>`).join('')}</div>
+        <div class="rounded-2xl bg-rose-50 border-2 border-rose-200 px-3.5 py-2.5 text-base sm:text-xl font-bold text-slate-800 leading-relaxed">${lines.map((t) => `<p class="flex items-start gap-1.5"><span class="shrink-0">👉</span><span class="min-w-0 flex-1">${fracHtml(escChoiceText(t))}</span></p>`).join('')}</div>
         <div class="rounded-2xl bg-amber-50 border-2 border-amber-300 p-3 flex flex-col gap-2">
           ${op === 'cap' ? `<div class="w-fit max-w-full mx-auto flex flex-col gap-1.5"><div class="flex flex-wrap items-baseline justify-between gap-x-6 text-base sm:text-lg font-black text-amber-900"><span>💡 容量對照表：</span><span>1 公升＝1000 毫升</span></div><p class="text-base sm:text-lg font-black text-amber-900 text-center">小東西用「毫升（mL）」，大東西用「公升（L）」</p></div>` : `<p class="text-base sm:text-lg font-black text-amber-900 text-center" style="text-wrap:balance">💡 ${escChoiceText(tip.title.replace('？', ''))}：${escChoiceText(tip.key)}</p>`}
-          <div class="choice-ref-grid grid grid-cols-1 sm:grid-cols-2 gap-1.5${op === 'cap' ? ' ref-colflow' : ''}" style="--ref-rows:${Math.ceil(tip.rows.length / 2)}">${tip.rows.map(([ic, a, b]) => `<div class="choice-ref-row flex items-center gap-2 rounded-xl bg-white border border-amber-200 px-3 py-1.5"><span class="text-xl shrink-0">${ic}</span><span class="flex-1 flex flex-wrap items-baseline justify-between gap-x-2 text-sm sm:text-base"><span class="font-bold text-slate-700">${escChoiceText(a)}</span><span class="font-black text-amber-800">${escChoiceText(b)}</span></span></div>`).join('')}</div>
+          <div class="choice-ref-grid grid grid-cols-1 sm:grid-cols-2 gap-1.5${op === 'cap' ? ' ref-colflow' : ''}" style="--ref-rows:${Math.ceil(tip.rows.length / 2)}">${tip.rows.map(([ic, a, b]) => `<div class="choice-ref-row flex items-center gap-2 rounded-xl bg-white border border-amber-200 px-3 py-1.5"><span class="text-xl shrink-0">${ic}</span><span class="flex-1 flex flex-wrap items-baseline justify-between gap-x-2 text-sm sm:text-base"><span class="font-bold text-slate-700">${fracHtml(escChoiceText(a))}</span><span class="font-black text-amber-800">${fracHtml(escChoiceText(b))}</span></span></div>`).join('')}</div>
         </div>
         <button type="button" onclick="retryFromChoiceExplain()"
           class="retry-quiz-flash self-end px-8 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white text-base sm:text-lg font-black tracking-wide shadow-md transition-all">🔄 重新作答</button>`;
@@ -11502,7 +11510,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
             : `再想想看喔！答案不是「${pickedText}」，再讀一次題目，${isBuiltinChoiceOp(getChoiceCategory(activeQuestion)) ? '一步一步想清楚。' : '想想生活中的經驗。'}`;
           const feedbackBox = document.getElementById('ai-grading-feedback-box');
           if (feedbackBox) {
-            const safe = escChoiceText(pickedText);
+            const safe = fracHtml(escChoiceText(pickedText));
             feedbackBox.innerHTML = isMatch
               ? `<span class="text-emerald-700 font-black">✅ 答對了！</span> 答案就是 <strong>${safe}</strong>`
               : `<span class="text-rose-600 font-black">❌ 再想想看喔！</span> 答案不是 <strong>${safe}</strong>，按「重新作答」再選一次。`;
