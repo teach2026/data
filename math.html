@@ -704,7 +704,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -17629,8 +17629,8 @@ ${ruleText}
       const order = [...fresh.filter((c) => (Number(c.n) || 0) > lastNo), ...fresh.filter((c) => (Number(c.n) || 0) <= lastNo), ...pool.filter((c) => done.has(c.u))];
       const picked = order.slice(0, keep).sort((a, b) => (Number(a.n) || 0) - (Number(b.n) || 0));
       const out = { ...seed, bankPool: picked };
-      // 有題庫時，備用題（extraPool，只在換簡單題等找不到題庫題目時才用）留 5 題就夠（第二段精簡時留 3 題）
-      if (Array.isArray(seed.extraPool) && seed.extraPool.length) out.extraPool = seed.extraPool.slice(0, keep <= 10 ? 3 : 5);
+      // v4.3.4：備用題（extraPool，只在換簡單題等找不到題庫題目時才用，輪流出、不會用完）統一留 6 題，配合過關要做的 6 題
+      if (Array.isArray(seed.extraPool) && seed.extraPool.length > 6) out.extraPool = seed.extraPool.slice(0, 6);
       return out;
     }
     // 目前存著的鎖定任務：題庫超過 keep 題的一律縮短（同步資料過大時才會用到；改的是真正的資料，各裝置一致）
@@ -23076,17 +23076,17 @@ ${ruleText}
           classQuestion,
           teacherSettings,
           shareUrlRecordsMap,
-          allSubmissionsMap,
+          allSubmissionsMap: getSubmissionsForLocalSave(), // v4.3.4：學生端只存自己座號
           easySwitchEventsMap,
           recCloudWm, // v3.7.9
           hiddenSeatsMap,
           confirmCodeCounter,
           usedConfirmCodesArr: Array.from(usedConfirmCodes).slice(-300),
-          teacherAssignedRecordsObj: serializeTeacherAssignedRecords(),
-          teacherAckedByConfirmCodeObj: serializeTeacherAckedByConfirmCode()
+          teacherAssignedRecordsObj: serializeTeacherAssignedRecords(200), // v4.3.4：本機也只留最近 200 筆，不再整學期累積
+          teacherAckedByConfirmCodeObj: serializeTeacherAckedByConfirmCode(200)
         };
         localStorage.setItem(getLocalStorageKey(), JSON.stringify(data));
-      } catch (e) {}
+      } catch (e) { reportLocalSaveError(e); } // v4.3.4：本機空間滿了要提醒，不再無聲無息
     }
 
     function loadLocalState() {
@@ -23500,6 +23500,31 @@ ${ruleText}
     var syncFitting = false;
     var lastSyncTooLargeWarnAt = 0;
     var lastHbBody = '', lastHbMqttAt = 0, lastHbCloudAt = 0; // v4.3.3：心跳內容沒變就不整份重送
+    var refreshCloudListeners = null; // v4.3.4：雲端監聽依身分／座號切換（initCloudSync 裡設定）
+    // v4.3.4：學生端只處理、只存自己座號的作答紀錄（老師端照舊保留全班）
+    function isOwnSeatRecord(rec) {
+      const mine = getStudentSeat();
+      return !!(mine && rec && rec.seat !== undefined && normLockSeat(rec.seat) === normLockSeat(mine));
+    }
+    function getSubmissionsForLocalSave() {
+      if (currentMode !== 'student' || !getStudentSeat()) return allSubmissionsMap;
+      const out = {};
+      Object.entries(allSubmissionsMap || {}).forEach(([k, r]) => { if (isOwnSeatRecord(r)) out[k] = r; });
+      return out;
+    }
+    var lastLocalSaveWarnAt = 0;
+    function reportLocalSaveError(e) {
+      const msg = String((e && (e.name || e.message)) || e || '');
+      if (!/quota|exceed/i.test(msg)) return;
+      const now = Date.now();
+      if (now - lastLocalSaveWarnAt < 10 * 60 * 1000) return;
+      lastLocalSaveWarnAt = now;
+      if (currentMode === 'teacher') {
+        showCenterAlert('⚠️', '這台電腦的儲存空間已滿', '作答紀錄仍會送到雲端，但這台電腦存不進新的資料。建議先到「設定」匯出備份，再清除這個瀏覽器中不需要的舊資料。');
+      } else {
+        showToast('⚠️ 這台平板的儲存空間已滿，請告訴老師');
+      }
+    }
     function syncByteSize(obj) {
       try { const s = typeof obj === 'string' ? obj : JSON.stringify(obj); return new TextEncoder().encode(s).length; } catch (e) { return 0; }
     }
@@ -23716,7 +23741,7 @@ ${ruleText}
       if (!targetClientId) {
         latestTeacherStatePayload = { ...payload, isHeartbeat: true, isExplicitDispatch: false };
       }
-      // v4.3.3：心跳（每 5 秒）內容跟上一次一樣時不必整份重送：即時伺服器 30 秒補送一次、雲端 5 分鐘補寫一次。
+      // v4.3.3：心跳（每 5 秒）內容跟上一次一樣時不必整份重送：即時伺服器 15 秒補送一次、雲端 5 分鐘補寫一次。
       //   以前每 5 秒都把整份老師狀態（題庫、鎖定任務…）送出並寫入雲端，資料一大就佔滿頻寬、被伺服器切斷。
       //   內容一有變動（派題、學生確認、鎖定變更…）照常在下一次心跳立刻送出；學生重新連線、按「同步」也照常拿得到。
       let skipMqttState = false, skipCloud = false;
@@ -23726,7 +23751,7 @@ ${ruleText}
         try { body = JSON.stringify({ ...latestTeacherStatePayload, sentAt: 0, forceReset: false }); } catch (e) {}
         const same = !!body && body === lastHbBody;
         if (isHeartbeat && !forceReset && same) {
-          skipMqttState = !!(mqttClient && mqttConnected && !pendingMqttStateSync) && (nowTs - lastHbMqttAt < 30000);
+          skipMqttState = !!(mqttClient && mqttConnected && !pendingMqttStateSync) && (nowTs - lastHbMqttAt < 15000); // v4.3.4：30 秒→15 秒，漏收派題的學生最慢 15 秒補到
           skipCloud = (nowTs - lastHbCloudAt < 5 * 60 * 1000);
         }
         if (!same) lastHbBody = body;
@@ -23869,7 +23894,11 @@ ${ruleText}
       }
     }
 
-    function broadcastStudentActiveQuestion() {
+    // v4.3.4：學生心跳（每 5 秒）以前每次都送即時伺服器、也寫一次雲端（全班 25 人＝每小時 1.8 萬次寫入，
+    //   而且每台學生都會收到全班每個人的心跳）。現在：作答狀態有變（換題、交卷、切換畫面…）立刻送；
+    //   沒變就即時伺服器 15 秒、雲端 30 秒才補送一次（老師端 60 秒內沒收到才算離線，作答時間會自動推算）。
+    var lastStuLiveKey = '', lastStuLiveMqttAt = 0, lastStuLiveCloudAt = 0;
+    function broadcastStudentActiveQuestion(fromTimer = false) {
       if (currentMode !== 'student' || !activeQuestion) return;
       const seat = getStudentSeat();
       if (!seat) return;
@@ -23892,15 +23921,25 @@ ${ruleText}
         sentAt: Date.now()
       };
       studentLiveStatusMap[String(seat)] = payload;
-      if (syncChannel) {
-        try { syncChannel.postMessage(payload); } catch (e) {}
+      const nowTs = payload.sentAt;
+      const key = [payload.seat, payload.operation, payload.questionId, payload.confirmCode, payload.assignedQuestionId, payload.assignedConfirmCode, payload.isGraded, payload.visible].join('|');
+      const changed = key !== lastStuLiveKey;
+      lastStuLiveKey = key;
+      const sendLive = !fromTimer || changed || (nowTs - lastStuLiveMqttAt >= 15000);
+      const sendCloud = !fromTimer || changed || (nowTs - lastStuLiveCloudAt >= 30000);
+      if (sendLive) {
+        lastStuLiveMqttAt = nowTs;
+        if (syncChannel) {
+          try { syncChannel.postMessage(payload); } catch (e) {}
+        }
+        if (mqttClient && mqttConnected) {
+          try {
+            mqttClient.publish(`tw_math_div_v5/${roomCode}/events`, JSON.stringify(payload), { qos: 0 });
+          } catch (e) {}
+        }
       }
-      if (mqttClient && mqttConnected) {
-        try {
-          mqttClient.publish(`tw_math_div_v5/${roomCode}/events`, JSON.stringify(payload), { qos: 0 });
-        } catch (e) {}
-      }
-      if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushStudentLiveStatus === 'function') {
+      if (sendCloud && cloudSyncEnabled && cloudApi && typeof cloudApi.pushStudentLiveStatus === 'function') {
+        lastStuLiveCloudAt = nowTs;
         cloudApi.pushStudentLiveStatus(payload);
       }
     }
@@ -23987,9 +24026,7 @@ ${ruleText}
           saveLocalState();
           if (currentMode === 'teacher') {
             renderExtraPracticeSection();
-            if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushQuestionAssignedAck === 'function') {
-              cloudApi.pushQuestionAssignedAck(data);
-            }
+            // v4.3.4：不再每收到一位學生的確認就寫一次雲端班級文件；老師端下一次送出狀態（內容有變，5 秒內）就會帶上
           }
         }
       } else if (data.type === 'STUDENT_ACTIVE_QUESTION') {
@@ -24040,6 +24077,9 @@ ${ruleText}
         }
       } else if (data.type === 'SUBMISSION') {
         if (isRecordBeforeReset(data)) return; // v3.7.8
+        // v4.3.4：學生端只保留自己座號的作答紀錄。以前每台學生都把全班每個人的紀錄存進自己的平板，
+        //   紀錄越存越多，每交一題就整份重存一次，平板會變慢，超過瀏覽器約 5MB 的上限時還會存不進去。
+        if (currentMode === 'student' && !isOwnSeatRecord(data)) return;
         const subCategory = getRecordCategory(data);
         const subUnit = getRecordStatsUnit(data); // v3.6.7：徽章每個單元・難度各自累積
         const prevStats = computeStudentStats(data.seat, subUnit);
@@ -24513,14 +24553,22 @@ ${ruleText}
             } catch (e) {}
           },
           async pushQuestionAssignedAck(ackPayload) {
+            // v4.3.4：學生收到題目的確認，改寫到「自己座號」的即時狀態文件，不再寫全班共用的班級文件。
+            //   以前全班幾乎同時寫同一份文件（雲端每份文件每秒只能穩定寫約 1 次）會被擋，
+            //   而且每位學生寫的是自己手上那份紀錄，可能蓋掉老師端比較新的紀錄。
             try {
               if (!ackPayload || (!ackPayload.questionId && !ackPayload.confirmCode)) return;
               const s = ackPayload.seat ? String(parseInt(ackPayload.seat, 10) || ackPayload.seat) : '';
               recordTeacherQuestionAssigned(s, ackPayload.questionId || '', ackPayload.clientId || '', ackPayload.confirmCode || ackPayload.questionId || '');
-              await setDoc(roomStateRef, {
-                teacherAssignedRecordsObj: serializeTeacherAssignedRecords(SYNC_ACK_KEEP),
-                teacherAckedByConfirmCodeObj: serializeTeacherAckedByConfirmCode(SYNC_ACK_KEEP),
-                updatedAt: Date.now()
+              if (currentMode !== 'student') return;
+              const raw = String(getStudentSeat() || ackPayload.seat || '');
+              if (!raw) return;
+              await setDoc(doc(liveColRef, `seat_${raw}`), {
+                seat: raw,
+                ackQuestionId: String(ackPayload.questionId || ''),
+                ackConfirmCode: String(ackPayload.confirmCode || ''),
+                ackClientId: String(ackPayload.clientId || ''),
+                ackAt: Date.now()
               }, { merge: true });
             } catch (e) {}
           },
@@ -24757,7 +24805,7 @@ ${ruleText}
         }, handleFirestoreListenerError);
 
         let isInitialSubsSnapshot = true;
-        onSnapshot(subsColRef, (snapshot) => {
+        const onSubsSnapshot = (snapshot) => {
           const isInitialBatch = isInitialSubsSnapshot;
           isInitialSubsSnapshot = false;
           // v2.6.2：匯入舊資料期間，雲端傳回來的紀錄只存起來，不算徽章、不播動畫、不重畫；匯入完成後再一次更新畫面
@@ -24818,9 +24866,9 @@ ${ruleText}
             renderStudentMedalRack(0);
             updateNavButtonsUI();
           }
-        }, handleFirestoreListenerError);
+        };
 
-        onSnapshot(switchColRef, (snapshot) => {
+        const onSwitchSnapshot = (snapshot) => {
           snapshot.docChanges().forEach((change) => {
             if (change.type === 'added' || change.type === 'modified') {
               const ev = change.doc.data();
@@ -24838,14 +24886,18 @@ ${ruleText}
           });
           saveLocalState();
           if (currentMode === 'teacher') renderErrorDiagnosis();
-        }, handleFirestoreListenerError);
+        };
 
-        onSnapshot(liveColRef, (snapshot) => {
+        const onLiveSnapshot = (snapshot) => {
           snapshot.docChanges().forEach((change) => {
             if (change.type === 'added' || change.type === 'modified') {
               const info = change.doc.data();
               if (info && info.seat) {
                 const s = String(parseInt(info.seat, 10) || info.seat);
+                if (currentMode === 'teacher') { // v4.3.4：學生收到題目的確認改寫在自己座號的即時狀態文件
+                  if (info.ackQuestionId || info.ackConfirmCode) recordTeacherQuestionAssigned(s, info.ackQuestionId || '', info.ackClientId || '', info.ackConfirmCode || info.ackQuestionId || '');
+                  if (info.assignedQuestionId || info.assignedConfirmCode) recordTeacherQuestionAssigned(s, info.assignedQuestionId || '', info.senderId || '', info.assignedConfirmCode || info.assignedQuestionId || '');
+                }
                 const hiddenAt = Number(hiddenSeatsMap[s]) || 0;
                 const clearedAt = Number(clearedSeatsAtMap[s]) || 0;
                 const sentAt = Number(info.sentAt) || 0;
@@ -24860,7 +24912,40 @@ ${ruleText}
             }
           });
           if (currentMode === 'teacher') renderExtraPracticeSection();
-        }, handleFirestoreListenerError);
+        };
+        // v4.3.4：雲端監聽依身分分開：以前每台學生都監聽「全班」的作答紀錄、即時狀態、換簡單題紀錄，
+        //   全班任何人一有變動，25 台學生都要各讀一次（雲端讀取次數暴增，免費額度很快用完，之後同步全部失敗）。
+        //   老師端：照舊監聽全班。學生端：只監聽自己座號的作答紀錄與換簡單題紀錄，不監聽全班即時狀態。
+        //   換座號、切換老師／學生端時自動改監聽對象（每 2 秒檢查一次，只在本機比對，不會讀雲端）。
+        const { query: fsQuery, where: fsWhere } = window.__firebaseSdk;
+        const seatVariants = (seat) => {
+          const out = new Set([String(seat)]);
+          const n = parseInt(seat, 10);
+          if (!isNaN(n)) { out.add(String(n)); out.add(String(n).padStart(2, '0')); out.add(n); }
+          return Array.from(out).slice(0, 10);
+        };
+        let listenKey = '', listenUnsubs = [];
+        refreshCloudListeners = () => {
+          try {
+            const seat = currentMode === 'student' ? getStudentSeat() : '';
+            const key = currentMode === 'teacher' ? 'T' : (seat ? `S:${normLockSeat(seat)}` : '');
+            if (key === listenKey) return;
+            listenUnsubs.forEach((u) => { try { u(); } catch (e) {} });
+            listenUnsubs = [];
+            listenKey = key;
+            isInitialSubsSnapshot = true;
+            if (key === 'T') {
+              listenUnsubs.push(onSnapshot(subsColRef, onSubsSnapshot, handleFirestoreListenerError));
+              listenUnsubs.push(onSnapshot(switchColRef, onSwitchSnapshot, handleFirestoreListenerError));
+              listenUnsubs.push(onSnapshot(liveColRef, onLiveSnapshot, handleFirestoreListenerError));
+            } else if (key) {
+              const vs = seatVariants(seat);
+              listenUnsubs.push(onSnapshot(fsQuery(subsColRef, fsWhere('seat', 'in', vs)), onSubsSnapshot, handleFirestoreListenerError));
+              listenUnsubs.push(onSnapshot(fsQuery(switchColRef, fsWhere('seat', 'in', vs)), onSwitchSnapshot, handleFirestoreListenerError));
+            }
+          } catch (e) {}
+        };
+        refreshCloudListeners();
       } catch (e) {}
     }
 
@@ -25227,11 +25312,12 @@ ${ruleText}
         }
       }, 3500);
 
+      setInterval(() => { try { if (typeof refreshCloudListeners === 'function') refreshCloudListeners(); } catch (e) {} }, 2000); // v4.3.4：換座號、切換身分時改監聽對象（只在本機比對）
       teacherHeartbeatTimer = setInterval(() => {
         if (currentMode === 'teacher') {
           broadcastTeacherState(false, true);
         } else if (currentMode === 'student') {
-          broadcastStudentActiveQuestion();
+          broadcastStudentActiveQuestion(true); // v4.3.4：定時心跳：內容沒變就 15 秒才送一次
         }
       }, 5000);
 
