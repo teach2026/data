@@ -89,6 +89,9 @@
             50% { background-color: #C4B5FD; box-shadow: 0 0 0 3px rgba(139,92,246,0.35); }
         }
         .credit-flash { animation: creditFlash 1s ease-in-out infinite; }
+        /* 鼓勵卡 ×1.5 閃爍 */
+        @keyframes encourageBlink { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.25; transform: scale(0.92); } }
+        .encourage-blink { display: inline-block; animation: encourageBlink 1s ease-in-out infinite; }
 
         /* 快速模式：點 +N 減 1 時，數字轉紅閃爍一次 */
         @keyframes badgePress {
@@ -149,7 +152,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -200,7 +203,9 @@
         <span id="app-lock-icon">🔒</span>
     </button>
 
-    <div id="toast-container"class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-11/12 max-w-sm"></div>
+    <!-- 手機端：尚未雲端即時連線時，畫面中間顯示浮動「同步中…」 -->
+    <div id="cloud-sync-float" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[79] bg-rose-600/85 backdrop-blur-sm text-white px-5 py-3 rounded-2xl shadow-lg text-sm font-bold items-center gap-2 pointer-events-none select-none">☁️ 同步中…</div>
+    <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-11/12 max-w-sm"></div>
 
     <!-- ========================================== -->
     <!-- 模式一：手機端簡易快速操作介面 (Mobile View) -->
@@ -1640,7 +1645,7 @@
                             </div>
                         </td>` : `
                         <td class="py-3 px-3 text-center">
-                            <span class="inline-flex items-center justify-center gap-1"><span class="font-num text-lg font-black text-sky-600">${fmtNum(s.goodLikes)}</span>${card === 'encourage' ? '<span class="px-1.5 py-0.5 rounded-lg border-2 border-amber-300 bg-white text-amber-600 font-num text-xs font-black leading-none">×1.5</span>' : ''}</span>
+                            <span class="inline-flex items-center justify-center gap-1"><span class="font-num text-lg font-black text-sky-600">${fmtNum(s.goodLikes)}</span>${card === 'encourage' ? '<span class="encourage-blink px-1.5 py-0.5 rounded-lg border-2 border-amber-300 bg-white text-amber-600 font-num text-xs font-black leading-none">×1.5</span>' : ''}</span>
                             <div class="text-[11px] text-sky-500">可換: ${fmtNum(availLikes)} ${canConvert > 0 ? `<button onclick="convertAllLikesToCoins('${s.id}')" class="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-choco font-black hover:bg-amber-500">換${canConvert}幣</button>` : ''}</div>
                         </td>
                         <td class="py-3 px-3 text-center">
@@ -2252,6 +2257,7 @@
             DEVICE_TYPE = detectDeviceType();
             if (DEVICE_TYPE === 'phone')
             document.querySelector('header')?.classList.add('hidden');
+            if (typeof window.setCloudStatus === 'function') window.setCloudStatus(window.cloudStatusNow || 'connecting'); // 依裝置更新「同步中…」浮動提示
         }
 
         // 初始化日期顯示與預設畫面
@@ -2389,12 +2395,20 @@
             if (!cfg) return;
             const prev = cloudStatus;
             cloudStatus = state;
+            window.cloudStatusNow = state;
             const badge = document.getElementById('cloud-status-badge');
             if (!badge) return;
             badge.className = `self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold ${cfg.box}`;
             badge.title = cfg.tip;
             document.getElementById('cloud-status-dot').className = `w-2 h-2 rounded-full ${cfg.dot}`;
             document.getElementById('cloud-status-text').textContent = cfg.text;
+            // 手機端（標題區隱藏）：未連上雲端時於畫面中間顯示「同步中…」
+            const syncFloat = document.getElementById('cloud-sync-float');
+            if (syncFloat) {
+                const show = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone' && state !== 'online' && state !== 'local';
+                syncFloat.classList.toggle('hidden', !show);
+                syncFloat.classList.toggle('flex', show);
+            }
             // 從連線狀態掉線時跳出提醒
             if ((state === 'offline' || state === 'error') && (prev === 'online' || prev === 'syncing')) {
                 showToast('⚠️ 雲端連線中斷！現在的變更不會同步到其他裝置', 'warn');
