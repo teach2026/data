@@ -176,7 +176,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.7.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2562,6 +2562,11 @@
             ws['!cols'] = EXCEL_COLUMNS.map(([label]) => ({ wch: Math.max(8, label.length * 2 + 2) }));
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, '學生獎勵資料');
+            // 第二個工作表：群組標記（群組名稱＋座號，以逗號分隔）
+            const groupRows = GROUP_NAMES.map(g => ({ '群組名稱': g, '座號(以逗號分隔)': (groups[g] || []).map(id => getStudent(id)?.no).filter(Boolean).join(',') }));
+            const wsGroups = XLSX.utils.json_to_sheet(groupRows);
+            wsGroups['!cols'] = [{ wch: 12 }, { wch: 40 }];
+            XLSX.utils.book_append_sheet(wb, wsGroups, '群組標記');
             const now = new Date();
             const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
             XLSX.writeFile(wb, `星光獎勵屋備份_${stamp}.xlsx`);
@@ -2581,8 +2586,9 @@
             const reader = new FileReader();
             reader.onload = () => {
                 let list = [];
+                let wb = null;
                 try {
-                    const wb = XLSX.read(new Uint8Array(reader.result), { type: 'array' });
+                    wb = XLSX.read(new Uint8Array(reader.result), { type: 'array' });
                     const ws = wb.Sheets[wb.SheetNames[0]];
                     const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
                     rows.forEach((r, idx) => {
@@ -2609,6 +2615,15 @@
                 const seen = new Set();
                 list.forEach((s, idx) => { s.id = String(s.id); if (seen.has(s.id)) s.id = 's_' + Date.now() + '_d' + idx; seen.add(s.id); });
                 const data = { students: list };
+                // 群組標記工作表（舊版匯出檔沒有，就維持目前的群組）
+                try {
+                    const wsG = wb.Sheets['群組標記'];
+                    if (wsG) {
+                        data.groupRows = XLSX.utils.sheet_to_json(wsG, { defval: '' })
+                            .map(r => ({ name: String(r['群組名稱'] ?? '').trim().replace(/['"<>`\\]/g, '').slice(0, 6), seats: String(r['座號(以逗號分隔)'] ?? '').split(/[,，、\s]+/).map(x => x.trim()).filter(Boolean) }))
+                            .filter(r => r.name);
+                    }
+                } catch (e) { /* 群組工作表讀取失敗時略過 */ }
                 pendingImport = data;
                 openModal(
                     '📥 匯入 Excel 資料？',
@@ -2649,6 +2664,14 @@
             data.historyLikes = [];
             data.historyCoins = [];
             data.selectedStudentId = selectedStudentId;
+            // 依座號把群組成員對應到匯入後的學生編號
+            if (Array.isArray(data.groupRows) && data.groupRows.length) {
+                const byNo = n => data.students.find(s => (parseInt(s.no) || 0) === (parseInt(n) || -1));
+                data.groupNames = data.groupRows.map(r => r.name);
+                data.groups = {};
+                data.groupRows.forEach(r => { data.groups[r.name] = r.seats.map(n => byNo(n)?.id).filter(Boolean); });
+                delete data.groupRows;
+            }
             applyLoadedData(data, true);
             closeModal();
             renderAll(); // 一併寫入本機與雲端
