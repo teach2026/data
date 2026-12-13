@@ -152,7 +152,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.4.4</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2221,7 +2221,49 @@
             if (btn) btn.title = DEVICE_TYPE === 'tablet' ? '平板永遠上鎖' : (appLocked ? '已上鎖' : '已解鎖');
         }
 
+        // 鎖頭可按住拖曳移動（拖曳後不算點擊）
+        let lockDragMoved = false;
+        (function setupLockDrag() {
+            const btn = document.getElementById('app-lock-btn');
+            if (!btn) return;
+            btn.style.touchAction = 'none';
+            let start = null;
+            btn.addEventListener('pointerdown', e => {
+                const r = btn.getBoundingClientRect();
+                start = { x: e.clientX, y: e.clientY, left: r.left, top: r.top };
+                lockDragMoved = false;
+                btn.setPointerCapture(e.pointerId);
+            });
+            btn.addEventListener('pointermove', e => {
+                if (!start) return;
+                const dx = e.clientX - start.x, dy = e.clientY - start.y;
+                if (!lockDragMoved && Math.hypot(dx, dy) < 8) return;
+                lockDragMoved = true;
+                const w = btn.offsetWidth, h = btn.offsetHeight;
+                btn.style.left = Math.max(0, Math.min(window.innerWidth - w, start.left + dx)) + 'px';
+                btn.style.top = Math.max(0, Math.min(window.innerHeight - h, start.top + dy)) + 'px';
+                btn.style.right = 'auto';
+                btn.style.bottom = 'auto';
+            });
+            const end = () => { start = null; };
+            btn.addEventListener('pointerup', end);
+            btn.addEventListener('pointercancel', end);
+        })();
+
+        // 手機：鎖頭預設跟橘黃色「換金幣」鈕同寬、左右對齊，盡量放在畫面最下方
+        function placeLockButton() {
+            const btn = document.getElementById('app-lock-btn');
+            if (!btn || DEVICE_TYPE !== 'phone' || btn.dataset.placed) return;
+            const ref = [...document.querySelectorAll('button[onclick^="convertAllLikesToCoins"]')].find(b => b.offsetWidth > 0);
+            if (!ref) return;
+            const r = ref.getBoundingClientRect();
+            const size = Math.round(r.width);
+            Object.assign(btn.style, { width: size + 'px', height: size + 'px', left: Math.round(r.left) + 'px', right: 'auto', bottom: '8px', top: 'auto' });
+            btn.dataset.placed = '1';
+        }
+
         function onLockButtonClick() {
+            if (lockDragMoved) { lockDragMoved = false; return; } // 剛拖曳完不算點擊
             if (DEVICE_TYPE !== 'phone') {
                 if (appLocked) showToast('🔒 目前已上鎖，無法操作', 'warn');
                 return;
@@ -2255,6 +2297,12 @@
         // 手機：一打開就隱藏上方標題區，增加可操作區
         function applyDeviceLayout() {
             DEVICE_TYPE = detectDeviceType();
+            if (DEVICE_TYPE === 'phone') {
+                // 手機：提示訊息移到最上方，避免擋到座號區
+                const tc = document.getElementById('toast-container');
+                if (tc) { tc.classList.remove('top-20'); tc.classList.add('top-1'); }
+                setTimeout(placeLockButton, 300);
+            }
             if (DEVICE_TYPE === 'phone')
             document.querySelector('header')?.classList.add('hidden');
             if (typeof window.setCloudStatus === 'function') window.setCloudStatus(window.cloudStatusNow || 'connecting'); // 依裝置更新「同步中…」浮動提示
