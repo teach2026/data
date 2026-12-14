@@ -182,7 +182,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.7</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.8</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -279,12 +279,7 @@
                     <span class="text-xl">👍</span>
                     <span>按讚區</span>
                 </button>
-                <!-- 快速按讚開關：開啟後點座號直接 +1 讚 -->
-                <button id="quick-like-toggle" onclick="toggleQuickMode('like')" title="快速按讚：點座號直接 +1 讚"
-                    class="btn-bounce shrink-0 w-14 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 text-[10px] font-extrabold bg-white/80 border-amber-200 text-gray-400">
-                    <span class="quick-switch-track w-8 h-4 rounded-full bg-gray-300 relative transition-colors"><span class="quick-switch-knob absolute top-0.5 left-0.5 w-3 h-3 rounded-full bg-white shadow transition-transform"></span></span>
-                    <span>快速+讚</span>
-                </button>
+                <!-- 選單選到群組時，會自動把名單帶入上方座號區 -->
             </div>
             <div class="flex items-stretch gap-1.5">
                 <!-- 加金幣理由按鈕：沒按就是「黑板」 -->
@@ -295,12 +290,7 @@
                     <span class="text-xl"><span class="gold-coin"></span></span>
                     <span>金幣區</span>
                 </button>
-                <!-- 快速加金幣開關：開啟後點座號直接 +1 金幣 -->
-                <button id="quick-coin-toggle" onclick="toggleQuickMode('coin')" title="快速加金幣：點座號直接 +1 金幣"
-                    class="btn-bounce shrink-0 w-14 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 text-[10px] font-extrabold bg-white/80 border-amber-200 text-gray-400">
-                    <span class="quick-switch-track w-8 h-4 rounded-full bg-gray-300 relative transition-colors"><span class="quick-switch-knob absolute top-0.5 left-0.5 w-3 h-3 rounded-full bg-white shadow transition-transform"></span></span>
-                    <span>快速+幣</span>
-                </button>
+                <!-- 選單選到群組時，會自動把名單帶入上方座號區（同左） -->
             </div>
         </div>
 
@@ -630,7 +620,7 @@
 
         // UI 狀態
         let selectedStudentId = null; // 預設不選任何座號，避免誤按
-        let quickMode = null; // 'like' 快速按讚 | 'coin' 快速加金幣 | null 關閉（預設關閉、不儲存）
+        const quickMode = null; // 快速模式已取消（0.9.8），固定為關閉
         let quickCounts = {}; // 快速模式中每位學生被加了幾次（開關切換時歸零）
         let currentMobileZone = 'likes'; // 'likes' | 'coins'
         let currentAppMode = window.innerWidth >= 768 ? 'teacher' : 'mobile';
@@ -767,7 +757,7 @@
                 <input id="input-reason-text" type="text" maxlength="30" autocomplete="off" value="${REASON_OPTIONS.includes(reasonState[zone]) ? '' : escapeHtml(reasonState[zone])}"
                     class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-bold focus:outline-none focus:border-amber-400"
                     onkeydown="if(event.key==='Enter'){saveReasonText('${zone}')}">
-                <p class="text-[11px] font-bold text-amber-700/80 mt-2 leading-relaxed">設定後，這一區接下來的${zone === 'likes' ? '按讚' : '加金幣'}（含快速模式、多位學生）都會記錄這個理由；沒有設定理由時，一律記為「黑板」。</p>
+                <p class="text-[11px] font-bold text-amber-700/80 mt-2 leading-relaxed">設定後，這一區接下來的${zone === 'likes' ? '按讚' : '加金幣'}（含多位學生）都會記錄這個理由；沒有設定理由時，一律記為「黑板」。</p>
                 `,
                 `
                 ${isNote ? `<button onclick="resetReason('${zone}')" class="mr-auto px-3 py-2 rounded-xl bg-gray-100 font-bold text-gray-600 hover:bg-gray-200">改回黑板</button>` : ''}
@@ -857,26 +847,36 @@
             reasonState[zone] = option;
             updateReasonSelect(zone);
             if (GROUP_NAMES.includes(option)) {
-                // 滑動停下 0.7 秒後才自動標記，避免滑過的群組也被加分
-                groupApplyTimer[zone] = setTimeout(() => applyGroupQuick(zone, option), fromSwipe ? 700 : 0);
+                // 滑動停下 0.7 秒後才自動標記，避免滑過的群組也被帶入
+                groupApplyTimer[zone] = setTimeout(() => applyGroupPicks(zone, option), fromSwipe ? 700 : 0);
             }
         }
 
-        // 快速模式下選到群組：自動幫群組成員 +1（可按右上角 +N 減回）
-        function applyGroupQuick(zone, name) {
+        // 選到群組：把名單帶入上方座號區（左上角灰色 +1），等老師按加減鈕或「復原」
+        let groupPicked = null; // { picks: 當時的點選清單, ids: 由群組帶入的學生 }
+        function applyGroupPicks(zone, name) {
             if (reasonState[zone] !== name) return;
-            const needMode = zone === 'likes' ? 'like' : 'coin';
-            if (quickMode !== needMode) return; // 沒開對應的快速模式：只當作理由
-            const ids = (groups[name] || []).filter(id => { const s = getStudent(id); return s && getStatus(s) === 'active'; });
+            // 換成另一個群組：先收回上一個群組帶入的 +1（老師自己點的座號保留）
+            if (groupPicked && groupPicked.picks === pickCounts) {
+                groupPicked.ids.forEach(id => {
+                    if (!(pickCounts[id] > 0)) return;
+                    pickCounts[id] -= 1;
+                    if (pickCounts[id] <= 0) { delete pickCounts[id]; if (selectedStudentId === id) selectedStudentId = null; }
+                });
+            }
+            groupPicked = null;
+            const ids = (groups[name] || []).filter(id => { const s = getStudent(id); return s && getStatus(s) === 'active' && !s.beyond; });
+            ids.forEach(id => { pickCounts[id] = (pickCounts[id] || 0) + 1; });
+            if (ids.length) groupPicked = { picks: pickCounts, ids };
+            flyCounts = null;
+            if (currentMobileZone !== zone) switchMobileZone(zone); // 切到對應的區，才不會按錯加減鈕
+            renderAll();
             if (ids.length === 0) {
                 showToast(`「${name}」還沒有標記學生，請到「設定 → 群組標記」設定`, 'warn');
                 return;
             }
-            const keepSelected = selectedStudentId; // 群組套用不是逐一點選：不改變黃底選取
-            ids.forEach(id => selectStudent(id));
-            selectedStudentId = keepSelected;
-            renderAll();
-            showToast(`🏷️ 已幫「${name}」${ids.length} 人 ${zone === 'likes' ? '+1 讚' : '+1 金幣'}（按錯可點右上角數字減回）`, 'success');
+            playTone('like');
+            showToast(`🏷️ 已帶入「${name}」${ids.length} 人，請按${zone === 'likes' ? '按讚或扣讚' : '加金幣或扣金幣'}`, 'success');
         }
 
         // 點一下：開啟選項清單
@@ -892,7 +892,7 @@
             openModal(
                 zone === 'likes' ? '📝 選擇按讚理由' : '📝 選擇加金幣理由',
                 `<div class="grid grid-cols-3 gap-2">${items}</div>
-                 <p class="text-[11px] font-bold text-amber-700/80 mt-2 leading-relaxed">小技巧：在按鈕上「上下滑動」也能切換。開啟快速模式時選到群組，會自動幫該群組的學生 +1。</p>`,
+                 <p class="text-[11px] font-bold text-amber-700/80 mt-2 leading-relaxed">小技巧：在按鈕上「上下滑動」也能切換。選到群組時，會自動把該群組的座號帶入上方（左上角灰色 +1）。</p>`,
                 `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>`
             );
         }
@@ -928,7 +928,7 @@
             if (name) groupEditing = name;
             const members = groups[groupEditing] || [];
             const tabs = GROUP_NAMES.map(g => `<button onclick="groupTabClick('${g}')" title="點兩下可改名稱"
-                class="px-2.5 py-1.5 rounded-xl border-2 text-sm font-black ${g === groupEditing ? 'bg-indigo-500 border-indigo-600 text-white' : isUnnamedGroup(g) ? 'bg-gray-50 border-gray-200 text-gray-400' : 'bg-white border-indigo-200 text-indigo-700'}">${g}<span class="text-[10px] font-bold opacity-80"> ${(groups[g] || []).length}</span></button>`).join('');
+                class="min-w-0 px-0.5 py-2 rounded-xl border-2 flex items-center justify-center gap-0.5 font-black ${g.length > 2 ? 'text-[11px] leading-tight' : 'text-sm whitespace-nowrap'} ${g === groupEditing ? 'bg-indigo-500 border-indigo-600 text-white' : isUnnamedGroup(g) ? 'bg-gray-50 border-gray-200 text-gray-400' : 'bg-white border-indigo-200 text-indigo-700'}"><span class="min-w-0 break-all">${g}</span><span class="shrink-0 w-[14px] text-left text-[10px] font-bold opacity-80">${(groups[g] || []).length}</span></button>`).join('');
             const seats = students.filter(s => getStatus(s) === 'active').map(s => {
                 const on = members.includes(s.id);
                 return `<button onclick="toggleGroupMember('${s.id}')"
@@ -936,7 +936,7 @@
             }).join('');
             openModal(
                 '🏷️ 群組標記',
-                `<div class="flex flex-wrap gap-1.5 mb-3">${tabs}</div>
+                `<div class="grid grid-cols-5 auto-rows-fr gap-1.5 mb-3 p-0.5">${tabs}</div>
                  <p class="text-xs font-extrabold text-indigo-800 mb-1.5">點座號加入／移出「${groupEditing}」（藍色 = 已標記；點兩下群組可改名稱）</p>
                  <div class="grid grid-cols-5 gap-1.5 max-h-64 overflow-y-auto p-0.5">${seats}</div>`,
                 `<button onclick="openSettingsModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">返回設定</button>
@@ -1582,42 +1582,8 @@
             }
         }
 
-        // 快速按讚 / 快速加金幣 開關（兩者互斥，只啟用最後打開的那個）
-        function toggleQuickMode(mode) {
-            quickMode = (quickMode === mode) ? null : mode;
-            quickCounts = {}; // 換模式或關閉時，+N 計數重新開始
-            selectedStudentId = null; // 切換快速開關時清除已選座號，避免誤按加減
-            redeemMode = false; // 切換快速開關時結束兌換模式
-            redeemCounts = {};
-            // 切換快速開關時，兩區的理由都回到預設「黑板」
-            reasonState.likes = '黑板';
-            reasonState.coins = '黑板';
-            updateReasonSelect('likes');
-            updateReasonSelect('coins');
-            if (quickMode === 'like' && currentMobileZone !== 'likes') switchMobileZone('likes');
-            if (quickMode === 'coin' && currentMobileZone !== 'coins') switchMobileZone('coins');
-            renderQuickToggles();
-            if (!quickMode) flushDeferredCloud(); // 關閉快速模式：一次完整同步
-            renderMobileView();
-            if (quickMode === 'like') showToast('⚡ 快速按讚已開啟：點座號直接 +1 讚', 'success');
-            else if (quickMode === 'coin') showToast('⚡ 快速加金幣已開啟：點座號直接 +1 金幣', 'success');
-            else showToast('快速模式已關閉');
-        }
+        // （0.9.8 起取消「快速+讚／快速+幣」開關，改為選單選群組自動帶入座號）
 
-        function renderQuickToggles() {
-            const cfg = [
-                ['quick-like-toggle', 'like', 'bg-sky-100 border-sky-400 text-sky-700', 'bg-sky-500'],
-                ['quick-coin-toggle', 'coin', 'bg-amber-100 border-amber-500 text-amber-800', 'bg-amber-500']
-            ];
-            cfg.forEach(([id, mode, onBox, onTrack]) => {
-                const btn = document.getElementById(id);
-                if (!btn) return;
-                const on = quickMode === mode;
-                btn.className = `btn-bounce shrink-0 w-14 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 text-[10px] font-extrabold ${on ? onBox : 'bg-white/80 border-amber-200 text-gray-400'}`;
-                btn.querySelector('.quick-switch-track').className = `quick-switch-track w-8 h-4 rounded-full relative transition-colors ${on ? onTrack : 'bg-gray-300'}`;
-                btn.querySelector('.quick-switch-knob').style.transform = on ? 'translateX(16px)' : 'translateX(0)';
-            });
-        }
 
         function warnNoStudent() {
             showToast('請先點選上方的座號喔！', 'warn');
@@ -3404,7 +3370,6 @@
         undoZoneAction = trackPendingCoins(undoZoneAction);
         quickUndo = trackPendingCoins(quickUndo);
         selectStudent = trackPendingCoins(selectStudent);
-        applyGroupQuick = trackPendingCoins(applyGroupQuick);
         clearQuickAll = trackPendingCoins(clearQuickAll);
 
         function pendingList() {
@@ -3632,8 +3597,8 @@
             showToast(`↩️ 已復原：${desc}`, 'success');
         }
 
-        const _toggleQuickPick = toggleQuickMode;
-        toggleQuickMode = function (...args) { pickCounts = {}; flyCounts = null; const r = _toggleQuickPick.apply(this, args); renderAll(); return r; };
+        // 重新點選時換新的點選清單即可，群組帶入的記錄（groupPicked）會自動失效
+
 
         const _renderAllPick = renderAll;
         renderAll = function (...args) {
