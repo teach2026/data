@@ -178,7 +178,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -988,6 +988,25 @@
             return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
         }
 
+        // 明細合併顯示：同日期、同理由、同樣的加或扣（含數量）→ 座號列在同一格（只影響畫面，原始紀錄仍逐筆保存）
+        function groupRewardLog(list) {
+            const map = new Map();
+            list.forEach(e => {
+                const day = fmtDateTime(e.t).slice(0, 10);
+                const key = JSON.stringify([day, e.r, e.k, e.a]);
+                if (!map.has(key)) map.set(key, { day, r: e.r, k: e.k, a: e.a, last: 0, seats: new Map() });
+                const g = map.get(key);
+                g.last = Math.max(g.last, e.t);
+                g.seats.set(e.n, (g.seats.get(e.n) || 0) + 1);
+            });
+            return [...map.values()].sort((a, b) => b.last - a.last); // 最近的在最上面
+        }
+        // 座號依序排列；同一人多次時標示 ×次數
+        function groupSeatText(seats) {
+            return [...seats].sort((a, b) => (parseInt(a[0]) || 0) - (parseInt(b[0]) || 0))
+                .map(([no, n]) => `<span class="whitespace-nowrap">${escapeHtml(no)}${n > 1 ? `<span class="text-xs text-amber-600">×${n}</span>` : ''}</span>`).join('、');
+        }
+
         let rewardLogFilter = '';
         function openRewardLogModal(filter = rewardLogFilter) {
             rewardLogFilter = filter;
@@ -998,13 +1017,14 @@
             const options = [`<option value="">全部座號</option>`].concat(
                 students.filter(s => getStatus(s) !== 'hidden').map(s => `<option value="${s.id}" ${s.id === filter ? 'selected' : ''}>${s.no}號</option>`)
             ).join('');
+            const grouped = groupRewardLog(list);
             const rows = list.length === 0
                 ? `<tr><td colspan="5" class="py-6 text-center text-amber-700/70 font-bold">目前沒有獎勵紀錄</td></tr>`
-                : list.map(e => `
+                : grouped.map(e => `
                     <tr class="border-b border-amber-100">
-                        <td class="py-1.5 px-2 font-num text-xs whitespace-nowrap">${fmtDateTime(e.t)}</td>
-                        <td class="py-1.5 px-2 font-num font-black text-choco whitespace-nowrap">${escapeHtml(e.n)}號</td>
-                        <td class="py-1.5 px-2 text-xs font-bold ${e.r === '黑板' ? 'text-gray-500' : 'text-choco'}">${escapeHtml(e.r)}</td>
+                        <td class="py-1.5 px-2 font-num text-xs whitespace-nowrap"><span class="hidden sm:inline">${e.day.slice(0, 5)}</span>${e.day.slice(5)}</td>
+                        <td class="py-1.5 px-1 sm:px-2 w-full font-num font-black text-choco leading-relaxed">${groupSeatText(e.seats)}</td>
+                        <td class="py-1.5 px-2 text-xs font-bold ${e.r.length <= 4 ? 'whitespace-nowrap' : 'min-w-[4rem] sm:min-w-[9rem]'} ${e.r === '黑板' ? 'text-gray-500' : 'text-choco'}">${escapeHtml(e.r)}</td>
                         <td class="py-1.5 px-2 text-center font-num font-black ${e.a < 0 ? 'text-rose-600' : 'text-blue-600'}">${e.k === 'l' ? (e.a < 0 ? fmtNum(e.a) : '+' + fmtNum(e.a)) : ''}</td>
                         <td class="py-1.5 px-2 text-center font-num font-black ${e.a < 0 ? 'text-rose-600' : 'text-amber-600'}">${e.k === 'c' ? (e.a < 0 ? fmtNum(e.a) : '+' + fmtNum(e.a)) : ''}</td>
                     </tr>`).join('');
@@ -1018,7 +1038,7 @@
                 <div class="max-h-80 overflow-y-auto rounded-2xl border border-amber-100">
                     <table class="w-full text-left text-sm">
                         <thead class="sticky top-0 bg-amber-100 text-choco text-xs font-black">
-                            <tr><th class="py-2 px-2">日期</th><th class="py-2 px-2">座號</th><th class="py-2 px-2">理由</th><th class="py-2 px-2 text-center">讚</th><th class="py-2 px-2 text-center">金幣</th></tr>
+                            <tr class="whitespace-nowrap"><th class="py-2 px-2">日期</th><th class="py-2 px-1 sm:px-2">座號</th><th class="py-2 px-2">理由</th><th class="py-2 px-2 text-center">讚</th><th class="py-2 px-2 text-center">金幣</th></tr>
                         </thead>
                         <tbody>${rows}</tbody>
                     </table>
