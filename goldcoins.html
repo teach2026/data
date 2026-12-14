@@ -182,7 +182,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2332,6 +2332,7 @@
                 pendingLocks,
                 desktopLocked,
                 lockDisabled,
+                lockCmd,
                 manualSave,
                 date: getTodayStr()
             };
@@ -2381,17 +2382,7 @@
                 soundEnabled = data.soundEnabled;
                 document.getElementById('btn-sound-toggle').textContent = soundEnabled ? '🔊' : '🔇';
             }
-            if (typeof data.lockDisabled === 'boolean' && data.lockDisabled !== lockDisabled) {
-                lockDisabled = data.lockDisabled;
-                refreshLock();
-            }
-            if (typeof data.desktopLocked === 'boolean') {
-                // 網頁開著時手機切換上鎖／解鎖，電腦才跟隨；剛開啟時讀到的舊狀態不算，維持上鎖
-                if (cloudLockSynced && !noRender && data.desktopLocked !== desktopLocked) localLockState = null;
-                if (!noRender) cloudLockSynced = true;
-                desktopLocked = data.desktopLocked;
-                if (typeof refreshLock === 'function') refreshLock();
-            }
+            if (noRender) applyLockData(data, false); // 本機存檔或匯入檔；雲端資料在收到當下已先處理上鎖
             if (data.pendingCoins && typeof data.pendingCoins === 'object') {
                 pendingCoins = data.pendingCoins;
             }
@@ -2822,7 +2813,7 @@
         const SETTING_ROWS = [
             { name: '音效', note: '開啟／關閉', get: () => soundEnabled ? '開啟' : '關閉' },
             { name: '上鎖開關', note: '開啟＝照上鎖規則；關閉＝所有裝置都不上鎖', get: () => lockDisabled ? '關閉' : '開啟' },
-            { name: '手機設定的電腦狀態', note: '上鎖／解鎖（手機點兩下鎖頭切換的狀態）', get: () => desktopLocked ? '上鎖' : '解鎖' },
+            { name: '手機設定的電腦狀態', note: '匯出當時電腦是上鎖或解鎖，僅供參考，匯入時不套用', get: () => desktopLocked ? '上鎖' : '解鎖' },
             { name: '全班人數', note: '超過這個座號的學生不顯示（資料保留）', get: () => students.filter(s => !s.beyond).reduce((m, s) => Math.max(m, parseInt(s.no) || 0), 0) },
             { name: '座號區不顯示的已轉學座號', note: '以逗號分隔', get: () => seatText(students.filter(s => s.hideInGrid)) },
             { name: '教師總表不顯示的已轉學座號', note: '以逗號分隔', get: () => seatText(students.filter(s => s.hideInTable)) },
@@ -2885,8 +2876,6 @@
             if (sound !== undefined) data.soundEnabled = sound;
             const lockOn = pick('上鎖開關', '開啟', '關閉');
             if (lockOn !== undefined) data.lockDisabled = !lockOn;
-            const pcLocked = pick('手機設定的電腦狀態', '上鎖', '解鎖');
-            if (pcLocked !== undefined) data.desktopLocked = pcLocked;
             const noOf = s => parseInt(s.no) || 0;
             const size = parseInt(cfg['全班人數']);
             if (size >= 1 && size <= 60) {
@@ -3065,6 +3054,7 @@
             delete data.settingSheet;
             if (!appLocked) localLockState = 'unlocked'; // 匯入的上鎖設定不中斷這台目前的操作，之後照規則上鎖
             applyLoadedData(data, true);
+            if (DEVICE_TYPE === 'desktop' && !lockDisabled) desktopLocked = appLocked;
             closeModal();
             renderAll(); // 一併寫入本機與雲端
             playTone('coin');
@@ -3081,9 +3071,10 @@
 
         // ==========================================
         // 10. 上鎖保護（依裝置區分）
-        //     手機：本身永不上鎖；快速點鎖頭兩下 = 切換「電腦網頁端」的上鎖／解鎖（經雲端同步）
+        //     手機：本身永不上鎖；快速點鎖頭兩下 = 切換「電腦網頁端」的上鎖／解鎖（經雲端同步，以 lockCmd 指令通知）
+        //           上鎖：同時開啟「設定」的上鎖開關；解鎖：只幫電腦解鎖一次，不改開關，之後照規則自動上鎖
         //     平板：永遠上鎖
-        //     電腦：每次打開一律先上鎖；開著時可用密碼解鎖，或由手機切換 desktopLocked
+        //     電腦：每次打開一律先上鎖；開著時可用密碼解鎖，或由手機切換
         //           切換到別的網頁、或超過 10 分鐘沒操作，會自動重新上鎖
         // ==========================================
         function detectDeviceType() {
@@ -3098,7 +3089,8 @@
         }
         let DEVICE_TYPE = detectDeviceType();
         let lockDisabled = false; // 設定的「上鎖開關」：false = 照上面的規則上鎖（預設）、true = 關閉上鎖，所有裝置都不上鎖（存檔、雲端同步）
-        let desktopLocked = true; // 電腦網頁端是否上鎖（存入資料、雲端同步）
+        let desktopLocked = true; // 電腦網頁端目前是否上鎖（電腦回報、存入資料、雲端同步；給手機鎖頭顯示用）
+        let lockCmd = null; // 手機最近一次下的指令 { t: 時間, locked: 上鎖或解鎖 }，電腦看到更新的指令就照做
         let appLocked = true;
         let lockTapTime = 0;
 
@@ -3110,12 +3102,45 @@
             renderLockState();
         }
 
+        // 電腦：自己上鎖／解鎖後回報，手機的鎖頭才會顯示正確（只寫這個欄位，不動到其他資料）
+        function reportDesktopLock() {
+            if (DEVICE_TYPE !== 'desktop' || lockDisabled || desktopLocked === appLocked) return;
+            desktopLocked = appLocked;
+            if (typeof window.cloudSaveLock === 'function') window.cloudSaveLock({ desktopLocked });
+        }
+
+        // 讀入上鎖相關資料；live = 來自雲端即時資料（不是本機存檔或匯入檔）
+        function applyLockData(data, live) {
+            let report = false;
+            if (typeof data.lockDisabled === 'boolean' && data.lockDisabled !== lockDisabled) {
+                lockDisabled = data.lockDisabled;
+                report = live;
+            }
+            if (typeof data.desktopLocked === 'boolean') desktopLocked = data.desktopLocked;
+            const cmd = data.lockCmd;
+            if (cmd && cmd.t && (!lockCmd || cmd.t > lockCmd.t)) {
+                lockCmd = { t: cmd.t, locked: !!cmd.locked };
+                // 網頁開著時收到的新指令才照做；剛開啟時讀到的舊指令不算，維持上鎖
+                if (live && cloudLockSynced && DEVICE_TYPE === 'desktop') {
+                    const before = appLocked;
+                    localLockState = lockCmd.locked ? 'locked' : 'unlocked';
+                    if (!lockCmd.locked && lockPrompting) cancelUnlockPassword(); // 正在輸入密碼時手機已解鎖
+                    refreshLock();
+                    if (before !== appLocked) showToast(appLocked ? '🔒 手機已將電腦上鎖' : '🔓 手機已解鎖，之後會照規則自動上鎖', appLocked ? undefined : 'success');
+                    report = true;
+                }
+            }
+            if (live && !cloudLockSynced) { cloudLockSynced = true; report = true; }
+            refreshLock();
+            if (report) reportDesktopLock();
+        }
+
         function renderLockState() {
             const icon = document.getElementById('app-lock-icon');
             const btn = document.getElementById('app-lock-btn');
             if (lockDisabled) {
                 if (icon) icon.textContent = '🔓';
-                if (btn) btn.title = '上鎖功能已關閉（可到「設定」開啟）';
+                if (btn) btn.title = DEVICE_TYPE === 'phone' ? '上鎖功能已關閉（快速點兩下：開啟上鎖並鎖住電腦）' : '上鎖功能已關閉（可到「設定」開啟）';
                 return;
             }
             if (DEVICE_TYPE === 'phone') {
@@ -3185,6 +3210,7 @@
             lockPrompting = false; // 正在輸入密碼時也取消
             localLockState = 'locked';
             refreshLock();
+            if (wasUnlocked) reportDesktopLock();
             if (wasUnlocked && message) showToast(message);
         }
         function checkIdleLock() {
@@ -3208,6 +3234,7 @@
             if (!appLocked) {
                 localLockState = 'locked'; // 重新上鎖：不論手機設定，這台電腦都上鎖
                 refreshLock();
+                reportDesktopLock();
                 playTone('undo');
                 showToast('🔒 已重新上鎖');
                 return;
@@ -3242,6 +3269,7 @@
             localLockState = 'unlocked';
             closeModal();
             refreshLock();
+            reportDesktopLock();
             playTone('like');
             showToast('🔓 已解鎖（連按兩下鎖頭可重新上鎖）', 'success');
         }
@@ -3256,6 +3284,7 @@
             lockDisabled = !lockDisabled;
             localLockState = lockDisabled ? 'locked' : 'unlocked'; // 重新開啟時這台先不中斷操作，之後照規則上鎖
             refreshLock();
+            if (DEVICE_TYPE === 'desktop' && !lockDisabled) desktopLocked = appLocked;
             saveData();
             if (!appLocked) openSettingsModal(); // 更新開關顯示
             showToast(lockDisabled ? '🔓 已關閉上鎖，不論何時打開都不會上鎖' : '🔒 已開啟上鎖，恢復原本的上鎖規則', 'success');
@@ -3263,8 +3292,8 @@
 
         function onLockButtonClick() {
             if (lockDragMoved) { lockDragMoved = false; return; } // 剛拖曳完不算點擊
-            if (lockDisabled) { showToast('🔓 上鎖功能已關閉（可到「設定」開啟）'); return; }
             if (DEVICE_TYPE !== 'phone') {
+                if (lockDisabled) { showToast('🔓 上鎖功能已關閉（可到「設定」開啟）'); return; }
                 if (DEVICE_TYPE === 'desktop') { desktopLockDoubleClick(); return; }
                 if (appLocked) showToast('🔒 目前已上鎖，無法操作', 'warn');
                 return;
@@ -3272,11 +3301,18 @@
             const now = Date.now();
             if (now - lockTapTime < 400) {
                 lockTapTime = 0;
-                desktopLocked = !desktopLocked;
+                const wasDisabled = lockDisabled;
+                desktopLocked = lockDisabled ? true : !desktopLocked; // 上鎖功能關閉時電腦是解鎖的，所以一定是要上鎖
+                if (desktopLocked) lockDisabled = false; // 上鎖：「設定」的上鎖開關一併開啟；解鎖則不動開關
+                lockCmd = { t: Math.max(Date.now(), (lockCmd ? lockCmd.t : 0) + 1), locked: desktopLocked };
                 renderLockState();
-                saveData();
+                saveData(true);
+                // 只送上鎖指令，快速模式中也會立刻送出
+                if (typeof window.cloudSaveLock === 'function') window.cloudSaveLock({ lockDisabled, desktopLocked, lockCmd });
                 playTone(desktopLocked ? 'undo' : 'like');
-                showToast(desktopLocked ? '🔒 電腦網頁端已上鎖' : '🔓 電腦網頁端已解鎖', desktopLocked ? undefined : 'success');
+                showToast(desktopLocked
+                    ? (wasDisabled ? '🔒 電腦網頁端已上鎖，「設定」的上鎖開關也已開啟' : '🔒 電腦網頁端已上鎖')
+                    : '🔓 已幫電腦解鎖一次，之後會照規則自動上鎖', desktopLocked ? undefined : 'success');
             } else {
                 lockTapTime = now;
             }
@@ -3708,6 +3744,12 @@
             writePayloadToCloud(payload);
         };
 
+        // 只更新上鎖相關欄位，不覆蓋學生資料
+        window.cloudSaveLock = function (fields) {
+            if (!currentUser || !stateDocRef || !isInitialSnapshotHandled) return;
+            setDoc(stateDocRef, fields, { merge: true }).catch(() => showToast('⚠️ 上鎖狀態同步失敗，請檢查網路連線', 'warn'));
+        };
+
         window.initCloudSync = async function () {
             if (cloudInitStarted) return;
             cloudInitStarted = true;
@@ -3751,6 +3793,8 @@
                         if (snapshot.exists()) {
                             // 雲端已有資料：以雲端為準，開啟前暫存的變更捨棄
                             pendingPayload = null;
+                            // 上鎖指令隨時生效（快速模式中也要能被手機鎖住）
+                            if (!snapshot.metadata.hasPendingWrites) applyLockData(snapshot.data(), true);
                             // 快速模式中有尚未同步的本機變更時，先不套用雲端資料，避免蓋掉剛按的讚／金幣
                             if (!snapshot.metadata.hasPendingWrites && !(typeof cloudDeferred !== 'undefined' && cloudDeferred)) {
                                 applyLoadedData(snapshot.data());
