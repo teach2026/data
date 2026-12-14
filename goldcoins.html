@@ -178,7 +178,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.8.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.8.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2275,6 +2275,7 @@
                 pendingCoins,
                 pendingLocks,
                 desktopLocked,
+                lockDisabled,
                 date: getTodayStr()
             };
             try {
@@ -2322,6 +2323,10 @@
             if (typeof data.soundEnabled === 'boolean') {
                 soundEnabled = data.soundEnabled;
                 document.getElementById('btn-sound-toggle').textContent = soundEnabled ? '🔊' : '🔇';
+            }
+            if (typeof data.lockDisabled === 'boolean' && data.lockDisabled !== lockDisabled) {
+                lockDisabled = data.lockDisabled;
+                refreshLock();
             }
             if (typeof data.desktopLocked === 'boolean') {
                 // 網頁開著時手機切換上鎖／解鎖，電腦才跟隨；剛開啟時讀到的舊狀態不算，維持上鎖
@@ -2614,6 +2619,25 @@
             showToast('已清空全班所有記錄，重新開始囉！', 'success');
         }
 
+        // 匯出／匯入 Excel：先選擇要匯出或匯入
+        function openExcelModal() {
+            const btn = 'btn-bounce w-full px-4 py-3 rounded-2xl font-extrabold text-sm shadow-cute-sm flex items-center gap-3 text-left';
+            openModal(
+                '📊 匯出／匯入 Excel',
+                `
+                <div class="space-y-2.5">
+                    <button onclick="closeModal(); exportData()" class="${btn} bg-amber-100 hover:bg-amber-200 text-amber-900">
+                        <span class="text-xl">📤</span><span>匯出 Excel<br><span class="text-xs font-bold opacity-80">下載全班獎勵資料備份檔</span></span>
+                    </button>
+                    <button onclick="closeModal(); document.getElementById('import-file-input').click()" class="${btn} bg-sky-100 hover:bg-sky-200 text-sky-800">
+                        <span class="text-xl">📥</span><span>匯入 Excel<br><span class="text-xs font-bold opacity-80">讀取備份檔，取代目前資料</span></span>
+                    </button>
+                </div>
+                `,
+                `<button onclick="openSettingsModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">返回</button>`
+            );
+        }
+
         // 設定視窗
         function openSettingsModal() {
             const btn = 'btn-bounce w-full px-4 py-3 rounded-2xl font-extrabold text-sm shadow-cute-sm flex items-center gap-3 text-left';
@@ -2630,14 +2654,15 @@
                     <button onclick="openRestoreModal()" class="${btn} bg-purple-100 hover:bg-purple-200 text-purple-800">
                         <span class="text-xl">🕘</span><span>復原<br><span class="text-xs font-bold opacity-80">回到今天、昨天或前天的自動備份</span></span>
                     </button>
-                    <button onclick="closeModal(); exportData()" class="${btn} bg-amber-100 hover:bg-amber-200 text-amber-900">
-                        <span class="text-xl">📤</span><span>匯出 Excel<br><span class="text-xs font-bold opacity-80">下載全班獎勵資料備份檔</span></span>
-                    </button>
-                    <button onclick="closeModal(); document.getElementById('import-file-input').click()" class="${btn} bg-sky-100 hover:bg-sky-200 text-sky-800">
-                        <span class="text-xl">📥</span><span>匯入 Excel<br><span class="text-xs font-bold opacity-80">讀取備份檔，取代目前資料</span></span>
+                    <button onclick="openExcelModal()" class="${btn} bg-amber-100 hover:bg-amber-200 text-amber-900">
+                        <span class="text-xl">📊</span><span>匯出／匯入 Excel<br><span class="text-xs font-bold opacity-80">下載備份檔，或讀取備份檔</span></span>
                     </button>
                     <button onclick="openClearAllModal()" class="${btn} bg-rose-100 hover:bg-rose-200 text-rose-700 border-2 border-rose-200">
                         <span class="text-xl">🗑️</span><span>清空所有記錄<br><span class="text-xs font-bold opacity-80">全班讚數、金幣全部歸零（需再次確認）</span></span>
+                    </button>
+                    <button onclick="toggleLockSetting()" role="switch" aria-checked="${!lockDisabled}" class="${btn} ${lockDisabled ? 'bg-gray-100 hover:bg-gray-200 text-gray-600' : 'bg-teal-100 hover:bg-teal-200 text-teal-800'}">
+                        <span class="text-xl">${lockDisabled ? '🔓' : '🔒'}</span><span class="flex-1">上鎖開關：${lockDisabled ? '已關閉' : '已開啟'}<br><span class="text-xs font-bold opacity-80">${lockDisabled ? '不論何時打開都不上鎖' : '打開、切換網頁或 10 分鐘沒操作會上鎖'}</span></span>
+                        <span class="shrink-0 w-11 h-6 rounded-full relative transition-colors ${lockDisabled ? 'bg-gray-300' : 'bg-teal-500'}"><span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform" style="transform: translateX(${lockDisabled ? 0 : 20}px)"></span></span>
                     </button>
                 </div>
                 `,
@@ -2817,13 +2842,14 @@
             return 'desktop';
         }
         let DEVICE_TYPE = detectDeviceType();
+        let lockDisabled = false; // 設定的「上鎖開關」：false = 照上面的規則上鎖（預設）、true = 關閉上鎖，所有裝置都不上鎖（存檔、雲端同步）
         let desktopLocked = true; // 電腦網頁端是否上鎖（存入資料、雲端同步）
         let appLocked = true;
         let lockTapTime = 0;
 
         function refreshLock() {
             const wasLocked = appLocked;
-            appLocked = DEVICE_TYPE === 'phone' ? false : DEVICE_TYPE === 'tablet' ? true : (localLockState ? localLockState === 'locked' : desktopLocked);
+            appLocked = (lockDisabled || DEVICE_TYPE === 'phone') ? false : DEVICE_TYPE === 'tablet' ? true : (localLockState ? localLockState === 'locked' : desktopLocked);
             if (wasLocked && !appLocked) lastActivityAt = Date.now(); // 剛解鎖（含手機解鎖）：重新計算閒置時間
             if (appLocked && !lockPrompting) closeModal();
             renderLockState();
@@ -2832,6 +2858,11 @@
         function renderLockState() {
             const icon = document.getElementById('app-lock-icon');
             const btn = document.getElementById('app-lock-btn');
+            if (lockDisabled) {
+                if (icon) icon.textContent = '🔓';
+                if (btn) btn.title = '上鎖功能已關閉（可到「設定」開啟）';
+                return;
+            }
             if (DEVICE_TYPE === 'phone') {
                 // 手機顯示的是「電腦網頁端」的狀態
                 if (icon) icon.textContent = desktopLocked ? '🔒' : '🔓';
@@ -2894,7 +2925,7 @@
         const IDLE_LOCK_MS = 10 * 60 * 1000;
         let lastActivityAt = Date.now();
         function autoLockDesktop(message) {
-            if (DEVICE_TYPE !== 'desktop') return;
+            if (lockDisabled || DEVICE_TYPE !== 'desktop') return;
             const wasUnlocked = !appLocked;
             lockPrompting = false; // 正在輸入密碼時也取消
             localLockState = 'locked';
@@ -2965,8 +2996,19 @@
             closeModal();
         }
 
+        // 設定：上鎖開關
+        function toggleLockSetting() {
+            lockDisabled = !lockDisabled;
+            localLockState = lockDisabled ? 'locked' : 'unlocked'; // 重新開啟時這台先不中斷操作，之後照規則上鎖
+            refreshLock();
+            saveData();
+            if (!appLocked) openSettingsModal(); // 更新開關顯示
+            showToast(lockDisabled ? '🔓 已關閉上鎖，不論何時打開都不會上鎖' : '🔒 已開啟上鎖，恢復原本的上鎖規則', 'success');
+        }
+
         function onLockButtonClick() {
             if (lockDragMoved) { lockDragMoved = false; return; } // 剛拖曳完不算點擊
+            if (lockDisabled) { showToast('🔓 上鎖功能已關閉（可到「設定」開啟）'); return; }
             if (DEVICE_TYPE !== 'phone') {
                 if (DEVICE_TYPE === 'desktop') { desktopLockDoubleClick(); return; }
                 if (appLocked) showToast('🔒 目前已上鎖，無法操作', 'warn');
