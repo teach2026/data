@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.0</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.1</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -6991,7 +6991,10 @@
             const noteEl = document.getElementById('settingTeacherLockNote');
             if (noteEl) noteEl.textContent = lockDisabled ? '不論何時打開都不上鎖' : '打開、切換網頁或 10 分鐘沒操作會上鎖';
             let showLocked = appLocked, title = LOCK_DEVICE === 'tablet' ? '平板永遠上鎖' : (appLocked ? '已上鎖' : '已解鎖');
-            if (lockDisabled) {
+            if (needPhonePassword()) { // v2.9.1：還沒輸入過密碼的手機也顯示鎖頭，連點兩下先輸入一次密碼
+                showLocked = true;
+                title = '連點兩下：輸入一次密碼後，這支手機就能幫電腦上鎖／解鎖';
+            } else if (lockDisabled) {
                 showLocked = false;
                 title = LOCK_DEVICE === 'phone' ? '上鎖功能已關閉（連點兩下：開啟上鎖並鎖住電腦）' : '上鎖功能已關閉（可到「設定」開啟）';
             } else if (LOCK_DEVICE === 'phone') { // 手機顯示的是「電腦」的狀態
@@ -7002,7 +7005,8 @@
             if (btn) btn.title = title;
             // v2.8.8：老師的手機在學生端也顯示鎖頭，不必切到教師端就能解鎖電腦
             // 平板以學生使用為主：不顯示鎖頭，教師端單純維持上鎖
-            if (btn) btn.classList.toggle('hidden', LOCK_DEVICE === 'tablet' || (state.role !== 'teacher' && !(LOCK_DEVICE === 'phone' && teacherDeviceVerified)));
+            // v2.9.1：手機一律顯示鎖頭（學生端畫面也顯示，一上課就能連點兩下幫電腦解鎖）；電腦只在教師端顯示
+            if (btn) btn.classList.toggle('hidden', LOCK_DEVICE === 'tablet' || (state.role !== 'teacher' && LOCK_DEVICE !== 'phone'));
         }
 
         // --- 雲端：只有教師端監聽這一份小資料，學生端不讀，不增加用量 ---
@@ -7118,8 +7122,10 @@
             document.getElementById('unlockPasswordModal')?.classList.remove('hidden');
             setTimeout(() => document.getElementById('unlockPasswordInput')?.focus(), 50);
         }
+        let phonePasswordFromLock = false; // v2.9.1：手機是從鎖頭（而不是教師端按鈕）叫出密碼視窗
         function cancelUnlockPassword() {
             lockPrompting = false;
+            phonePasswordFromLock = false;
             hideUnlockPassword();
         }
         function submitUnlockPassword() {
@@ -7133,6 +7139,16 @@
                 return;
             }
             lockPrompting = false;
+            if (needPhonePassword() && phonePasswordFromLock) { // v2.9.1：從鎖頭輸入密碼 → 記住這支手機，留在原本畫面，開始接收電腦的上鎖狀態
+                phonePasswordFromLock = false;
+                markTeacherDevice();
+                hideUnlockPassword();
+                ensureTeacherLockListener();
+                refreshLock();
+                playSound('unlock');
+                showGlobalToast('📱 已記住這支手機，再連點兩下鎖頭即可解鎖電腦');
+                return;
+            }
             if (needPhonePassword()) { // v2.8.8：手機輸入正確 → 記住這支手機，之後開啟直接進教師端（可在「設定」改回學生端）
                 markTeacherDevice();
                 try { localStorage.setItem(LOCAL_DEFAULT_ROLE_KEY, 'teacher'); } catch (e) {}
@@ -7169,10 +7185,11 @@
         }
 
         function phoneLockTap() {
-            if (needPhonePassword()) return; // v2.8.8
+            if (lockPrompting) return; // 密碼視窗已開著
             const now = Date.now();
             if (now - lockTapTime >= 400) { lockTapTime = now; return; }
             lockTapTime = 0;
+            if (needPhonePassword()) { phonePasswordFromLock = true; openUnlockPassword(); return; } // v2.9.1：第一次使用先輸入密碼
             if (!isLockCloudReady() || !cloudLockSynced) {
                 showGlobalToast('☁️ 還沒連上雲端，請稍候再點一次');
                 return;
