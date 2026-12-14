@@ -112,6 +112,10 @@
         /* 手機：隱藏座號區上方說明文字，空間平均分給座號按鈕（座號區整體大小不變） */
         .phone-mode #seat-grid-section > div:first-child { display: none; }
         .phone-mode #mobile-student-grid { max-height: 170px; }
+        /* 手機：標題列隱藏，「儲存、設定、金幣未給」改放在畫面最下方；下緣留空，捲到底時不會被鎖頭蓋住 */
+        #phone-tools { display: none; }
+        .phone-mode #phone-tools { display: block; padding-bottom: 9.5rem; }
+        .phone-mode #view-mobile { flex: none; padding-bottom: 1rem; }
         .phone-mode #mobile-student-grid .py-1\.5 { padding-top: 0.85rem; padding-bottom: 0.85rem; }
         /* 鼓勵卡 ×1.5 閃爍 */
         @keyframes encourageBlink { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.25; transform: scale(0.92); } }
@@ -178,7 +182,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -527,7 +531,7 @@
                 <button onclick="openPendingCoinsModal()"
                     class="btn-bounce relative px-4 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
                     <span class="gold-coin"></span><span>金幣未給</span>
-                    <span id="pending-coins-badge" class="hidden absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 rounded-full bg-white text-rose-600 border-2 border-rose-500 font-num text-xs font-black leading-[18px] text-center"></span>
+                    <span class="pending-badge hidden absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 rounded-full bg-white text-rose-600 border-2 border-rose-500 font-num text-xs font-black leading-[18px] text-center"></span>
                 </button>
                 <button onclick="openRewardLogModal()"
                     class="btn-bounce px-4 py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
@@ -569,6 +573,25 @@
             </div>
         </section>
     </main>
+
+    <!-- 手機專用：標題列隱藏的功能移到畫面最下方（滑到底就能使用） -->
+    <section id="phone-tools" class="max-w-lg w-full mx-auto px-4">
+        <div class="grid grid-cols-3 gap-2">
+            <button onclick="saveManualPoint()" title="儲存全班目前的讚與金幣"
+                class="btn-bounce px-1 py-3.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold text-sm shadow-cute-sm flex items-center justify-center gap-1 whitespace-nowrap">
+                <span>💾</span><span>儲存</span>
+            </button>
+            <button onclick="openSettingsModal()" title="設定"
+                class="btn-bounce px-1 py-3.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold text-sm shadow-cute-sm flex items-center justify-center gap-1 whitespace-nowrap">
+                <span>⚙️</span><span>設定</span>
+            </button>
+            <button onclick="openPendingCoinsModal()" title="金幣未給"
+                class="btn-bounce relative px-1 py-3.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center justify-center gap-1 whitespace-nowrap">
+                <span class="gold-coin"></span><span>金幣未給</span>
+                <span class="pending-badge hidden absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 rounded-full bg-white text-rose-600 border-2 border-rose-500 font-num text-xs font-black leading-[18px] text-center"></span>
+            </button>
+        </div>
+    </section>
 
     <!-- ===================================== -->
     <!-- 自訂彈跳視窗 (新增/編輯學生 & 確認對話框) -->
@@ -3356,11 +3379,11 @@
         }
 
         function updatePendingBadge() {
-            const badge = document.getElementById('pending-coins-badge');
-            if (!badge) return;
             const count = pendingList().length;
-            badge.textContent = count;
-            badge.classList.toggle('hidden', count === 0);
+            document.querySelectorAll('.pending-badge').forEach(badge => { // 總表與手機最下方各一個
+                badge.textContent = count;
+                badge.classList.toggle('hidden', count === 0);
+            });
         }
         const _origRenderAllPending = renderAll;
         renderAll = function (...args) { const r = _origRenderAllPending.apply(this, args); updatePendingBadge(); return r; };
