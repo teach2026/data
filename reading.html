@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.8</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -529,7 +529,8 @@
     <div id="unlockPasswordModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[135] flex items-center justify-center p-4">
         <div class="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center animate-pop">
             <div class="text-4xl">🔒</div>
-            <h3 class="text-lg font-black text-slate-800">輸入解鎖密碼</h3>
+            <h3 id="unlockPasswordTitle" class="text-lg font-black text-slate-800">輸入解鎖密碼</h3>
+            <p id="unlockPasswordNote" class="hidden text-xs font-bold text-slate-500">輸入一次後，這支手機會記住</p>
             <div>
                 <input id="unlockPasswordInput" type="password" autocomplete="off" placeholder="請輸入密碼" onkeydown="if(event.key==='Enter'){submitUnlockPassword()}"
                     class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 font-bold text-center focus:outline-none focus:border-teal-400">
@@ -6896,7 +6897,7 @@
         }
 
         // --- v2.8.7：教師端上鎖保護（規則與「星光獎勵屋」相同，依裝置區分；只鎖教師端，學生端不受影響） ---
-        //     手機：本身永不上鎖；連點鎖頭兩下 = 切換「電腦」的上鎖／解鎖（經雲端通知）
+        //     手機：v2.8.8 第一次進教師端要輸入密碼，輸入一次後這支手機會記住；之後永不上鎖，學生端也看得到鎖頭；連點鎖頭兩下 = 切換「電腦」的上鎖／解鎖（經雲端通知）
         //           上鎖：同時開啟「設定」的上鎖開關；解鎖：只幫電腦解鎖一次，不改開關，之後照規則自動上鎖
         //     平板：永遠上鎖
         //     電腦：每次打開一律先上鎖；連點鎖頭五下輸入密碼解鎖，或由手機解鎖
@@ -6943,11 +6944,26 @@
             try { localStorage.setItem(LOCAL_TEACHER_LOCK_KEY, JSON.stringify({ disabled: lockDisabled, at: lockDisabledAt })); } catch (e) {}
         }
 
+        // v2.8.8：老師用過的裝置（輸入過密碼的手機或電腦、被手機解鎖過的電腦、預設開教師端的電腦）
+        // 停在學生端時也會接收手機的上鎖／解鎖；學生的裝置不會接收，不增加用量
+        const LOCAL_TEACHER_DEVICE_KEY = `reading_workshop_teacher_device_${appId}`;
+        let teacherDeviceVerified = false;
+        try { teacherDeviceVerified = localStorage.getItem(LOCAL_TEACHER_DEVICE_KEY) === '1'; } catch (e) {}
+        function markTeacherDevice() {
+            teacherDeviceVerified = true;
+            try { localStorage.setItem(LOCAL_TEACHER_DEVICE_KEY, '1'); } catch (e) {}
+        }
+        function isTeacherDevice() {
+            return teacherDeviceVerified || (LOCK_DEVICE === 'desktop' && getSavedDefaultRole() === 'teacher');
+        }
+        function showLockedToast() { showGlobalToast(LOCK_DEVICE === 'tablet' ? '目前已上鎖，無法操作' : '🔒 目前已上鎖，無法操作'); }
+        function needPhonePassword() { return LOCK_DEVICE === 'phone' && !teacherDeviceVerified; }
+
         function isTeacherLockActive() { return appLocked && state.role === 'teacher'; }
 
         function refreshLock() {
             const wasLocked = appLocked;
-            appLocked = (lockDisabled || LOCK_DEVICE === 'phone') ? false : LOCK_DEVICE === 'tablet' ? true : localLockState === 'locked';
+            appLocked = LOCK_DEVICE === 'phone' ? !teacherDeviceVerified : lockDisabled ? false : LOCK_DEVICE === 'tablet' ? true : localLockState === 'locked';
             if (wasLocked && !appLocked) lastLockActivityAt = Date.now(); // 剛解鎖（含手機解鎖）：重新計算閒置時間
             if (!lockPrompting) hideUnlockPassword();
             // 鎖住時停止輸入；已開啟的視窗留在畫面上（避免還沒儲存的內容不見），解鎖後可繼續
@@ -6973,6 +6989,9 @@
             }
             if (icon) icon.textContent = showLocked ? '🔒' : '🔓';
             if (btn) btn.title = title;
+            // v2.8.8：老師的手機在學生端也顯示鎖頭，不必切到教師端就能解鎖電腦
+            // 平板以學生使用為主：不顯示鎖頭，教師端單純維持上鎖
+            if (btn) btn.classList.toggle('hidden', LOCK_DEVICE === 'tablet' || (state.role !== 'teacher' && !(LOCK_DEVICE === 'phone' && teacherDeviceVerified)));
         }
 
         // --- 雲端：只有教師端監聽這一份小資料，學生端不讀，不增加用量 ---
@@ -7011,6 +7030,7 @@
                 if (!first && LOCK_DEVICE === 'desktop') {
                     const before = appLocked;
                     localLockState = lockCmd.locked ? 'locked' : 'unlocked';
+                    if (!lockCmd.locked) markTeacherDevice(); // v2.8.8
                     if (!lockCmd.locked) lockPrompting = false; // 正在輸入密碼時手機已解鎖
                     refreshLock();
                     if (before !== appLocked) {
@@ -7026,7 +7046,7 @@
         }
 
         function ensureTeacherLockListener() {
-            const want = state.role === 'teacher' && isLockCloudReady();
+            const want = (state.role === 'teacher' || isTeacherDevice()) && isLockCloudReady();
             if (want && !teacherLockUnsub) {
                 cloudLockSynced = false;
                 try {
@@ -7079,6 +7099,10 @@
         }
         function openUnlockPassword() {
             lockPrompting = true;
+            const forPhone = needPhonePassword(); // v2.8.8
+            const titleEl = document.getElementById('unlockPasswordTitle');
+            if (titleEl) titleEl.textContent = forPhone ? '輸入教師端密碼' : '輸入解鎖密碼';
+            document.getElementById('unlockPasswordNote')?.classList.toggle('hidden', !forPhone);
             document.getElementById('unlockPasswordError')?.classList.add('hidden');
             document.getElementById('unlockPasswordModal')?.classList.remove('hidden');
             setTimeout(() => document.getElementById('unlockPasswordInput')?.focus(), 50);
@@ -7098,6 +7122,17 @@
                 return;
             }
             lockPrompting = false;
+            if (needPhonePassword()) { // v2.8.8：手機輸入正確 → 記住這支手機，之後開啟直接進教師端（可在「設定」改回學生端）
+                markTeacherDevice();
+                try { localStorage.setItem(LOCAL_DEFAULT_ROLE_KEY, 'teacher'); } catch (e) {}
+                hideUnlockPassword();
+                state.teacherUnlocked = true;
+                switchRole('teacher');
+                playSound('unlock');
+                showGlobalToast('👩‍🏫 已進入教師端，連點鎖頭兩下可解鎖電腦');
+                return;
+            }
+            markTeacherDevice(); // v2.8.8
             localLockState = 'unlocked';
             refreshLock();
             reportDesktopLock();
@@ -7123,6 +7158,7 @@
         }
 
         function phoneLockTap() {
+            if (needPhonePassword()) return; // v2.8.8
             const now = Date.now();
             if (now - lockTapTime >= 400) { lockTapTime = now; return; }
             lockTapTime = 0;
@@ -7149,8 +7185,7 @@
         function onTeacherLockTap() {
             if (LOCK_DEVICE === 'phone') { phoneLockTap(); return; }
             if (lockDisabled) { showGlobalToast('🔓 上鎖功能已關閉（可到「設定」開啟）'); return; }
-            if (LOCK_DEVICE === 'desktop') { desktopLockTap(); return; }
-            showGlobalToast('🔒 目前已上鎖，無法操作');
+            if (LOCK_DEVICE === 'desktop') desktopLockTap();
         }
 
         // 設定：上鎖開關（切換後立即生效並存檔）
@@ -7173,7 +7208,7 @@
             if (lockPrompting && t && t.closest && t.closest('#unlockPasswordModal')) return;
             e.preventDefault();
             e.stopPropagation();
-            if (e.type === 'click') showGlobalToast('🔒 目前已上鎖，無法操作');
+            if (e.type === 'click') showLockedToast();
         }
         ['click', 'dblclick', 'mousedown', 'keydown', 'change', 'input', 'submit', 'contextmenu'].forEach(type => {
             window.addEventListener(type, teacherLockGuard, true);
@@ -7267,11 +7302,12 @@
             }, 2000);
 
             if (state.teacherUnlockClicks >= 5) {
-                state.teacherUnlocked = true;
                 state.teacherUnlockClicks = 0;
+                if (needPhonePassword()) { openUnlockPassword(); return; } // v2.8.8：手機第一次進教師端要輸入密碼
+                state.teacherUnlocked = true;
                 switchRole('teacher');
                 if (isTeacherLockActive()) { // v2.8.7
-                    showGlobalToast('🔒 目前已上鎖，無法操作');
+                    showLockedToast();
                 } else {
                     playSound('unlock');
                     showGlobalToast('👩‍🏫 已進入教師端');
@@ -7281,7 +7317,7 @@
 
         function switchRole(role) {
             setTimeout(renderCloudSyncBadge, 0); // 儲存規則1.0：同步小元件只在教師端顯示
-            if (role === 'teacher' && !state.teacherUnlocked) return;
+            if (role === 'teacher' && (!state.teacherUnlocked || needPhonePassword())) return;
             state.role = role;
             setTimeout(ensureTeacherStreakListener, 0); // v1.8.0：只有教師端監聽學生連擊
             setTimeout(refreshPersonalListeners, 0); // v2.8.4
@@ -7362,8 +7398,8 @@
                 }
                 if (backupTools) backupTools.classList.add('hidden');
                 if (headerSettingsBtn) headerSettingsBtn.classList.add('hidden');
-                if (floatingLockBtn) floatingLockBtn.classList.add('hidden');
                 cancelUnlockPassword(); // v2.8.7
+                refreshLock(); // v2.8.8：老師的手機在學生端仍顯示鎖頭
                 if (hudStuEl) {
                     if (state.isQuizActive) hudStuEl.classList.remove('hidden');
                     else hudStuEl.classList.add('hidden');
@@ -16583,7 +16619,9 @@
             initFirebaseSync();
 
             // 依本機設定的「開啟網頁時的預設介面」進入（未設定時預設為學生端）
-            if (getSavedDefaultRole() === 'teacher') {
+            if (getSavedDefaultRole() === 'teacher' && needPhonePassword()) {
+                openUnlockPassword(); // v2.8.8：還沒輸入過密碼的手機
+            } else if (getSavedDefaultRole() === 'teacher') {
                 state.teacherUnlocked = true;
                 switchRole('teacher');
             }
