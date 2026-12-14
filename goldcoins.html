@@ -184,7 +184,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -815,10 +815,10 @@
         const DEFAULT_GROUP_NAMES = ['股長', '掃區', '廁所', '組一', '組二', '組三', '組四', '組五', '組六', '組七'];
         let GROUP_NAMES = DEFAULT_GROUP_NAMES.slice(); // 群組名稱可改（點兩下群組改名，存檔、雲端同步）
         const isUnnamedGroup = g => /^組[一二三四五六七]$/.test(g); // 未改名的預設組別（灰色、不列入理由選單）
-        let REASON_OPTIONS = ['黑板', '說明'].concat(GROUP_NAMES.filter(g => !isUnnamedGroup(g)));
+        let REASON_OPTIONS = ['黑板', '提醒', '說明'].concat(GROUP_NAMES.filter(g => !isUnnamedGroup(g)));
         function setGroupNames(names) {
             GROUP_NAMES = names.slice();
-            REASON_OPTIONS = ['黑板', '說明'].concat(GROUP_NAMES.filter(g => !isUnnamedGroup(g)));
+            REASON_OPTIONS = ['黑板', '提醒', '說明'].concat(GROUP_NAMES.filter(g => !isUnnamedGroup(g)));
             if (!GROUP_NAMES.includes(groupEditing)) groupEditing = GROUP_NAMES[0];
         }
         let groups = {}; // { 股長: [學生編號...], 掃區: [...], ... }（存檔、雲端同步）
@@ -826,12 +826,13 @@
 
         function reasonIndex(zone) {
             const i = REASON_OPTIONS.indexOf(reasonState[zone]);
-            return i >= 0 ? i : 1; // 自訂說明文字視為「說明」
+            return i >= 0 ? i : (String(reasonState[zone]).startsWith('提醒') ? 1 : 2); // 提醒內容視為「提醒」，自訂說明文字視為「說明」
         }
 
         // 選定某個理由選項
         function pickReason(zone, option, fromSwipe) {
             clearTimeout(groupApplyTimer[zone]);
+            if (option === '提醒') { openRemindModal(zone); return; }
             if (option === '說明') {
                 if (fromSwipe) {
                     // 滑到「說明」：停一下再開輸入框，避免滑過時一直跳窗
@@ -1070,8 +1071,8 @@
                         <td class="py-1.5 px-2 font-num text-xs whitespace-nowrap"><span class="hidden sm:inline">${e.day.slice(0, 5)}</span>${e.day.slice(5)}</td>
                         <td class="py-1.5 px-1 sm:px-2 w-full font-num font-black text-choco leading-relaxed">${groupSeatText(e.seats)}</td>
                         <td class="py-1.5 px-2 text-xs font-bold ${e.r.length <= 4 ? 'whitespace-nowrap' : 'min-w-[4rem] sm:min-w-[9rem]'} ${e.r === '黑板' ? 'text-gray-500' : 'text-choco'}">${escapeHtml(e.r)}</td>
-                        <td class="py-1.5 px-2 text-center font-num font-black ${e.a < 0 ? 'text-rose-600' : 'text-blue-600'}">${e.k === 'l' ? (e.a < 0 ? fmtNum(e.a) : '+' + fmtNum(e.a)) : ''}</td>
-                        <td class="py-1.5 px-2 text-center font-num font-black ${e.a < 0 ? 'text-rose-600' : 'text-amber-600'}">${e.k === 'c' ? (e.a < 0 ? fmtNum(e.a) : '+' + fmtNum(e.a)) : ''}</td>
+                        <td class="py-1.5 px-2 text-center font-num font-black ${e.a === 0 ? 'text-gray-400' : e.a < 0 ? 'text-rose-600' : 'text-blue-600'}">${e.k === 'l' ? (e.a <= 0 ? fmtNum(e.a) : '+' + fmtNum(e.a)) : ''}</td>
+                        <td class="py-1.5 px-2 text-center font-num font-black ${e.a === 0 ? 'text-gray-400' : e.a < 0 ? 'text-rose-600' : 'text-amber-600'}">${e.k === 'c' ? (e.a <= 0 ? fmtNum(e.a) : '+' + fmtNum(e.a)) : ''}</td>
                     </tr>`).join('');
             openModal(
                 '📜 獎勵、提醒與處罰明細',
@@ -1131,7 +1132,8 @@
             { id: 'gl', label: '按讚', cls: 'text-blue-600', test: e => e.k === 'l' && e.a > 0 },
             { id: 'bl', label: '扣讚', cls: 'text-rose-600', test: e => e.k === 'l' && e.a < 0 },
             { id: 'gc', label: '加金幣', cls: 'text-amber-600', test: e => e.k === 'c' && e.a > 0 },
-            { id: 'bc', label: '扣金幣', cls: 'text-rose-600', test: e => e.k === 'c' && e.a < 0 }
+            { id: 'bc', label: '扣金幣', cls: 'text-rose-600', test: e => e.k === 'c' && e.a < 0 },
+            { id: 'rm', label: '提醒', cls: 'text-gray-500', test: e => e.a === 0 }
         ];
         const logKind = e => LOG_KINDS.find(k => k.test(e))?.id || '';
 
@@ -1150,19 +1152,19 @@
                 // 關鍵字：統計各座號出現幾次（其中幾次扣讚、扣金幣）
                 const by = new Map();
                 list.forEach(e => {
-                    const o = by.get(e.n) || { n: e.n, all: 0, gl: 0, bl: 0, gc: 0, bc: 0 };
+                    const o = by.get(e.n) || { n: e.n, all: 0, gl: 0, bl: 0, gc: 0, bc: 0, rm: 0 };
                     o.all++; const k = logKind(e); if (k) o[k]++;
                     by.set(e.n, o);
                 });
                 const rows = [...by.values()].sort((a, b) => (parseInt(a.n) || 0) - (parseInt(b.n) || 0)).map(o => `
                     <tr class="border-b border-amber-100">
                         <td class="py-1.5 px-2 font-num font-black text-choco">${escapeHtml(o.n)}號</td>
-                        ${cell(o.all, 'text-choco')}${cell(o.gl, 'text-blue-600')}${cell(o.bl, 'text-rose-600')}${cell(o.gc, 'text-amber-600')}${cell(o.bc, 'text-rose-600')}
+                        ${cell(o.all, 'text-choco')}${cell(o.gl, 'text-blue-600')}${cell(o.bl, 'text-rose-600')}${cell(o.gc, 'text-amber-600')}${cell(o.bc, 'text-rose-600')}${cell(o.rm, 'text-gray-500')}
                     </tr>`).join('');
                 box.innerHTML = `
                     <p class="text-xs font-extrabold text-amber-800 mb-1.5">「${escapeHtml(kw)}」共 ${list.length} 次，${by.size} 位（依座號排列）</p>
                     <table class="w-full text-left text-sm rounded-2xl border border-amber-100">
-                        <thead class="bg-amber-100 text-choco text-xs font-black"><tr><th class="py-2 px-2">座號</th><th class="py-2 px-2 text-center">出現</th><th class="py-2 px-2 text-center">按讚</th><th class="py-2 px-2 text-center">扣讚</th><th class="py-2 px-2 text-center">加金幣</th><th class="py-2 px-2 text-center">扣金幣</th></tr></thead>
+                        <thead class="bg-amber-100 text-choco text-xs font-black"><tr><th class="py-2 px-2">座號</th><th class="py-2 px-2 text-center">出現</th><th class="py-2 px-2 text-center">按讚</th><th class="py-2 px-2 text-center">扣讚</th><th class="py-2 px-2 text-center">加金幣</th><th class="py-2 px-2 text-center">扣金幣</th><th class="py-2 px-2 text-center">提醒</th></tr></thead>
                         <tbody>${rows}</tbody>
                     </table>`;
                 return;
@@ -1170,7 +1172,7 @@
 
             // 座號（可再加關鍵字）：依按讚／扣讚／加金幣／扣金幣分類，列出各理由的次數
             const no = list[0].n;
-            // 四個欄位並排：按讚｜扣讚｜加金幣｜扣金幣
+            // 五個欄位並排：按讚｜扣讚｜加金幣｜扣金幣｜提醒
             const cols = LOG_KINDS.map(k => {
                 const items = list.filter(k.test);
                 const by = new Map();
@@ -1188,7 +1190,7 @@
                     <div class="space-y-1">${rows || '<p class="text-xs font-bold text-gray-300 text-center py-2">—</p>'}</div>
                 </div>`;
             }).join('');
-            box.innerHTML = `<p class="text-xs font-extrabold text-amber-800 mb-2">${escapeHtml(no)}號${kw ? `「${escapeHtml(kw)}」` : ''}共 ${list.length} 筆紀錄（數字＝次數）</p><div class="grid grid-cols-4 gap-2">${cols}</div>`;
+            box.innerHTML = `<p class="text-xs font-extrabold text-amber-800 mb-2">${escapeHtml(no)}號${kw ? `「${escapeHtml(kw)}」` : ''}共 ${list.length} 筆紀錄（數字＝次數）</p><div class="grid grid-cols-5 gap-2">${cols}</div>`;
         }
 
         function exportRewardLog() {
@@ -1244,7 +1246,7 @@
                         const reason = String(r['理由'] ?? '').trim() || '黑板';
                         [['l', r['加讚']], ['c', r['加金幣']]].forEach(([k, v]) => {
                             const a = parseFloat(v);
-                            if (!a) return;
+                            if (isNaN(a) || (!a && !String(r['理由'] ?? '').trim().startsWith('提醒'))) return; // 0 只接受提醒紀錄
                             const e = { id: 'r' + t.toString(36) + idx + k, t, s: stu ? stu.id : '', n, r: reason, k, a };
                             const left = exist.get(key(e)) || 0;
                             if (left > 0) { exist.set(key(e), left - 1); skipped++; return; }
@@ -3789,6 +3791,96 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         openQuickClearModal = function () {
             if (!quickMode && !redeemMode && !Object.keys(pickCounts).length && !lastBatch) return; // 一般模式：只用來取消點選
             return _openQuickClearPickAll();
+        };
+
+        // ===== 理由「提醒」：只記錄在明細中，不扣讚、不扣金幣 =====
+        let remindPicks = {}; // { 學生編號: 明細紀錄編號 }（座號左上角灰色 0）
+        const isRemind = (zone = currentMobileZone) => String(reasonState[zone] || '').startsWith('提醒');
+
+        function openRemindModal(zone) {
+            const cur = String(reasonState[zone] || '');
+            openModal(
+                '📝 提醒說明',
+                `
+                <label class="block text-xs font-extrabold text-amber-800 mb-1">請輸入提醒內容（例如：上課講話、作業未交）</label>
+                <input id="input-remind-text" type="text" maxlength="28" autocomplete="off" value="${cur.startsWith('提醒：') ? escapeHtml(cur.slice(3)) : ''}"
+                    class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-bold focus:outline-none focus:border-amber-400"
+                    onkeydown="if(event.key==='Enter'){saveRemindText('${zone}')}">
+                <p class="text-[11px] font-bold text-amber-700/80 mt-2 leading-relaxed">設定後，點選座號就會記錄一次提醒（座號左上角顯示灰色 0），只列入明細，不會扣讚、也不會扣金幣；再點一次可取消。</p>
+                `,
+                `
+                <button onclick="cancelRemindText('${zone}')" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                <button onclick="saveRemindText('${zone}')" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定</button>
+                `
+            );
+            setTimeout(() => document.getElementById('input-remind-text')?.focus(), 50);
+        }
+
+        function saveRemindText(zone) {
+            const text = (document.getElementById('input-remind-text')?.value || '').trim();
+            if (!text) { showToast('請輸入提醒內容喔！', 'warn'); return; }
+            reasonState[zone] = ('提醒：' + text).slice(0, 30);
+            remindPicks = {};
+            pickCounts = {}; selectedStudentId = null; // 進入提醒：先清掉還沒套用的加減點選
+            closeModal();
+            updateReasonSelect(zone);
+            renderAll();
+            showToast(`理由已設定為「${reasonState[zone]}」，點座號即記錄提醒`, 'success');
+        }
+
+        function cancelRemindText(zone) {
+            closeModal();
+            updateReasonSelect(zone); // 維持原本的理由
+        }
+
+        // 提醒狀態下點座號：記錄一筆提醒（數量 0）；再點一次取消
+        const _selectStudentRemind = selectStudent;
+        selectStudent = function (id) {
+            if (quickMode || redeemMode || !isRemind()) return _selectStudentRemind(id);
+            const s = getStudent(id);
+            if (!s) return;
+            if (remindPicks[id]) {
+                removeRewardLog(remindPicks[id]);
+                delete remindPicks[id];
+                if (selectedStudentId === id) selectedStudentId = null;
+                playTone('undo');
+            } else {
+                remindPicks[id] = addRewardLog(s, currentMobileZone === 'likes' ? 'l' : 'c', 0);
+                selectedStudentId = id;
+                playTone('bad');
+            }
+            saveData();
+            renderAll();
+        };
+
+        const _pickBadgeRemind = pickBadge;
+        pickBadge = function (s) {
+            if (isRemind() && !quickMode && !redeemMode) {
+                if (!remindPicks[s.id]) return '';
+                return `<span onclick="selectStudent('${s.id}')" title="已記錄提醒；點這裡取消"
+                    class="absolute -top-1 -left-1 min-w-[22px] h-[18px] px-1 rounded-full bg-gray-400 text-white font-num text-[11px] font-black leading-[18px] text-center shadow cursor-pointer z-10 select-none">0</span>`;
+            }
+            return _pickBadgeRemind(s);
+        };
+
+        // 提醒狀態：「全部+1」不能按
+        const _pickAllRemind = pickAll;
+        pickAll = function () {
+            if (isRemind()) { showToast('提醒只記錄在明細，不能使用「全部+1」', 'warn'); return; }
+            return _pickAllRemind();
+        };
+        const _updatePickButtonsRemind = updatePickButtons;
+        updatePickButtons = function (...args) {
+            const r = _updatePickButtonsRemind.apply(this, args);
+            const allBtn = document.getElementById('pick-all-btn');
+            const remind = isRemind() && !quickMode && !redeemMode;
+            if (!remind && Object.keys(remindPicks).length) remindPicks = {}; // 離開提醒：灰色 0 清掉（明細保留）
+            if (allBtn) {
+                allBtn.disabled = remind;
+                allBtn.classList.toggle('opacity-40', remind);
+                allBtn.classList.toggle('cursor-not-allowed', remind);
+            }
+            return r;
         };
 
         // 初始化日期顯示與預設畫面
