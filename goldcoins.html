@@ -178,7 +178,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.8.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.8.4</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1347,6 +1347,17 @@
             return new Set(list.filter(x => x.score <= threshold).map(x => x.id));
         }
 
+        // ===== 換金幣優先：「最高累積金幣（總獲得）」全班最少的前 5 位（同分的一起算入）=====
+        const PRIORITY_COUNT = 5;
+        function getPriorityIds() {
+            const list = students.filter(s => getStatus(s) === 'active')
+                .map(s => ({ id: s.id, coins: s.earnedCoins || 0 }))
+                .sort((a, b) => a.coins - b.coins);
+            if (list.length === 0) return new Set();
+            const threshold = list[Math.min(PRIORITY_COUNT, list.length) - 1].coins;
+            return new Set(list.filter(x => x.coins <= threshold).map(x => x.id));
+        }
+
         // ===== 快速+金幣模式下按「兌換」：改為兌換模式，點座號 = 該生兌換 1 枚（右上角紅色 -N）=====
         let redeemMode = false;
         let redeemCounts = {};
@@ -2132,6 +2143,7 @@
 
             // 渲染全班總表
             const encourageIds = getEncourageEligibleIds(); // 鼓勵卡只開放給全班累計最低的 20%
+            const priorityIds = getPriorityIds(); // 累積金幣最少的前 5 位，可換幣時顯示「優先」
             const tbody = document.getElementById('teacher-table-body');
             tbody.innerHTML = students.filter(s => getStatus(s) !== 'hidden' && !(getStatus(s) === 'transferred' && s.hideInTable)).map(s => {
                 const isTransferred = getStatus(s) === 'transferred';
@@ -2172,7 +2184,7 @@
                         </td>` : `
                         <td class="py-3 px-3 text-center">
                             <span class="inline-flex items-center justify-center gap-1"><span class="font-num text-lg font-black text-sky-600">${fmtNum(s.goodLikes)}</span>${card === 'encourage' ? '<span class="encourage-blink px-1.5 py-0.5 rounded-lg border-2 border-amber-300 bg-white text-amber-600 font-num text-xs font-black leading-none">×1.5</span>' : ''}</span>
-                            <div class="text-[11px] text-sky-500">${canConvert > 0 ? `可換: ${canConvert * 5}` : ''} ${canConvert > 0 ? `<button onclick="convertAllLikesToCoins('${s.id}')" class="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-choco font-black hover:bg-amber-500">換${canConvert}幣</button>` : ''}</div>
+                            <div class="text-[11px] text-sky-500">${canConvert > 0 ? `可換: ${canConvert * 5}` : ''} ${canConvert > 0 ? `<span class="inline-flex items-center whitespace-nowrap"><button onclick="convertAllLikesToCoins('${s.id}')" class="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-choco font-black hover:bg-amber-500">換${canConvert}幣</button>${priorityIds.has(s.id) ? '<span title="最高累積金幣全班最少的前 5 位，優先換幣" class="encourage-blink ml-1 px-1.5 py-0.5 rounded bg-red-600 text-white font-black">優先</span>' : ''}</span>` : ''}</div>
                         </td>
                         <td class="py-3 px-3 text-center">
                             <span class="font-num text-lg font-black text-rose-500">${s.badLikes}</span>
