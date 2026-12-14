@@ -178,7 +178,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.8.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.8.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2324,7 +2324,9 @@
                 document.getElementById('btn-sound-toggle').textContent = soundEnabled ? '🔊' : '🔇';
             }
             if (typeof data.desktopLocked === 'boolean') {
-                if (data.desktopLocked !== desktopLocked) localLockState = null; // 手機切換上鎖／解鎖時，所有電腦改為跟隨手機
+                // 網頁開著時手機切換上鎖／解鎖，電腦才跟隨；剛開啟時讀到的舊狀態不算，維持上鎖
+                if (cloudLockSynced && !noRender && data.desktopLocked !== desktopLocked) localLockState = null;
+                if (!noRender) cloudLockSynced = true;
                 desktopLocked = data.desktopLocked;
                 if (typeof refreshLock === 'function') refreshLock();
             }
@@ -2801,7 +2803,7 @@
         // 10. 上鎖保護（依裝置區分）
         //     手機：本身永不上鎖；快速點鎖頭兩下 = 切換「電腦網頁端」的上鎖／解鎖（經雲端同步）
         //     平板：永遠上鎖
-        //     電腦：依手機設定的 desktopLocked（預設上鎖）
+        //     電腦：每次打開一律先上鎖；開著時可用密碼解鎖，或由手機切換 desktopLocked
         // ==========================================
         function detectDeviceType() {
             const ua = navigator.userAgent || '';
@@ -2880,7 +2882,8 @@
 
         // 電腦網頁端：連按兩下鎖頭 → 輸入密碼解鎖（只解鎖這台電腦）；解鎖後再連按兩下重新上鎖
         const UNLOCK_PASSWORD = 'admin';
-        let localLockState = null; // 這台電腦自己的上鎖狀態：null = 跟隨手機設定、'unlocked' = 密碼解鎖、'locked' = 自己重新上鎖
+        let cloudLockSynced = false; // 是否已讀過第一筆雲端資料（之後的變化才是手機即時切換）
+        let localLockState = 'locked'; // 這台電腦自己的上鎖狀態（每次打開都先上鎖）：null = 跟隨手機設定、'unlocked' = 密碼解鎖、'locked' = 自己重新上鎖
         let lockPrompting = false;
         let desktopLockTapTime = 0;
 
