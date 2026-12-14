@@ -183,7 +183,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1193,6 +1193,26 @@
         // ===== 卡片功能（凍結卡 / 鼓勵卡 / 信用卡） =====
         const CARD_LABELS = { '': '無卡片', freeze: '❄️ 凍結卡', encourage: '🌟 鼓勵卡', credit: '💳 信用卡' };
         const FREEZE_ACTIONS = ['解決問題', '按時到校', '整理座位', '補交作業', '道歉和解', '寫提醒單', '找老師'];
+        // 「卡　片」前面補上和圖示一樣寬的空白，左右才會對齊「凍結卡」等文字
+        // 開頭的零寬字元（\u2060）是防止瀏覽器把空白去掉
+        let cardBlankLabel = '';
+        function cardBlank() {
+            if (cardBlankLabel) return cardBlankLabel;
+            let lead = '\u3000\u2009\u2006'; // 這幾種空白在各字型下寬度都固定
+            try {
+                const ctx = document.createElement('canvas').getContext('2d');
+                ctx.font = `900 16px ${getComputedStyle(document.body).fontFamily}`;
+                const width = t => ctx.measureText(t).width;
+                const target = width('❄️');
+                let best = Infinity;
+                for (let a = 0; a <= 2; a++) for (let b = 0; b <= 3; b++) for (let c = 0; c <= 3; c++) {
+                    const t = '\u3000'.repeat(a) + '\u2009'.repeat(b) + '\u2006'.repeat(c);
+                    const diff = Math.abs(width(t) - target);
+                    if (diff < best - 0.01) { best = diff; lead = t; }
+                }
+            } catch (e) { /* 量不到就用預設空白 */ }
+            return cardBlankLabel = `\u2060${lead} 卡\u3000片`;
+        }
         const CARD_PLAIN = { '': '', freeze: '凍結卡', encourage: '鼓勵卡', credit: '信用卡' }; // Excel 用（不含圖示）
         function getCard(s) { return (s && CARD_LABELS[s.card] && s.card) ? s.card : ''; }
 
@@ -2217,7 +2237,7 @@
                                         ? '<span class="ml-1.5 inline-flex items-center justify-center w-[112px] px-1.5 py-0.5 rounded-lg border-2 border-gray-300 bg-gray-100 text-gray-500 text-base font-black align-middle">已轉學</span>'
                                         : `<select onchange="setStudentCard('${s.id}', this.value)" title="設定卡片"
                                             class="ml-1.5 w-[112px] px-1.5 py-0.5 rounded-lg border-2 text-base font-black cursor-pointer focus:outline-none ${card === 'freeze' ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : card === 'encourage' ? 'bg-yellow-50 border-yellow-300 text-yellow-700' : card === 'credit' ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-white border-amber-200 text-gray-400'}">
-                                            ${Object.entries(CARD_LABELS).filter(([k]) => k !== 'encourage' || card === 'encourage' || encourageIds.has(s.id)).map(([k, label]) => `<option value="${k}" ${k === card ? 'selected' : ''}>${k === '' ? '\u3000 卡　片' : label}</option>`).join('')}
+                                            ${Object.entries(CARD_LABELS).filter(([k]) => k !== 'encourage' || card === 'encourage' || encourageIds.has(s.id)).map(([k, label]) => `<option value="${k}" ${k === card ? 'selected' : ''}>${k === '' ? cardBlank() : label}</option>`).join('')}
                                         </select>`}
                                 </div>
                             </div>
