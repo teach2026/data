@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.9</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -12600,7 +12600,9 @@
         // v1.7.3：教師以連點五下解鎖教師端後（本次開啟網頁期間），學生端不受座號鎖定與佔用限制，
         // 也不會把座號綁定到教師使用的裝置；重新整理網頁後恢復一般學生模式
         function isTeacherFreeMode() {
-            return state.teacherUnlocked === true;
+            // v2.8.9：只有老師的裝置（輸入過密碼或被手機解鎖過）才不受限；學生連點五下看到上鎖的教師端不算
+            if (state.teacherUnlocked !== true) return false;
+            return teacherDeviceVerified || (lockDisabled && LOCK_DEVICE === 'desktop');
         }
 
         // 學生端開啟（雲端連線完成）時：自動帶入上次的座號並鎖定；若教師已解鎖則恢復可選
