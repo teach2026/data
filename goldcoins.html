@@ -184,7 +184,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.7</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.8</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2809,7 +2809,7 @@
             ['按讚', 'goodLikes', ['好表現讚']], ['累計已換讚', 'convertedLikes', ['累計已換成幣的讚數', '已換成幣的讚數']], ['被扣讚', 'badLikes'],
             ['累計金幣', 'earnedCoins', ['累計獲得金幣']], ['被扣金幣', 'deductedCoins'], ['已兌換金幣', 'redeemedCoins'],
             ['可用金幣', null, ['目前可用金幣']], ['信用借金幣', 'borrowedCoins', ['信用卡借用金幣']], ['金幣未給', 'pendingIn', ['金幣未給(正數=要給,負數=要收回)']],
-            ['信用指數', 'credit'], ['卡片', 'card', ['卡片(凍結卡/鼓勵卡/信用卡)']], ['凍結處理', 'freezeAction'], ['凍結說明', 'freezeNote'],
+            ['信用指數', 'credit'], ['信用指數計算日期', 'creditDate'], ['卡片', 'card', ['卡片(凍結卡/鼓勵卡/信用卡)']], ['凍結處理', 'freezeAction'], ['凍結說明', 'freezeNote'],
             ['狀態', 'status', ['狀態(正常/已轉學/隱藏)']], ['系統編號(請勿修改)', 'id', ['系統編號']]
         ];
         // 比對欄位名稱時忽略空白與全形／半形括號、逗號的差別
@@ -2952,6 +2952,23 @@
 
         let pendingImport = null;
 
+        // 信用指數計算日期：接受「2026/12/04」「2026-12-04」或 Excel 日期數字，轉成 2026/12/04（不晚於今天）
+        function parseExcelDate(v) {
+            if (v === undefined || v === null || v === '') return '';
+            let d = null;
+            if (v instanceof Date) d = v;
+            else if (typeof v === 'number' && v > 20000) { const t = new Date(Math.round((v - 25569) * 86400000)); d = new Date(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()); }
+            else { const m = String(v).match(/(\d{4})\D(\d{1,2})\D(\d{1,2})/); if (m) d = new Date(+m[1], +m[2] - 1, +m[3]); }
+            if (!d || isNaN(d)) return '';
+            const p = n => String(n).padStart(2, '0');
+            const str = `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`;
+            return dayIndex(str) > dayIndex(getTodayStr()) ? getTodayStr() : str;
+        }
+        function toInputDate(d) {
+            const p = n => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+        }
+
         function handleImportFile(input) {
             const file = input.files && input.files[0];
             input.value = ''; // 允許重複選同一個檔
@@ -2971,7 +2988,7 @@
                     const headers = (XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' })[0] || []).map(h => String(h)).filter(h => h.trim());
                     unknown = headers.filter(h => !EXCEL_HEADER_MAP[normHeader(h)]);
                     const found = new Set(headers.map(h => EXCEL_HEADER_MAP[normHeader(h)]?.label).filter(Boolean));
-                    missing = EXCEL_COLUMNS.filter(([label, key]) => key && key !== 'pendingIn' && !found.has(label)).map(c => c[0]);
+                    missing = EXCEL_COLUMNS.filter(([label, key]) => key && key !== 'pendingIn' && key !== 'creditDate' && !found.has(label)).map(c => c[0]);
                     const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
                     rows.forEach((r, idx) => {
                         const s = { avatar: '🐻' };
@@ -3012,12 +3029,15 @@
                 } catch (e) { /* 群組工作表讀取失敗時略過 */ }
                 try { data.settingSheet = readSettingSheet(wb); } catch (e) { data.settingSheet = null; }
                 try { const m = readManualSheet(wb); if (m) data.manualSave = m; } catch (e) { /* 手動儲存工作表讀取失敗時略過 */ }
+                // 舊版匯出檔沒有「信用指數計算日期」：請老師確認檔案是哪天匯出的，匯入後補算到今天
+                data.needCreditDate = !list.some(s => parseExcelDate(s.creditDate));
                 pendingImport = data;
                 const warn = (missing.length ? `<p class="leading-relaxed mt-2 text-rose-600 font-bold">⚠️ 找不到這些欄位，匯入後會變成 0 或預設值：${escapeHtml(missing.join('、'))}</p>` : '')
                     + (unknown.length ? `<p class="leading-relaxed mt-2 text-amber-700 font-bold">認不得的欄位（會略過）：${escapeHtml(unknown.join('、'))}</p>` : '');
                 openModal(
                     '📥 匯入 Excel 資料？',
                     `<p class="leading-relaxed">檔案：<strong>${file.name.replace(/</g, '&lt;')}</strong><br>學生人數：<strong>${data.students.length}</strong> 位<br>群組標記：<strong>${data.groupRows && data.groupRows.length ? '會覆蓋目前群組' : '檔案沒有，維持目前群組'}</strong><br>設定：<strong>${data.settingSheet ? '會覆蓋目前設定' : '檔案沒有，維持目前設定'}</strong><br>手動儲存：<strong>${data.manualSave ? '會覆蓋目前的手動儲存' : '檔案沒有，維持目前的手動儲存'}</strong></p>${warn}
+${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 border-amber-200"><p class="text-xs font-bold text-amber-800 leading-relaxed">這個檔案沒有「信用指數計算日期」，請確認它是哪一天匯出的（信用指數會從那天補算到今天）：</p><input id="import-credit-date" type="date" value="${toInputDate(new Date(Math.min(file.lastModified || Date.now(), Date.now())))}" max="${toInputDate(new Date())}" class="mt-1.5 w-full px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none"></div>` : ''}
                      <p class="leading-relaxed mt-2 text-rose-600 font-bold">匯入後會<strong>取代目前所有學生資料</strong>，建議先按「匯出」備份現在的資料。</p>`,
                     `
                     <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
@@ -3033,6 +3053,8 @@
             if (!pendingImport) return;
             const data = pendingImport;
             pendingImport = null;
+            if (data.needCreditDate) { const v = document.getElementById('import-credit-date')?.value; if (v) data.fallbackCreditDate = v.replace(/-/g, '/'); }
+            delete data.needCreditDate;
             const num = v => Math.max(0, parseInt(v) || 0);
             const numF = v => Math.max(0, Math.round((parseFloat(v) || 0) * 2) / 2); // 讚數可有 0.5（鼓勵卡）
             // 金幣未給：依匯入檔的欄位重建清單（舊版檔案沒有此欄則維持目前清單）
@@ -3050,7 +3072,7 @@
                 freezeNote: String(s.freezeNote ?? '').slice(0, 100),
                 borrowedCoins: num(s.borrowedCoins),
                 credit: (s.credit === '' || s.credit == null || isNaN(parseInt(s.credit))) ? CREDIT_DEFAULT : Math.max(0, Math.min(100, parseInt(s.credit))),
-                creditDate: getTodayStr()
+                creditDate: parseExcelDate(s.creditDate) || data.fallbackCreditDate || getTodayStr()
             }));
             // 已換幣讚數不可超過好表現讚
             // （好表現讚已是扣除換幣後的目前數量，不需再限制）
