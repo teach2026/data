@@ -304,8 +304,8 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.2</span></h1>
-                    <span id="syncStatusDot" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.3</span></h1>
+                    <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
                     </span>
@@ -469,7 +469,24 @@
 
     <!-- 儲存規則1.0：雲端背景同步狀態（右下角浮動半透明小元件） -->
     <!-- v1.7.6：學生端連不上雲端時的提醒（點一下重試） -->
-    <div id="cloudStaleWarning" onclick="retryCloudStaleRefresh()" class="hidden fixed bottom-20 right-5 z-[78] bg-amber-500/90 backdrop-blur-sm text-white px-5 py-3 rounded-2xl shadow-lg text-sm font-bold items-center gap-2 cursor-pointer select-none">⚠️ 未連上雲端，資料可能不是最新</div>
+    <div id="cloudStaleWarning" onclick="handleCloudStaleWarningClick()" class="hidden fixed bottom-20 right-5 z-[78] bg-amber-500/90 backdrop-blur-sm text-white px-5 py-3 rounded-2xl shadow-lg text-sm font-bold items-center gap-2 cursor-pointer select-none">⚠️ 未連上雲端，資料可能不是最新</div>
+    <!-- v2.8.3：連線檢查（點左上角連線狀態，或點「沒連上雲端」提醒） -->
+    <div id="cloudDiagModal" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-[96] flex items-center justify-center p-3" onclick="if (event.target === this) closeCloudDiagModal()">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-200 max-h-[94vh] flex flex-col">
+            <div class="bg-gradient-to-r from-teal-600 to-emerald-600 text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+                <h3 class="text-base font-black">🩺 連線檢查</h3>
+                <button type="button" onclick="closeCloudDiagModal()" class="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center text-sm font-black shrink-0">✕</button>
+            </div>
+            <div class="p-3.5 space-y-2.5 overflow-y-auto">
+                <div id="cloudDiagSummary" class="rounded-xl border px-3 py-2.5 text-sm font-black whitespace-pre-line"></div>
+                <div id="cloudDiagRows" class="rounded-xl border border-slate-200 divide-y divide-slate-100"></div>
+                <div class="flex flex-wrap justify-end gap-2 pt-1">
+                    <button type="button" onclick="closeCloudDiagModal()" class="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">關閉</button>
+                    <button type="button" id="cloudDiagRetryBtn" onclick="reconnectFromCloudDiag()" class="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs shadow-sm disabled:bg-slate-300">🔄 重新連線並檢查</button>
+                </div>
+            </div>
+        </div>
+    </div>
     <div id="cloudSyncBadge" onclick="retryFailedCloudWrites()" class="hidden fixed bottom-5 right-5 z-[79] bg-rose-600/85 backdrop-blur-sm text-white px-5 py-3 rounded-2xl shadow-lg text-sm font-bold flex items-center gap-2 transition-all duration-500 pointer-events-none select-none">
         <span id="cloudSyncBadgeText">☁️ 同步中…</span>
     </div>
@@ -2004,8 +2021,8 @@
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, deleteDoc, onSnapshot, collection, enableNetwork, disableNetwork, memoryLocalCache } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, initializeAuth, inMemoryPersistence, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, deleteDoc, onSnapshot, collection, enableNetwork, disableNetwork, memoryLocalCache, waitForPendingWrites } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
         // 1. 班級名單與題庫容器（預設 15 人分三列顯示；匯入更多名單時自動擴增 16~30 位置）
@@ -4714,15 +4731,117 @@
                 }
             });
 
+            await connectCloud();
+        }
+
+        // ---- v2.8.3：雲端登入（失敗會重試並記下原因；仍失敗才進入單機，之後在背景慢慢再試） ----
+        // stage：noconfig＝沒有雲端設定、signin＝登入失敗、setup＝登入後啟動失敗、ok＝已登入
+        const cloudLogin = { stage: '', code: '', detail: '', okAt: 0, failCount: 0, usedMemory: false };
+        let cloudConnecting = null;
+        let cloudRetryTimer = null;
+
+        function shortCloudError(e) {
+            return String(e?.code || e?.message || e || '').slice(0, 90);
+        }
+
+        // 電腦上直接開檔案測試＝單機展示模式，不算連線失敗
+        function isLocalPreviewPage() {
+            return location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+        }
+
+        function isCloudLoginFailed() {
+            return !useFirestore && !cloudConnecting && !!cloudLogin.stage && cloudLogin.stage !== 'ok'
+                && !(cloudLogin.stage === 'noconfig' && isLocalPreviewPage());
+        }
+
+        async function signInToCloud(firebaseConfig) {
+            const token = (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) ? __initial_auth_token : '';
+            const signIn = (a) => withTimeout(token ? signInWithCustomToken(a, token) : signInAnonymously(a), 15000);
+            const app = initializeApp(firebaseConfig);
+            const mainAuth = getAuth(app);
+            let firstErr = null;
+            for (const waitMs of [0, 2000, 5000]) {
+                if (waitMs) await new Promise(r => setTimeout(r, waitMs));
+                try {
+                    await signIn(mainAuth);
+                    return { app, auth: mainAuth };
+                } catch (e) {
+                    console.warn('Cloud sign-in failed:', e);
+                    if (!firstErr) firstErr = e;
+                    // 只有網路不穩才值得馬上再試；其他原因重試只會增加登入次數
+                    if (!/network|timeout|internal/i.test(shortCloudError(e))) break;
+                }
+            }
+            if (/too-many-requests|quota/i.test(shortCloudError(firstErr))) throw firstErr;
+            // 這台平板之前登入過 → 沿用
+            if (mainAuth.currentUser) return { app, auth: mainAuth };
+            // 平板的登入暫存可能損壞 → 改用不存在平板上的登入方式
+            try {
+                const memApp = initializeApp(firebaseConfig, 'reading_mem_' + Date.now());
+                const memAuth = initializeAuth(memApp, { persistence: inMemoryPersistence });
+                try {
+                    await signIn(memAuth);
+                } catch (e) {
+                    if (!token) throw e;
+                    await withTimeout(signInAnonymously(memAuth), 15000);
+                }
+                cloudLogin.usedMemory = true;
+                return { app: memApp, auth: memAuth };
+            } catch (e) {
+                console.warn('Cloud sign-in fallback failed:', e);
+            }
+            throw firstErr;
+        }
+
+        // 登入失敗後，隔 30 秒、1 分、2 分，之後每 5 分鐘在背景再試（作答中不試，避免影響作答）
+        function scheduleCloudRetry() {
+            clearTimeout(cloudRetryTimer);
+            if (cloudLogin.stage !== 'signin') return;
+            const tooMany = /too-many-requests|quota/i.test(cloudLogin.code);
+            const sec = tooMany ? 600 : ([30, 60, 120][cloudLogin.failCount - 1] || 300);
+            cloudRetryTimer = setTimeout(() => {
+                if (useFirestore) return;
+                if (state.isQuizActive) { scheduleCloudRetry(); return; }
+                connectCloud();
+            }, (sec + Math.random() * 10) * 1000);
+        }
+
+        function connectCloud() {
+            if (cloudConnecting) return cloudConnecting;
+            clearTimeout(cloudRetryTimer);
+            cloudConnecting = connectCloudNow().finally(() => {
+                cloudConnecting = null;
+                updateCloudFailedWarning();
+                scheduleCloudRetry();
+            });
+            return cloudConnecting;
+        }
+
+        function updateCloudFailedWarning() {
+            const el = document.getElementById('cloudStaleWarning');
+            if (!el || useFirestore) return;
+            const show = isCloudLoginFailed();
+            el.textContent = show ? '⚠️ 沒連上雲端，收不到老師的文章（點這裡檢查）' : '⚠️ 未連上雲端，資料可能不是最新';
+            el.classList.toggle('hidden', !show);
+            el.classList.toggle('flex', show);
+        }
+
+        async function connectCloudNow() {
+            const dot = document.getElementById('syncStatusDot');
+            let stage = 'noconfig';
             try {
                 if (typeof __firebase_config === 'undefined' || !__firebase_config) {
                     throw new Error('Local preview mode');
                 }
                 const firebaseConfig = JSON.parse(__firebase_config);
+                stage = 'signin';
+                dot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>雲端登入中`;
                 // v1.5.9：一開始連線雲端就顯示「資料同步中…」（學生端也顯示，提醒派發文章、座號名單正在同步）
                 startCloudInitialLoading();
-                const app = initializeApp(firebaseConfig);
-                auth = getAuth(app);
+                const signed = await signInToCloud(firebaseConfig); // v2.8.3
+                const app = signed.app;
+                auth = signed.auth;
+                stage = 'setup';
                 // 儲存規則1.0：雲端暫存存在硬碟（IndexedDB），中途關閉網頁、斷網時，未上傳資料下次開啟會自動補傳
                 try {
                     if (isCloudSafeModeToday()) {
@@ -4743,15 +4862,13 @@
                     db = getFirestore(app);
                 }
 
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
-                } else {
-                    await signInAnonymously(auth);
-                }
                 currentUser = auth.currentUser;
                 if (!currentUser) throw new Error('Auth failed');
 
                 useFirestore = true;
+                Object.assign(cloudLogin, { stage: 'ok', code: '', okAt: Date.now(), failCount: 0 }); // v2.8.3
+                document.getElementById('cloudStaleWarning')?.classList.add('hidden');
+                setCloudStaleWarning(false);
                 dot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>雲端即時連線`;
                 startCloudInitialLoading();
 
@@ -4939,9 +5056,11 @@
                 });
 
             } catch (err) {
+                console.warn('Cloud connect failed:', stage, err);
+                Object.assign(cloudLogin, { stage, code: shortCloudError(err), failCount: cloudLogin.failCount + 1 }); // v2.8.3
                 if (cloudInitialLoading) finishCloudInitialLoading(false);
                 useFirestore = false;
-                dot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>單機展示模式`;
+                dot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>${(stage === 'noconfig' && isLocalPreviewPage()) ? '單機展示模式' : '沒連上雲端（單機）'}`;
                 hasLoadedLatestStory = true;
                 applyActiveConfigToUI(true);
             }
@@ -12631,9 +12750,184 @@
             const el = document.getElementById('cloudStaleWarning');
             setCloudStatusDot(!show);
             if (!el) return;
+            if (useFirestore) el.textContent = '⚠️ 未連上雲端，資料可能不是最新'; // v2.8.3
             el.classList.toggle('hidden', !show);
             el.classList.toggle('flex', !!show);
         }
+
+        // ---- v2.8.3：連線檢查畫面 ----
+        function handleCloudStaleWarningClick() {
+            if (isCloudLoginFailed() || cloudConnecting) openCloudDiagModal();
+            else retryCloudStaleRefresh();
+        }
+
+        function describeCloudLoginProblem() {
+            const c = cloudLogin.code;
+            if (cloudLogin.stage === 'noconfig') {
+                return isLocalPreviewPage()
+                    ? ['單機展示模式', '這是在電腦上直接開啟的測試畫面，本來就不連雲端。']
+                    : ['沒有拿到雲端設定', '請用老師提供的 Gemini 連結開啟；如果已經是，請確認這台平板登入的 Gemini 帳號和其他平板相同。'];
+            }
+            if (/too-many-requests|quota/i.test(c)) return ['短時間內登入太多次，被雲端暫時限制', '請不要再按重新整理，等 30 分鐘後再打開。'];
+            if (/token|credential/i.test(c)) return ['登入憑證無效或過期', '請關掉這個分頁，從老師提供的連結重新打開；也請確認平板的日期時間正確。'];
+            if (/network|timeout/i.test(c)) return ['連不到雲端的登入伺服器', '請確認無線網路；如果其他平板正常，請把這台改連手機熱點試試。'];
+            if (/restricted|not-allowed|disabled/i.test(c)) return ['雲端不接受這台平板登入', '請確認登入的 Gemini 帳號和其他平板相同，再從老師提供的連結重新打開。'];
+            return ['登入雲端失敗', '請關掉分頁，從老師提供的連結重新打開；仍失敗請拍下這個畫面。'];
+        }
+
+        // 能不能連到某個伺服器（只看有沒有回應）
+        async function canReachHost(url) {
+            const t0 = Date.now();
+            try {
+                await withTimeout(fetch(url, { mode: 'no-cors', cache: 'no-store' }), 8000);
+                return { ok: true, ms: Date.now() - t0 };
+            } catch (e) { return { ok: false, ms: Date.now() - t0 }; }
+        }
+
+        function testIndexedDb() {
+            return withTimeout(new Promise((resolve, reject) => {
+                const req = indexedDB.open('reading_diag_test', 1);
+                req.onsuccess = () => { req.result.close(); try { indexedDB.deleteDatabase('reading_diag_test'); } catch (e) {} resolve(true); };
+                req.onerror = () => reject(req.error || new Error('open failed'));
+                req.onblocked = () => reject(new Error('blocked'));
+            }), 5000);
+        }
+
+        // 資料代碼：同一份雲端資料的平板，代碼會一樣；不同代表開到別的副本
+        function getCloudDataCode() {
+            let project = '';
+            try { project = JSON.parse(__firebase_config).projectId || ''; } catch (e) {}
+            let h = 7;
+            for (const ch of `${project}|${appId}`) h = (h * 31 + ch.charCodeAt(0)) % 999983;
+            return String(h).padStart(6, '0');
+        }
+
+        const diagEsc = (v) => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        let cloudDiagRunId = 0;
+        async function runCloudDiag() {
+            const runId = ++cloudDiagRunId;
+            const rowsEl = document.getElementById('cloudDiagRows');
+            const sumEl = document.getElementById('cloudDiagSummary');
+            const rows = [];
+            const icon = { ok: '✅', bad: '❌', warn: '⚠️', info: 'ℹ️', wait: '⏳' };
+            const draw = () => {
+                if (runId !== cloudDiagRunId) return;
+                rowsEl.innerHTML = rows.map(r => `<div class="px-3 py-2 flex items-start gap-2 text-xs"><span class="shrink-0">${icon[r.st]}</span><span class="shrink-0 w-24 font-black text-slate-700">${r.name}</span><span class="min-w-0 break-words font-bold text-slate-600">${diagEsc(r.text)}</span></div>`).join('');
+            };
+            const setSummary = (kind, title, advice) => {
+                if (runId !== cloudDiagRunId) return;
+                const cls = { ok: 'bg-emerald-50 border-emerald-200 text-emerald-800', bad: 'bg-rose-50 border-rose-200 text-rose-800', wait: 'bg-slate-50 border-slate-200 text-slate-600' }[kind];
+                sumEl.className = `rounded-xl border px-3 py-2.5 text-sm font-black whitespace-pre-line ${cls}`;
+                sumEl.textContent = advice ? `${title}\n👉 ${advice}` : title;
+            };
+            const put = (name, st, text) => {
+                const old = rows.find(r => r.name === name);
+                if (old) Object.assign(old, { st, text }); else rows.push({ name, st, text });
+                draw();
+            };
+            setSummary('wait', '檢查中，請稍候…');
+
+            const mine = getOwnAppVersion();
+            const want = String(activeConfig.teacherAppVersion || '').trim();
+            const isOld = !!want && compareAppVersion(want, mine) > 0;
+            put('程式版本', isOld ? 'warn' : 'ok', `v${mine}${isOld ? `（老師端是 v${want}，請重新整理網頁）` : ''}`);
+            put('檢查時間', 'info', new Date().toLocaleString('zh-TW', { hour12: false }) + '（請和手機對照是否正確）');
+            const seatEl = document.getElementById('quickRosterSelect');
+            put('座號', 'info', seatEl?.value ? `${seatEl.value.split('|')[0]}號` : '尚未選擇');
+            const hasCfg = typeof __firebase_config !== 'undefined' && !!__firebase_config;
+            put('雲端設定', hasCfg ? 'ok' : 'bad', hasCfg ? `已取得（資料代碼 ${getCloudDataCode()}，每台應相同）` : '沒有拿到');
+            put('登入雲端', 'wait', cloudConnecting ? '登入中…' : '檢查中…');
+            put('網路', 'wait', '檢查中…');
+            put('登入伺服器', 'wait', '檢查中…');
+            put('資料伺服器', 'wait', '檢查中…');
+            put('讀取雲端資料', 'wait', '檢查中…');
+            put('平板儲存空間', 'wait', '檢查中…');
+            put('未上傳的資料', 'wait', '檢查中…');
+
+            if (cloudConnecting) { try { await withTimeout(cloudConnecting, 60000); } catch (e) {} }
+            if (runId !== cloudDiagRunId) return;
+            if (useFirestore) put('登入雲端', 'ok', `已登入${cloudLogin.usedMemory ? '（平板的登入暫存異常，已改用備用方式）' : ''}`);
+            else put('登入雲端', 'bad', cloudLogin.stage === 'noconfig' ? describeCloudLoginProblem()[0] : `${describeCloudLoginProblem()[0]}（代碼：${cloudLogin.code || '無'}，已失敗 ${cloudLogin.failCount} 次）`);
+
+            const [net, idp, fs] = await Promise.all([
+                canReachHost('https://www.gstatic.com/generate_204'),
+                canReachHost('https://identitytoolkit.googleapis.com/'),
+                canReachHost('https://firestore.googleapis.com/')
+            ]);
+            const anyNet = net.ok || idp.ok || fs.ok;
+            put('網路', anyNet ? 'ok' : 'bad', anyNet ? `正常${navigator.onLine === false ? '（平板回報離線）' : ''}` : '連不到網路');
+            put('登入伺服器', idp.ok ? 'ok' : 'bad', idp.ok ? `連得到（${idp.ms} 毫秒）` : '連不到，可能被網路擋住');
+            put('資料伺服器', fs.ok ? 'ok' : 'bad', fs.ok ? `連得到（${fs.ms} 毫秒）` : '連不到，可能被網路擋住');
+
+            let readErr = '';
+            if (useFirestore && cloudConfigDocRef) {
+                const t0 = Date.now();
+                try {
+                    const snap = await withTimeout(getDocFromServer(cloudConfigDocRef), 15000);
+                    const d = snap.exists() ? snap.data() : null;
+                    if (d) put('讀取雲端資料', 'ok', `成功（${Date.now() - t0} 毫秒），最後派發：${d.dispatchedAt ? new Date(d.dispatchedAt).toLocaleString('zh-TW', { hour12: false }) : '無'}`);
+                    else { readErr = 'empty'; put('讀取雲端資料', 'bad', '連得到，但裡面沒有老師的設定（可能開到不同的連結）'); }
+                } catch (e) {
+                    readErr = shortCloudError(e) || 'error';
+                    put('讀取雲端資料', 'bad', `失敗（${readErr}）${isCloudSafeModeToday() ? '，已用安全模式' : ''}`);
+                }
+            } else put('讀取雲端資料', 'bad', '還沒登入，無法讀取');
+
+            const storeProblems = [];
+            try { localStorage.setItem('reading_diag_test', '1'); localStorage.removeItem('reading_diag_test'); } catch (e) { storeProblems.push('設定無法儲存'); }
+            try { await testIndexedDb(); } catch (e) { storeProblems.push('雲端暫存無法使用'); }
+            let room = '';
+            try {
+                const est = await withTimeout(navigator.storage.estimate(), 3000);
+                if (est?.quota) room = `，網頁已用 ${Math.round(est.usage / 1048576)} MB／可用 ${Math.round(est.quota / 1048576)} MB`;
+            } catch (e) {}
+            put('平板儲存空間', storeProblems.length ? 'bad' : 'ok', (storeProblems.join('、') || '正常') + room);
+
+            if (useFirestore && db) {
+                try {
+                    await withTimeout(waitForPendingWrites(db), 5000);
+                    put('未上傳的資料', cloudFailedTasks.length ? 'warn' : 'ok', cloudFailedTasks.length ? `有 ${cloudFailedTasks.length} 筆上傳失敗` : '沒有');
+                } catch (e) { put('未上傳的資料', 'warn', '還有資料沒傳完，請先不要清除網站資料'); }
+            } else put('未上傳的資料', 'warn', '無法確認，請先不要清除網站資料');
+
+            if (!useFirestore) setSummary('bad', `❌ ${describeCloudLoginProblem()[0]}`, describeCloudLoginProblem()[1]);
+            else if (readErr === 'empty') setSummary('bad', '❌ 這裡沒有老師的資料', '請對照其他平板的「資料代碼」，不同就是開到別的連結，請從老師提供的連結重新打開。');
+            else if (/permission/i.test(readErr)) setSummary('bad', '❌ 雲端拒絕讀取', '請關掉分頁，從老師提供的連結重新打開。');
+            else if (readErr) setSummary('bad', '❌ 已登入，但讀不到雲端資料', storeProblems.length ? '平板的網頁暫存異常，請先重新開機再試。' : '請改連手機熱點試試；熱點正常就是學校網路的問題。');
+            else if (isOld) setSummary('bad', '⚠️ 連線正常，但程式是舊版', '請重新整理網頁一次。');
+            else setSummary('ok', '✅ 連線正常，可以收到老師派發的文章');
+        }
+
+        function openCloudDiagModal() {
+            document.getElementById('cloudDiagModal').classList.remove('hidden');
+            runCloudDiag();
+        }
+
+        function closeCloudDiagModal() {
+            cloudDiagRunId++;
+            document.getElementById('cloudDiagModal').classList.add('hidden');
+        }
+
+        // 每次重新連線後停 20 秒才能再按，避免連續點按
+        let cloudDiagCooldownUntil = 0;
+        async function reconnectFromCloudDiag() {
+            if (Date.now() < cloudDiagCooldownUntil) return;
+            cloudDiagCooldownUntil = Date.now() + 20000;
+            const btn = document.getElementById('cloudDiagRetryBtn');
+            const tick = setInterval(() => {
+                const left = Math.ceil((cloudDiagCooldownUntil - Date.now()) / 1000);
+                btn.disabled = left > 0;
+                btn.textContent = left > 0 ? `請等 ${left} 秒` : '🔄 重新連線並檢查';
+                if (left <= 0) clearInterval(tick);
+            }, 300);
+            if (!useFirestore) connectCloud();
+            else await withTimeout(resetCloudNetwork(), 11000).catch(() => {});
+            runCloudDiag();
+        }
+        window.openCloudDiagModal = openCloudDiagModal;
+        window.closeCloudDiagModal = closeCloudDiagModal;
+        window.reconnectFromCloudDiag = reconnectFromCloudDiag;
+        window.handleCloudStaleWarningClick = handleCloudStaleWarningClick;
 
         // v2.4.9：雲端安全模式（某台平板連線卡住、收不到老師派發時使用；只限今天）
         const CLOUD_SAFE_MODE_KEY = 'reading_cloud_safe_mode';
@@ -12665,6 +12959,7 @@
         }
 
         async function forceServerRefreshForStudent(force = false) {
+            if (isCloudLoginFailed()) { updateCloudFailedWarning(); return false; } // v2.8.3
             if (state.role === 'teacher' || !useFirestore || !db || !cloudConfigDocRef || !cloudStoriesColRef) { setCloudStaleWarning(false); return true; }
             if (serverRefreshInFlight) return serverRefreshInFlight;
             if (!force && Date.now() - lastServerRefreshAt < SERVER_REFRESH_MIN_GAP_MS) return true;
@@ -12712,7 +13007,7 @@
                 applyActiveConfigToUI();
                 showGlobalToast('☁️ 已連上雲端，資料已更新');
             } else {
-                showGlobalToast('⚠️ 仍無法連上雲端，請確認網路後重新整理網頁');
+                openCloudDiagModal(); // v2.8.3：直接顯示卡在哪裡
             }
         }
 
