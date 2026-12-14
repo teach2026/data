@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.7</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -519,45 +519,26 @@
     </div>
 
     <!-- 教師端右下角放大半透明可拖曳浮動安全鎖頭（連按兩下鎖定／解鎖操作） -->
-    <button id="floatingTeacherLockBtn" type="button" title="按住可移動位置；連按兩下鎖定或開啟解鎖鍵盤"
-        class="hidden fixed bottom-6 right-6 z-[65] w-20 h-20 rounded-full bg-slate-900/30 hover:bg-slate-900/50 backdrop-blur-md border-2 border-white/60 shadow-xl flex items-center justify-center text-4xl text-white/90 cursor-grab active:cursor-grabbing transition-colors">
-        <span id="floatingLockIcon">🔓</span>
+    <!-- v2.8.7：教師端鎖頭（右下角半透明，可拖曳）。手機連點兩下切換電腦的上鎖／解鎖；電腦連點五下輸入密碼；平板永遠上鎖 -->
+    <button id="floatingTeacherLockBtn" type="button" title="已上鎖"
+        class="hidden fixed bottom-6 right-6 z-[65] w-20 h-20 rounded-full bg-slate-900/30 hover:bg-slate-900/45 backdrop-blur-md border-2 border-white/60 shadow-xl flex items-center justify-center text-4xl text-white/90 select-none transition-colors">
+        <span id="floatingLockIcon">🔒</span>
     </button>
 
-    <!-- 教師端上鎖畫面遮罩（背景模糊阻斷操作，無 QR Code，直接顯示置頂無框密碼輸入介面） -->
-    <div id="teacherLockOverlay" class="hidden fixed inset-0 z-[55] bg-slate-900/45 backdrop-blur-lg flex items-start justify-center pt-4 sm:pt-6 px-4 select-none" onclick="focusHiddenUnlockInput()">
-        <div class="bg-white/95 rounded-3xl p-5 sm:p-6 max-w-2xl w-full shadow-2xl border border-slate-200/90 animate-pop" onclick="event.stopPropagation(); focusHiddenUnlockInput();">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <!-- 左側：鎖頭圖示與「請輸入解鎖密碼」提示文字 -->
-                <div class="flex items-center gap-3.5 text-left">
-                    <div class="w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-3xl shrink-0">
-                        🔐
-                    </div>
-                    <div class="space-y-1">
-                        <h3 id="unlockPromptTitle" class="text-xl sm:text-2xl font-black text-slate-800 tracking-tight">請輸入解鎖密碼</h3>
-                        <p id="unlockPromptSub" class="text-xs font-bold text-slate-500">請直接使用載具鍵盤輸入密碼，畫面不顯示輸入框</p>
-                    </div>
-                </div>
-
-                <!-- 右側：變更密碼、喚起鍵盤、關閉功能列（避免被下方彈出的鍵盤遮擋） -->
-                <div class="flex flex-wrap items-center gap-2 shrink-0 justify-end" onclick="event.stopPropagation()">
-                    <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 transition">
-                        <input type="checkbox" id="chkChangeTeacherPwd" onchange="handleChangePwdCheckboxToggle()" class="w-4 h-4 rounded accent-indigo-600 cursor-pointer">
-                        <span class="text-xs font-black text-slate-700">變更密碼</span>
-                    </label>
-                    <button type="button" onclick="focusHiddenUnlockInput()" class="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-black transition">
-                        ⌨️ 喚起鍵盤
-                    </button>
-                    <button type="button" onclick="closeRemoteUnlockModal()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold transition">
-                        關閉
-                    </button>
-                </div>
+    <!-- v2.8.7：輸入解鎖密碼（電腦上鎖時連點鎖頭五下才會出現） -->
+    <div id="unlockPasswordModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[135] flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center animate-pop">
+            <div class="text-4xl">🔒</div>
+            <h3 class="text-lg font-black text-slate-800">輸入解鎖密碼</h3>
+            <div>
+                <input id="unlockPasswordInput" type="password" autocomplete="off" placeholder="請輸入密碼" onkeydown="if(event.key==='Enter'){submitUnlockPassword()}"
+                    class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 font-bold text-center focus:outline-none focus:border-teal-400">
+                <p id="unlockPasswordError" class="hidden text-xs font-bold text-rose-600 mt-2">密碼錯誤，請再試一次</p>
             </div>
-
-            <!-- 隱藏式真實輸入框（畫面上完全不可見，自動喚起載具鍵盤） -->
-            <input id="hiddenUnlockInput" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-                aria-label="解鎖密碼"
-                class="fixed -top-96 left-0 w-1 h-1 opacity-0 pointer-events-auto" />
+            <div class="flex gap-3 pt-2">
+                <button type="button" onclick="cancelUnlockPassword()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+                <button type="button" onclick="submitUnlockPassword()" class="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm">解鎖</button>
+            </div>
         </div>
     </div>
 
@@ -1744,14 +1725,14 @@
             <div class="p-4 space-y-3">
               <!-- 加寬版面：兩欄排列；v1.9.8 起左欄＝裝置設定（自動上鎖／測試專用帳號／開啟時預設介面），右欄＝資料管理（匯出/匯入／模擬資料／作答資料），三列對齊 -->
               <div class="grid grid-cols-1 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] sm:grid-rows-3 sm:grid-flow-col gap-3">
-                <!-- 選項 1：自動上鎖（預設關閉）＋ v1.5.6 測試專用帳號（預設關閉） -->
+                <!-- 選項 1：v2.8.7 上鎖開關（預設開啟，切換後立即生效）＋ v1.5.6 測試專用帳號（預設關閉） -->
                 <div class="bg-indigo-50/80 rounded-2xl px-4 py-3 border border-indigo-200 flex items-center justify-between gap-2">
                     <div class="min-w-0">
-                        <h4 class="text-sm font-black text-indigo-950">自動上鎖</h4>
-                        <p class="text-xs text-indigo-700/90 mt-0.5">16:00 後與跨日自動上鎖</p>
+                        <h4 class="text-sm font-black text-indigo-950">上鎖開關</h4>
+                        <p id="settingTeacherLockNote" class="text-xs text-indigo-700/90 mt-0.5">打開、切換網頁或 10 分鐘沒操作會上鎖</p>
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer shrink-0">
-                        <input type="checkbox" id="settingAutoLockEnabled" class="sr-only peer">
+                        <input type="checkbox" id="settingTeacherLockEnabled" onchange="setTeacherLockEnabled(this.checked)" class="sr-only peer" checked>
                         <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                     </label>
                 </div>
@@ -2283,9 +2264,7 @@
         let lastKnownDispatchedAt = 0;
         let lastPlayedMedalEventId = '';
 
-        // 教師端安全上鎖密碼設定（admin 與 9999 永久有效且不可變更；customTeacherPassword 預設為 0000 可變更）
-        const MASTER_ADMIN_PASSWORD = 'admin';
-        const BACKUP_TEACHER_PASSWORD = '9999';
+        // 舊版的教師自訂密碼（v2.8.7 起解鎖改用 UNLOCK_PASSWORD，此欄位只為相容舊備份而保留）
         const DEFAULT_TEACHER_PASSWORD = '0000';
 
         function sanitizeForFirestore(data) {
@@ -4697,15 +4676,6 @@
                             saveTierSettingsToLocalStorage(activeConfig.studentTiers, activeConfig.minDisplayTier, incomingTierTs);
                             applyActiveConfigToUI();
                         }
-                    } else if (msg.type === 'TEACHER_REMOTE_UNLOCKED') {
-                        if (msg.newCustomPassword) {
-                            activeConfig.customTeacherPassword = msg.newCustomPassword;
-                            try { localStorage.setItem(LOCAL_TEACHER_PWD_STORAGE_KEY, msg.newCustomPassword); } catch (e) {}
-                        }
-                        if (state.role === 'teacher') {
-                            unlockTeacherScreen(false);
-                            showGlobalToast('🔓 已遠端解鎖');
-                        }
                     }
                 };
             }
@@ -4755,8 +4725,6 @@
                     state.qLastTickTime = Date.now();
                     if (state.role === 'student' && !state.isQuizActive) {
                         refreshLatestConfigBeforeStart();
-                    } else if (state.role === 'teacher') {
-                        checkAutoLockSchedule();
                     }
                 } else {
                     accumulateActiveThinkingTime();
@@ -4769,8 +4737,6 @@
                 state.qLastTickTime = Date.now();
                 if (state.role === 'student' && !state.isQuizActive) {
                     refreshLatestConfigBeforeStart();
-                } else if (state.role === 'teacher') {
-                    checkAutoLockSchedule();
                 }
             });
 
@@ -4967,6 +4933,7 @@
             cloudUnsubs.forEach(un => { try { un(); } catch (e) {} });
             cloudUnsubs = [];
             if (streakListenerUnsub) { try { streakListenerUnsub(); } catch (e) {} streakListenerUnsub = null; }
+            stopTeacherLockListener(); // v2.8.7
             personalHooks = null;
             personalListenKey = '';
             personalListenUnsub = null;
@@ -5643,12 +5610,6 @@
                 }
             } catch (e) {}
 
-            if (state.role === 'teacher' && prevLocked !== !!activeConfig.teacherLocked) {
-                applyTeacherLockVisualState(!!activeConfig.teacherLocked, false);
-                if (!activeConfig.teacherLocked && prevLocked) {
-                    showGlobalToast('🔓 已遠端解鎖');
-                }
-            }
 
             if (!isInitialLoad && activeConfig.latestMedalCelebration) {
                 maybeTriggerTeacherMedalBroadcast(activeConfig.latestMedalCelebration);
@@ -6581,6 +6542,7 @@
         }
 
         function ensureTeacherStreakListener() {
+            ensureTeacherLockListener(); // v2.8.7：同樣只有教師端監聽
             const want = state.role === 'teacher' && useFirestore && !!db;
             if (want && !streakListenerUnsub) {
                 try {
@@ -6933,288 +6895,291 @@
             if (overlay) overlay.classList.add('hidden');
         }
 
-        // --- 教師端浮動安全鎖頭與無框鍵盤解鎖系統 ---
-        let unlockStepMode = 'verify'; // 'verify' | 'new_password'
+        // --- v2.8.7：教師端上鎖保護（規則與「星光獎勵屋」相同，依裝置區分；只鎖教師端，學生端不受影響） ---
+        //     手機：本身永不上鎖；連點鎖頭兩下 = 切換「電腦」的上鎖／解鎖（經雲端通知）
+        //           上鎖：同時開啟「設定」的上鎖開關；解鎖：只幫電腦解鎖一次，不改開關，之後照規則自動上鎖
+        //     平板：永遠上鎖
+        //     電腦：每次打開一律先上鎖；連點鎖頭五下輸入密碼解鎖，或由手機解鎖
+        //           切換到別的網頁、或超過 10 分鐘沒操作，會自動重新上鎖
+        const UNLOCK_PASSWORD = 'admin';
+        const UNLOCK_TAPS = 5; // 上鎖時要連點幾下才出現輸入密碼
+        const IDLE_LOCK_MS = 10 * 60 * 1000;
+        const LOCAL_TEACHER_LOCK_KEY = `reading_workshop_teacher_lock_${appId}`;
 
-        function applyTeacherLockVisualState(locked, persistState = true, reasonText = '') {
-            activeConfig.teacherLocked = !!locked;
-            if (reasonText) {
-                activeConfig.teacherLockReason = reasonText;
-            }
-            const lockOverlay = document.getElementById('teacherLockOverlay');
-            const portalTeacher = document.getElementById('portal-teacher');
-            const mainHeader = document.getElementById('mainAppHeader');
-            const lockIcon = document.getElementById('floatingLockIcon');
-            const floatingBtn = document.getElementById('floatingTeacherLockBtn');
+        function detectLockDeviceType() {
+            const ua = navigator.userAgent || '';
+            const touch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+            const isTablet = /iPad|Tablet/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua)) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+            if (isTablet) return 'tablet';
+            const shortSide = Math.min(screen.width || window.innerWidth, screen.height || window.innerHeight);
+            if (/Android|iPhone|iPod|Mobile/i.test(ua) && touch && shortSide < 600) return 'phone';
+            if (/Android/i.test(ua) && touch) return 'tablet'; // 大螢幕 Android 視為平板
+            return 'desktop';
+        }
+        const LOCK_DEVICE = detectLockDeviceType();
 
-            if (locked && state.role === 'teacher') {
-                if (portalTeacher) portalTeacher.classList.add('blur-md', 'pointer-events-none', 'select-none');
-                if (mainHeader) mainHeader.classList.add('blur-md', 'pointer-events-none', 'select-none');
-                if (lockOverlay) lockOverlay.classList.remove('hidden');
-                if (lockIcon) lockIcon.textContent = '🔒';
-                if (floatingBtn) {
-                    floatingBtn.classList.remove('bg-slate-900/30', 'hover:bg-slate-900/50');
-                    floatingBtn.classList.add('bg-rose-600/55', 'hover:bg-rose-600/75', 'border-white', 'ring-4', 'ring-rose-400/35');
-                }
-                prepareUnlockPromptUI(true);
-            } else {
-                if (portalTeacher) portalTeacher.classList.remove('blur-md', 'pointer-events-none', 'select-none');
-                if (mainHeader) mainHeader.classList.remove('blur-md', 'pointer-events-none', 'select-none');
-                if (lockOverlay) lockOverlay.classList.add('hidden');
-                if (lockIcon) lockIcon.textContent = '🔓';
-                if (floatingBtn) {
-                    floatingBtn.classList.remove('bg-rose-600/55', 'hover:bg-rose-600/75', 'border-white', 'ring-4', 'ring-rose-400/35');
-                    floatingBtn.classList.add('bg-slate-900/30', 'hover:bg-slate-900/50');
-                }
-            }
+        let lockDisabled = false; // 設定的「上鎖開關」：false = 照規則上鎖（預設）、true = 所有裝置都不上鎖
+        let lockDisabledAt = 0; // 上鎖開關最後更改的時間
+        let desktopLocked = true; // 電腦目前是否上鎖（電腦回報、雲端同步；給手機鎖頭顯示用）
+        let lockCmd = null; // 手機最近一次下的指令 { t: 時間, locked: 上鎖或解鎖 }
+        let appLocked = true;
+        let localLockState = 'locked'; // 這台電腦自己的上鎖狀態（每次打開都先上鎖）
+        let cloudLockSynced = false; // 是否已讀過第一筆雲端資料（之後的變化才是手機即時切換）
+        let lockPrompting = false;
+        let lockTapTime = 0;
+        let lockTapCount = 0;
+        let lastLockActivityAt = Date.now();
+        let teacherLockUnsub = null;
 
-            if (persistState) {
-                persistConfig({
-                    teacherLocked: !!locked,
-                    teacherLockReason: activeConfig.teacherLockReason || '',
-                    lastAutoLockDate: activeConfig.lastAutoLockDate || ''
-                });
+        // 上鎖開關記在這台裝置，重新整理或換版後仍然有效
+        try {
+            const savedLock = JSON.parse(localStorage.getItem(LOCAL_TEACHER_LOCK_KEY) || 'null');
+            if (savedLock && typeof savedLock.disabled === 'boolean') {
+                lockDisabled = savedLock.disabled;
+                lockDisabledAt = Number(savedLock.at || 0);
             }
+        } catch (e) {}
+        function saveLockSettingLocal() {
+            try { localStorage.setItem(LOCAL_TEACHER_LOCK_KEY, JSON.stringify({ disabled: lockDisabled, at: lockDisabledAt })); } catch (e) {}
         }
 
-        function lockTeacherScreen(reasonText = '教師已手動上鎖') {
-            playSound('wrong');
-            applyTeacherLockVisualState(true, true, reasonText);
-            showGlobalToast('🔒 教師端已上鎖');
+        function isTeacherLockActive() { return appLocked && state.role === 'teacher'; }
+
+        function refreshLock() {
+            const wasLocked = appLocked;
+            appLocked = (lockDisabled || LOCK_DEVICE === 'phone') ? false : LOCK_DEVICE === 'tablet' ? true : localLockState === 'locked';
+            if (wasLocked && !appLocked) lastLockActivityAt = Date.now(); // 剛解鎖（含手機解鎖）：重新計算閒置時間
+            if (!lockPrompting) hideUnlockPassword();
+            // 鎖住時停止輸入；已開啟的視窗留在畫面上（避免還沒儲存的內容不見），解鎖後可繼續
+            if (isTeacherLockActive() && !lockPrompting) { try { document.activeElement?.blur(); } catch (e) {} }
+            renderLockState();
         }
 
-        function unlockTeacherScreen(persistState = true) {
-            playSound('unlock');
-            const input = document.getElementById('hiddenUnlockInput');
-            if (input) {
-                input.value = '';
-                input.blur();
+        function renderLockState() {
+            const icon = document.getElementById('floatingLockIcon');
+            const btn = document.getElementById('floatingTeacherLockBtn');
+            if (btn) btn.style.zIndex = isTeacherLockActive() ? '130' : ''; // 鎖住時鎖頭要在所有視窗上面才按得到
+            const settingEl = document.getElementById('settingTeacherLockEnabled');
+            if (settingEl) settingEl.checked = !lockDisabled;
+            const noteEl = document.getElementById('settingTeacherLockNote');
+            if (noteEl) noteEl.textContent = lockDisabled ? '不論何時打開都不上鎖' : '打開、切換網頁或 10 分鐘沒操作會上鎖';
+            let showLocked = appLocked, title = LOCK_DEVICE === 'tablet' ? '平板永遠上鎖' : (appLocked ? '已上鎖' : '已解鎖');
+            if (lockDisabled) {
+                showLocked = false;
+                title = LOCK_DEVICE === 'phone' ? '上鎖功能已關閉（連點兩下：開啟上鎖並鎖住電腦）' : '上鎖功能已關閉（可到「設定」開啟）';
+            } else if (LOCK_DEVICE === 'phone') { // 手機顯示的是「電腦」的狀態
+                showLocked = desktopLocked;
+                title = desktopLocked ? '電腦已上鎖（連點兩下解鎖）' : '電腦已解鎖（連點兩下上鎖）';
             }
-            applyTeacherLockVisualState(false, persistState, '');
+            if (icon) icon.textContent = showLocked ? '🔒' : '🔓';
+            if (btn) btn.title = title;
         }
 
-        function checkAutoLockSchedule(isEnteringTeacher = false) {
-            // 自動上鎖預設關閉；只有在「設定」中開啟「自動上鎖」才會偵測下午 4:00 後與跨日
-            if (activeConfig.autoLockEnabled !== true) {
-                return;
+        // --- 雲端：只有教師端監聽這一份小資料，學生端不讀，不增加用量 ---
+        function getTeacherLockDocRef() { return doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_teacher_lock', 'state'); }
+        function isLockCloudReady() { return useFirestore && !!db && !!currentUser; }
+        function cloudSaveLock(fields) {
+            if (!isLockCloudReady()) return;
+            setDoc(getTeacherLockDocRef(), fields, { merge: true }).catch(() => showGlobalToast('⚠️ 上鎖狀態同步失敗，請檢查網路連線'));
+        }
+
+        // 電腦：自己上鎖／解鎖後回報，手機的鎖頭才會顯示正確
+        function reportDesktopLock() {
+            if (LOCK_DEVICE !== 'desktop' || lockDisabled || desktopLocked === appLocked) return;
+            desktopLocked = appLocked;
+            cloudSaveLock({ desktopLocked });
+        }
+
+        function applyCloudLock(data, fromServer) {
+            let report = false;
+            const first = !cloudLockSynced;
+            const remoteAt = Number(data.lockDisabledAt || 0);
+            if (first && fromServer && lockDisabledAt > remoteAt) {
+                // 這台改過開關但當時沒連上雲端：以較新的為準，補存上去
+                cloudSaveLock({ lockDisabled, lockDisabledAt });
+            } else if (typeof data.lockDisabled === 'boolean' && (!first || remoteAt >= lockDisabledAt)) {
+                if (data.lockDisabled !== lockDisabled) report = true;
+                lockDisabled = data.lockDisabled;
+                lockDisabledAt = remoteAt;
+                saveLockSettingLocal();
             }
-
-            const now = new Date();
-            const todayStr = getTodayDateString();
-            const hour = now.getHours();
-            const savedDate = activeConfig.lastAutoLockDate || localStorage.getItem(LOCAL_AUTO_LOCK_DATE_KEY) || '';
-
-            // 條件一：隔天一打開網頁（日期與上次不同），自動上鎖
-            if (savedDate && savedDate !== todayStr) {
-                activeConfig.lastAutoLockDate = todayStr;
-                try { localStorage.setItem(LOCAL_AUTO_LOCK_DATE_KEY, todayStr); } catch (e) {}
-                if (!activeConfig.teacherLocked) {
-                    applyTeacherLockVisualState(true, true, '新的一天已開啟，系統自動上鎖以保護課堂數據');
-                }
-                return;
-            }
-
-            // 條件二：時間已過下午四點（16:00 起至隔日早上 7:00 前），自動上鎖
-            if (hour >= 16 || hour < 7) {
-                const afternoonTag = `${todayStr}_1600`;
-                if (savedDate !== afternoonTag) {
-                    activeConfig.lastAutoLockDate = afternoonTag;
-                    try { localStorage.setItem(LOCAL_AUTO_LOCK_DATE_KEY, afternoonTag); } catch (e) {}
-                    if (!activeConfig.teacherLocked) {
-                        applyTeacherLockVisualState(true, true, '目前已過下午 4:00，系統自動啟用安全上鎖');
+            if (typeof data.desktopLocked === 'boolean') desktopLocked = data.desktopLocked;
+            const cmd = data.lockCmd;
+            if (cmd && cmd.t && (!lockCmd || cmd.t > lockCmd.t)) {
+                lockCmd = { t: cmd.t, locked: !!cmd.locked };
+                // 教師端開著時收到的新指令才照做；剛開啟時讀到的舊指令不算，維持上鎖
+                if (!first && LOCK_DEVICE === 'desktop') {
+                    const before = appLocked;
+                    localLockState = lockCmd.locked ? 'locked' : 'unlocked';
+                    if (!lockCmd.locked) lockPrompting = false; // 正在輸入密碼時手機已解鎖
+                    refreshLock();
+                    if (before !== appLocked) {
+                        playSound(appLocked ? 'wrong' : 'unlock');
+                        showGlobalToast(appLocked ? '🔒 手機已將電腦上鎖' : '🔓 手機已解鎖，之後會照規則自動上鎖');
                     }
+                    report = true;
                 }
-            } else if (!savedDate) {
-                activeConfig.lastAutoLockDate = todayStr;
-                try { localStorage.setItem(LOCAL_AUTO_LOCK_DATE_KEY, todayStr); } catch (e) {}
             }
+            if (fromServer && first) { cloudLockSynced = true; report = true; }
+            refreshLock();
+            if (report) reportDesktopLock();
         }
 
-        // 每分鐘定期檢查是否已過下午四點或跨日
-        setInterval(() => {
-            if (state.role === 'teacher') {
-                checkAutoLockSchedule(false);
-            }
-        }, 30000);
-
-        function prepareUnlockPromptUI(immediateFocus = false) {
-            unlockStepMode = 'verify';
-            const input = document.getElementById('hiddenUnlockInput');
-            const chk = document.getElementById('chkChangeTeacherPwd');
-            const titleEl = document.getElementById('unlockPromptTitle');
-            const subEl = document.getElementById('unlockPromptSub');
-
-            if (titleEl) titleEl.textContent = '請輸入解鎖密碼';
-            if (subEl) subEl.textContent = '請直接使用載具鍵盤輸入密碼，畫面不顯示輸入框';
-            if (chk) chk.checked = false;
-            if (input) input.value = '';
-
-            if (immediateFocus) {
-                focusHiddenUnlockInput();
-            }
-            setTimeout(() => focusHiddenUnlockInput(), 60);
-        }
-
-        // 無框鍵盤解鎖彈窗控制
-        function openRemoteUnlockModal(immediateFocus = false) {
-            const lockOverlay = document.getElementById('teacherLockOverlay');
-            if (lockOverlay) lockOverlay.classList.remove('hidden');
-            prepareUnlockPromptUI(immediateFocus);
-        }
-
-        function closeRemoteUnlockModal() {
-            const input = document.getElementById('hiddenUnlockInput');
-            if (input) {
-                input.value = '';
-                input.blur();
-            }
-            // 上鎖狀態下點擊關閉僅收起鍵盤焦點，維持安全上鎖畫面；若未上鎖則關閉遮罩
-            if (!activeConfig.teacherLocked) {
-                const lockOverlay = document.getElementById('teacherLockOverlay');
-                if (lockOverlay) lockOverlay.classList.add('hidden');
-            }
-        }
-
-        function focusHiddenUnlockInput() {
-            const input = document.getElementById('hiddenUnlockInput');
-            if (!input) return;
-            input.focus({ preventScroll: true });
-            try { input.click(); } catch (e) {}
-        }
-
-        function handleChangePwdCheckboxToggle() {
-            focusHiddenUnlockInput();
-        }
-
-        async function completeUnlockAndSync(newCustomPwd = null) {
-            const updatedPwd = newCustomPwd || activeConfig.customTeacherPassword || DEFAULT_TEACHER_PASSWORD;
-            const todayStr = getTodayDateString();
-            const hour = new Date().getHours();
-            const currentLockStamp = (hour >= 16 || hour < 7) ? `${todayStr}_1600` : todayStr;
-            activeConfig.customTeacherPassword = updatedPwd;
-            activeConfig.lastAutoLockDate = currentLockStamp;
-            try {
-                localStorage.setItem(LOCAL_TEACHER_PWD_STORAGE_KEY, updatedPwd);
-                localStorage.setItem(LOCAL_AUTO_LOCK_DATE_KEY, currentLockStamp);
-            } catch (e) {}
-
-            if (syncChannel) {
+        function ensureTeacherLockListener() {
+            const want = state.role === 'teacher' && isLockCloudReady();
+            if (want && !teacherLockUnsub) {
+                cloudLockSynced = false;
                 try {
-                    syncChannel.postMessage({
-                        type: 'TEACHER_REMOTE_UNLOCKED',
-                        newCustomPassword: updatedPwd
-                    });
-                } catch (e) {}
-            }
-
-            await persistConfig({
-                teacherLocked: false,
-                teacherLockReason: '',
-                lastAutoLockDate: currentLockStamp,
-                customTeacherPassword: updatedPwd
-            });
-
-            unlockTeacherScreen(false);
-
-            if (newCustomPwd) {
-                showGlobalToast('✅ 密碼已變更，已解鎖');
-            } else {
-                showGlobalToast('🔓 已解鎖');
+                    teacherLockUnsub = onSnapshot(getTeacherLockDocRef(), { includeMetadataChanges: true }, (snap) => {
+                        if (snap.metadata.hasPendingWrites) return;
+                        const fromServer = !snap.metadata.fromCache;
+                        if (snap.exists()) { applyCloudLock(snap.data(), fromServer); return; }
+                        if (!fromServer) return;
+                        cloudLockSynced = true;
+                        if (LOCK_DEVICE === 'desktop') desktopLocked = lockDisabled ? false : appLocked;
+                        if (LOCK_DEVICE !== 'tablet') cloudSaveLock({ lockDisabled, lockDisabledAt, desktopLocked }); // 這個資料庫第一次使用
+                        renderLockState();
+                    }, (err) => console.warn('Teacher lock listener error:', err));
+                } catch (e) { console.warn('Teacher lock listener setup failed:', e); }
+            } else if (!want && teacherLockUnsub) {
+                stopTeacherLockListener();
             }
         }
-
-        function setupHiddenUnlockInputListeners() {
-            const input = document.getElementById('hiddenUnlockInput');
-            if (!input) return;
-
-            input.addEventListener('input', async () => {
-                const val = String(input.value || '').trim();
-                if (!val) return;
-                const lowerVal = val.toLowerCase();
-                const currentTeacherPwd = String(activeConfig.customTeacherPassword || DEFAULT_TEACHER_PASSWORD);
-                const wantChangePwd = !!document.getElementById('chkChangeTeacherPwd')?.checked;
-
-                if (unlockStepMode === 'verify') {
-                    // 1. 管理者萬用碼 admin（永久有效，不可變更）
-                    if (lowerVal === MASTER_ADMIN_PASSWORD) {
-                        input.value = '';
-                        await completeUnlockAndSync(null);
-                        return;
-                    }
-                    // 2. 備援教師碼 9999（永久有效，不可變更）
-                    if (val === BACKUP_TEACHER_PASSWORD) {
-                        input.value = '';
-                        await completeUnlockAndSync(null);
-                        return;
-                    }
-                    // 3. 一般教師自訂密碼（預設 0000，支援勾選「變更密碼」後修改）
-                    if (val === currentTeacherPwd) {
-                        input.value = '';
-                        if (wantChangePwd) {
-                            unlockStepMode = 'new_password';
-                            playSound('highlight');
-                            const titleEl = document.getElementById('unlockPromptTitle');
-                            const subEl = document.getElementById('unlockPromptSub');
-                            if (titleEl) titleEl.textContent = '請輸入新的解鎖密碼';
-                            if (subEl) subEl.textContent = '直接用鍵盤輸入新密碼，完成後按 Enter 鍵儲存並解鎖';
-                            focusHiddenUnlockInput();
-                        } else {
-                            await completeUnlockAndSync(null);
-                        }
-                        return;
-                    }
-
-                    // 避免長度過長累積錯誤字元
-                    if (val.length >= 12) {
-                        input.value = '';
-                        playSound('wrong');
-                    }
-                } else if (unlockStepMode === 'new_password') {
-                    // 若教師輸入滿 6 碼數字，或按下 Enter 鍵確認新密碼
-                    if (/^\d{6}$/.test(val)) {
-                        if (val === BACKUP_TEACHER_PASSWORD || val.toLowerCase() === MASTER_ADMIN_PASSWORD) {
-                            input.value = '';
-                            playSound('wrong');
-                            showGlobalToast('⚠️ 不可使用系統保留密碼');
-                            return;
-                        }
-                        input.value = '';
-                        await completeUnlockAndSync(val);
-                    }
-                }
-            });
-
-            input.addEventListener('keydown', async (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    const val = String(input.value || '').trim();
-                    if (!val) return;
-                    if (unlockStepMode === 'new_password') {
-                        if (val.length < 4) {
-                            playSound('wrong');
-                            showGlobalToast('⚠️ 新密碼至少 4 位數');
-                            return;
-                        }
-                        if (val === BACKUP_TEACHER_PASSWORD || val.toLowerCase() === MASTER_ADMIN_PASSWORD) {
-                            input.value = '';
-                            playSound('wrong');
-                            showGlobalToast('⚠️ 不可使用系統保留密碼');
-                            return;
-                        }
-                        input.value = '';
-                        await completeUnlockAndSync(val);
-                    } else {
-                        const currentTeacherPwd = String(activeConfig.customTeacherPassword || DEFAULT_TEACHER_PASSWORD);
-                        if (val.toLowerCase() !== MASTER_ADMIN_PASSWORD && val !== BACKUP_TEACHER_PASSWORD && val !== currentTeacherPwd) {
-                            input.value = '';
-                            playSound('wrong');
-                        }
-                    }
-                }
-            });
+        function stopTeacherLockListener() {
+            if (teacherLockUnsub) { try { teacherLockUnsub(); } catch (e) {} }
+            teacherLockUnsub = null;
+            cloudLockSynced = false;
         }
 
-        // 初始化浮動安全鎖頭的拖曳與連按兩下事件
+        // --- 電腦自動上鎖：切換到別的網頁、或超過 10 分鐘沒操作 ---
+        function autoLockDesktop(message) {
+            if (lockDisabled || LOCK_DEVICE !== 'desktop') return;
+            const wasUnlocked = !appLocked;
+            lockPrompting = false; // 正在輸入密碼時也取消
+            localLockState = 'locked';
+            refreshLock();
+            if (wasUnlocked) reportDesktopLock();
+            if (wasUnlocked && state.role === 'teacher') showGlobalToast(message);
+        }
+        function checkIdleLock() {
+            if (!appLocked && Date.now() - lastLockActivityAt >= IDLE_LOCK_MS) autoLockDesktop('🔒 超過 10 分鐘沒有操作，已自動上鎖');
+        }
+        document.addEventListener('visibilitychange', () => autoLockDesktop('🔒 已自動上鎖'));
+        // 點擊、按鍵、捲動才算操作；先檢查是否已閒置過久（例如電腦剛從睡眠醒來）
+        ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(type => {
+            window.addEventListener(type, () => { checkIdleLock(); lastLockActivityAt = Date.now(); }, { capture: true, passive: true });
+        });
+        setInterval(checkIdleLock, 15 * 1000);
+
+        // --- 輸入密碼 ---
+        function hideUnlockPassword() {
+            document.getElementById('unlockPasswordModal')?.classList.add('hidden');
+            const input = document.getElementById('unlockPasswordInput');
+            if (input) input.value = '';
+        }
+        function openUnlockPassword() {
+            lockPrompting = true;
+            document.getElementById('unlockPasswordError')?.classList.add('hidden');
+            document.getElementById('unlockPasswordModal')?.classList.remove('hidden');
+            setTimeout(() => document.getElementById('unlockPasswordInput')?.focus(), 50);
+        }
+        function cancelUnlockPassword() {
+            lockPrompting = false;
+            hideUnlockPassword();
+        }
+        function submitUnlockPassword() {
+            const input = document.getElementById('unlockPasswordInput');
+            if (!input || !lockPrompting) return;
+            if (input.value !== UNLOCK_PASSWORD) {
+                input.value = '';
+                document.getElementById('unlockPasswordError')?.classList.remove('hidden');
+                playSound('wrong');
+                input.focus();
+                return;
+            }
+            lockPrompting = false;
+            localLockState = 'unlocked';
+            refreshLock();
+            reportDesktopLock();
+            playSound('unlock');
+            showGlobalToast('🔓 已解鎖（連點兩下鎖頭可重新上鎖）');
+        }
+
+        // --- 點鎖頭 ---
+        function desktopLockTap() {
+            if (lockPrompting) return; // 輸入密碼的視窗已經開著，多按的不算
+            const now = Date.now();
+            lockTapCount = now - lockTapTime < 500 ? lockTapCount + 1 : 1; // 每下間隔超過 0.5 秒就重新算
+            lockTapTime = now;
+            if (lockTapCount < (appLocked ? UNLOCK_TAPS : 2)) return; // 上鎖時四下以內完全沒反應
+            lockTapCount = 0;
+            lockTapTime = 0;
+            if (appLocked) { openUnlockPassword(); return; }
+            localLockState = 'locked';
+            refreshLock();
+            reportDesktopLock();
+            playSound('wrong');
+            showGlobalToast('🔒 已重新上鎖');
+        }
+
+        function phoneLockTap() {
+            const now = Date.now();
+            if (now - lockTapTime >= 400) { lockTapTime = now; return; }
+            lockTapTime = 0;
+            if (!isLockCloudReady() || !cloudLockSynced) {
+                showGlobalToast('☁️ 還沒連上雲端，請稍候再點一次');
+                return;
+            }
+            const wasDisabled = lockDisabled;
+            desktopLocked = lockDisabled ? true : !desktopLocked; // 上鎖功能關閉時電腦是解鎖的，所以一定是要上鎖
+            if (desktopLocked && lockDisabled) { // 上鎖：「設定」的上鎖開關一併開啟；解鎖則不動開關
+                lockDisabled = false;
+                lockDisabledAt = now;
+                saveLockSettingLocal();
+            }
+            lockCmd = { t: Math.max(now, (lockCmd ? lockCmd.t : 0) + 1), locked: desktopLocked };
+            renderLockState();
+            cloudSaveLock({ lockDisabled, lockDisabledAt, desktopLocked, lockCmd });
+            playSound(desktopLocked ? 'wrong' : 'unlock');
+            showGlobalToast(desktopLocked
+                ? (wasDisabled ? '🔒 電腦已上鎖，「設定」的上鎖開關也已開啟' : '🔒 電腦已上鎖')
+                : '🔓 已幫電腦解鎖一次，之後會照規則自動上鎖');
+        }
+
+        function onTeacherLockTap() {
+            if (LOCK_DEVICE === 'phone') { phoneLockTap(); return; }
+            if (lockDisabled) { showGlobalToast('🔓 上鎖功能已關閉（可到「設定」開啟）'); return; }
+            if (LOCK_DEVICE === 'desktop') { desktopLockTap(); return; }
+            showGlobalToast('🔒 目前已上鎖，無法操作');
+        }
+
+        // 設定：上鎖開關（切換後立即生效並存檔）
+        function setTeacherLockEnabled(enabled, silent = false) {
+            lockDisabled = !enabled;
+            lockDisabledAt = Date.now();
+            localLockState = lockDisabled ? 'locked' : 'unlocked'; // 重新開啟時這台先不中斷操作，之後照規則上鎖
+            refreshLock();
+            if (LOCK_DEVICE === 'desktop') desktopLocked = appLocked;
+            saveLockSettingLocal();
+            cloudSaveLock({ lockDisabled, lockDisabledAt, desktopLocked });
+            if (!silent) showGlobalToast(lockDisabled ? '🔓 已關閉上鎖，不論何時打開都不會上鎖' : '🔒 已開啟上鎖，恢復原本的上鎖規則');
+        }
+
+        // 上鎖時攔截教師端所有點擊、按鍵（只放行鎖頭、密碼視窗與切回學生端），畫面仍可捲動瀏覽
+        function teacherLockGuard(e) {
+            if (!isTeacherLockActive()) return;
+            const t = e.target;
+            if (t && t.closest && t.closest('#floatingTeacherLockBtn, #btnRoleStudent, #cloudDiagModal, #cloudCodeModal')) return;
+            if (lockPrompting && t && t.closest && t.closest('#unlockPasswordModal')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.type === 'click') showGlobalToast('🔒 目前已上鎖，無法操作');
+        }
+        ['click', 'dblclick', 'mousedown', 'keydown', 'change', 'input', 'submit', 'contextmenu'].forEach(type => {
+            window.addEventListener(type, teacherLockGuard, true);
+        });
+
+        // 初始化鎖頭的拖曳與點擊
         function initFloatingLockInteraction() {
             const btn = document.getElementById('floatingTeacherLockBtn');
             if (!btn) return;
@@ -7238,7 +7203,6 @@
             let startY = 0;
             let origLeft = 0;
             let origTop = 0;
-            let lastTapTime = 0;
 
             btn.addEventListener('pointerdown', (e) => {
                 isPointerDown = true;
@@ -7248,33 +7212,31 @@
                 const rect = btn.getBoundingClientRect();
                 origLeft = rect.left;
                 origTop = rect.top;
-                btn.setPointerCapture(e.pointerId);
+                try { btn.setPointerCapture(e.pointerId); } catch (err) {}
             });
 
             btn.addEventListener('pointermove', (e) => {
                 if (!isPointerDown) return;
                 const dx = e.clientX - startX;
                 const dy = e.clientY - startY;
-                if (!hasDragged && Math.hypot(dx, dy) < 6) return;
+                if (!hasDragged && Math.hypot(dx, dy) < 8) return;
                 hasDragged = true;
 
                 const maxX = Math.max(8, window.innerWidth - btn.offsetWidth - 8);
                 const maxY = Math.max(8, window.innerHeight - btn.offsetHeight - 8);
-                const nextLeft = Math.min(maxX, Math.max(8, origLeft + dx));
-                const nextTop = Math.min(maxY, Math.max(8, origTop + dy));
-
                 btn.style.right = 'auto';
                 btn.style.bottom = 'auto';
-                btn.style.left = `${nextLeft}px`;
-                btn.style.top = `${nextTop}px`;
+                btn.style.left = `${Math.min(maxX, Math.max(8, origLeft + dx))}px`;
+                btn.style.top = `${Math.min(maxY, Math.max(8, origTop + dy))}px`;
             });
 
+            btn.addEventListener('pointercancel', () => { isPointerDown = false; });
             btn.addEventListener('pointerup', (e) => {
                 if (!isPointerDown) return;
                 isPointerDown = false;
                 try { btn.releasePointerCapture(e.pointerId); } catch (err) {}
 
-                if (hasDragged) {
+                if (hasDragged) { // 剛拖曳完不算點擊
                     const rect = btn.getBoundingClientRect();
                     try {
                         localStorage.setItem(LOCAL_LOCK_POS_STORAGE_KEY, JSON.stringify({
@@ -7288,25 +7250,9 @@
                     }
                     return;
                 }
-
-                // 偵測連按兩下鎖頭（420ms 內連續點擊兩次）
-                const now = Date.now();
-                if (now - lastTapTime <= 420) {
-                    lastTapTime = 0;
-                    if (activeConfig.teacherLocked) {
-                        openRemoteUnlockModal(true);
-                    } else {
-                        lockTeacherScreen('教師已連按鎖頭上鎖');
-                    }
-                } else {
-                    lastTapTime = now;
-                    if (activeConfig.teacherLocked) {
-                        showGlobalToast('💡 再按一下鎖頭可解鎖');
-                    } else {
-                        showGlobalToast('💡 雙擊鎖頭上鎖，按住可拖曳');
-                    }
-                }
+                onTeacherLockTap();
             });
+            refreshLock();
         }
 
         function handleTeacherRoleClick() {
@@ -7323,9 +7269,13 @@
             if (state.teacherUnlockClicks >= 5) {
                 state.teacherUnlocked = true;
                 state.teacherUnlockClicks = 0;
-                playSound('unlock');
-                showGlobalToast('🔓 教師端已解鎖');
                 switchRole('teacher');
+                if (isTeacherLockActive()) { // v2.8.7
+                    showGlobalToast('🔒 目前已上鎖，無法操作');
+                } else {
+                    playSound('unlock');
+                    showGlobalToast('👩‍🏫 已進入教師端');
+                }
             }
         }
 
@@ -7379,8 +7329,7 @@
                 if (shareInput && savedUrl) {
                     shareInput.value = savedUrl;
                 }
-                checkAutoLockSchedule(true);
-                applyTeacherLockVisualState(!!activeConfig.teacherLocked, false);
+                refreshLock(); // v2.8.7
                 renderTeacherDashboard();
 
                 const hasAnyAssigned = activeConfig.tierConfigured || (activeConfig.studentTiers && Object.keys(activeConfig.studentTiers).length > 0);
@@ -7414,10 +7363,7 @@
                 if (backupTools) backupTools.classList.add('hidden');
                 if (headerSettingsBtn) headerSettingsBtn.classList.add('hidden');
                 if (floatingLockBtn) floatingLockBtn.classList.add('hidden');
-                const lockOverlay = document.getElementById('teacherLockOverlay');
-                if (lockOverlay) lockOverlay.classList.add('hidden');
-                const mainHeader = document.getElementById('mainAppHeader');
-                if (mainHeader) mainHeader.classList.remove('blur-md', 'pointer-events-none', 'select-none');
+                cancelUnlockPassword(); // v2.8.7
                 if (hudStuEl) {
                     if (state.isQuizActive) hudStuEl.classList.remove('hidden');
                     else hudStuEl.classList.add('hidden');
@@ -8451,10 +8397,7 @@
         // --- 教師端「⚙️ 設定」彈窗 ---
         function openTeacherSettingsModal() {
             loadSeatLockList(); // v1.7.2：讀取目前鎖定的座號
-            const autoLockEl = document.getElementById('settingAutoLockEnabled');
-            if (autoLockEl) {
-                autoLockEl.checked = activeConfig.autoLockEnabled === true;
-            }
+            renderLockState(); // v2.8.7：上鎖開關顯示目前設定
             const testAccEl = document.getElementById('settingTestAccountEnabled');
             if (testAccEl) {
                 testAccEl.checked = activeConfig.testAccountEnabled === true;
@@ -8709,8 +8652,6 @@
         }
 
         async function saveTeacherSettings() {
-            const autoLockEnabled = !!document.getElementById('settingAutoLockEnabled')?.checked;
-            activeConfig.autoLockEnabled = autoLockEnabled;
             const prevDefaultRole = getSavedDefaultRole();
             const defaultRole = document.querySelector('input[name="settingDefaultRole"]:checked')?.value === 'teacher' ? 'teacher' : 'student';
             try {
@@ -8723,23 +8664,8 @@
                         : '🖥️ 此裝置預設：學生端');
                 }, 1800);
             }
-            try {
-                localStorage.setItem(LOCAL_AUTO_LOCK_ENABLED_KEY, String(autoLockEnabled));
-            } catch (e) {}
             closeTeacherSettingsModal();
-            if (autoLockEnabled) {
-                showGlobalToast('🔒 自動上鎖：開');
-                checkAutoLockSchedule(false);
-            } else {
-                showGlobalToast('🔓 自動上鎖：關');
-            }
-            if (useFirestore && db && currentUser) {
-                trackCloudWrite(() => setDoc(
-                    doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_config', 'share_meta'),
-                    { autoLockEnabled, updatedAt: Date.now() },
-                    { merge: true }
-                ), 'shareMetaAutoLock');
-            }
+            showGlobalToast('✅ 設定已儲存');
             // v1.5.6：測試專用帳號（同步到雲端，學生端名單一起更新）
             const testAccountEnabled = !!document.getElementById('settingTestAccountEnabled')?.checked;
             const testAccChanged = testAccountEnabled !== (activeConfig.testAccountEnabled === true);
@@ -8750,7 +8676,7 @@
                         : '🧪 測試專用帳號：關');
                 }, 900);
             }
-            persistConfig({ autoLockEnabled, testAccountEnabled }).catch(err => console.warn('Save teacher settings failed:', err));
+            persistConfig({ testAccountEnabled }).catch(err => console.warn('Save teacher settings failed:', err));
             // v2.8.4：雲端連線選項（有改才詢問，確認後才切換）
             const wantCloudMode = document.querySelector('input[name="settingCloudMode"]:checked')?.value;
             if (CLOUD_MODE_NAMES[wantCloudMode] && wantCloudMode !== cloudMode) askChangeCloudMode(wantCloudMode);
@@ -9963,7 +9889,7 @@
                 ['目前派發文章', cfg.storyId ? storyLabelById(cfg.storyId) : '（未派發）'],
                 ['防搶快冷卻秒數', Number(cfg.cooldownSec || 0)],
                 ['公開最低顯示卷別', tierName(cfg.minDisplayTier || 'tier1')],
-                ['自動上鎖', cfg.autoLockEnabled === true ? '開啟' : '關閉'],
+                ['上鎖開關', lockDisabled ? '關閉' : '開啟'], // v2.8.7
                 ['標記學生（座號）', Array.from(markedSet).sort(seatSort).join('、')],
                 ['已轉學學生（座號）', Array.from(transferredSet).sort(seatSort).join('、')],
                 ['僅顯示學生（座號）', Array.from(displayOnlySet).sort(seatSort).join('、')],
@@ -10156,7 +10082,7 @@
 
         // 本機設定（只存在這台裝置）：特效開關、開啟時預設介面
         function getBackupDeviceSettings() {
-            return { effectsOff: !state.soundEnabled, defaultRole: getSavedDefaultRole() };
+            return { effectsOff: !state.soundEnabled, defaultRole: getSavedDefaultRole(), lockDisabled }; // v2.8.7：加上鎖開關
         }
 
         function applyBackupDeviceSettings(ds) {
@@ -10165,6 +10091,7 @@
             if (ds.defaultRole === 'teacher' || ds.defaultRole === 'student') {
                 try { localStorage.setItem(LOCAL_DEFAULT_ROLE_KEY, ds.defaultRole); } catch (e) {}
             }
+            if (typeof ds.lockDisabled === 'boolean' && ds.lockDisabled !== lockDisabled) setTeacherLockEnabled(!ds.lockDisabled, true); // v2.8.7
         }
 
         function getBackupFileRoster(parsed) {
@@ -16641,10 +16568,9 @@
         window.returnHome = returnHome;
         window.handleHeaderLogoClick = handleHeaderLogoClick;
         window.closeConfirmModal = closeConfirmModal;
-        window.openRemoteUnlockModal = openRemoteUnlockModal;
-        window.closeRemoteUnlockModal = closeRemoteUnlockModal;
-        window.focusHiddenUnlockInput = focusHiddenUnlockInput;
-        window.handleChangePwdCheckboxToggle = handleChangePwdCheckboxToggle;
+        window.submitUnlockPassword = submitUnlockPassword; // v2.8.7
+        window.cancelUnlockPassword = cancelUnlockPassword;
+        window.setTeacherLockEnabled = setTeacherLockEnabled;
         window.closeStreakCelebration = closeStreakCelebration;
         window.skipMedalCelebration = skipMedalCelebration;
         window.closeStarGainCelebration = closeStarGainCelebration;
@@ -16654,7 +16580,6 @@
             initRosterDropdown();
             applyActiveConfigToUI();
             initFloatingLockInteraction();
-            setupHiddenUnlockInputListeners();
             initFirebaseSync();
 
             // 依本機設定的「開啟網頁時的預設介面」進入（未設定時預設為學生端）
