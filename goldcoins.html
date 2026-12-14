@@ -178,7 +178,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.4</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -188,8 +188,8 @@
                 </div>
             </div>
 
-            <!-- 視圖切換與音效開關 -->
-            <div class="flex items-center gap-2">
+            <!-- 視圖切換與音效開關（窄螢幕自動換行） -->
+            <div class="flex flex-wrap md:flex-nowrap items-center gap-2">
                 <!-- 今日日期 -->
                 <p id="today-date-label" class="text-sm font-bold text-amber-600 whitespace-nowrap mr-1">
                     今日紀錄中
@@ -198,6 +198,12 @@
                 <button id="btn-sound-toggle" onclick="toggleSound()" title="切換音效"
                     class="btn-bounce p-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold text-sm shadow-cute-sm">
                     🔊
+                </button>
+
+                <!-- 手動儲存全班的讚與金幣（可到「設定 → 復原」回復） -->
+                <button onclick="saveManualPoint()" title="儲存全班目前的讚與金幣"
+                    class="btn-bounce px-3 py-2.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold text-xs sm:text-sm shadow-cute-sm flex items-center gap-1">
+                    <span>💾</span><span class="hidden sm:inline">儲存</span>
                 </button>
 
                 <!-- 設定（復原 / 匯出 / 匯入） -->
@@ -2303,6 +2309,7 @@
                 pendingLocks,
                 desktopLocked,
                 lockDisabled,
+                manualSave,
                 date: getTodayStr()
             };
             try {
@@ -2381,6 +2388,9 @@
             if (Array.isArray(data.rewardLog)) {
                 rewardLog = data.rewardLog.slice(-REWARD_LOG_LIMIT);
             }
+            if (data.manualSave && Array.isArray(data.manualSave.rows)) {
+                manualSave = data.manualSave;
+            }
             if (data.backups && typeof data.backups === 'object') {
                 backups = data.backups;
             }
@@ -2448,6 +2458,64 @@
             saveData();
         }
 
+        // ===== 手動儲存：只記全班的讚與金幣，保留最新一次（存檔、雲端同步、匯出到「手動儲存」工作表）=====
+        let manualSave = null; // { t: 時間戳, rows: [{ id, no, ...MANUAL_FIELDS, pending }] }
+        const MANUAL_FIELDS = ['goodLikes', 'convertedLikes', 'badLikes', 'earnedCoins', 'deductedCoins', 'redeemedCoins', 'borrowedCoins'];
+        const manualSaveTime = () => manualSave && manualSave.t ? fmtDateTime(manualSave.t) : '時間不明';
+
+        function saveManualPoint() {
+            manualSave = {
+                t: Date.now(),
+                rows: students.map(s => {
+                    const row = { id: s.id, no: s.no, pending: pendingCoins[s.id] || 0 };
+                    MANUAL_FIELDS.forEach(f => { row[f] = s[f] || 0; });
+                    return row;
+                })
+            };
+            saveData();
+            playTone('like');
+            showToast(`💾 已儲存全班 ${manualSave.rows.length} 位的讚與金幣（${manualSaveTime()}）`, 'success');
+        }
+
+        function confirmManualRestore() {
+            if (!manualSave) return;
+            openModal(
+                '💾 回復到「手動儲存」？',
+                `<p class="leading-relaxed">將把全班的讚與金幣回復到 <strong>${manualSaveTime()}</strong> 手動儲存的數字（${manualSave.rows.length} 位學生）。</p>
+                 <p class="leading-relaxed mt-2">卡片、信用指數、狀態與群組等其他資料不會改變。</p>
+                 <p class="leading-relaxed mt-2 text-rose-600 font-bold">儲存之後的讚與金幣加減會被取代，而且無法用回復鍵復原。</p>`,
+                `
+                <button onclick="openRestoreModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                <button onclick="doManualRestore()" class="btn-bounce px-4 py-2 rounded-xl bg-purple-600 text-white font-extrabold shadow-cute-sm">確定回復</button>
+                `
+            );
+        }
+
+        function doManualRestore() {
+            if (!manualSave) return;
+            let count = 0;
+            manualSave.rows.forEach(row => {
+                // 先用系統編號對應，找不到再用座號
+                const s = getStudent(row.id) || students.find(x => (parseInt(x.no) || 0) === (parseInt(row.no) || -1));
+                if (!s) return;
+                MANUAL_FIELDS.forEach(f => { s[f] = row[f] || 0; });
+                if (row.pending) pendingCoins[s.id] = row.pending;
+                else { delete pendingCoins[s.id]; delete pendingLocks[s.id]; }
+                count++;
+            });
+            // 之前的操作紀錄對不上回復後的數字，一併清空
+            historyLikes = [];
+            historyCoins = [];
+            quickCounts = {};
+            pickCounts = {};
+            flyCounts = null;
+            lastBatch = null;
+            closeModal();
+            renderAll(); // 一併寫入本機與雲端
+            playTone('undo');
+            showToast(`已回復 ${count} 位學生到手動儲存（${manualSaveTime()}）！`, 'success');
+        }
+
         function openRestoreModal() {
             pruneBackups();
             const rows = recentDays().map(day => {
@@ -2471,7 +2539,10 @@
                 '🕘 復原到哪個時間點？',
                 `<div class="space-y-3">${rows}</div>
                  <p class="text-xs font-bold text-amber-700/80 mt-3 leading-relaxed">每天 8:00、12:00、16:00 自動備份；網頁沒開時會在下次開啟時補備份最近一個時段。</p>`,
-                `<button onclick="openSettingsModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">返回</button>`
+                `${manualSave
+                    ? `<button onclick="confirmManualRestore()" class="btn-bounce mr-auto px-3 py-2 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-800 font-extrabold text-xs shadow-cute-sm">💾 回復到「手動儲存」<br><span class="text-[10px] font-bold text-purple-600">${manualSaveTime()} 儲存</span></button>`
+                    : `<button disabled class="mr-auto px-3 py-2 rounded-xl bg-gray-100 text-gray-400 font-bold text-xs cursor-not-allowed">💾 回復到「手動儲存」<br><span class="text-[10px]">還沒有手動儲存</span></button>`}
+                <button onclick="openSettingsModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">返回</button>`
             );
         }
 
@@ -2735,6 +2806,43 @@
             { name: '金幣未給鎖定保留的座號', note: '以逗號分隔', get: () => seatText(students.filter(s => pendingLocks[s.id] && pendingCoins[s.id])) }
         ];
 
+        // 「手動儲存」工作表：欄位名稱與「學生獎勵資料」相同，只有讚與金幣
+        const MANUAL_COLUMNS = [
+            ['座號', 'no'], ['按讚', 'goodLikes'], ['累計已換讚', 'convertedLikes'], ['被扣讚', 'badLikes'],
+            ['累計金幣', 'earnedCoins'], ['被扣金幣', 'deductedCoins'], ['已兌換金幣', 'redeemedCoins'], ['可用金幣', null],
+            ['信用借金幣', 'borrowedCoins'], ['金幣未給', 'pending'], ['系統編號(請勿修改)', 'id'], ['儲存時間', 't']
+        ];
+        function manualSheetRows() {
+            return [MANUAL_COLUMNS.map(c => c[0])].concat((manualSave ? manualSave.rows : []).map(r =>
+                MANUAL_COLUMNS.map(([label, key]) => key === 't' ? manualSaveTime() : key ? r[key] : getCurrentCoins(r))));
+        }
+        // 讀取「手動儲存」工作表；沒有這個工作表或沒有資料時回傳 null（維持目前的手動儲存）
+        function readManualSheet(wb) {
+            const ws = wb.Sheets['手動儲存'];
+            if (!ws) return null;
+            const num = v => Math.max(0, parseInt(v) || 0);
+            let t = 0;
+            const rows = XLSX.utils.sheet_to_json(ws, { defval: '' }).map(r => {
+                const o = {};
+                Object.keys(r).forEach(h => {
+                    if (normHeader(h) === '儲存時間') {
+                        const m = String(r[h]).match(/(\d{4})\D(\d{1,2})\D(\d{1,2})\D+(\d{1,2}):(\d{2})/);
+                        if (m) t = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+                        return;
+                    }
+                    const key = EXCEL_HEADER_MAP[normHeader(h)]?.key;
+                    if (key) o[key] = r[h];
+                });
+                const no = String(o.no ?? '').trim();
+                if (!no) return null;
+                const row = { id: String(o.id ?? ''), no: /^\d$/.test(no) ? '0' + no : no, pending: parseInt(o.pendingIn) || 0 };
+                MANUAL_FIELDS.forEach(f => { row[f] = num(o[f]); });
+                row.goodLikes = Math.max(0, Math.round((parseFloat(o.goodLikes) || 0) * 2) / 2); // 讚數可有 0.5（鼓勵卡）
+                return row;
+            }).filter(Boolean);
+            return rows.length ? { t, rows } : null;
+        }
+
         // 讀取「設定」工作表 → { 項目名稱: 設定值 }；沒有這個工作表時回傳 null（維持目前設定）
         function readSettingSheet(wb) {
             const ws = wb.Sheets['設定'];
@@ -2803,6 +2911,10 @@
             const wsSet = XLSX.utils.aoa_to_sheet([['設定項目', '設定值', '說明']].concat(SETTING_ROWS.map(r => [r.name, r.get(), r.note])));
             wsSet['!cols'] = [{ wch: 30 }, { wch: 24 }, { wch: 46 }];
             XLSX.utils.book_append_sheet(wb, wsSet, '設定');
+            // 第四個工作表：手動儲存（最新一次；還沒儲存過時只有標題列）
+            const wsManual = XLSX.utils.aoa_to_sheet(manualSheetRows());
+            wsManual['!cols'] = MANUAL_COLUMNS.map(([label]) => ({ wch: label === '儲存時間' ? 18 : Math.max(8, label.length * 2 + 2) }));
+            XLSX.utils.book_append_sheet(wb, wsManual, '手動儲存');
             // 座號清單設為文字格式，避免在 Excel 修改時「02,11」被當成數字
             [wsGroups, wsSet].forEach(w => Object.keys(w).forEach(a => { if (/^B\d+$/.test(a) && w[a].t === 's') w[a].z = '@'; }));
             XLSX.writeFile(wb, exportFileName('備份', new Date()));
@@ -2870,12 +2982,13 @@
                     }
                 } catch (e) { /* 群組工作表讀取失敗時略過 */ }
                 try { data.settingSheet = readSettingSheet(wb); } catch (e) { data.settingSheet = null; }
+                try { const m = readManualSheet(wb); if (m) data.manualSave = m; } catch (e) { /* 手動儲存工作表讀取失敗時略過 */ }
                 pendingImport = data;
                 const warn = (missing.length ? `<p class="leading-relaxed mt-2 text-rose-600 font-bold">⚠️ 找不到這些欄位，匯入後會變成 0 或預設值：${escapeHtml(missing.join('、'))}</p>` : '')
                     + (unknown.length ? `<p class="leading-relaxed mt-2 text-amber-700 font-bold">認不得的欄位（會略過）：${escapeHtml(unknown.join('、'))}</p>` : '');
                 openModal(
                     '📥 匯入 Excel 資料？',
-                    `<p class="leading-relaxed">檔案：<strong>${file.name.replace(/</g, '&lt;')}</strong><br>學生人數：<strong>${data.students.length}</strong> 位<br>群組標記：<strong>${data.groupRows && data.groupRows.length ? '會覆蓋目前群組' : '檔案沒有，維持目前群組'}</strong><br>設定：<strong>${data.settingSheet ? '會覆蓋目前設定' : '檔案沒有，維持目前設定'}</strong></p>${warn}
+                    `<p class="leading-relaxed">檔案：<strong>${file.name.replace(/</g, '&lt;')}</strong><br>學生人數：<strong>${data.students.length}</strong> 位<br>群組標記：<strong>${data.groupRows && data.groupRows.length ? '會覆蓋目前群組' : '檔案沒有，維持目前群組'}</strong><br>設定：<strong>${data.settingSheet ? '會覆蓋目前設定' : '檔案沒有，維持目前設定'}</strong><br>手動儲存：<strong>${data.manualSave ? '會覆蓋目前的手動儲存' : '檔案沒有，維持目前的手動儲存'}</strong></p>${warn}
                      <p class="leading-relaxed mt-2 text-rose-600 font-bold">匯入後會<strong>取代目前所有學生資料</strong>，建議先按「匯出」備份現在的資料。</p>`,
                     `
                     <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
