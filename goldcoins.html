@@ -92,8 +92,9 @@
         .quick-flash-redeem { animation: quickFlashRedeem 1s ease-in-out infinite; }
         /* 兌換模式：手機也顯示座號區提示文字 */
         .phone-mode #seat-grid-section.redeem-mode > div:first-child { display: flex; }
-        /* 手機：快速模式有加減時顯示「清除」鈕（說明文字仍隱藏） */
-        .phone-mode #seat-grid-section.has-quick > div:first-child { display: flex; }
+        /* 手機：有已選座號或可復原時才顯示按鈕列，放在座號下方，座號位置不會跳動、避免按錯（說明文字仍隱藏） */
+        .phone-mode #seat-grid-section.has-quick { display: flex; flex-direction: column; }
+        .phone-mode #seat-grid-section.has-quick > div:first-child { display: flex; order: 2; margin: 0.5rem 0 0; }
         .phone-mode #seat-grid-section.has-quick:not(.redeem-mode) #seat-grid-hint-wrap { visibility: hidden; }
 
         /* 信用卡：+幣 鈕閃爍，提醒是借用金幣 */
@@ -182,7 +183,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -852,7 +853,7 @@
             }
         }
 
-        // 選到群組：把名單帶入上方座號區（左上角灰色 +1），等老師按加減鈕或「復原」
+        // 選到群組：把名單帶入上方座號區（左上角灰色 +1），等老師按加減鈕或「清除」
         let groupPicked = null; // { picks: 當時的點選清單, ids: 由群組帶入的學生 }
         function applyGroupPicks(zone, name) {
             if (reasonState[zone] !== name) return;
@@ -2050,6 +2051,18 @@
         // ==========================================
         // 6. 畫面渲染 (Render)
         // ==========================================
+        // 座號區右上角按鈕：還沒套用（灰色 +N）= 清除已選座號；套用後 = 整批復原；都沒有就不顯示
+        function updatePickButtons() {
+            const btn = document.getElementById('quick-clear-btn');
+            if (!btn) return;
+            const hasPick = Object.keys(pickCounts).length > 0;
+            const show = hasPick || !!lastBatch;
+            btn.classList.toggle('hidden', !show);
+            btn.innerHTML = hasPick ? '🧹 清除' : '↩️ 整批復原';
+            btn.title = hasPick ? '清除目前已選的座號（還沒加減，不影響讚與金幣）' : '取消剛才套用的整批加減';
+            document.getElementById('seat-grid-section')?.classList.toggle('has-quick', show);
+        }
+
         function renderMobileView() {
             // 1. 渲染簡易學生選單 (不含複雜統計表，僅顯示座號、頭像、姓名與小提示點)
             const grid = document.getElementById('mobile-student-grid');
@@ -2104,10 +2117,8 @@
                     : '點選要紀錄的小朋友：';
                 hintEl.className = redeemMode ? 'text-rose-600 text-sm font-black' : quickMode === 'like' ? 'text-sky-600' : quickMode === 'coin' ? 'text-amber-600' : '';
             }
-            // 快速模式有加減時，右上角顯示「清除」鈕
-            const hasQuick = redeemMode ? Object.values(redeemCounts).some(n => n > 0) : (quickMode && Object.values(quickCounts).some(n => n > 0));
-            document.getElementById("quick-clear-btn")?.classList.toggle("hidden", !hasQuick);
-            document.getElementById("seat-grid-section")?.classList.toggle("has-quick", !!hasQuick);
+            updatePickButtons();
+
 
             // 2. 更新目前選中學生資料（未選擇時顯示提示）
             const active = getStudent(selectedStudentId);
@@ -3560,7 +3571,7 @@
             return _coinPick.apply(this, arguments);
         };
 
-        // 右上角按鈕：有點選座號時是「清除」，套用後是「復原」
+        // 右上角按鈕：有點選座號時是「清除」，套用後是「整批復原」
         const _openQuickClearPick = openQuickClearModal;
         openQuickClearModal = function () {
             if (quickMode || redeemMode) return _openQuickClearPick();
@@ -3600,23 +3611,8 @@
         // 重新點選時換新的點選清單即可，群組帶入的記錄（groupPicked）會自動失效
 
 
-        const _renderAllPick = renderAll;
-        renderAll = function (...args) {
-            const r = _renderAllPick.apply(this, args);
-            if (!quickMode && !redeemMode) {
-                const btn = document.getElementById('quick-clear-btn');
-                const hasPick = Object.keys(pickCounts).length > 0;
-                if (btn) {
-                    btn.classList.toggle('hidden', !hasPick && !lastBatch);
-                    btn.innerHTML = hasPick ? '🧹 清除' : '↩️ 復原';
-                    btn.title = hasPick ? '清除目前點選的座號' : '取消剛才的加減';
-                }
-            } else {
-                const btn = document.getElementById('quick-clear-btn');
-                if (btn) { btn.innerHTML = '🧹 清除'; btn.title = '把這次快速模式的加減全部取消'; }
-            }
-            return r;
-        };
+        // 按鈕顯示統一由 updatePickButtons() 處理（切換按讚區／金幣區時也會更新）
+
 
         // 「全部+1」：全班（座號區上可記錄的學生）都 +1
         function pickAll() {
@@ -3626,23 +3622,7 @@
             playTone('like');
             renderAll();
         }
-        const _renderAllPickAll = renderAll;
-        renderAll = function (...args) {
-            const r = _renderAllPickAll.apply(this, args);
-            const normal = !quickMode && !redeemMode;
-            document.getElementById('pick-all-btn')?.classList.toggle('hidden', !normal);
-            if (normal) {
-                const btn = document.getElementById('quick-clear-btn');
-                const hasPick = Object.keys(pickCounts).length > 0;
-                if (btn) {
-                    // 沒點座號前不顯示；點座號或按「全部+1」後才顯示「復原」（取消目前的點選）
-                    btn.classList.toggle('hidden', !hasPick && !lastBatch);
-                    btn.innerHTML = hasPick ? '↩️ 復原' : '↩️ 整批復原';
-                    btn.title = hasPick ? '取消目前點選的座號' : '取消剛才套用的整批加減';
-                }
-            }
-            return r;
-        };
+        // 沒有已選座號、也沒有可復原的加減時，不開啟視窗
         const _openQuickClearPickAll = openQuickClearModal;
         openQuickClearModal = function () {
             if (!quickMode && !redeemMode && !Object.keys(pickCounts).length && !lastBatch) return; // 一般模式：只用來取消點選
