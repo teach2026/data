@@ -178,7 +178,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.8.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.8.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3066,7 +3066,7 @@
 
         // 座號後面的鎖頭：🔓 未鎖定／🔒 已鎖定（按「發完」時保留）
         function pendingLockClass(locked) {
-            return `btn-bounce h-9 px-2.5 rounded-xl border-2 text-base font-black flex items-center gap-1 cursor-pointer select-none ${locked ? 'bg-amber-400 border-amber-500 text-choco' : 'bg-white border-amber-200 text-gray-400'}`;
+            return `btn-bounce h-9 px-2 rounded-xl border-2 text-base font-black flex items-center gap-1 cursor-pointer select-none ${locked ? 'bg-amber-400 border-amber-500 text-choco' : 'bg-white border-amber-200 text-gray-400'}`;
         }
         function pendingLockLabel(locked) {
             return locked ? '🔒<span class="text-xs">保留</span>' : '🔓';
@@ -3092,7 +3092,7 @@
             if (hint) hint.textContent = pendingLockHint();
         }
 
-        // 「已給／已收」：這位學生的金幣已處理完，從清單移除（相抵為 0 的學生本來就不會列出）
+        // 「已給／已回收」：這位學生的金幣已處理完，從清單移除（相抵為 0 的學生本來就不會列出）
         let pendingDoneAt = 0;
         function markPendingDone(id) {
             const now = Date.now();
@@ -3108,7 +3108,7 @@
             openPendingCoinsModal();
             const list = document.getElementById('pending-coins-list');
             if (list) list.scrollTop = top; // 維持原本的捲動位置
-            showToast(`✅ ${getStudent(id)?.no || ''}號 ${n > 0 ? `已給 ${n} 枚` : `已收回 ${-n} 枚`}`, 'success');
+            showToast(`✅ ${getStudent(id)?.no || ''}號 ${n > 0 ? `已給 ${n} 枚` : `已回收 ${-n} 枚`}`, 'success');
         }
 
         function openPendingCoinsModal() {
@@ -3116,11 +3116,11 @@
             const give = list.filter(x => x.n > 0).reduce((a, x) => a + x.n, 0);
             const take = list.filter(x => x.n < 0).reduce((a, x) => a - x.n, 0);
             const rows = list.map(({ s, n }) => `
-                <div class="flex items-center justify-between px-3 py-2 rounded-xl ${n > 0 ? 'bg-amber-50' : 'bg-rose-50'}">
-                    <span class="flex items-center gap-2 whitespace-nowrap">
-                        <span class="font-num text-base font-black text-choco mr-1">${s.no}號</span>
+                <div class="flex items-center justify-between px-2.5 py-2 rounded-xl ${n > 0 ? 'bg-amber-50' : 'bg-rose-50'}">
+                    <span class="flex items-center gap-1.5 whitespace-nowrap">
+                        <span class="font-num text-base font-black text-choco">${s.no}號</span>
                         <button type="button" onclick="togglePendingLock('${s.id}', this)" title="${pendingLockTitle(!!pendingLocks[s.id])}" aria-label="${s.no}號鎖定保留" aria-pressed="${!!pendingLocks[s.id]}" class="${pendingLockClass(!!pendingLocks[s.id])}">${pendingLockLabel(!!pendingLocks[s.id])}</button>
-                        <button type="button" onclick="markPendingDone('${s.id}')" title="${n > 0 ? '已經發給該生，從清單移除' : '已經跟該生收回，從清單移除'}" class="btn-bounce h-9 px-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-black cursor-pointer select-none">${n > 0 ? '已給' : '已收'}</button>
+                        <button type="button" onclick="markPendingDone('${s.id}')" title="${n > 0 ? '已經發給該生，從清單移除' : '已經跟該生回收，從清單移除'}" class="btn-bounce h-9 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-black cursor-pointer select-none">${n > 0 ? '已給' : '已回收'}</button>
                     </span>
                     <span class="font-num text-base font-black whitespace-nowrap ${n > 0 ? 'text-amber-600' : 'text-rose-600'}">${n > 0 ? `要給 +${n}` : `要收回 ${n}`}</span>
                 </div>`).join('');
