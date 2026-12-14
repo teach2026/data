@@ -709,7 +709,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.3.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2335,6 +2335,19 @@
             <p class="text-xs font-semibold text-emerald-700/85 mt-0.5 leading-relaxed">匯入學生名單、匯出學生所有紀錄、匯入舊資料還原紀錄</p>
           </div>
         </button>
+        <!-- v4.4.0：雲端連線選項（Gemini資料庫／個人資料庫） -->
+        <div class="w-full text-left p-4 rounded-2xl bg-teal-50 border-2 border-teal-300 flex items-start gap-3.5 shadow-xs">
+          <div class="w-11 h-11 rounded-2xl bg-teal-500 text-slate-950 flex items-center justify-center text-2xl shrink-0 shadow-sm">☁️</div>
+          <div class="min-w-0 flex-1">
+            <div class="text-base font-black text-teal-900">雲端連線選項</div>
+            <p class="text-xs font-semibold text-teal-700/85 mt-0.5 leading-relaxed">選擇作答紀錄存放的資料庫，全班平板會一起切換</p>
+            <div class="grid grid-cols-2 gap-2 mt-2.5">
+              <button type="button" id="btn-cloud-mode-gemini" onclick="setCloudModeSetting('gemini')">Gemini資料庫</button>
+              <button type="button" id="btn-cloud-mode-personal" onclick="setCloudModeSetting('personal')">個人資料庫</button>
+            </div>
+            <p id="setting-cloud-mode-status" class="text-xs font-bold text-teal-800 mt-2 leading-relaxed"></p>
+          </div>
+        </div>
         <!-- v2.4.6：Gemini 金鑰改為按鈕，內容移到另一個彈出視窗 -->
         <button type="button" onclick="openGeminiSettingsModal()"
           class="w-full text-left p-4 rounded-2xl bg-violet-50 hover:bg-violet-100/80 active:scale-[0.99] border-2 border-violet-300 transition-all flex items-center gap-3.5 shadow-xs">
@@ -4763,6 +4776,7 @@
       settingsSeq: 0,
       updatedAt: 0
     };
+    var cloudModePref = { m: 'personal', at: 0 }; // v4.4.0：雲端連線選項（程式一開始讀老師設定時就會用到，要放在前面）
     let lastAppliedTeacherSessionId = '';
     let lastAppliedSettingsSeq = 0;
     let latestTeacherStatePayload = null;
@@ -4964,6 +4978,7 @@
           multHintCount: hintCount,
           disableMultHint: disableHint,
           disableEffects: disableFx,
+          cloudMode: cloudModePref.m, cloudModeAt: cloudModePref.at, // v4.4.0
           settingsSeq: seq,
           updatedAt
         };
@@ -5045,6 +5060,7 @@
         }
       } catch (e) {}
 
+      keepNewerCloudMode(null); candidates.forEach((x) => keepNewerCloudMode(x)); // v4.4.0
       if (candidates.length === 0) return false;
 
       let bestUpdatedAt = -1;
@@ -10755,7 +10771,7 @@
     function getDurableKeys() {
       return [WORD_BANK_STORAGE, WORD_MATERIAL_STORAGE, WORD_BANK_PROGRESS_STORAGE, WORD_BANK_USED_STORAGE,
         getSeatMarkStoreKey(), getSeatSetupStoreKey(), getLockStoreKey(),
-        WORD_BANK_GROUP_TS_STORAGE, WORD_MATERIAL_TS_STORAGE, WORD_BANK_RESET_AT_STORAGE]; // v3.3.5；v3.7.8
+        WORD_BANK_GROUP_TS_STORAGE, WORD_MATERIAL_TS_STORAGE, WORD_BANK_RESET_AT_STORAGE, getCloudModeStoreKey()]; // v3.3.5；v3.7.8；v4.4.0
     }
     // 打開網頁後：localStorage 有的 → 同步一份到 IndexedDB（舊版本存的題庫也會被備份）；localStorage 沒有的 → 從 IndexedDB 補回來
     async function restoreDurableStore() {
@@ -22226,6 +22242,7 @@ ${ruleText}
 
     function renderSettingsModal() {
       try { renderGeminiKeySettings(); } catch (e) {}
+      try { renderCloudModeSetting(); } catch (e) {} // v4.4.0
       try { renderWordBankSettings(); } catch (e) {} // v19.1
       const selectedSet = new Set(normalizeHelperSeatList(teacherSettings.multHelperSeats));
       const countEl = document.getElementById('setting-helper-count');
@@ -22307,6 +22324,7 @@ ${ruleText}
             multHintCount: Number(teacherSettings.multHintCount) || 1,
             disableMultHint: !!teacherSettings.disableMultHint,
             disableEffects: !!teacherSettings.disableEffects,
+            cloudMode: cloudModePref.m, cloudModeAt: cloudModePref.at, // v4.4.0
             settingsSeq: teacherSettings.settingsSeq,
             updatedAt: teacherSettings.updatedAt
           }), { retain: true, qos: 1 });
@@ -22896,6 +22914,7 @@ ${ruleText}
           { '項目': '九九乘法小幫手', '內容': normalizeHelperSeatList(teacherSettings.multHelperSeats).map((s) => `${s} 號`).join('、') || '（無）' },
           { '項目': '乘法提示次數', '內容': `${Number(teacherSettings.multHintCount) || 1} 次${teacherSettings.disableMultHint ? '（已關閉提示）' : ''}` },
           { '項目': '特效', '內容': teacherSettings.disableEffects ? '關閉' : '開啟' },
+          { '項目': '雲端連線選項', '內容': cloudModePref.m === 'gemini' ? 'Gemini資料庫' : '個人資料庫' }, // v4.4.0
           { '項目': '鎖定指派', '內容': `${Object.keys(getLockAssignments()).length} 位學生` },
           { '項目': '題庫', '內容': `${loadWordBank().length} 題（明細見「題庫」工作表）` },
           { '項目': '出題素材', '內容': mat.fileName ? `${mat.fileName}（人名 ${mat.names.length}、物品 ${mat.items.length}、句型 ${mat.templates.length}）` : '（未匯入，使用內建素材）' },
@@ -23026,6 +23045,7 @@ ${ruleText}
           applyLockSnapshot(pickNewerLock(prevLockSnap, getLockSnapshot(parsedBackup.teacherSettings)));
           saveLockStore();
           keepNewerSeatSetup(prevSeatSetupImp); // v3.1.5
+          keepNewerCloudMode(parsedBackup.teacherSettings); // v4.4.0
         }
         migrateAllSubRecords(); // v3.4.2：備份裡舊的減法紀錄＝二上
         const bankRestored = restoreBankFromBackup(parsedBackup); // v3.3.5：備份裡的題庫／素材補回來（這台電腦沒有或比較舊的）
@@ -23344,7 +23364,7 @@ ${ruleText}
       if (!el) return;
       if (cloudSyncEnabled || mqttConnected) {
         el.className = 'text-xs font-semibold text-emerald-600 flex items-center gap-1.5';
-        el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>雲端即時連線${currentMode === 'teacher' && recCloud.isSaving() ? '・作答已存雲端' : ''}`;
+        el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>雲端即時連線${currentMode !== 'teacher' ? '' : isGeminiDbInUse() ? '・Gemini資料庫' : recCloud.isSaving() ? '・作答已存雲端' : ''}`;
       } else {
         el.className = 'text-xs font-semibold text-amber-600 flex items-center gap-1.5';
         el.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>同機同步中（${escapeLockHtml(syncProblem || '正在連線雲端...')}）`;
@@ -23379,6 +23399,7 @@ ${ruleText}
       if (!state) return;
       // v2.8.0：鎖定清單另外合併：學生端綁定別的老師分頁／裝置、或是舊場次的訊息時，整包狀態會被略過，鎖定清單卻不能跟著被略過
       try { if (state.teacherSettings && state.teacherSettings.lockUpdatedAt) mergeIncomingLockSnapshot(getLockSnapshot(state.teacherSettings)); } catch (e) {}
+      if (state.teacherSettings) keepNewerCloudMode(state.teacherSettings); // v4.4.0
       if (state.classQuestion && state.classQuestion.id) {
         state = { ...state, classQuestion: hydrateBuiltinPool(sanitizeMixedClassQuestion({ ...state.classQuestion })) }; // v4.3.1：補回內建題庫
       }
@@ -23484,6 +23505,7 @@ ${ruleText}
           applyLockSnapshot(prevLockSnap); // v2.6.5；v3.6.8：這包裡的鎖定清單在最前面已經逐人合併過，這裡放回合併後的那份
           saveLockStore();
           keepNewerSeatSetup(prevSeatSetup); // v3.1.5：舊的同步訊息不能把剛調好的座號設定蓋回去
+          keepNewerCloudMode(null); // v4.4.0
           if (state.teacherSettings.hiddenSeatsMap && typeof state.teacherSettings.hiddenSeatsMap === 'object') {
             Object.entries(state.teacherSettings.hiddenSeatsMap).forEach(([k, ts]) => {
               const s = String(parseInt(k, 10) || k);
@@ -24656,6 +24678,7 @@ ${ruleText}
                 multHintCount: [1, 2, 3].includes(Number(settingsObj.multHintCount)) ? Number(settingsObj.multHintCount) : 1,
                 disableMultHint: !!settingsObj.disableMultHint,
                 disableEffects: !!settingsObj.disableEffects,
+                cloudMode: cloudModePref.m, cloudModeAt: cloudModePref.at, // v4.4.0
                 settingsSeq: Number(settingsObj.settingsSeq) || 0,
                 updatedAt: Number(settingsObj.updatedAt) || Date.now()
               }, { merge: true });
@@ -24832,6 +24855,20 @@ ${ruleText}
             } catch (e) {
               return { ok: false, uploaded, total: list.length, error: String((e && (e.code || e.message)) || e) };
             }
+          },
+          // v4.4.0：改用 Gemini 資料庫時，把這台電腦有、Gemini 資料庫還沒有的作答補上去
+          async syncMissingRecords() {
+            try {
+              const have = {};
+              (await getDocs(subsColRef)).forEach((d) => { const x = d.data() || {}; if (!isRecordBeforeReset(x)) have[d.id] = (x.attempts || []).length; });
+              const need = Object.values(allSubmissionsMap).filter((r) => r && r.seat && r.questionId && Array.isArray(r.attempts) && r.attempts.length > (have[`${r.seat}_${r.questionId}`] || 0));
+              if (!need.length) return;
+              importQuietUntil = Date.now() + 10 * 60 * 1000; // 補傳時雲端傳回來的紀錄先不逐筆重畫
+              const res = await this.uploadImportedRecords(need);
+              importQuietUntil = Date.now() + 3000;
+              scheduleImportQuietRefresh();
+              showToast(res.ok ? `☁️ 已把 ${res.uploaded} 題作答補存到 Gemini資料庫` : `⚠️ 補存到 Gemini資料庫沒有完成（${res.uploaded}／${res.total} 題），作答仍保留在這台電腦`);
+            } catch (e) {}
           },
           // v2.8.6：剛匯入的紀錄被雲端刪掉時，補傳回去
           async reuploadRecord(rec) {
@@ -25095,6 +25132,46 @@ ${ruleText}
       } catch (e) {}
     }
 
+    // ===== v4.4.0：雲端連線選項（老師設定） =====
+    //   personal＝個人資料庫（預設，和 4.3.9 的連線方式完全相同）；gemini＝Gemini資料庫（3.7.8 的連線方式，不使用個人資料庫）。
+    //   Gemini 資料庫只有從 Gemini 網頁開啟才連得到；連不到的裝置，作答自動改存個人資料庫，不會遺失。
+    //   選項自己記時間（cloudModeAt），較新的才採用，其他老師設定的舊同步訊息不會把它蓋掉；localStorage＋IndexedDB 雙重保存。
+    function getCloudModeStoreKey() { return `badge_cloud_mode_${roomCode}`; }
+    function keepNewerCloudMode(src) {
+      const before = cloudModePref.m;
+      let saved = null; try { saved = JSON.parse(durableGetItem(getCloudModeStoreKey()) || 'null'); } catch (e) {}
+      [saved, src && { m: src.cloudMode, at: src.cloudModeAt }].forEach((x) => {
+        if (x && (x.m === 'gemini' || x.m === 'personal') && (Number(x.at) || 0) > cloudModePref.at) cloudModePref = { m: x.m, at: Number(x.at) };
+      });
+      teacherSettings.cloudMode = cloudModePref.m;
+      teacherSettings.cloudModeAt = cloudModePref.at;
+      if (cloudModePref.at && (!saved || Number(saved.at) !== cloudModePref.at)) { try { durableSetItem(getCloudModeStoreKey(), JSON.stringify(cloudModePref)); } catch (e) {} }
+      if (before !== cloudModePref.m) setTimeout(() => { try { recCloud.tick(); updateSyncStatusBadge(); renderCloudModeSetting(); } catch (e) {} }, 0);
+    }
+    function hasGeminiDbConfig() { return typeof __firebase_config !== 'undefined' && !!__firebase_config; }
+    function isGeminiDbWaiting() { return cloudModePref.m === 'gemini' && hasGeminiDbConfig() && !cloudSyncEnabled && performance.now() < 20000; } // 剛打開網頁，先等 Gemini 資料庫 20 秒
+    function isGeminiDbInUse() { return cloudModePref.m === 'gemini' && hasGeminiDbConfig() && (cloudSyncEnabled || isGeminiDbWaiting()); }
+    window.setCloudModeSetting = function(mode) {
+      if (mode === cloudModePref.m) { renderCloudModeSetting(); return; }
+      keepNewerCloudMode({ cloudMode: mode, cloudModeAt: Math.max(Date.now(), cloudModePref.at + 1) });
+      commitSettingsChange();
+      showToast(mode === 'personal' ? '☁️ 已改用「個人資料庫」' : (hasGeminiDbConfig() ? '☁️ 已改用「Gemini資料庫」' : '⚠️ 已選「Gemini資料庫」，但這個網頁不是從 Gemini 開啟，作答先存到個人資料庫'));
+    };
+    function renderCloudModeSetting() {
+      ['gemini', 'personal'].forEach((m) => {
+        const btn = document.getElementById(`btn-cloud-mode-${m}`);
+        if (btn) btn.className = `py-2.5 px-2 rounded-xl border-2 text-xs sm:text-sm font-extrabold transition-all active:scale-95 ${cloudModePref.m === m ? 'bg-teal-600 border-teal-700 text-white shadow-sm' : 'bg-white border-slate-200 text-slate-700 hover:bg-teal-50'}`;
+      });
+      const st = document.getElementById('setting-cloud-mode-status');
+      if (!st) return;
+      const bad = cloudModePref.m === 'gemini' && !isGeminiDbInUse();
+      st.className = `text-xs font-bold mt-2 leading-relaxed ${bad ? 'text-rose-700' : 'text-teal-800'}`;
+      st.textContent = cloudModePref.m === 'personal' ? '作答紀錄存到老師的個人資料庫。'
+        : !hasGeminiDbConfig() ? '⚠️ 這個網頁不是從 Gemini 開啟，連不到 Gemini資料庫，作答先存到個人資料庫。請改從 Gemini 網址開啟。'
+        : cloudSyncEnabled ? '已連上 Gemini資料庫。部分學生平板可能連線不穩，遇到時請改回個人資料庫。'
+        : bad ? '⚠️ 目前連不上 Gemini資料庫，作答先存到個人資料庫。' : '正在連線 Gemini資料庫…';
+    }
+
     // ===== v3.7.9：作答紀錄存到老師自己的 Google 雲端資料庫（不論從 Gemini 或備用網址打開都是同一份） =====
     //   為了不超過免費額度（每天寫 2 萬、讀 5 萬次），只在「有作答」時才寫，不跟著每 5 秒的心跳寫；
     //   老師端：打開時只讀上次之後新增的（換新電腦才全部讀一次）；學生端：輸入座號時只讀自己座號的。
@@ -25115,7 +25192,7 @@ ${ruleText}
       const DEL_KEY = `badge_rec_del_${roomCode}`;
       const refOf = (k) => S.fs.doc(S.col, encodeURIComponent(k));
       const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms || 15000))]);
-      const usable = () => S.ready && Date.now() > S.pauseUntil;
+      const usable = () => S.ready && Date.now() > S.pauseUntil && !isGeminiDbInUse(); // v4.4.0
       const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
       const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
       function fail(err) {
@@ -25337,7 +25414,7 @@ ${ruleText}
         } catch (e) { fail(e); } finally { S.busy = false; }
       }
       async function start() {
-        if (S.ready || S.starting || Date.now() < S.pauseUntil || !window.__firebaseSdk) return;
+        if (S.ready || S.starting || Date.now() < S.pauseUntil || !window.__firebaseSdk || isGeminiDbInUse()) return;
         S.starting = true;
         try {
           S.fs = window.__firebaseSdk;
@@ -25354,6 +25431,22 @@ ${ruleText}
       }
       function tick() {
         try {
+          const gem = isGeminiDbInUse(); // v4.4.0：使用 Gemini 資料庫時，個人資料庫整個暫停；改回來時重新接上並補存
+          if (gem !== !!S.gem) {
+            S.gem = gem;
+            if (gem) {
+              stopTeacher();
+              if (S.unsubMeta) { try { S.unsubMeta(); } catch (e) {} S.unsubMeta = null; }
+              S.metaSeen = false; S.studentMeta = false; S.studentMetaOk = false; S.seatDone = {};
+            }
+            updateSyncStatusBadge();
+          }
+          try { if (!document.getElementById('settings-modal').classList.contains('hidden')) renderCloudModeSetting(); } catch (e) {}
+          if (gem) {
+            if (cloudSyncEnabled && cloudApi && currentMode === 'teacher' && !S.gemSynced) { S.gemSynced = true; cloudApi.syncMissingRecords(); }
+            return;
+          }
+          S.gemSynced = false;
           if (!S.ready) { start(); return; }
           if (!usable()) return;
           if (currentMode === 'teacher') {
@@ -25414,6 +25507,7 @@ ${ruleText}
         try { syncSeatMarks(); } catch (e) {}
         if (!restored) return;
         try { keepNewerSeatSetup(null); } catch (e) {}
+        try { keepNewerCloudMode(null); } catch (e) {} // v4.4.0
         try { const sl = loadLockStore(); if (sl) applyLockSnapshot(pickNewerLock(getLockSnapshot(), sl)); } catch (e) {}
         try { if (currentMode === 'teacher') { renderExtraPracticeSection(); updateLockAssignCountBadge(); } } catch (e) {}
         try { renderWordBankSettings(); } catch (e) {}
