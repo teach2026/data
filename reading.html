@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.4</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1815,6 +1815,24 @@
                 </div>
               </div>
 
+                <!-- v2.8.4：雲端連線選項（全班一起切換） -->
+                <div class="bg-sky-50/80 rounded-2xl px-4 py-3 border border-sky-200 flex items-center justify-between gap-3">
+                    <div>
+                        <h4 class="text-sm font-black text-sky-950">雲端連線選項</h4>
+                        <p class="text-xs text-sky-700/90 mt-0.5">全班平板會一起切換；有平板連不上 Gemini 時，請改用個人資料庫</p>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5 shrink-0">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="settingCloudMode" value="gemini" class="sr-only peer">
+                            <div class="px-3 py-1.5 rounded-xl text-center font-black text-xs border border-sky-200 bg-white text-sky-800 transition whitespace-nowrap peer-checked:bg-indigo-600 peer-checked:border-indigo-600 peer-checked:text-white">✨ Gemini資料庫</div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="settingCloudMode" value="personal" class="sr-only peer">
+                            <div class="px-3 py-1.5 rounded-xl text-center font-black text-xs border border-sky-200 bg-white text-sky-800 transition whitespace-nowrap peer-checked:bg-teal-600 peer-checked:border-teal-600 peer-checked:text-white">☁️ 個人資料庫</div>
+                        </label>
+                    </div>
+                </div>
+
                 <!-- v1.7.2：座號鎖定管理（點座號立即解鎖） -->
                 <div class="bg-teal-50/80 rounded-2xl px-4 py-3 border border-teal-200 space-y-2">
                     <div class="flex items-center justify-between gap-3">
@@ -2229,6 +2247,12 @@
         let auth = null;
         let currentUser = null;
         let useFirestore = false;
+        // v2.8.4：目前使用的資料庫（gemini＝Gemini 資料庫、personal＝老師的個人資料庫）與資料存放位置
+        const PERSONAL_ROOT_ID = 'math-badge';
+        let cloudMode = 'gemini';
+        let cloudRootId = appId;
+        let cloudLegacyRootId = PERSISTENT_VAULT_ID;
+        function getCloudLiveLabel() { return cloudMode === 'personal' ? '雲端即時連線・個人' : '雲端即時連線'; }
         var cloudConfigDocRef = null; // v1.7.6：學生端強制向雲端重讀用
         var cloudStoriesColRef = null;
         var streakListenerUnsub = null; // v1.8.0：教師端連擊廣播監聽
@@ -4731,7 +4755,337 @@
                 }
             });
 
+            await startCloud(); // v2.8.4：先看老師選哪個資料庫，再連線
+        }
+
+        // ---- v2.8.4：雲端連線選項（Gemini 資料庫／老師的個人資料庫） ----
+        // 選項存在個人資料庫的 reading_switch/main：老師切換一次，所有平板都會跟著換；
+        // 拿不到 Gemini 設定的平板也讀得到這個選項。個人資料庫與數學徽章王共用同一個 Firebase 專案（每天的免費額度也共用）。
+        const PERSONAL_CLOUD_CONFIG = {
+            apiKey: 'AIzaSyDURFuSTw6AgNzeXvjgE6pq8f3XkHxkjVo',
+            authDomain: 'math-badge.firebaseapp.com',
+            projectId: 'math-badge',
+            storageBucket: 'math-badge.firebasestorage.app',
+            messagingSenderId: '572301103879',
+            appId: '1:572301103879:web:8e189900f95c2737062ba2'
+        };
+        const CLOUD_MODE_KEY = 'reading_cloud_mode';
+        const CLASS_ONCE_KEY = 'reading_personal_class_read_at';
+        const CLOUD_MODE_NAMES = { gemini: 'Gemini資料庫', personal: '個人資料庫' };
+        let cloudSwitchInfo = {};       // 雲端上的選項內容
+        let cloudModeWanted = '';       // 老師選的資料庫
+        let cloudModeStarted = false;
+        let cloudModeSwitching = false;
+        let personalCloudPromise = null;
+        let cloudUnsubs = [];
+
+        function hasGeminiConfig() {
+            return typeof __firebase_config !== 'undefined' && !!__firebase_config;
+        }
+
+        function getSavedCloudMode() {
+            try { const m = localStorage.getItem(CLOUD_MODE_KEY); return CLOUD_MODE_NAMES[m] ? m : ''; } catch (e) { return ''; }
+        }
+
+        function setCloudModeVars(mode) {
+            cloudMode = mode;
+            cloudRootId = mode === 'personal' ? PERSONAL_ROOT_ID : appId;
+            cloudLegacyRootId = mode === 'personal' ? PERSONAL_ROOT_ID : PERSISTENT_VAULT_ID;
+        }
+
+        // 記下所有雲端監聽，切換資料庫時才能全部停掉
+        function listenCloud(...args) {
+            const un = onSnapshot(...args);
+            cloudUnsubs.push(un);
+            return un;
+        }
+
+        function openCloudDb(app) {
+            // 儲存規則1.0：雲端暫存存在硬碟（IndexedDB），中途關閉網頁、斷網時，未上傳資料下次開啟會自動補傳
+            try {
+                if (isCloudSafeModeToday()) {
+                    // v2.4.9：這台裝置今天雲端連線卡住過 → 安全模式：不用裝置暫存、改用相容連線（隔天自動恢復一般模式）
+                    console.warn('Cloud safe mode is on for this device today');
+                    return initializeFirestore(app, {
+                        localCache: memoryLocalCache(),
+                        experimentalForceLongPolling: true
+                    });
+                }
+                return initializeFirestore(app, {
+                    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+                    experimentalAutoDetectLongPolling: true // v2.4.9：部分平板／校園網路擋即時串流時，自動改用相容的連線方式
+                });
+            } catch (cacheErr) {
+                console.warn('Persistent cache unavailable, fallback to memory cache:', cacheErr);
+                return getFirestore(app);
+            }
+        }
+
+        function getPersonalCloud() {
+            if (!personalCloudPromise) {
+                personalCloudPromise = signInToCloud(PERSONAL_CLOUD_CONFIG, true)
+                    .then(s => ({ ...s, db: openCloudDb(s.app) }))
+                    .catch(e => { personalCloudPromise = null; throw e; });
+            }
+            return personalCloudPromise;
+        }
+
+        function cloudSwitchDocRef(pdb) {
+            return doc(pdb, 'artifacts', PERSONAL_ROOT_ID, 'public', 'data', 'reading_switch', 'main');
+        }
+
+        // 監聽老師的選項（每台裝置開啟時只讀 1 筆，之後有變動才再讀）
+        function watchCloudSwitch() {
+            return new Promise(resolve => {
+                const go = async () => {
+                    try {
+                        const p = await getPersonalCloud();
+                        onSnapshot(cloudSwitchDocRef(p.db), { includeMetadataChanges: true }, (snap) => {
+                            if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+                            cloudSwitchInfo = (snap.exists() ? snap.data() : null) || {};
+                            cloudModeWanted = cloudSwitchInfo.mode === 'personal' ? 'personal' : 'gemini';
+                            try { localStorage.setItem(CLOUD_MODE_KEY, cloudModeWanted); } catch (e) {}
+                            resolve(cloudModeWanted);
+                            followCloudMode();
+                        }, (err) => { console.warn('Cloud switch listener error:', err); setTimeout(go, 5 * 60 * 1000); });
+                    } catch (e) {
+                        console.warn('Cloud switch unavailable:', e);
+                        setTimeout(go, 5 * 60 * 1000);
+                    }
+                };
+                go();
+            });
+        }
+
+        async function startCloud() {
+            if (isLocalPreviewPage() && !hasGeminiConfig()) { await connectCloud(); return; } // 單機展示模式
+            const saved = getSavedCloudMode();
+            setCloudModeVars(saved || 'gemini');
+            const first = watchCloudSwitch();
+            if (!saved || (saved === 'gemini' && !hasGeminiConfig())) {
+                document.getElementById('syncStatusDot').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>雲端登入中`;
+                const mode = await Promise.race([first, new Promise(r => setTimeout(() => r(''), 10000))]);
+                if (mode) setCloudModeVars(mode);
+            }
+            cloudModeStarted = true;
+            setInterval(refreshPersonalListeners, 2000); // 只在本機比對，不會讀雲端
             await connectCloud();
+            followCloudMode();
+        }
+
+        // 老師換了資料庫 → 這台裝置跟著換（作答中先不換，做完再換）
+        let followCloudTimer = null;
+        function followCloudMode() {
+            clearTimeout(followCloudTimer);
+            if (!cloudModeStarted || !cloudModeWanted || cloudModeWanted === cloudMode) return;
+            if (cloudModeSwitching || cloudConnecting || (state.role === 'student' && state.isQuizActive)) {
+                followCloudTimer = setTimeout(followCloudMode, 3000);
+                return;
+            }
+            switchCloudMode(cloudModeWanted);
+        }
+
+        function disconnectCloud() {
+            cloudUnsubs.forEach(un => { try { un(); } catch (e) {} });
+            cloudUnsubs = [];
+            if (streakListenerUnsub) { try { streakListenerUnsub(); } catch (e) {} streakListenerUnsub = null; }
+            personalHooks = null;
+            personalListenKey = '';
+            personalListenUnsub = null;
+            personalLogsLoaded = false;
+            storiesCloudCheckDone = false;
+            lastCloudLiveAt = 0;
+            lastServerRefreshAt = 0;
+            useFirestore = false;
+            db = null;
+            currentUser = null;
+            cloudConfigDocRef = null;
+            cloudStoriesColRef = null;
+        }
+
+        async function switchCloudMode(mode) {
+            if (cloudModeSwitching) return;
+            cloudModeSwitching = true;
+            try {
+                if (cloudConnecting) { try { await cloudConnecting; } catch (e) {} }
+                // 這台學生剛做完、來不及複製過去的作答，換好後補存
+                const myKey = (useFirestore && state.role === 'student') ? state.studentKey : '';
+                const myRec = myKey && classStudentsMap[myKey] ? JSON.parse(JSON.stringify(classStudentsMap[myKey])) : null;
+                disconnectCloud();
+                setCloudModeVars(mode);
+                try { localStorage.setItem(CLOUD_MODE_KEY, mode); localStorage.removeItem(CLASS_ONCE_KEY); } catch (e) {}
+                await connectCloud();
+                if (useFirestore && myRec) {
+                    try {
+                        const snap = await withTimeout(getDocFromServer(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_students', myKey)), 15000);
+                        const mineTs = Number(myRec.updatedAt || 0);
+                        const base = snap.exists() ? Number(snap.data().updatedAt || 0) : Number(cloudSwitchInfo.syncedAt || 0) - 60 * 60 * 1000;
+                        if (mineTs > base) saveStudentRecordTracked(myKey, myRec, true);
+                    } catch (e) { console.warn('Carry own record failed:', e); }
+                }
+                ensureTeacherStreakListener();
+                refreshPersonalListeners();
+                if (useFirestore) showGlobalToast(`☁️ 已改用${CLOUD_MODE_NAMES[mode]}`);
+            } finally {
+                cloudModeSwitching = false;
+                followCloudMode();
+            }
+        }
+
+        // 把目前資料庫的設定、文章、作答紀錄複製到另一個資料庫；回傳複製的筆數
+        // 學生作答：切換後才寫進舊資料庫、而且比較新的，會保留；上次切換後老師刪除的紀錄，另一邊也一起刪除
+        async function copyCloudData(from, to, lastSyncAt, onStep) {
+            const names = ['reading_stories', 'reading_students', 'reading_share_urls', 'reading_tier_settings', 'reading_config'];
+            const col = (side, name) => collection(side.db, 'artifacts', side.root, 'public', 'data', name);
+            const count = {};
+            for (const name of names) {
+                onStep(name);
+                const [srcSnap, dstSnap] = await withTimeout(Promise.all([
+                    getDocsFromServer(col(from, name)), getDocsFromServer(col(to, name))
+                ]), 60000);
+                const src = {}, dst = {};
+                srcSnap.forEach(d => { src[d.id] = d.data(); });
+                dstSnap.forEach(d => { dst[d.id] = d.data(); });
+                if (name === 'reading_config' && !src.active) throw new Error('目前的資料庫沒有老師設定');
+                const jobs = [];
+                Object.keys(src).forEach(id => {
+                    const a = src[id], b = dst[id];
+                    if (b && name === 'reading_students' && Number(b.updatedAt || 0) > Math.max(Number(a.updatedAt || 0), lastSyncAt || Infinity)) return;
+                    if (b && JSON.stringify(a) === JSON.stringify(b)) return;
+                    jobs.push(() => setDoc(doc(col(to, name), id), a));
+                });
+                if (name === 'reading_students' && lastSyncAt) {
+                    Object.keys(dst).forEach(id => {
+                        if (!src[id] && Number(dst[id].updatedAt || 0) <= lastSyncAt) jobs.push(() => deleteDoc(doc(col(to, name), id)));
+                    });
+                }
+                for (let i = 0; i < jobs.length; i += 10) {
+                    await withTimeout(Promise.all(jobs.slice(i, i + 10).map(j => j())), 60000);
+                }
+                count[name] = Object.keys(src).length;
+            }
+            return count;
+        }
+
+        function askChangeCloudMode(target) {
+            if (target === 'gemini' && !hasGeminiConfig()) {
+                openAlertModal('⚠️', '這台裝置無法切換', '這台裝置拿不到 Gemini 資料庫的設定。\n請用能正常連線的 Gemini 帳號，從原本的 Gemini 連結開啟後再切換。');
+                return;
+            }
+            if (useFirestore) {
+                openModal('☁️', `改用${CLOUD_MODE_NAMES[target]}？`, `會先把目前的設定、文章、作答紀錄複製過去，再讓全班的平板一起切換。\n請在學生沒有作答時切換，完成前不要關閉網頁。`, () => changeCloudMode(target, true));
+            } else {
+                openModal('⚠️', `直接改用${CLOUD_MODE_NAMES[target]}？`, `這台裝置沒有連上目前的資料庫，無法把資料複製過去。\n切換後，會使用${CLOUD_MODE_NAMES[target]}裡原有的資料。`, () => changeCloudMode(target, false));
+            }
+        }
+
+        async function changeCloudMode(target, withCopy) {
+            if (cloudModeSwitching || target === cloudMode) return;
+            let count = null;
+            showGlobalLoading('正在準備切換資料庫，請稍候...');
+            try {
+                const personal = await getPersonalCloud();
+                const now = Date.now();
+                let syncedAt = Number(cloudSwitchInfo.syncedAt || 0);
+                if (withCopy) {
+                    const latest = await withTimeout(getDocFromServer(cloudSwitchDocRef(personal.db)), 15000);
+                    syncedAt = Number((latest.exists() && latest.data().syncedAt) || 0);
+                    await withTimeout(waitForPendingWrites(db), 20000);
+                    const from = { db, root: cloudRootId };
+                    let to;
+                    if (target === 'personal') to = { db: personal.db, root: PERSONAL_ROOT_ID };
+                    else {
+                        const g = await signInToCloud(JSON.parse(__firebase_config));
+                        to = { db: openCloudDb(g.app), root: appId };
+                    }
+                    const label = { reading_stories: '文章', reading_students: '作答紀錄', reading_share_urls: '分享網址', reading_tier_settings: '卷別設定', reading_config: '老師設定' };
+                    count = await copyCloudData(from, to, syncedAt, name => showGlobalLoading(`正在複製${label[name]}，請稍候...`));
+                    syncedAt = now;
+                }
+                await withTimeout(setDoc(cloudSwitchDocRef(personal.db), { mode: target, updatedAt: now, syncedAt }), 20000);
+                cloudModeWanted = target;
+                showGlobalLoading('正在切換資料庫，請稍候...');
+                while (cloudModeSwitching) await new Promise(r => setTimeout(r, 200)); // 監聽可能已經先開始切換
+                if (cloudMode !== target) await switchCloudMode(target);
+                hideGlobalLoading();
+                if (!useFirestore) openAlertModal('⚠️', '已切換，但還沒連上', '請點左上角的連線狀態，查看卡在哪裡。');
+                else openAlertModal('✅', `已改用${CLOUD_MODE_NAMES[target]}`, count
+                    ? `已複製 ${count.reading_stories} 篇文章、${count.reading_students} 位學生的作答紀錄。\n其他平板會自動切換；作答中的學生，做完後才切換。`
+                    : '其他平板會自動切換；作答中的學生，做完後才切換。');
+            } catch (e) {
+                console.warn('Change cloud mode failed:', e);
+                hideGlobalLoading();
+                const code = shortCloudError(e);
+                openAlertModal('⚠️', '沒有切換成功', `${/resource-exhausted|quota/i.test(code) ? '免費額度已用完，約下午 4 點恢復，請到時再試。' : `原因：${code || '不明'}`}\n目前仍使用${CLOUD_MODE_NAMES[cloudMode]}，原本的資料沒有變動。`);
+            }
+        }
+
+        // ---- v2.8.4：個人資料庫的省量監聽（每天免費讀 5 萬筆，且與數學徽章王共用） ----
+        // 教師端：監聽全班；學生端：只監聽自己，全班資料每 2 小時最多讀一次
+        let personalHooks = null;
+        let personalListenKey = '';
+        let personalListenUnsub = null;
+        let personalLogsLoaded = false;
+        let personalStoriesReadAt = 0;
+
+        function isPersonalStudentMode() {
+            return cloudMode === 'personal' && state.role !== 'teacher';
+        }
+
+        function refreshPersonalListeners() {
+            if (cloudMode !== 'personal' || !useFirestore || !personalHooks) return;
+            const isTeacher = state.role === 'teacher';
+            if (isTeacher && !personalLogsLoaded) {
+                personalLogsLoaded = true;
+                personalHooks.loadTeacherLogs();
+            }
+            let stuKey = '';
+            if (!isTeacher) {
+                const [seat, name] = String(document.getElementById('quickRosterSelect')?.value || '').split('|');
+                stuKey = state.isQuizActive ? state.studentKey : (seat ? findStudentKeyBySeat(seat, name) : (state.studentKey || ''));
+            }
+            const want = isTeacher ? 'all' : (stuKey ? 'seat:' + stuKey : '');
+            if (want === personalListenKey) return;
+            if (personalListenUnsub) { try { personalListenUnsub(); } catch (e) {} personalListenUnsub = null; }
+            personalListenKey = want;
+            if (isTeacher) personalListenUnsub = personalHooks.listenWholeClass();
+            else if (stuKey) {
+                personalListenUnsub = listenCloud(doc(personalHooks.studentsColRef, stuKey), { includeMetadataChanges: true }, (snap) => {
+                    if (!snap.metadata.fromCache) markCloudLive();
+                    if (snap.exists()) classStudentsMap[stuKey] = snap.data();
+                    else if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites && !state.isQuizActive) delete classStudentsMap[stuKey];
+                    else return;
+                    try { localStorage.setItem(LOCAL_STUDENTS_STORAGE_KEY, JSON.stringify(classStudentsMap)); } catch (e) {}
+                    checkIncomingPraiseForCurrentStudent();
+                }, (err) => console.warn('Own record listener error:', err));
+            }
+        }
+
+        async function readClassOnceForStudent(studentsColRef) {
+            let last = 0;
+            try { last = Number(localStorage.getItem(CLASS_ONCE_KEY) || 0); } catch (e) {}
+            let ok = true;
+            if (Date.now() - last > 2 * 60 * 60 * 1000 || Object.keys(classStudentsMap).length === 0) {
+                try {
+                    const snap = await withTimeout(getDocsFromServer(studentsColRef), 20000);
+                    const updated = {};
+                    snap.forEach(d => { updated[d.id] = d.data(); });
+                    if (state.isQuizActive && classStudentsMap[state.studentKey]) updated[state.studentKey] = classStudentsMap[state.studentKey];
+                    if (state.role !== 'teacher') classStudentsMap = updated;
+                    try {
+                        localStorage.setItem(LOCAL_STUDENTS_STORAGE_KEY, JSON.stringify(classStudentsMap));
+                        localStorage.setItem(CLASS_ONCE_KEY, String(Date.now()));
+                    } catch (e) {}
+                } catch (e) { ok = false; console.warn('Read class once failed:', e); }
+            }
+            if (cloudInitialLoading && state.role !== 'teacher') finishCloudInitialLoading(ok ? undefined : false);
+        }
+
+        // 派發中的文章這台都有了，就不必重讀整個題庫
+        function hasMissingDispatchedStory(cfg) {
+            const deleted = new Set(Array.isArray(cfg?.deletedStoryIds) ? cfg.deletedStoryIds : []);
+            return [cfg?.storyId, ...(Array.isArray(cfg?.dispatchedStoryIds) ? cfg.dispatchedStoryIds : [])]
+                .some(id => id && !STORIES[id] && !deleted.has(id) && !isQuestionGroupId(id));
         }
 
         // ---- v2.8.3：雲端登入（失敗會重試並記下原因；仍失敗才進入單機，之後在背景慢慢再試） ----
@@ -4754,11 +5108,15 @@
                 && !(cloudLogin.stage === 'noconfig' && isLocalPreviewPage());
         }
 
-        async function signInToCloud(firebaseConfig) {
-            const token = (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) ? __initial_auth_token : '';
+        async function signInToCloud(firebaseConfig, personal = false) {
+            const token = (!personal && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) ? __initial_auth_token : '';
             const signIn = (a) => withTimeout(token ? signInWithCustomToken(a, token) : signInAnonymously(a), 15000);
-            const app = initializeApp(firebaseConfig);
+            const app = personal ? initializeApp(firebaseConfig, 'reading-personal') : initializeApp(firebaseConfig);
             const mainAuth = getAuth(app);
+            if (personal) { // v2.8.4：這台之前登入過就沿用，不重複登入
+                try { if (typeof mainAuth.authStateReady === 'function') await withTimeout(mainAuth.authStateReady(), 10000); } catch (e) {}
+                if (mainAuth.currentUser) return { app, auth: mainAuth };
+            }
             let firstErr = null;
             for (const waitMs of [0, 2000, 5000]) {
                 if (waitMs) await new Promise(r => setTimeout(r, waitMs));
@@ -4785,7 +5143,7 @@
                     if (!token) throw e;
                     await withTimeout(signInAnonymously(memAuth), 15000);
                 }
-                cloudLogin.usedMemory = true;
+                if (personal === (cloudMode === 'personal')) cloudLogin.usedMemory = true;
                 return { app: memApp, auth: memAuth };
             } catch (e) {
                 console.warn('Cloud sign-in fallback failed:', e);
@@ -4830,37 +5188,20 @@
             const dot = document.getElementById('syncStatusDot');
             let stage = 'noconfig';
             try {
-                if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+                const isPersonal = cloudMode === 'personal'; // v2.8.4
+                if (!isPersonal && !hasGeminiConfig()) {
                     throw new Error('Local preview mode');
                 }
-                const firebaseConfig = JSON.parse(__firebase_config);
+                const firebaseConfig = isPersonal ? null : JSON.parse(__firebase_config);
+                cloudLogin.usedMemory = false;
                 stage = 'signin';
                 dot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>雲端登入中`;
                 // v1.5.9：一開始連線雲端就顯示「資料同步中…」（學生端也顯示，提醒派發文章、座號名單正在同步）
                 startCloudInitialLoading();
-                const signed = await signInToCloud(firebaseConfig); // v2.8.3
-                const app = signed.app;
+                const signed = isPersonal ? await getPersonalCloud() : await signInToCloud(firebaseConfig); // v2.8.4
                 auth = signed.auth;
                 stage = 'setup';
-                // 儲存規則1.0：雲端暫存存在硬碟（IndexedDB），中途關閉網頁、斷網時，未上傳資料下次開啟會自動補傳
-                try {
-                    if (isCloudSafeModeToday()) {
-                        // v2.4.9：這台裝置今天雲端連線卡住過 → 安全模式：不用裝置暫存、改用相容連線（隔天自動恢復一般模式）
-                        db = initializeFirestore(app, {
-                            localCache: memoryLocalCache(),
-                            experimentalForceLongPolling: true
-                        });
-                        console.warn('Cloud safe mode is on for this device today');
-                    } else {
-                        db = initializeFirestore(app, {
-                            localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
-                            experimentalAutoDetectLongPolling: true // v2.4.9：部分平板／校園網路擋即時串流時，自動改用相容的連線方式
-                        });
-                    }
-                } catch (cacheErr) {
-                    console.warn('Persistent cache unavailable, fallback to memory cache:', cacheErr);
-                    db = getFirestore(app);
-                }
+                db = signed.db || openCloudDb(signed.app);
 
                 currentUser = auth.currentUser;
                 if (!currentUser) throw new Error('Auth failed');
@@ -4869,18 +5210,18 @@
                 Object.assign(cloudLogin, { stage: 'ok', code: '', okAt: Date.now(), failCount: 0 }); // v2.8.3
                 document.getElementById('cloudStaleWarning')?.classList.add('hidden');
                 setCloudStaleWarning(false);
-                dot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>雲端即時連線`;
+                dot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>${getCloudLiveLabel()}`;
                 startCloudInitialLoading();
 
-                const configDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active');
-                const shareMetaDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'share_meta');
+                const configDocRef = doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_config', 'active');
+                const shareMetaDocRef = doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_config', 'share_meta');
                 // 獨立集合（比照學生作答資料集合架構，獨立寫入、只增不刪）
                 // v14.5：分享網址紀錄改存在本程式自己的雲端區（appId）；舊位置只讀取、讀不到也不影響
-                const shareLogsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'reading_share_urls');
-                const shareLegacyColRef = collection(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_share_urls');
-                const tierLogsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'reading_tier_settings');
-                const tierLegacyColRef = collection(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_tier_settings');
-                const storiesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'reading_stories');
+                const shareLogsColRef = collection(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_share_urls');
+                const shareLegacyColRef = collection(db, 'artifacts', cloudLegacyRootId, 'public', 'data', 'teacher_share_urls');
+                const tierLogsColRef = collection(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_tier_settings');
+                const tierLegacyColRef = collection(db, 'artifacts', cloudLegacyRootId, 'public', 'data', 'teacher_tier_settings');
+                const storiesColRef = collection(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_stories');
                 // v1.7.6：記下位置，供學生端強制向雲端重新讀取
                 cloudConfigDocRef = configDocRef;
                 cloudStoriesColRef = storiesColRef;
@@ -4959,6 +5300,7 @@
                 };
 
                 // 1. 優先讀取獨立只增不刪集合中的最新「分享網址」與「卷別設定」
+                const loadTeacherLogs = async () => { // v2.8.4：個人資料庫只有教師端才讀（學生用設定檔裡的就夠）
                 try {
                     const [shareLogsSnap, shareLegacySnap, tierLogsSnap, tierLegacySnap] = await Promise.all([
                         getDocs(shareLogsColRef).catch(() => null),
@@ -4972,16 +5314,19 @@
                     if (tierLegacySnap) applyLatestTierLogsSnapshot(tierLegacySnap);
                 } catch (e) { console.warn('Initial independent logs fetch error:', e); }
 
-                onSnapshot(shareLogsColRef, (snapshot) => {
+                listenCloud(shareLogsColRef, (snapshot) => {
                     applyLatestShareLogsSnapshot(snapshot);
                 }, (err) => console.warn('Share logs listener error:', err));
 
-                onSnapshot(tierLogsColRef, (snapshot) => {
+                listenCloud(tierLogsColRef, (snapshot) => {
                     applyLatestTierLogsSnapshot(snapshot);
                 }, (err) => console.warn('Tier logs listener error:', err));
-                onSnapshot(tierLegacyColRef, (snapshot) => {
+                listenCloud(tierLegacyColRef, (snapshot) => {
                     applyLatestTierLogsSnapshot(snapshot);
                 }, (err) => console.warn('Tier legacy logs listener error:', err));
+                };
+                personalLogsLoaded = !isPersonal || state.role === 'teacher';
+                if (personalLogsLoaded) await loadTeacherLogs();
 
                 try {
                     const shareMetaSnap = await getDoc(shareMetaDocRef);
@@ -4990,13 +5335,13 @@
                     }
                 } catch (e) { console.warn('Initial share meta fetch error:', e); }
 
-                onSnapshot(shareMetaDocRef, (snap) => {
+                listenCloud(shareMetaDocRef, (snap) => {
                     if (snap.exists()) {
                         applyShareMetaDoc(snap.data());
                     }
                 }, (err) => console.warn('Share meta listener error:', err));
 
-                onSnapshot(storiesColRef, (snapshot) => {
+                listenCloud(storiesColRef, (snapshot) => {
                     const remoteStories = {};
                     snapshot.forEach(d => {
                         remoteStories[d.id] = d.data();
@@ -5018,16 +5363,16 @@
                 hasLoadedLatestStory = true;
                 applyActiveConfigToUI(true);
 
-                onSnapshot(configDocRef, async (snap) => {
+                listenCloud(configDocRef, async (snap) => {
                     if (!snap.metadata.fromCache) markCloudLive(); // v2.4.9
                     if (snap.exists()) {
                         await handleIncomingRemoteConfig(snap.data());
                     }
                 }, (err) => console.warn('Config listener error:', err));
 
-                const studentsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'reading_students');
+                const studentsColRef = collection(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_students');
                 let studentsSnapshotSeen = false;
-                onSnapshot(studentsColRef, { includeMetadataChanges: true }, (snapshot) => {
+                const listenWholeClass = () => listenCloud(studentsColRef, { includeMetadataChanges: true }, (snapshot) => {
                     if (!snapshot.metadata.fromCache) markCloudLive(); // v2.4.9
                     // v15.1：雲端（非本機暫存）的學生資料第一次進來，才算「資料同步完成」
                     if (cloudInitialLoading && !snapshot.metadata.fromCache) finishCloudInitialLoading();
@@ -5054,6 +5399,12 @@
                         if (state.role === 'teacher') openAlertModal('⚠️', '資料同步失敗', `學生作答資料無法從雲端讀取（${String(err?.code || err?.message || '').slice(0, 60)}）。\n請確認網路後重新整理網頁。`);
                     }
                 });
+                if (!isPersonal) listenWholeClass();
+                else { // v2.8.4：省量監聽
+                    personalHooks = { studentsColRef, listenWholeClass, loadTeacherLogs };
+                    refreshPersonalListeners();
+                    if (state.role !== 'teacher') readClassOnceForStudent(studentsColRef);
+                }
 
             } catch (err) {
                 console.warn('Cloud connect failed:', stage, err);
@@ -5172,7 +5523,7 @@
 
             if (activeConfig.storyId && !STORIES[activeConfig.storyId] && useFirestore && db) {
                 try {
-                    const sSnap = await getDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', activeConfig.storyId));
+                    const sSnap = await getDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_stories', activeConfig.storyId));
                     if (sSnap.exists()) {
                         syncCustomStoriesFromConfig({ [activeConfig.storyId]: sSnap.data() });
                     }
@@ -5442,14 +5793,14 @@
                     openAlertModal('⚠️', '雲端設定檔接近容量上限', `目前設定檔約 ${Math.round(bytes / 1024)} KB（上限約 1024 KB）。\n請將此畫面拍照告知程式維護者。`);
                 }
             } catch (e) {}
-            return setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active'), payload);
+            return setDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_config', 'active'), payload);
         }
 
         function saveStoryDocToCloud(storyObj) {
             if (!storyObj || !storyObj.id || BUILTIN_STORY_IDS.includes(storyObj.id)) return Promise.resolve(true);
             const storyId = storyObj.id;
             return trackCloudWrite(
-                () => setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', storyId), sanitizeForFirestore(STORIES[storyId] || storyObj)),
+                () => setDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_stories', storyId), sanitizeForFirestore(STORIES[storyId] || storyObj)),
                 'story:' + storyId
             );
         }
@@ -5460,7 +5811,7 @@
             if (storiesCloudCheckDone || !useFirestore || !db || !currentUser) return;
             storiesCloudCheckDone = true;
             try {
-                const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'reading_stories'));
+                const snap = await getDocs(collection(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_stories'));
                 const existing = new Set();
                 snap.forEach(d => existing.add(d.id));
                 const deletedSet = getDeletedStoryIdSet();
@@ -5618,7 +5969,7 @@
                 if (state.activeDetailStudentKey === studentId) openStudentDetail(studentId);
             }
             if (useFirestore && currentUser) {
-                const ref = doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentId);
+                const ref = doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_students', studentId);
                 const payload = sanitizeForFirestore(recordData);
                 return trackCloudWrite(() => setDoc(ref, payload), 'student:' + studentId);
             }
@@ -5642,7 +5993,7 @@
             if (useFirestore && currentUser) {
                 // 儲存規則1.0：同時刪除，不逐筆等待
                 await waitCloudWrites(keys.map(k => trackCloudWrite(
-                    () => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', k)),
+                    () => deleteDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_students', k)),
                     'delstudent:' + k
                 )));
             }
@@ -5673,7 +6024,7 @@
                     } catch (e) {}
                     if (useFirestore && currentUser) {
                         try {
-                            cloudWrites.push(trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey));
+                            cloudWrites.push(trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey));
                         } catch (e) { console.warn('Delete student doc failed:', e); }
                     }
                     continue;
@@ -5788,7 +6139,7 @@
 
             if (useFirestore && currentUser) {
                 try {
-                    trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', targetStoryId)), 'delstory:' + targetStoryId);
+                    trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_stories', targetStoryId)), 'delstory:' + targetStoryId);
                 } catch (e) { console.warn('Delete story doc failed:', e); }
             }
 
@@ -6083,7 +6434,7 @@
         }
 
         function getStreakEventsColRef() {
-            return collection(db, 'artifacts', appId, 'public', 'data', 'reading_streak_events');
+            return collection(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_streak_events');
         }
 
         async function broadcastStreakToTeacher(streak, bonusCoins) {
@@ -6889,6 +7240,7 @@
             if (role === 'teacher' && !state.teacherUnlocked) return;
             state.role = role;
             setTimeout(ensureTeacherStreakListener, 0); // v1.8.0：只有教師端監聽學生連擊
+            setTimeout(refreshPersonalListeners, 0); // v2.8.4
             if (role !== 'teacher') setTimeout(applyStudentSeatLockOnLoad, 0); // v1.7.2
             setTimeout(updateStudentBatteryState, 0); // v1.7.5：教師端隱藏電池與休眠畫面
             const headerInner = document.getElementById('headerInnerContainer');
@@ -7421,9 +7773,9 @@
                     updatedAt: nowTs
                 };
                 // 儲存規則1.0：三處同時送出、背景同步（右下角顯示同步狀態）
-                const logDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_share_urls', recordId);
-                const shareMetaRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'share_meta');
-                const activeRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active');
+                const logDocRef = doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_share_urls', recordId);
+                const shareMetaRef = doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_config', 'share_meta');
+                const activeRef = doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_config', 'active');
                 return Promise.all([
                     trackCloudWrite(() => setDoc(logDocRef, sanitizeForFirestore(payload)), 'shareLog'),
                     trackCloudWrite(() => setDoc(shareMetaRef, { shareUrl: trimmed, shareUrlUpdatedAt: nowTs, updatedAt: nowTs }, { merge: true }), 'shareMeta'),
@@ -7463,8 +7815,8 @@
             if (useFirestore && db) {
                 try {
                     const [shareLogsSnap, shareLegacySnap] = await Promise.all([
-                        getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'reading_share_urls')).catch(() => null),
-                        getDocs(collection(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_share_urls')).catch(() => null)
+                        getDocs(collection(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_share_urls')).catch(() => null),
+                        getDocs(collection(db, 'artifacts', cloudLegacyRootId, 'public', 'data', 'teacher_share_urls')).catch(() => null)
                     ]);
                     let latestDoc = null;
                     let latestTs = -1;
@@ -7491,7 +7843,7 @@
                             renderShareQrCode(cloudUrl);
                         }
                     }
-                    pruneOldLogDocs(shareLogsSnap, ['artifacts', appId, 'public', 'data', 'reading_share_urls'], 10);
+                    pruneOldLogDocs(shareLogsSnap, ['artifacts', cloudRootId, 'public', 'data', 'reading_share_urls'], 10);
                 } catch (e) { console.warn('Fetch independent share urls on modal open failed:', e); }
             }
         }
@@ -8017,6 +8369,9 @@
             document.querySelectorAll('input[name="settingDefaultRole"]').forEach(el => {
                 el.checked = (el.value === savedDefaultRole);
             });
+            document.querySelectorAll('input[name="settingCloudMode"]').forEach(el => { // v2.8.4
+                el.checked = (el.value === cloudMode);
+            });
             document.getElementById('teacherSettingsModal').classList.remove('hidden');
         }
 
@@ -8056,7 +8411,7 @@
                     } catch (e) {}
                     if (useFirestore && currentUser) {
                         try {
-                            cloudWrites.push(trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey));
+                            cloudWrites.push(trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey));
                         } catch (e) { console.warn('Delete student doc failed:', e); }
                     }
                     continue;
@@ -8163,7 +8518,7 @@
                 simStoryIds.forEach(id => {
                     delete STORIES[id];
                     if (useFirestore && currentUser) {
-                        trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', id)), 'delstory:' + id);
+                        trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_stories', id)), 'delstory:' + id);
                     }
                 });
 
@@ -8230,7 +8585,7 @@
                 importedStoryIds.forEach(id => {
                     delete STORIES[id];
                     if (useFirestore && currentUser) {
-                        trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', id)), 'delstory:' + id);
+                        trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_stories', id)), 'delstory:' + id);
                     }
                 });
 
@@ -8286,7 +8641,7 @@
             }
             if (useFirestore && db && currentUser) {
                 trackCloudWrite(() => setDoc(
-                    doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'share_meta'),
+                    doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_config', 'share_meta'),
                     { autoLockEnabled, updatedAt: Date.now() },
                     { merge: true }
                 ), 'shareMetaAutoLock');
@@ -8302,6 +8657,9 @@
                 }, 900);
             }
             persistConfig({ autoLockEnabled, testAccountEnabled }).catch(err => console.warn('Save teacher settings failed:', err));
+            // v2.8.4：雲端連線選項（有改才詢問，確認後才切換）
+            const wantCloudMode = document.querySelector('input[name="settingCloudMode"]:checked')?.value;
+            if (CLOUD_MODE_NAMES[wantCloudMode] && wantCloudMode !== cloudMode) askChangeCloudMode(wantCloudMode);
         }
 
         // --- 教師端「🎯 卷別設定」彈窗（完全比照學生作答資料獨立寫入、只增不刪） ---
@@ -8495,7 +8853,7 @@
                     updatedAt: nowTs
                 };
                 // 儲存規則1.0：背景同步（右下角顯示同步狀態）
-                const logDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_tier_settings', recordId);
+                const logDocRef = doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_tier_settings', recordId);
                 return trackCloudWrite(() => setDoc(logDocRef, sanitizeForFirestore(payload)), 'tierLog');
             }
             return true;
@@ -8542,8 +8900,8 @@
             if (useFirestore && db) {
                 try {
                     const [tierLogsSnap, tierLegacySnap] = await Promise.all([
-                        getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'reading_tier_settings')),
-                        getDocs(collection(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_tier_settings')).catch(() => null)
+                        getDocs(collection(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_tier_settings')),
+                        getDocs(collection(db, 'artifacts', cloudLegacyRootId, 'public', 'data', 'teacher_tier_settings')).catch(() => null)
                     ]);
                     let latestDoc = null;
                     let latestTs = -1;
@@ -8571,7 +8929,7 @@
                         renderTierAssignGridContent();
                     }
                     // 儲存規則1.0：卷別紀錄只保留最近 10 筆
-                    pruneOldLogDocs(tierLogsSnap, ['artifacts', appId, 'public', 'data', 'reading_tier_settings'], 10);
+                    pruneOldLogDocs(tierLogsSnap, ['artifacts', cloudRootId, 'public', 'data', 'reading_tier_settings'], 10);
                 } catch (e) { console.warn('Fetch independent tier settings on modal open failed:', e); }
             }
         }
@@ -9864,13 +10222,13 @@
                         importedEntries.forEach(([k, rec]) => {
                             const payload = sanitizeForFirestore(rec);
                             backupCloudWrites.push(trackCloudWrite(
-                                () => setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', k), payload),
+                                () => setDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_students', k), payload),
                                 'student:' + k
                             ));
                         });
                         removedKeys.forEach(k => {
                             backupCloudWrites.push(trackCloudWrite(
-                                () => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', k)),
+                                () => deleteDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_students', k)),
                                 'delstudent:' + k
                             ));
                         });
@@ -10433,7 +10791,7 @@
                     } catch (e) {}
                     if (useFirestore && currentUser) {
                         try {
-                            trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey);
+                            trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey);
                         } catch (e) { console.warn('Delete single student doc failed:', e); }
                     }
                     closeStudentDetail();
@@ -10475,7 +10833,7 @@
                     }
                     if (useFirestore && currentUser) {
                         try {
-                            trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey);
+                            trackCloudWrite(() => deleteDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_students', studentKey)), 'delstudent:' + studentKey);
                         } catch (e) { console.warn('Delete single student doc failed:', e); }
                     }
                     closeStudentDetail();
@@ -12016,7 +12374,7 @@
         }
 
         function seatClaimDocRef(seatKey) {
-            return doc(db, 'artifacts', appId, 'public', 'data', SEAT_CLAIM_COLLECTION, seatKey);
+            return doc(db, 'artifacts', cloudRootId, 'public', 'data', SEAT_CLAIM_COLLECTION, seatKey);
         }
 
         // 回傳：'free'（沒人用）／'mine'（本機）／'selected'（他人已選）／'started'（他人已開始挑戰）
@@ -12124,7 +12482,7 @@
         const SEAT_DEVICE_LOCK_ENABLED = false;
 
         function seatLockDocRef(seatKey) {
-            return doc(db, 'artifacts', appId, 'public', 'data', SEAT_LOCK_COLLECTION, seatKey);
+            return doc(db, 'artifacts', cloudRootId, 'public', 'data', SEAT_LOCK_COLLECTION, seatKey);
         }
 
         function getLocalSeatLock() {
@@ -12250,7 +12608,7 @@
             }
             listEl.innerHTML = '<span class="text-xs font-bold text-slate-400">讀取中…</span>';
             try {
-                const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', SEAT_LOCK_COLLECTION));
+                const snap = await getDocs(collection(db, 'artifacts', cloudRootId, 'public', 'data', SEAT_LOCK_COLLECTION));
                 const seats = [];
                 snap.forEach(d => {
                     const l = d.data() || {};
@@ -12292,7 +12650,7 @@
                 if (!canUseSeatClaims()) return;
                 try {
                     showGlobalLoading('解鎖中，請稍候...'); // v1.8.2
-                    const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', SEAT_LOCK_COLLECTION));
+                    const snap = await getDocs(collection(db, 'artifacts', cloudRootId, 'public', 'data', SEAT_LOCK_COLLECTION));
                     const writes = [];
                     snap.forEach(d => {
                         const l = d.data() || {};
@@ -12632,11 +12990,11 @@
             } catch (e) {}
 
             if (useFirestore && db) {
-                try {
+                if (!isPersonalStudentMode()) try { // v2.8.4：個人資料庫的學生端改用設定檔裡的卷別，省讀取次數
                     // 同時從獨立只增不刪集合同步最新卷別設定，確保學生作答永遠抓到最新卷別
                     const [tierLogsSnap, tierLegacySnap] = await Promise.all([
-                        getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'reading_tier_settings')),
-                        getDocs(collection(db, 'artifacts', PERSISTENT_VAULT_ID, 'public', 'data', 'teacher_tier_settings')).catch(() => null)
+                        getDocs(collection(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_tier_settings')),
+                        getDocs(collection(db, 'artifacts', cloudLegacyRootId, 'public', 'data', 'teacher_tier_settings')).catch(() => null)
                     ]);
                     let latestTierDoc = null;
                     let latestTierTs = -1;
@@ -12665,7 +13023,7 @@
                 } catch (e) { console.warn('Refresh tier logs before start failed:', e); }
 
                 try {
-                    const configDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'reading_config', 'active');
+                    const configDocRef = doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_config', 'active');
                     const snap = await getDoc(configDocRef);
                     if (snap.exists()) {
                         const remoteData = snap.data();
@@ -12701,7 +13059,7 @@
                         applyRosterToApp(activeConfig.classRoster);
                         syncCustomStoriesFromConfig(activeConfig.customStories, activeConfig.activeStoryData);
                         if (activeConfig.storyId && !STORIES[activeConfig.storyId]) {
-                            const sSnap = await getDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_stories', activeConfig.storyId));
+                            const sSnap = await getDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_stories', activeConfig.storyId));
                             if (sSnap.exists()) {
                                 syncCustomStoriesFromConfig({ [activeConfig.storyId]: sSnap.data() });
                             }
@@ -12735,7 +13093,7 @@
             const dot = document.getElementById('syncStatusDot');
             if (!dot || !useFirestore) return;
             dot.innerHTML = ok
-                ? `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>雲端即時連線`
+                ? `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>${getCloudLiveLabel()}`
                 : `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>雲端重新連線中`;
         }
 
@@ -12766,8 +13124,9 @@
             if (cloudLogin.stage === 'noconfig') {
                 return isLocalPreviewPage()
                     ? ['單機展示模式', '這是在電腦上直接開啟的測試畫面，本來就不連雲端。']
-                    : ['沒有拿到雲端設定', '請用老師提供的 Gemini 連結開啟；如果已經是，請確認這台平板登入的 Gemini 帳號和其他平板相同。'];
+                    : ['沒有拿到雲端設定', '這台平板的 Gemini 帳號拿不到 Gemini 資料庫。請老師到「⚙️ 設定」的「雲端連線選項」改成「個人資料庫」，或換一個 Gemini 帳號。'];
             }
+            if (cloudMode === 'personal' && /restricted|not-allowed|disabled|configuration/i.test(c)) return ['個人資料庫不接受登入', '請老師到 Firebase 主控台，確認「匿名登入」有開啟。'];
             if (/too-many-requests|quota/i.test(c)) return ['短時間內登入太多次，被雲端暫時限制', '請不要再按重新整理，等 30 分鐘後再打開。'];
             if (/token|credential/i.test(c)) return ['登入憑證無效或過期', '請關掉這個分頁，從老師提供的連結重新打開；也請確認平板的日期時間正確。'];
             if (/network|timeout/i.test(c)) return ['連不到雲端的登入伺服器', '請確認無線網路；如果其他平板正常，請把這台改連手機熱點試試。'];
@@ -12796,9 +13155,9 @@
         // 資料代碼：同一份雲端資料的平板，代碼會一樣；不同代表開到別的副本
         function getCloudDataCode() {
             let project = '';
-            try { project = JSON.parse(__firebase_config).projectId || ''; } catch (e) {}
+            try { project = cloudMode === 'personal' ? PERSONAL_CLOUD_CONFIG.projectId : (JSON.parse(__firebase_config).projectId || ''); } catch (e) {}
             let h = 7;
-            for (const ch of `${project}|${appId}`) h = (h * 31 + ch.charCodeAt(0)) % 999983;
+            for (const ch of `${project}|${cloudRootId}`) h = (h * 31 + ch.charCodeAt(0)) % 999983;
             return String(h).padStart(6, '0');
         }
 
@@ -12834,7 +13193,8 @@
             put('檢查時間', 'info', new Date().toLocaleString('zh-TW', { hour12: false }) + '（請和手機對照是否正確）');
             const seatEl = document.getElementById('quickRosterSelect');
             put('座號', 'info', seatEl?.value ? `${seatEl.value.split('|')[0]}號` : '尚未選擇');
-            const hasCfg = typeof __firebase_config !== 'undefined' && !!__firebase_config;
+            const hasCfg = cloudMode === 'personal' || hasGeminiConfig();
+            put('連線選項', 'info', CLOUD_MODE_NAMES[cloudMode]); // v2.8.4
             put('雲端設定', hasCfg ? 'ok' : 'bad', hasCfg ? `已取得（資料代碼 ${getCloudDataCode()}，每台應相同）` : '沒有拿到');
             put('登入雲端', 'wait', cloudConnecting ? '登入中…' : '檢查中…');
             put('網路', 'wait', '檢查中…');
@@ -12892,6 +13252,7 @@
 
             if (!useFirestore) setSummary('bad', `❌ ${describeCloudLoginProblem()[0]}`, describeCloudLoginProblem()[1]);
             else if (readErr === 'empty') setSummary('bad', '❌ 這裡沒有老師的資料', '請對照其他平板的「資料代碼」，不同就是開到別的連結，請從老師提供的連結重新打開。');
+            else if (/resource-exhausted|quota/i.test(readErr)) setSummary('bad', '❌ 免費額度用完了', '額度約每天下午 4 點恢復；急用時，請老師暫時改用「Gemini資料庫」。');
             else if (/permission/i.test(readErr)) setSummary('bad', '❌ 雲端拒絕讀取', '請關掉分頁，從老師提供的連結重新打開。');
             else if (readErr) setSummary('bad', '❌ 已登入，但讀不到雲端資料', storeProblems.length ? '平板的網頁暫存異常，請先重新開機再試。' : '請改連手機熱點試試；熱點正常就是學校網路的問題。');
             else if (isOld) setSummary('bad', '⚠️ 連線正常，但程式是舊版', '請重新整理網頁一次。');
@@ -12966,6 +13327,18 @@
             serverRefreshInFlight = (async () => {
                 // v2.4.9：讀取失敗時，自動重啟雲端連線再試一次（第二次給更長時間），仍失敗才顯示提醒
                 const fetchOnce = async (ms) => {
+                    if (cloudMode === 'personal') { // v2.8.4：平常只讀 1 筆設定；缺少派發中的文章才重讀題庫
+                        const snap = await withTimeout(getDocFromServer(cloudConfigDocRef), ms);
+                        const cfg = snap.exists() ? snap.data() : null;
+                        if (cfg && hasMissingDispatchedStory(cfg) && Date.now() - personalStoriesReadAt > 10 * 60 * 1000) {
+                            const all = {};
+                            (await withTimeout(getDocsFromServer(cloudStoriesColRef), ms)).forEach(d => { all[d.id] = d.data(); });
+                            personalStoriesReadAt = Date.now();
+                            if (Object.keys(all).length > 0) syncCustomStoriesFromConfig(all);
+                        }
+                        if (cfg) await handleIncomingRemoteConfig(cfg);
+                        return;
+                    }
                     const [cfgSnap, storiesSnap] = await withTimeout(Promise.all([
                         getDocFromServer(cloudConfigDocRef),
                         getDocsFromServer(cloudStoriesColRef)
@@ -13024,7 +13397,7 @@
 
             if (useFirestore && db && studentKey) {
                 try {
-                    const stuSnap = await getDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reading_students', studentKey));
+                    const stuSnap = await getDoc(doc(db, 'artifacts', cloudRootId, 'public', 'data', 'reading_students', studentKey));
                     if (stuSnap.exists()) {
                         classStudentsMap[studentKey] = stuSnap.data();
                         try { localStorage.setItem(LOCAL_STUDENTS_STORAGE_KEY, JSON.stringify(classStudentsMap)); } catch (e) {}
