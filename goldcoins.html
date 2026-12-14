@@ -178,7 +178,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1002,8 +1002,9 @@
             return [...map.values()].sort((a, b) => b.last - a.last); // 最近的在最上面
         }
         // 座號依序排列；同一人多次時標示 ×次數
+        const sortedSeats = seats => [...seats].sort((a, b) => (parseInt(a[0]) || 0) - (parseInt(b[0]) || 0));
         function groupSeatText(seats) {
-            return [...seats].sort((a, b) => (parseInt(a[0]) || 0) - (parseInt(b[0]) || 0))
+            return sortedSeats(seats)
                 .map(([no, n]) => `<span class="whitespace-nowrap">${escapeHtml(no)}${n > 1 ? `<span class="text-xs text-amber-600">×${n}</span>` : ''}</span>`).join('、');
         }
 
@@ -1066,7 +1067,13 @@
             );
             const ws = XLSX.utils.aoa_to_sheet(rows);
             ws['!cols'] = [{ wch: 18 }, { wch: 6 }, { wch: 24 }, { wch: 8 }, { wch: 8 }];
+            // 第一個工作表：合併顯示（同畫面）；第二個「獎勵明細」：逐筆記錄，匯入時讀取這一張
+            const merged = [['日期', '座號', '理由', '讚', '金幣']].concat(groupRewardLog(list).map(g =>
+                [g.day, sortedSeats(g.seats).map(([no, n]) => no + (n > 1 ? `×${n}` : '')).join('、'), g.r, g.k === 'l' ? g.a : '', g.k === 'c' ? g.a : '']));
+            const wsMerged = XLSX.utils.aoa_to_sheet(merged);
+            wsMerged['!cols'] = [{ wch: 12 }, { wch: 60 }, { wch: 24 }, { wch: 8 }, { wch: 8 }];
             const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, wsMerged, '合併明細');
             XLSX.utils.book_append_sheet(wb, ws, '獎勵明細');
             const now = new Date();
             XLSX.writeFile(wb, exportFileName('明細', now));
@@ -1090,7 +1097,8 @@
                     const ws = wb.Sheets['獎勵明細'] || wb.Sheets[wb.SheetNames[0]];
                     const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
                     const key = e => `${Math.floor(e.t / 60000)}|${parseInt(e.n) || e.n}|${e.r}|${e.k}|${e.a}`; // 時間只比到分鐘（匯出檔只有到分）
-                    const exist = new Set(rewardLog.map(key));
+                    const exist = new Map(); // 目前已有的筆數；同一分鐘內的多次（×2、×3）要逐筆比對，不能只留一筆
+                    rewardLog.forEach(e => exist.set(key(e), (exist.get(key(e)) || 0) + 1));
                     rows.forEach((r, idx) => {
                         const m = String(r['日期'] ?? '').match(/(\d{4})\D(\d{1,2})\D(\d{1,2})\D+(\d{1,2}):(\d{2})/);
                         const no = String(r['座號'] ?? '').trim();
@@ -1103,8 +1111,8 @@
                             const a = parseFloat(v);
                             if (!a) return;
                             const e = { id: 'r' + t.toString(36) + idx + k, t, s: stu ? stu.id : '', n, r: reason, k, a };
-                            if (exist.has(key(e))) { skipped++; return; }
-                            exist.add(key(e));
+                            const left = exist.get(key(e)) || 0;
+                            if (left > 0) { exist.set(key(e), left - 1); skipped++; return; }
                             rewardLog.push(e);
                             added++;
                         });
