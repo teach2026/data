@@ -183,7 +183,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3210,12 +3210,14 @@
             btn.dataset.placed = '1';
         }
 
-        // 電腦網頁端：連按兩下鎖頭 → 輸入密碼解鎖（只解鎖這台電腦）；解鎖後再連按兩下重新上鎖
+        // 電腦網頁端：連按五下鎖頭 → 輸入密碼解鎖（只解鎖這台電腦），四下以內完全沒反應；解鎖後連按兩下重新上鎖
         const UNLOCK_PASSWORD = 'admin';
         let cloudLockSynced = false; // 是否已讀過第一筆雲端資料（之後的變化才是手機即時切換）
         let localLockState = 'locked'; // 這台電腦自己的上鎖狀態（每次打開都先上鎖）：null = 跟隨手機設定、'unlocked' = 密碼解鎖、'locked' = 自己重新上鎖
         let lockPrompting = false;
+        const UNLOCK_TAPS = 5; // 上鎖時要連按幾下才出現輸入密碼
         let desktopLockTapTime = 0;
+        let desktopLockTapCount = 0;
 
         // 電腦自動上鎖：切換到別的網頁再回來、或超過 10 分鐘沒操作
         const IDLE_LOCK_MS = 10 * 60 * 1000;
@@ -3239,13 +3241,13 @@
         });
         setInterval(checkIdleLock, 15 * 1000);
 
-        function desktopLockDoubleClick() {
+        function desktopLockTap() {
+            if (lockPrompting) return; // 輸入密碼的視窗已經開著，多按的不算
             const now = Date.now();
-            if (now - desktopLockTapTime >= 400) {
-                desktopLockTapTime = now;
-                if (appLocked) showToast('🔒 目前已上鎖（連按兩下可輸入密碼解鎖）', 'warn');
-                return;
-            }
+            desktopLockTapCount = now - desktopLockTapTime < 500 ? desktopLockTapCount + 1 : 1; // 每下間隔超過 0.5 秒就重新算
+            desktopLockTapTime = now;
+            if (desktopLockTapCount < (appLocked ? UNLOCK_TAPS : 2)) return;
+            desktopLockTapCount = 0;
             desktopLockTapTime = 0;
             if (!appLocked) {
                 localLockState = 'locked'; // 重新上鎖：不論手機設定，這台電腦都上鎖
@@ -3310,7 +3312,7 @@
             if (lockDragMoved) { lockDragMoved = false; return; } // 剛拖曳完不算點擊
             if (DEVICE_TYPE !== 'phone') {
                 if (lockDisabled) { showToast('🔓 上鎖功能已關閉（可到「設定」開啟）'); return; }
-                if (DEVICE_TYPE === 'desktop') { desktopLockDoubleClick(); return; }
+                if (DEVICE_TYPE === 'desktop') { desktopLockTap(); return; }
                 if (appLocked) showToast('🔒 目前已上鎖，無法操作', 'warn');
                 return;
             }
