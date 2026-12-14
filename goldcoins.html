@@ -183,7 +183,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -270,29 +270,20 @@
         </section>
 
         <!-- 3. 兩大功能分頁切換：第一頁「按讚區」 / 第二頁「金幣區」 -->
-        <div class="grid grid-cols-1 min-[460px]:grid-cols-2 gap-2.5 bg-amber-200/60 p-1.5 rounded-3xl border-2 border-amber-200">
-            <div class="flex items-stretch gap-1.5">
-                <!-- 按讚理由按鈕：沒按就是「黑板」 -->
-                <select id="reason-btn-likes" onfocus="this.selectedIndex = -1" onblur="if (this.selectedIndex < 0) updateReasonSelect('likes')" onchange="pickReason('likes', this.value, false); this.blur()" title="點一下選擇理由"
-                    class="reason-select shrink-0 w-[68px] px-1 rounded-2xl border-2 border-blue-200 bg-white text-blue-700 text-base font-black leading-tight cursor-pointer focus:outline-none"></select>
+        <div class="flex items-stretch gap-1.5 bg-amber-200/60 p-1.5 rounded-3xl border-2 border-amber-200">
                 <button id="tab-likes-zone" onclick="switchMobileZone('likes')"
                     class="flex-1 btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-gradient-to-r from-blue-400 to-blue-600 text-white shadow-cute-sm">
                     <span class="text-xl">👍</span>
                     <span>按讚區</span>
                 </button>
-                <!-- 選單選到群組時，會自動把名單帶入上方座號區 -->
-            </div>
-            <div class="flex items-stretch gap-1.5">
-                <!-- 加金幣理由按鈕：沒按就是「黑板」 -->
-                <select id="reason-btn-coins" onfocus="this.selectedIndex = -1" onblur="if (this.selectedIndex < 0) updateReasonSelect('coins')" onchange="pickReason('coins', this.value, false); this.blur()" title="點一下選擇理由"
-                    class="reason-select shrink-0 w-[68px] px-1 rounded-2xl border-2 border-amber-300 bg-white text-amber-700 text-base font-black leading-tight cursor-pointer focus:outline-none"></select>
+                <!-- 理由／群組選單（按讚與金幣共用）：沒選就是「黑板」；選到群組時，會自動把名單帶入上方座號區 -->
+                <select id="reason-btn" onfocus="this.selectedIndex = -1" onblur="if (this.selectedIndex < 0) updateReasonSelect()" onchange="pickReason(currentMobileZone, this.value, false); this.blur()" title="點一下選擇理由"
+                    class="reason-select shrink-0 w-[76px] px-1 rounded-2xl border-2 border-blue-200 bg-white text-blue-700 text-base font-black leading-tight cursor-pointer focus:outline-none"></select>
                 <button id="tab-coins-zone" onclick="switchMobileZone('coins')"
                     class="flex-1 btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-white/80 text-amber-800 hover:bg-white">
                     <span class="text-xl"><span class="gold-coin"></span></span>
                     <span>金幣區</span>
                 </button>
-                <!-- 選單選到群組時，會自動把名單帶入上方座號區（同左） -->
-            </div>
         </div>
 
         <!-- 2. 當前選中學生資訊卡 (簡潔清晰，不混雜全班數據) -->
@@ -744,7 +735,12 @@
 
         // ===== 獎勵理由（黑板 / 說明）與獎勵明細 =====
         // 理由每次開啟預設為「黑板」（不儲存）
-        const reasonState = { likes: '黑板', coins: '黑板' };
+        // 按讚區與金幣區共用同一個理由（likes、coins 讀寫的是同一個值）
+        const reasonState = {
+            value: '黑板',
+            get likes() { return this.value; }, set likes(v) { this.value = v; },
+            get coins() { return this.value; }, set coins(v) { this.value = v; }
+        };
         const REWARD_LOG_LIMIT = 3000; // 明細上限，避免資料超過雲端 1MB 上限；超過時刪除最舊的紀錄
         let rewardLog = []; // [{ id, t: 時間戳, s: 學生編號, n: 座號, r: 理由, k: 'l' 讚 | 'c' 金幣, a: 數量 }]
 
@@ -752,13 +748,13 @@
         function openReasonModal(zone) {
             const isNote = reasonState[zone] !== '黑板';
             openModal(
-                zone === 'likes' ? '📝 按讚理由說明' : '📝 加金幣理由說明',
+                '📝 理由說明',
                 `
                 <label class="block text-xs font-extrabold text-amber-800 mb-1">請輸入理由（例如：打掃認真、主動幫忙同學）</label>
                 <input id="input-reason-text" type="text" maxlength="30" autocomplete="off" value="${REASON_OPTIONS.includes(reasonState[zone]) ? '' : escapeHtml(reasonState[zone])}"
                     class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-bold focus:outline-none focus:border-amber-400"
                     onkeydown="if(event.key==='Enter'){saveReasonText('${zone}')}">
-                <p class="text-[11px] font-bold text-amber-700/80 mt-2 leading-relaxed">設定後，這一區接下來的${zone === 'likes' ? '按讚' : '加金幣'}（含多位學生）都會記錄這個理由；沒有設定理由時，一律記為「黑板」。</p>
+                <p class="text-[11px] font-bold text-amber-700/80 mt-2 leading-relaxed">設定後，接下來的按讚與加金幣（含多位學生）都會記錄這個理由；沒有設定理由時，一律記為「黑板」。</p>
                 `,
                 `
                 ${isNote ? `<button onclick="resetReason('${zone}')" class="mr-auto px-3 py-2 rounded-xl bg-gray-100 font-bold text-gray-600 hover:bg-gray-200">改回黑板</button>` : ''}
@@ -796,8 +792,9 @@
         }
 
         // 理由按鈕顯示：未設定時寫「黑板」；設定後顯示理由文字並加深底色提醒
-        function updateReasonSelect(zone) {
-            const btn = document.getElementById(`reason-btn-${zone}`);
+        function updateReasonSelect() {
+            const zone = currentMobileZone; // 顏色跟著目前的區：按讚區藍色、金幣區橘黃色
+            const btn = document.getElementById('reason-btn');
             if (!btn) return;
             const isNote = reasonState[zone] !== '黑板';
             const text = reasonState[zone];
@@ -807,7 +804,7 @@
             btn.value = REASON_OPTIONS.includes(text) ? text : '說明';
             btn.title = `理由：${text}`;
             // 未設定時顯示大字「黑板」；顯示自訂理由文字時用小字以免擠不下
-            const base = `reason-select shrink-0 w-[68px] px-1 rounded-2xl border-2 leading-tight cursor-pointer focus:outline-none ${isNote && text.length > 2 ? 'text-xs font-extrabold' : 'text-base font-black'}`;
+            const base = `reason-select shrink-0 w-[76px] px-1 rounded-2xl border-2 leading-tight cursor-pointer focus:outline-none ${isNote && text.length > 2 ? 'text-xs font-extrabold' : 'text-base font-black'}`;
             btn.className = zone === 'likes'
                 ? `${base} ${isNote ? 'bg-blue-100 border-blue-500 text-blue-800' : 'bg-white border-blue-200 text-blue-700'}`
                 : `${base} ${isNote ? 'bg-amber-100 border-amber-500 text-amber-900' : 'bg-white border-amber-300 text-amber-700'}`;
@@ -873,14 +870,13 @@
             ids.forEach(id => { pickCounts[id] = (pickCounts[id] || 0) + 1; });
             if (ids.length) groupPicked = { name, picks: pickCounts, counts: Object.fromEntries(ids.map(id => [id, 1])) };
             flyCounts = null;
-            if (currentMobileZone !== zone) switchMobileZone(zone); // 切到對應的區，才不會按錯加減鈕
             renderAll();
             if (ids.length === 0) {
                 showToast(`「${name}」還沒有標記學生，請到「設定 → 群組標記」設定`, 'warn');
                 return;
             }
             playTone('like');
-            showToast(`🏷️ 已帶入「${name}」${ids.length} 人，請按${zone === 'likes' ? '按讚或扣讚' : '加金幣或扣金幣'}`, 'success');
+            showToast(`🏷️ 已帶入「${name}」${ids.length} 人，請按${currentMobileZone === 'likes' ? '按讚或扣讚' : '加金幣或扣金幣'}`, 'success');
         }
 
         // 「股長+1」等按鈕：這個群組已帶入、目前還選著的座號再 +1（已取消的不加回）；還沒帶入時就帶入整個名單
@@ -915,7 +911,7 @@
         // 上下滑動（手機）／滑鼠滾輪（電腦）切換選項
         let reasonSwipeMoved = false;
         function setupReasonSwipe(zone) {
-            const btn = document.getElementById(`reason-btn-${zone}`);
+            const btn = document.getElementById('reason-btn');
             if (!btn) return;
             btn.style.touchAction = 'none';
             let startY = null, steps = 0;
@@ -1000,7 +996,8 @@
             }
             setGroupNames(GROUP_NAMES.map(g => g === oldName ? newName : g));
             if (groups[oldName]) { groups[newName] = groups[oldName]; delete groups[oldName]; }
-            ['likes', 'coins'].forEach(z => { if (reasonState[z] === oldName) reasonState[z] = newName; updateReasonSelect(z); });
+            if (reasonState.value === oldName) reasonState.value = newName;
+            updateReasonSelect();
             if (groupPicked && groupPicked.name === oldName) groupPicked.name = newName;
             saveData();
             showToast(`群組已改名為「${newName}」`, 'success');
@@ -1607,6 +1604,7 @@
 
         function switchMobileZone(zone) {
             currentMobileZone = zone;
+            updateReasonSelect(); // 選單顏色跟著目前的區
             const tabLikes = document.getElementById('tab-likes-zone');
             const tabCoins = document.getElementById('tab-coins-zone');
             const panelLikes = document.getElementById('panel-likes-zone');
@@ -2394,8 +2392,7 @@
                 // 舊資料只有前 7 個群組：補上新增的組五～組七
                 const names = data.groupNames.concat(DEFAULT_GROUP_NAMES.slice(data.groupNames.length));
                 setGroupNames(names);
-                updateReasonSelect('likes');
-                updateReasonSelect('coins');
+                updateReasonSelect();
             }
             if (Array.isArray(data.rewardLog)) {
                 rewardLog = data.rewardLog.slice(-REWARD_LOG_LIMIT);
@@ -3654,8 +3651,7 @@
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
-            updateReasonSelect('likes'); // 理由下拉選單選項
-            updateReasonSelect('coins');
+            updateReasonSelect(); // 理由下拉選單選項
             const dateStr = getTodayStr();
             document.getElementById('today-date-label').textContent = `📅 ${dateStr} 班級紀錄中`;
 
