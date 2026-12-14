@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.5</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -482,7 +482,26 @@
                 <div id="cloudDiagRows" class="rounded-xl border border-slate-200 divide-y divide-slate-100"></div>
                 <div class="flex flex-wrap justify-end gap-2 pt-1">
                     <button type="button" onclick="closeCloudDiagModal()" class="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">關閉</button>
+                    <button type="button" id="cloudJoinBtn" onclick="joinPersonalCloud()" class="hidden px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow-sm">🔑 輸入連線代碼</button>
                     <button type="button" id="cloudDiagRetryBtn" onclick="reconnectFromCloudDiag()" class="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs shadow-sm disabled:bg-slate-300">🔄 重新連線並檢查</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- v2.8.5：個人資料庫的連線代碼 -->
+    <div id="cloudCodeModal" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-[97] flex items-center justify-center p-3" onclick="if (event.target === this) closeCloudCodeModal()">
+        <div class="bg-white rounded-2xl max-w-sm w-full shadow-2xl overflow-hidden border border-slate-200">
+            <div class="bg-gradient-to-r from-teal-600 to-emerald-600 text-white px-4 py-3 flex items-center justify-between gap-2">
+                <h3 class="text-base font-black">🔑 輸入連線代碼</h3>
+                <button type="button" onclick="closeCloudCodeModal()" class="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center text-sm font-black shrink-0">✕</button>
+            </div>
+            <div class="p-4 space-y-3">
+                <p class="text-xs font-bold text-slate-600">個人資料庫只限本班使用，每台裝置只要輸入一次。</p>
+                <input id="cloudCodeInput" type="text" inputmode="numeric" maxlength="6" autocomplete="off" onkeydown="if(event.key==='Enter') submitCloudCode()" class="w-full px-3 py-2 rounded-xl border-2 border-teal-200 focus:border-teal-500 outline-none text-xl font-black text-center tracking-widest text-slate-800">
+                <p id="cloudCodeError" class="hidden text-xs font-black text-rose-600">代碼不對，請再確認。</p>
+                <div class="flex justify-end gap-2">
+                    <button type="button" onclick="closeCloudCodeModal()" class="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">取消</button>
+                    <button type="button" onclick="submitCloudCode()" class="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs shadow-sm">確定</button>
                 </div>
             </div>
         </div>
@@ -1819,7 +1838,7 @@
                 <div class="bg-sky-50/80 rounded-2xl px-4 py-3 border border-sky-200 flex items-center justify-between gap-3">
                     <div>
                         <h4 class="text-sm font-black text-sky-950">雲端連線選項</h4>
-                        <p class="text-xs text-sky-700/90 mt-0.5">全班平板會一起切換；有平板連不上 Gemini 時，請改用個人資料庫</p>
+                        <p class="text-xs text-sky-700/90 mt-0.5">只影響本班，全班平板會一起切換；個人資料庫需要連線代碼</p>
                     </div>
                     <div class="grid grid-cols-2 gap-1.5 shrink-0">
                         <label class="cursor-pointer">
@@ -4769,8 +4788,61 @@
             messagingSenderId: '572301103879',
             appId: '1:572301103879:web:8e189900f95c2737062ba2'
         };
-        const CLOUD_MODE_KEY = 'reading_cloud_mode';
+        // v2.8.5：其他班老師也用同一份程式，所以個人資料庫只給「本班」用：
+        //   有 Gemini 設定的裝置 → 資料代碼要和切換時的那一份相同；沒有 Gemini 設定的平板 → 輸入過一次連線代碼
+        const PERSONAL_JOIN_CODE = '5827'; // 只是避免別班誤用，不是密碼
+        const CLOUD_JOINED_KEY = 'reading_cloud_joined';
+        function geminiDataCode() {
+            if (!hasGeminiConfig()) return '';
+            let project = '';
+            try { project = JSON.parse(__firebase_config).projectId || ''; } catch (e) {}
+            return hashCloudCode(project, appId);
+        }
+        function isMyPersonalCloud() {
+            if (hasGeminiConfig()) return !!cloudSwitchInfo.ownerCode && cloudSwitchInfo.ownerCode === geminiDataCode();
+            try { return localStorage.getItem(CLOUD_JOINED_KEY) === PERSONAL_JOIN_CODE; } catch (e) { return false; }
+        }
+        const CLOUD_MODE_KEY = 'reading_cloud_mode_' + (geminiDataCode() || 'none');
         const CLASS_ONCE_KEY = 'reading_personal_class_read_at';
+        let cloudCodeDone = null;
+        function openCloudCodeModal(onOk) {
+            cloudCodeDone = onOk;
+            document.getElementById('cloudCodeInput').value = '';
+            document.getElementById('cloudCodeError').classList.add('hidden');
+            document.getElementById('cloudCodeModal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('cloudCodeInput').focus(), 50);
+        }
+        function closeCloudCodeModal() {
+            cloudCodeDone = null;
+            document.getElementById('cloudCodeModal').classList.add('hidden');
+        }
+        function submitCloudCode() {
+            const val = document.getElementById('cloudCodeInput').value.normalize('NFKC').trim();
+            if (val !== PERSONAL_JOIN_CODE) {
+                document.getElementById('cloudCodeError').classList.remove('hidden');
+                return;
+            }
+            const done = cloudCodeDone;
+            closeCloudCodeModal();
+            if (done) done();
+        }
+        // 拿不到 Gemini 設定的平板：輸入連線代碼後，跟著本班老師的選項
+        function joinPersonalCloud() {
+            openCloudCodeModal(() => {
+                try { localStorage.setItem(CLOUD_JOINED_KEY, PERSONAL_JOIN_CODE); } catch (e) {}
+                applyCloudSwitchInfo();
+                closeCloudDiagModal();
+                if (cloudModeWanted !== 'personal') openAlertModal('✅', '連線代碼正確', '老師目前使用 Gemini資料庫。\n等老師改成「個人資料庫」，這台平板就會自動連線。');
+            });
+        }
+        window.closeCloudCodeModal = closeCloudCodeModal;
+        window.submitCloudCode = submitCloudCode;
+        window.joinPersonalCloud = joinPersonalCloud;
+        function applyCloudSwitchInfo() {
+            cloudModeWanted = (cloudSwitchInfo.mode === 'personal' && isMyPersonalCloud()) ? 'personal' : 'gemini';
+            try { localStorage.setItem(CLOUD_MODE_KEY, cloudModeWanted); } catch (e) {}
+            followCloudMode();
+        }
         const CLOUD_MODE_NAMES = { gemini: 'Gemini資料庫', personal: '個人資料庫' };
         let cloudSwitchInfo = {};       // 雲端上的選項內容
         let cloudModeWanted = '';       // 老師選的資料庫
@@ -4831,7 +4903,7 @@
         }
 
         function cloudSwitchDocRef(pdb) {
-            return doc(pdb, 'artifacts', PERSONAL_ROOT_ID, 'public', 'data', 'reading_switch', 'main');
+            return doc(pdb, 'artifacts', PERSONAL_ROOT_ID, 'public', 'data', 'reading_switch', 'owner'); // v2.8.5：換位置，未更新的 2.8.4 不會誤切換
         }
 
         // 監聽老師的選項（每台裝置開啟時只讀 1 筆，之後有變動才再讀）
@@ -4843,10 +4915,8 @@
                         onSnapshot(cloudSwitchDocRef(p.db), { includeMetadataChanges: true }, (snap) => {
                             if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
                             cloudSwitchInfo = (snap.exists() ? snap.data() : null) || {};
-                            cloudModeWanted = cloudSwitchInfo.mode === 'personal' ? 'personal' : 'gemini';
-                            try { localStorage.setItem(CLOUD_MODE_KEY, cloudModeWanted); } catch (e) {}
+                            applyCloudSwitchInfo(); // v2.8.5
                             resolve(cloudModeWanted);
-                            followCloudMode();
                         }, (err) => { console.warn('Cloud switch listener error:', err); setTimeout(go, 5 * 60 * 1000); });
                     } catch (e) {
                         console.warn('Cloud switch unavailable:', e);
@@ -4967,7 +5037,21 @@
             return count;
         }
 
-        function askChangeCloudMode(target) {
+        function askChangeCloudMode(target, codeOk = false) {
+            // v2.8.5：個人資料庫只給本班用
+            if (!hasGeminiConfig() && !cloudSwitchInfo.ownerCode) {
+                openAlertModal('⚠️', '這台裝置無法切換', '第一次切換，請用能正常連上 Gemini資料庫的裝置操作。');
+                return;
+            }
+            if (target === 'personal' && !codeOk && !isMyPersonalCloud()) {
+                openCloudCodeModal(() => askChangeCloudMode(target, true));
+                return;
+            }
+            const otherOwner = hasGeminiConfig() && !!cloudSwitchInfo.ownerCode && !isMyPersonalCloud();
+            if (otherOwner) {
+                openModal('⚠️', '個人資料庫已有另一個網址的資料', '個人資料庫目前屬於另一個 Gemini 網址。\n繼續的話，會用這個網址的設定和作答紀錄覆蓋相同的項目，原本那個網址會改回 Gemini資料庫。\n不確定時請按取消。', () => changeCloudMode(target, useFirestore));
+                return;
+            }
             if (target === 'gemini' && !hasGeminiConfig()) {
                 openAlertModal('⚠️', '這台裝置無法切換', '這台裝置拿不到 Gemini 資料庫的設定。\n請用能正常連線的 Gemini 帳號，從原本的 Gemini 連結開啟後再切換。');
                 return;
@@ -5002,7 +5086,9 @@
                     count = await copyCloudData(from, to, syncedAt, name => showGlobalLoading(`正在複製${label[name]}，請稍候...`));
                     syncedAt = now;
                 }
-                await withTimeout(setDoc(cloudSwitchDocRef(personal.db), { mode: target, updatedAt: now, syncedAt }), 20000);
+                const ownerCode = geminiDataCode() || cloudSwitchInfo.ownerCode || ''; // v2.8.5
+                await withTimeout(setDoc(cloudSwitchDocRef(personal.db), { mode: target, updatedAt: now, syncedAt, ownerCode }), 20000);
+                cloudSwitchInfo = { mode: target, updatedAt: now, syncedAt, ownerCode };
                 cloudModeWanted = target;
                 showGlobalLoading('正在切換資料庫，請稍候...');
                 while (cloudModeSwitching) await new Promise(r => setTimeout(r, 200)); // 監聽可能已經先開始切換
@@ -13124,7 +13210,9 @@
             if (cloudLogin.stage === 'noconfig') {
                 return isLocalPreviewPage()
                     ? ['單機展示模式', '這是在電腦上直接開啟的測試畫面，本來就不連雲端。']
-                    : ['沒有拿到雲端設定', '這台平板的 Gemini 帳號拿不到 Gemini 資料庫。請老師到「⚙️ 設定」的「雲端連線選項」改成「個人資料庫」，或換一個 Gemini 帳號。'];
+                    : ['沒有拿到雲端設定', isMyPersonalCloud()
+                        ? '這台平板的 Gemini 帳號拿不到 Gemini 資料庫。請老師到「⚙️ 設定」的「雲端連線選項」改成「個人資料庫」，或換一個 Gemini 帳號。'
+                        : '這台平板的 Gemini 帳號拿不到 Gemini 資料庫。請換一個 Gemini 帳號；老師有給連線代碼的話，請按下方「輸入連線代碼」。'];
             }
             if (cloudMode === 'personal' && /restricted|not-allowed|disabled|configuration/i.test(c)) return ['個人資料庫不接受登入', '請老師到 Firebase 主控台，確認「匿名登入」有開啟。'];
             if (/too-many-requests|quota/i.test(c)) return ['短時間內登入太多次，被雲端暫時限制', '請不要再按重新整理，等 30 分鐘後再打開。'];
@@ -13156,8 +13244,11 @@
         function getCloudDataCode() {
             let project = '';
             try { project = cloudMode === 'personal' ? PERSONAL_CLOUD_CONFIG.projectId : (JSON.parse(__firebase_config).projectId || ''); } catch (e) {}
+            return hashCloudCode(project, cloudRootId);
+        }
+        function hashCloudCode(project, root) {
             let h = 7;
-            for (const ch of `${project}|${cloudRootId}`) h = (h * 31 + ch.charCodeAt(0)) % 999983;
+            for (const ch of `${project}|${root}`) h = (h * 31 + ch.charCodeAt(0)) % 999983;
             return String(h).padStart(6, '0');
         }
 
@@ -13185,6 +13276,7 @@
                 draw();
             };
             setSummary('wait', '檢查中，請稍候…');
+            document.getElementById('cloudJoinBtn').classList.toggle('hidden', hasGeminiConfig() || isLocalPreviewPage() || isMyPersonalCloud()); // v2.8.5
 
             const mine = getOwnAppVersion();
             const want = String(activeConfig.teacherAppVersion || '').trim();
