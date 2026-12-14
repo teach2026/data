@@ -183,7 +183,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -277,7 +277,7 @@
                     <span>按讚區</span>
                 </button>
                 <!-- 理由／群組選單（按讚與金幣共用）：沒選就是「黑板」；選到群組時，會自動把名單帶入上方座號區 -->
-                <select id="reason-btn" onfocus="this.selectedIndex = -1" onblur="if (this.selectedIndex < 0) updateReasonSelect()" onchange="pickReason(currentMobileZone, this.value, false); this.blur()" title="點一下選擇理由"
+                <select id="reason-btn" onchange="const v = this.value; updateReasonSelect(); pickReason(currentMobileZone, v, false); this.blur()" title="點一下選擇理由"
                     class="reason-select shrink-0 w-[76px] px-1 rounded-2xl border-2 border-blue-200 bg-white text-blue-700 text-base font-black leading-tight cursor-pointer focus:outline-none"></select>
                 <button id="tab-coins-zone" onclick="switchMobileZone('coins')"
                     class="flex-1 btn-bounce py-3 rounded-2xl font-black text-base flex items-center justify-center gap-2 bg-white/80 text-amber-800 hover:bg-white">
@@ -799,9 +799,8 @@
             const isNote = reasonState[zone] !== '黑板';
             const text = reasonState[zone];
             const shown = isNote ? (text.length > 6 ? text.slice(0, 6) + '…' : escapeHtml(text)) : '黑板';
-            // 下拉選單：自訂說明文字顯示在「說明」選項上
-            btn.innerHTML = REASON_OPTIONS.map(o => `<option value="${o}">${o === '說明' && !REASON_OPTIONS.includes(text) ? shown : o}</option>`).join('');
-            btn.value = REASON_OPTIONS.includes(text) ? text : '說明';
+            // 第一項是隱藏的「目前項目」，固定選在這裡：點開沒選也照樣顯示目前項目，重選同一項也會有反應
+            btn.innerHTML = `<option value="" hidden disabled selected>${shown}</option>` + REASON_OPTIONS.map(o => `<option value="${o}">${o}</option>`).join('');
             btn.title = `理由：${text}`;
             // 未設定時顯示大字「黑板」；顯示自訂理由文字時用小字以免擠不下
             const base = `reason-select shrink-0 w-[76px] px-1 rounded-2xl border-2 leading-tight cursor-pointer focus:outline-none ${isNote && text.length > 2 ? 'text-xs font-extrabold' : 'text-base font-black'}`;
