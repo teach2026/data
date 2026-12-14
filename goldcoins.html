@@ -178,7 +178,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.8.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v0.9.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1049,8 +1049,7 @@
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, '獎勵明細');
             const now = new Date();
-            const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-            XLSX.writeFile(wb, `星光獎勵屋獎勵明細_${stamp}.xlsx`);
+            XLSX.writeFile(wb, exportFileName('明細', now));
             showToast(`已匯出 ${list.length} 筆獎勵明細 📤`, 'success');
         }
 
@@ -2673,13 +2672,86 @@
         // ==========================================
         // 8. 匯出 / 匯入 (Excel 備份檔，使用 SheetJS)
         // ==========================================
-        // Excel 欄位（標題 ↔ 資料欄位），「目前可用金幣」僅供閱讀，匯入時自動重新計算
+        // Excel 欄位（標題 ↔ 資料欄位），「可用金幣」僅供閱讀，匯入時自動重新計算
+        // 第三格是舊版匯出檔用過的名稱，匯入時一樣認得
         const EXCEL_COLUMNS = [
             ['座號', 'no'], ['姓名', 'name'], ['頭像', 'avatar'],
-            ['好表現讚', 'goodLikes'], ['累計已換成幣的讚數', 'convertedLikes'], ['被扣讚', 'badLikes'],
-            ['累計獲得金幣', 'earnedCoins'], ['被扣金幣', 'deductedCoins'], ['已兌換金幣', 'redeemedCoins'],
-            ['目前可用金幣', null], ['狀態(正常/已轉學/隱藏)', 'status'], ['卡片(凍結卡/鼓勵卡/信用卡)', 'card'], ['凍結處理', 'freezeAction'], ['凍結說明', 'freezeNote'], ['信用卡借用金幣', 'borrowedCoins'], ['信用指數', 'credit'], ['金幣未給(正數=要給,負數=要收回)', 'pendingIn'], ['系統編號(請勿修改)', 'id']
+            ['按讚', 'goodLikes', ['好表現讚']], ['累計已換讚', 'convertedLikes', ['累計已換成幣的讚數', '已換成幣的讚數']], ['被扣讚', 'badLikes'],
+            ['累計金幣', 'earnedCoins', ['累計獲得金幣']], ['被扣金幣', 'deductedCoins'], ['已兌換金幣', 'redeemedCoins'],
+            ['可用金幣', null, ['目前可用金幣']], ['信用借金幣', 'borrowedCoins', ['信用卡借用金幣']], ['金幣未給', 'pendingIn', ['金幣未給(正數=要給,負數=要收回)']],
+            ['信用指數', 'credit'], ['卡片', 'card', ['卡片(凍結卡/鼓勵卡/信用卡)']], ['凍結處理', 'freezeAction'], ['凍結說明', 'freezeNote'],
+            ['狀態', 'status', ['狀態(正常/已轉學/隱藏)']], ['系統編號(請勿修改)', 'id', ['系統編號']]
         ];
+        // 比對欄位名稱時忽略空白與全形／半形括號、逗號的差別
+        const normHeader = h => String(h ?? '').replace(/\s+/g, '').replace(/（/g, '(').replace(/）/g, ')').replace(/，/g, ',');
+        const EXCEL_HEADER_MAP = {};
+        EXCEL_COLUMNS.forEach(([label, key, old]) => [label].concat(old || []).forEach(h => { EXCEL_HEADER_MAP[normHeader(h)] = { label, key }; }));
+
+        // 匯出檔名：星光獎勵屋版本_備份_年月日-時分.xlsx
+        function exportFileName(kind, now) {
+            const ver = document.getElementById('appVersionLabel').textContent.trim().replace(/^v/, '');
+            const p = n => String(n).padStart(2, '0');
+            return `星光獎勵屋${ver}_${kind}_${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}.xlsx`;
+        }
+
+        // 「設定」工作表：老師另外設定的選項（項目名稱請勿修改，只改「設定值」）
+        const seatText = list => list.map(s => s.no).join(',');
+        const seatSet = v => new Set(String(v ?? '').split(/[,，、\s]+/).map(x => parseInt(x)).filter(n => n > 0));
+        const SETTING_ROWS = [
+            { name: '音效', note: '開啟／關閉', get: () => soundEnabled ? '開啟' : '關閉' },
+            { name: '上鎖開關', note: '開啟＝照上鎖規則；關閉＝所有裝置都不上鎖', get: () => lockDisabled ? '關閉' : '開啟' },
+            { name: '手機設定的電腦狀態', note: '上鎖／解鎖（手機點兩下鎖頭切換的狀態）', get: () => desktopLocked ? '上鎖' : '解鎖' },
+            { name: '全班人數', note: '超過這個座號的學生不顯示（資料保留）', get: () => students.filter(s => !s.beyond).reduce((m, s) => Math.max(m, parseInt(s.no) || 0), 0) },
+            { name: '座號區不顯示的已轉學座號', note: '以逗號分隔', get: () => seatText(students.filter(s => s.hideInGrid)) },
+            { name: '教師總表不顯示的已轉學座號', note: '以逗號分隔', get: () => seatText(students.filter(s => s.hideInTable)) },
+            { name: '金幣未給鎖定保留的座號', note: '以逗號分隔', get: () => seatText(students.filter(s => pendingLocks[s.id] && pendingCoins[s.id])) }
+        ];
+
+        // 讀取「設定」工作表 → { 項目名稱: 設定值 }；沒有這個工作表時回傳 null（維持目前設定）
+        function readSettingSheet(wb) {
+            const ws = wb.Sheets['設定'];
+            if (!ws) return null;
+            const out = {};
+            XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' }).forEach(r => {
+                const row = SETTING_ROWS.find(x => normHeader(x.name) === normHeader(r[0]));
+                if (row) out[row.name] = String(r[1] ?? '').trim();
+            });
+            return Object.keys(out).length ? out : null;
+        }
+
+        // 把「設定」套用到要匯入的資料（data.students 已整理完成）；填寫內容無法辨識的項目維持目前設定
+        function applySettingSheet(data, cfg) {
+            const pick = (name, yes, no) => cfg[name] === yes ? true : cfg[name] === no ? false : undefined;
+            const sound = pick('音效', '開啟', '關閉');
+            if (sound !== undefined) data.soundEnabled = sound;
+            const lockOn = pick('上鎖開關', '開啟', '關閉');
+            if (lockOn !== undefined) data.lockDisabled = !lockOn;
+            const pcLocked = pick('手機設定的電腦狀態', '上鎖', '解鎖');
+            if (pcLocked !== undefined) data.desktopLocked = pcLocked;
+            const noOf = s => parseInt(s.no) || 0;
+            const size = parseInt(cfg['全班人數']);
+            if (size >= 1 && size <= 60) {
+                const max = data.students.reduce((m, s) => Math.max(m, noOf(s)), 0);
+                for (let i = max + 1; i <= size; i++) {
+                    data.students.push({
+                        id: 's_' + Date.now() + '_' + i, no: String(i).padStart(2, '0'), name: '', avatar: AVATARS[(i - 1) % AVATARS.length],
+                        goodLikes: 0, convertedLikes: 0, badLikes: 0, earnedCoins: 0, deductedCoins: 0, redeemedCoins: 0, lv2: true, status: 'active'
+                    });
+                }
+                data.students.forEach(s => { if (noOf(s) > size) { s.beyond = true; s.status = 'hidden'; } });
+            }
+            const grid = seatSet(cfg['座號區不顯示的已轉學座號']), table = seatSet(cfg['教師總表不顯示的已轉學座號']);
+            data.students.forEach(s => {
+                if (s.status !== 'transferred') return;
+                if (grid.has(noOf(s))) s.hideInGrid = true;
+                if (table.has(noOf(s))) s.hideInTable = true;
+            });
+            if (cfg['金幣未給鎖定保留的座號'] !== undefined) {
+                const keep = seatSet(cfg['金幣未給鎖定保留的座號']), coins = data.pendingCoins || pendingCoins;
+                data.pendingLocks = {};
+                data.students.forEach(s => { if (keep.has(noOf(s)) && coins[s.id]) data.pendingLocks[s.id] = true; });
+            }
+        }
 
         function exportData() {
             if (typeof XLSX === 'undefined') {
@@ -2699,9 +2771,13 @@
             const wsGroups = XLSX.utils.json_to_sheet(groupRows);
             wsGroups['!cols'] = [{ wch: 12 }, { wch: 40 }];
             XLSX.utils.book_append_sheet(wb, wsGroups, '群組標記');
-            const now = new Date();
-            const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-            XLSX.writeFile(wb, `星光獎勵屋備份_${stamp}.xlsx`);
+            // 第三個工作表：設定
+            const wsSet = XLSX.utils.aoa_to_sheet([['設定項目', '設定值', '說明']].concat(SETTING_ROWS.map(r => [r.name, r.get(), r.note])));
+            wsSet['!cols'] = [{ wch: 30 }, { wch: 24 }, { wch: 46 }];
+            XLSX.utils.book_append_sheet(wb, wsSet, '設定');
+            // 座號清單設為文字格式，避免在 Excel 修改時「02,11」被當成數字
+            [wsGroups, wsSet].forEach(w => Object.keys(w).forEach(a => { if (/^B\d+$/.test(a) && w[a].t === 's') w[a].z = '@'; }));
+            XLSX.writeFile(wb, exportFileName('備份', new Date()));
             showToast(`已匯出 ${students.length} 位學生的獎勵資料 📤`, 'success');
         }
 
@@ -2719,19 +2795,28 @@
             reader.onload = () => {
                 let list = [];
                 let wb = null;
+                let missing = [], unknown = [];
                 try {
                     wb = XLSX.read(new Uint8Array(reader.result), { type: 'array' });
-                    const ws = wb.Sheets[wb.SheetNames[0]];
+                    const ws = wb.Sheets['學生獎勵資料'] || wb.Sheets[wb.SheetNames[0]];
+                    const headers = (XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' })[0] || []).map(h => String(h)).filter(h => h.trim());
+                    unknown = headers.filter(h => !EXCEL_HEADER_MAP[normHeader(h)]);
+                    const found = new Set(headers.map(h => EXCEL_HEADER_MAP[normHeader(h)]?.label).filter(Boolean));
+                    missing = EXCEL_COLUMNS.filter(([label, key]) => key && key !== 'pendingIn' && !found.has(label)).map(c => c[0]);
                     const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
                     rows.forEach((r, idx) => {
-                        const name = String(r['姓名'] ?? '').trim();
-                        const seatNo = String(r['座號'] ?? '').trim();
-                        if (!seatNo) return; // 略過沒有座號的空白列
                         const s = { avatar: '🐻' };
-                        EXCEL_COLUMNS.forEach(([label, key]) => { if (key && r[label] !== undefined && r[label] !== '') s[key] = r[label]; });
-                        // 舊版匯出檔（好表現讚為累計數）：匯入時扣掉已換成金幣的讚
-                        if (r['已換成幣的讚數'] !== undefined && r['已換成幣的讚數'] !== '') { s.convertedLikes = r['已換成幣的讚數']; s.oldLikes = true; }
-                        s.name = name;
+                        Object.keys(r).forEach(h => {
+                            const col = EXCEL_HEADER_MAP[normHeader(h)];
+                            if (!col || !col.key || r[h] === '') return;
+                            s[col.key] = r[h];
+                            // 舊版匯出檔（好表現讚為累計數）：匯入時扣掉已換成金幣的讚
+                            if (normHeader(h) === '已換成幣的讚數') s.oldLikes = true;
+                        });
+                        const seatNo = String(s.no ?? '').trim();
+                        if (!seatNo) return; // 略過沒有座號的空白列
+                        s.no = /^\d$/.test(seatNo) ? '0' + seatNo : seatNo; // Excel 把 01 變成 1 時補回
+                        s.name = String(s.name ?? '').trim();
                         if (!s.id) s.id = 's_' + Date.now() + '_' + idx; // Excel 新增的學生自動給編號
                         list.push(s);
                     });
@@ -2756,10 +2841,13 @@
                             .filter(r => r.name);
                     }
                 } catch (e) { /* 群組工作表讀取失敗時略過 */ }
+                try { data.settingSheet = readSettingSheet(wb); } catch (e) { data.settingSheet = null; }
                 pendingImport = data;
+                const warn = (missing.length ? `<p class="leading-relaxed mt-2 text-rose-600 font-bold">⚠️ 找不到這些欄位，匯入後會變成 0 或預設值：${escapeHtml(missing.join('、'))}</p>` : '')
+                    + (unknown.length ? `<p class="leading-relaxed mt-2 text-amber-700 font-bold">認不得的欄位（會略過）：${escapeHtml(unknown.join('、'))}</p>` : '');
                 openModal(
                     '📥 匯入 Excel 資料？',
-                    `<p class="leading-relaxed">檔案：<strong>${file.name.replace(/</g, '&lt;')}</strong><br>學生人數：<strong>${data.students.length}</strong> 位</p>
+                    `<p class="leading-relaxed">檔案：<strong>${file.name.replace(/</g, '&lt;')}</strong><br>學生人數：<strong>${data.students.length}</strong> 位<br>群組標記：<strong>${data.groupRows && data.groupRows.length ? '會覆蓋目前群組' : '檔案沒有，維持目前群組'}</strong><br>設定：<strong>${data.settingSheet ? '會覆蓋目前設定' : '檔案沒有，維持目前設定'}</strong></p>${warn}
                      <p class="leading-relaxed mt-2 text-rose-600 font-bold">匯入後會<strong>取代目前所有學生資料</strong>，建議先按「匯出」備份現在的資料。</p>`,
                     `
                     <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
@@ -2809,6 +2897,9 @@
                 data.groupRows.forEach(r => { data.groups[r.name] = r.seats.map(n => byNo(n)?.id).filter(Boolean); });
                 delete data.groupRows;
             }
+            if (data.settingSheet) applySettingSheet(data, data.settingSheet);
+            delete data.settingSheet;
+            if (!appLocked) localLockState = 'unlocked'; // 匯入的上鎖設定不中斷這台目前的操作，之後照規則上鎖
             applyLoadedData(data, true);
             closeModal();
             renderAll(); // 一併寫入本機與雲端
