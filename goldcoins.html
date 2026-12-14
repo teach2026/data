@@ -184,7 +184,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1170,22 +1170,25 @@
 
             // 座號（可再加關鍵字）：依按讚／扣讚／加金幣／扣金幣分類，列出各理由的次數
             const no = list[0].n;
-            const sections = LOG_KINDS.map(k => {
+            // 四個欄位並排：按讚｜扣讚｜加金幣｜扣金幣
+            const cols = LOG_KINDS.map(k => {
                 const items = list.filter(k.test);
-                if (!items.length) return '';
                 const by = new Map();
                 items.forEach(e => {
                     const o = by.get(e.r) || { r: e.r, c: 0, last: 0 };
                     o.c++; o.last = Math.max(o.last, e.t); by.set(e.r, o);
                 });
                 const rows = [...by.values()].sort((a, b) => b.c - a.c || b.last - a.last).map(o => `
-                    <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-50/70">
-                        <span class="text-sm font-bold text-choco">${escapeHtml(o.r)}</span>
-                        <span class="shrink-0 text-right"><span class="font-num text-sm font-black ${k.cls}">${o.c} 次</span><span class="block text-[10px] font-bold text-gray-400">最近 ${fmtDateTime(o.last).slice(0, 10)}</span></span>
+                    <div title="最近 ${fmtDateTime(o.last).slice(0, 10)}" class="flex items-start justify-between gap-1 px-2 py-1 rounded-lg bg-amber-50/70">
+                        <span class="text-xs font-bold text-choco break-all">${escapeHtml(o.r)}</span>
+                        <span class="shrink-0 font-num text-xs font-black ${k.cls}">${o.c}</span>
                     </div>`).join('');
-                return `<div class="mb-3"><p class="text-sm font-black ${k.cls} mb-1">${k.label}（${items.length} 次）</p><div class="space-y-1">${rows}</div></div>`;
+                return `<div class="min-w-0">
+                    <p class="sticky top-0 bg-white text-sm font-black ${k.cls} text-center py-1 mb-1 border-b-2 border-amber-100">${k.label}<span class="font-num"> ${items.length}</span></p>
+                    <div class="space-y-1">${rows || '<p class="text-xs font-bold text-gray-300 text-center py-2">—</p>'}</div>
+                </div>`;
             }).join('');
-            box.innerHTML = `<p class="text-xs font-extrabold text-amber-800 mb-2">${escapeHtml(no)}號${kw ? `「${escapeHtml(kw)}」` : ''}共 ${list.length} 筆紀錄</p>${sections}`;
+            box.innerHTML = `<p class="text-xs font-extrabold text-amber-800 mb-2">${escapeHtml(no)}號${kw ? `「${escapeHtml(kw)}」` : ''}共 ${list.length} 筆紀錄（數字＝次數）</p><div class="grid grid-cols-4 gap-2">${cols}</div>`;
         }
 
         function exportRewardLog() {
