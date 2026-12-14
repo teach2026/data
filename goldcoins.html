@@ -184,7 +184,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1091,13 +1091,101 @@
                 <p class="text-[11px] font-bold text-amber-700/80 mt-2">最多保留最近 ${REWARD_LOG_LIMIT} 筆；需要長期保存請按「匯出 Excel」。</p>
                 `,
                 `
-                <button onclick="exportRewardLog()" class="btn-bounce px-4 py-2 rounded-xl bg-amber-100 text-amber-900 font-extrabold shadow-cute-sm">📤 匯出 Excel</button>
+                <button onclick="openLogSearchModal()" class="btn-bounce px-4 py-2 rounded-xl bg-violet-100 text-violet-800 font-extrabold shadow-cute-sm">🔍 搜尋</button>
+                <button onclick="exportRewardLog()" class="btn-bounce px-4 py-2 rounded-xl bg-amber-100 text-amber-900 font-extrabold shadow-cute-sm">📤 匯出</button>
                 <button onclick="document.getElementById('import-log-input').click()" class="btn-bounce px-4 py-2 rounded-xl bg-sky-100 text-sky-800 font-extrabold shadow-cute-sm">📥 匯入</button>
                 <button onclick="openClearRewardLogModal()" class="btn-bounce mr-auto px-4 py-2 rounded-xl bg-rose-100 text-rose-700 font-extrabold shadow-cute-sm">🗑️ 全部刪除</button>
                 <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>
                 `
             );
             document.getElementById('custom-modal-box').classList.add('max-w-2xl');
+        }
+
+        // ===== 明細搜尋：依關鍵字統計座號，或依座號統計問題 =====
+        let logSearch = { kw: '', no: '' };
+        function openLogSearchModal() {
+            openModal(
+                '🔍 搜尋明細',
+                `
+                <div class="grid grid-cols-2 gap-2 mb-3">
+                    <label class="text-xs font-extrabold text-amber-800">關鍵字
+                        <input id="log-search-kw" type="text" autocomplete="off" placeholder="例如：罵人" value="${escapeHtml(logSearch.kw)}" oninput="runLogSearch()"
+                            class="mt-1 w-full px-3 py-2 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">
+                    </label>
+                    <label class="text-xs font-extrabold text-amber-800">座號
+                        <input id="log-search-no" type="text" inputmode="numeric" autocomplete="off" placeholder="例如：5" value="${escapeHtml(logSearch.no)}" oninput="runLogSearch()"
+                            class="mt-1 w-full px-3 py-2 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">
+                    </label>
+                </div>
+                <div id="log-search-result" class="max-h-80 overflow-y-auto pr-1"></div>
+                `,
+                `<button onclick="openRewardLogModal()" class="mr-auto px-4 py-2 rounded-xl bg-amber-100 text-amber-900 font-extrabold shadow-cute-sm">↩️ 回明細</button>
+                 <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>`
+            );
+            document.getElementById('custom-modal-box').classList.add('max-w-2xl');
+            runLogSearch();
+            document.getElementById('log-search-kw')?.focus();
+        }
+
+        const LOG_KINDS = [
+            { id: 'gl', label: '按讚', cls: 'text-blue-600', test: e => e.k === 'l' && e.a > 0 },
+            { id: 'bl', label: '扣讚', cls: 'text-rose-600', test: e => e.k === 'l' && e.a < 0 },
+            { id: 'gc', label: '加金幣', cls: 'text-amber-600', test: e => e.k === 'c' && e.a > 0 },
+            { id: 'bc', label: '扣金幣', cls: 'text-rose-600', test: e => e.k === 'c' && e.a < 0 }
+        ];
+        const logKind = e => LOG_KINDS.find(k => k.test(e))?.id || '';
+
+        function runLogSearch() {
+            const box = document.getElementById('log-search-result');
+            if (!box) return;
+            logSearch.kw = (document.getElementById('log-search-kw')?.value || '').trim();
+            logSearch.no = (document.getElementById('log-search-no')?.value || '').trim();
+            const kw = logSearch.kw, noNum = parseInt(logSearch.no);
+            if (!kw && !noNum) { box.innerHTML = `<p class="text-sm font-bold text-gray-500 text-center py-6">輸入關鍵字或座號開始搜尋</p>`; return; }
+            const list = rewardLog.filter(e => (!kw || String(e.r).includes(kw)) && (!noNum || (parseInt(e.n) || 0) === noNum));
+            if (!list.length) { box.innerHTML = `<p class="text-sm font-bold text-gray-500 text-center py-6">找不到符合的紀錄</p>`; return; }
+            const cell = (n, cls) => `<td class="py-1.5 px-2 text-center font-num font-black ${n ? cls : 'text-gray-300'}">${n}</td>`;
+
+            if (!noNum) {
+                // 關鍵字：統計各座號出現幾次（其中幾次扣讚、扣金幣）
+                const by = new Map();
+                list.forEach(e => {
+                    const o = by.get(e.n) || { n: e.n, all: 0, gl: 0, bl: 0, gc: 0, bc: 0 };
+                    o.all++; const k = logKind(e); if (k) o[k]++;
+                    by.set(e.n, o);
+                });
+                const rows = [...by.values()].sort((a, b) => (parseInt(a.n) || 0) - (parseInt(b.n) || 0)).map(o => `
+                    <tr class="border-b border-amber-100">
+                        <td class="py-1.5 px-2 font-num font-black text-choco">${escapeHtml(o.n)}號</td>
+                        ${cell(o.all, 'text-choco')}${cell(o.gl, 'text-blue-600')}${cell(o.bl, 'text-rose-600')}${cell(o.gc, 'text-amber-600')}${cell(o.bc, 'text-rose-600')}
+                    </tr>`).join('');
+                box.innerHTML = `
+                    <p class="text-xs font-extrabold text-amber-800 mb-1.5">「${escapeHtml(kw)}」共 ${list.length} 次，${by.size} 位（依座號排列）</p>
+                    <table class="w-full text-left text-sm rounded-2xl border border-amber-100">
+                        <thead class="bg-amber-100 text-choco text-xs font-black"><tr><th class="py-2 px-2">座號</th><th class="py-2 px-2 text-center">出現</th><th class="py-2 px-2 text-center">按讚</th><th class="py-2 px-2 text-center">扣讚</th><th class="py-2 px-2 text-center">加金幣</th><th class="py-2 px-2 text-center">扣金幣</th></tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>`;
+                return;
+            }
+
+            // 座號（可再加關鍵字）：依按讚／扣讚／加金幣／扣金幣分類，列出各理由的次數
+            const no = list[0].n;
+            const sections = LOG_KINDS.map(k => {
+                const items = list.filter(k.test);
+                if (!items.length) return '';
+                const by = new Map();
+                items.forEach(e => {
+                    const o = by.get(e.r) || { r: e.r, c: 0, last: 0 };
+                    o.c++; o.last = Math.max(o.last, e.t); by.set(e.r, o);
+                });
+                const rows = [...by.values()].sort((a, b) => b.c - a.c || b.last - a.last).map(o => `
+                    <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-50/70">
+                        <span class="text-sm font-bold text-choco">${escapeHtml(o.r)}</span>
+                        <span class="shrink-0 text-right"><span class="font-num text-sm font-black ${k.cls}">${o.c} 次</span><span class="block text-[10px] font-bold text-gray-400">最近 ${fmtDateTime(o.last).slice(0, 10)}</span></span>
+                    </div>`).join('');
+                return `<div class="mb-3"><p class="text-sm font-black ${k.cls} mb-1">${k.label}（${items.length} 次）</p><div class="space-y-1">${rows}</div></div>`;
+            }).join('');
+            box.innerHTML = `<p class="text-xs font-extrabold text-amber-800 mb-2">${escapeHtml(no)}號${kw ? `「${escapeHtml(kw)}」` : ''}共 ${list.length} 筆紀錄</p>${sections}`;
         }
 
         function exportRewardLog() {
