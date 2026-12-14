@@ -111,6 +111,7 @@
         .credit-ring-blue { box-shadow: 0 0 0 3px #3B82F6; }
         .credit-ring-green { box-shadow: 0 0 0 3px #10B981; }
         /* 手機：隱藏座號區上方說明文字，空間平均分給座號按鈕（座號區整體大小不變） */
+        .tablet-mode #app-lock-btn { display: none !important; } /* 平板永遠上鎖，不顯示鎖頭 */
         .phone-mode #seat-grid-section > div:first-child { display: none; }
         .phone-mode #mobile-student-grid { max-height: 170px; }
         /* 手機：標題列隱藏，「儲存、設定、金幣未給」改放在畫面最下方；下緣留空，捲到底時不會被鎖頭蓋住 */
@@ -183,7 +184,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3089,7 +3090,7 @@
         // 10. 上鎖保護（依裝置區分）
         //     手機：本身永不上鎖；快速點鎖頭兩下 = 切換「電腦網頁端」的上鎖／解鎖（經雲端同步，以 lockCmd 指令通知）
         //           上鎖：同時開啟「設定」的上鎖開關；解鎖：只幫電腦解鎖一次，不改開關，之後照規則自動上鎖
-        //     平板：永遠上鎖
+        //     平板：永遠上鎖，畫面上不顯示鎖頭
         //     電腦：每次打開一律先上鎖；開著時可用密碼解鎖，或由手機切換
         //           切換到別的網頁、或超過 10 分鐘沒操作，會自動重新上鎖
         // ==========================================
@@ -3353,6 +3354,7 @@
         // 手機：一打開就隱藏上方標題區，增加可操作區
         function applyDeviceLayout() {
             DEVICE_TYPE = detectDeviceType();
+            document.body.classList.toggle('tablet-mode', DEVICE_TYPE === 'tablet');
             if (DEVICE_TYPE === 'phone') {
                 document.body.classList.add('phone-mode');
                 // 手機：提示訊息移到最上方，避免擋到座號區
