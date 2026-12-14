@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.8.6</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -4798,8 +4798,16 @@
             try { project = JSON.parse(__firebase_config).projectId || ''; } catch (e) {}
             return hashCloudCode(project, appId);
         }
+        // v2.8.6：本班專用連結（網址後面帶 ?class=連線代碼），點開就自動完成，不必輸入代碼
+        function isClassLink() {
+            try { return new URLSearchParams(location.search).get('class') === PERSONAL_JOIN_CODE; } catch (e) { return false; }
+        }
+        if (isClassLink() && !hasGeminiConfig()) {
+            try { localStorage.setItem(CLOUD_JOINED_KEY, PERSONAL_JOIN_CODE); } catch (e) {}
+        }
         function isMyPersonalCloud() {
             if (hasGeminiConfig()) return !!cloudSwitchInfo.ownerCode && cloudSwitchInfo.ownerCode === geminiDataCode();
+            if (isClassLink()) return true;
             try { return localStorage.getItem(CLOUD_JOINED_KEY) === PERSONAL_JOIN_CODE; } catch (e) { return false; }
         }
         const CLOUD_MODE_KEY = 'reading_cloud_mode_' + (geminiDataCode() || 'none');
@@ -13210,7 +13218,7 @@
             if (cloudLogin.stage === 'noconfig') {
                 return isLocalPreviewPage()
                     ? ['單機展示模式', '這是在電腦上直接開啟的測試畫面，本來就不連雲端。']
-                    : ['沒有拿到雲端設定', isMyPersonalCloud()
+                    : isClassLink() ? ['老師還沒切換到個人資料庫', '本班專用連結只能使用個人資料庫。請老師從 Gemini 連結打開教師端，到「⚙️ 設定」的「雲端連線選項」改成「個人資料庫」，這台就會自動連線。'] : ['沒有拿到雲端設定', isMyPersonalCloud()
                         ? '這台平板的 Gemini 帳號拿不到 Gemini 資料庫。請老師到「⚙️ 設定」的「雲端連線選項」改成「個人資料庫」，或換一個 Gemini 帳號。'
                         : '這台平板的 Gemini 帳號拿不到 Gemini 資料庫。請換一個 Gemini 帳號；老師有給連線代碼的話，請按下方「輸入連線代碼」。'];
             }
