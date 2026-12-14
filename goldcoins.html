@@ -183,7 +183,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.0.4</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態"
                         class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -937,8 +937,10 @@
         function openGroupModal(name) {
             if (name) groupEditing = name;
             const members = groups[groupEditing] || [];
+            // 名稱寬度：中文算 1、英數字算 0.5；「股長2」（2.5）以內用一般字，更長才縮小換行
+            const nameWidth = g => [...g].reduce((n, c) => n + (c.charCodeAt(0) < 256 ? 0.5 : 1), 0);
             const tabs = GROUP_NAMES.map(g => `<button onclick="groupTabClick('${g}')" title="點兩下可改名稱"
-                class="min-w-0 px-0.5 py-2 rounded-xl border-2 flex items-center justify-center gap-0.5 font-black ${g.length > 2 ? 'text-[11px] leading-tight' : 'text-sm whitespace-nowrap'} ${g === groupEditing ? 'bg-indigo-500 border-indigo-600 text-white' : isUnnamedGroup(g) ? 'bg-gray-50 border-gray-200 text-gray-400' : 'bg-white border-indigo-200 text-indigo-700'}"><span class="min-w-0 break-all">${g}</span><span class="shrink-0 w-[14px] text-left text-[10px] font-bold opacity-80">${(groups[g] || []).length}</span></button>`).join('');
+                class="min-w-0 py-2 rounded-xl border-2 flex items-center justify-center gap-0.5 font-black ${nameWidth(g) > 2.5 ? 'text-[11px] leading-tight' : 'text-sm whitespace-nowrap'} ${g === groupEditing ? 'bg-indigo-500 border-indigo-600 text-white' : isUnnamedGroup(g) ? 'bg-gray-50 border-gray-200 text-gray-400' : 'bg-white border-indigo-200 text-indigo-700'}"><span class="min-w-0 break-all">${g}</span><span class="shrink-0 w-[14px] text-left text-[10px] font-bold opacity-80">${(groups[g] || []).length}</span></button>`).join('');
             const seats = students.filter(s => getStatus(s) === 'active').map(s => {
                 const on = members.includes(s.id);
                 return `<button onclick="toggleGroupMember('${s.id}')"
@@ -946,9 +948,9 @@
             }).join('');
             openModal(
                 '🏷️ 群組標記',
-                `<div class="grid grid-cols-5 auto-rows-fr gap-1.5 mb-3 p-0.5">${tabs}</div>
+                `<div class="grid grid-cols-5 auto-rows-fr gap-1 sm:gap-1.5 mb-3 -mx-4">${tabs}</div>
                  <p class="text-xs font-extrabold text-indigo-800 mb-1.5">點座號加入／移出「${groupEditing}」（藍色 = 已標記；點兩下群組可改名稱）</p>
-                 <div class="grid grid-cols-5 gap-1.5 max-h-64 overflow-y-auto p-0.5">${seats}</div>`,
+                 <div class="grid grid-cols-5 gap-1 sm:gap-1.5 max-h-64 overflow-y-auto py-0.5 -mx-4">${seats}</div>`,
                 `<button onclick="openSettingsModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">返回設定</button>
                  <button onclick="closeModal()" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">完成</button>`
             );
