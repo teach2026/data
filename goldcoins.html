@@ -189,7 +189,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4315,17 +4315,45 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 pendingPayload = payload;
                 return;
             }
+            // v1.2.3 一次只上傳一份：上傳中又有新變更時只記下最新的一份，傳完再送一次
+            // （批次兌換時原本每 1 枚都整份上傳一次，排隊很久才同步完）
+            if (cloudWriting) { queuedPayload = payload; return; }
+            cloudWriting = true;
+            const ref = conn.ref;
             try {
-                await setDoc(conn.ref, { ...payload, updatedAt: Date.now() });
+                await setDoc(ref, { ...payload, updatedAt: Date.now() });
                 saveWarned = false;
             } catch (err) {
                 if (!saveWarned) {
                     setCloudStatus('error'); showToast('⚠️ 雲端資料儲存失敗，請檢查網路連線', 'warn');
                     saveWarned = true;
                 }
+            } finally {
+                cloudWriting = false;
+            }
+            if (queuedPayload) {
+                const next = queuedPayload;
+                queuedPayload = null;
+                writePayloadToCloud(next);
             }
         }
-        window.cloudSaveData = function (payload) { writePayloadToCloud(payload); };
+        let cloudWriting = false;
+        let queuedPayload = null;
+        let cloudSaveTimer = null, cloudSaveLatest = null;
+        // 同一次操作中連續呼叫多次時，只送最後一份
+        window.cloudSaveData = function (payload) {
+            cloudSaveLatest = payload;
+            if (document.visibilityState === 'hidden') { // 要關閉／切走網頁：馬上送
+                clearTimeout(cloudSaveTimer); cloudSaveTimer = null; cloudSaveLatest = null;
+                writePayloadToCloud(payload); return;
+            }
+            if (cloudSaveTimer) return;
+            cloudSaveTimer = setTimeout(() => {
+                cloudSaveTimer = null;
+                const p = cloudSaveLatest; cloudSaveLatest = null;
+                if (p) writePayloadToCloud(p);
+            }, 0);
+        };
 
         // 只更新上鎖相關欄位，不覆蓋學生資料
         window.cloudSaveLock = function (fields) {
