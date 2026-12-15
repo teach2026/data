@@ -709,7 +709,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -21435,6 +21435,15 @@ ${ruleText}
       return [divider(parts.join('・'), nHelp ? 'rose' : 'amber'), helpHtml + sugHtml];
     }
 
+    // v4.4.8：鎖定指派看板「同座號疊放」目前展開的是哪幾疊（區塊|座號）
+    const lockStackOpen = new Set();
+    window.toggleLockStack = function(enc) {
+      const key = decodeURIComponent(enc || '');
+      if (!key) return;
+      if (lockStackOpen.has(key)) lockStackOpen.delete(key); else lockStackOpen.add(key);
+      renderExtraPracticeSection();
+    };
+
     function renderLockStatusBoard(grid, opFilter) {
       const markOnly = lockBoardMarkFirst || teacherBoardSortBy === 'marked'; // v3.4.1
       const notStarted = [], doing = [], done = [], passed = [];
@@ -21452,10 +21461,10 @@ ${ruleText}
         const scoreCls = o.score === null ? 'text-slate-400' : (o.score >= LOCK_PASS_AVG ? 'text-emerald-600' : o.score >= 70 ? 'text-blue-600' : 'text-rose-600');
         const chipInner = `🔒 ${escapeLockHtml(getSeatDisplayLabel(o.seat))}${isMarkedSeat(o.seat) ? ' 🚩' : ''}`; // 單元寫在下一行的任務名稱裡；v3.2.5：標記
         const chip = o.idx !== null
-          ? `<button type="button" onclick="openLockCardModal('${o.seat}', ${o.idx})" title="點此可刪除這張鎖定卡片或清空作答紀錄" class="px-2.5 py-0.5 rounded-xl ${tone.chip} active:scale-95 text-white text-xs sm:text-sm font-black truncate max-w-[70%] inline-flex items-center gap-1 shadow-xs transition-all cursor-pointer">${chipInner}<span class="text-[10px] opacity-85 shrink-0">✎</span></button>`
+          ? `<button type="button" onclick="event.stopPropagation();openLockCardModal('${o.seat}', ${o.idx})" title="點此可刪除這張鎖定卡片或清空作答紀錄" class="px-2.5 py-0.5 rounded-xl ${tone.chip} active:scale-95 text-white text-xs sm:text-sm font-black truncate max-w-[70%] inline-flex items-center gap-1 shadow-xs transition-all cursor-pointer">${chipInner}<span class="text-[10px] opacity-85 shrink-0">✎</span></button>`
           : `<span class="px-2.5 py-0.5 rounded-xl ${tone.chip} text-white text-xs sm:text-sm font-black truncate max-w-[70%] inline-flex items-center gap-1">${chipInner}</span>`;
         return `
-            <div class="relative overflow-hidden text-left rounded-2xl p-3.5 ${tone.box} border-2 shadow-sm flex flex-col justify-between gap-1.5">
+            <div class="relative overflow-hidden text-left rounded-2xl p-3.5 ${tone.box} border-2 shadow-sm flex flex-col justify-between gap-1.5 h-full">
               ${o.kind === 'passed' ? (() => {
                 const sk = `${o.seat}|${o.label}`; // 鎖定中過關→解除後同一張卡，印章姿勢不變、不重蓋
                 const pend = lockBoardStampPlayed.has(sk) ? '' : ' stamp-pending';
@@ -21484,6 +21493,9 @@ ${ruleText}
         if (!lock) return;
         curLockIds.add(`${normLockSeat(s)}|${lock.lockId}`);
         const prog = computeLockProgress(s, lock);
+        // v4.4.8：同座號卡片疊放時的順序：未過關＝老師排的順序（最優先要做的在上）；已通過＝最新過關的在上
+        const passTsOf = new Map();
+        getLockPassEvents(s).forEach((ev) => { if (ev.lockId === lock.lockId) passTsOf.set(ev.taskIdx, ev.ts); });
         lock.tasks.forEach((t, i) => {
           const tp = prog.tasks[i];
           if (tp.mech && tp.blocked && tp.blocked.kind === 'help') { // v3.6.6：熔斷呼救（不分單元，一律置頂）
@@ -21492,6 +21504,8 @@ ${ruleText}
           }
           if (opFilter && t.op !== opFilter) return;
           const o = { seat: normLockSeat(s), op: t.op, idx: i, label: `${t.charge ? '⚡ ' : ''}${getLockTaskLabel(t)}${t.charge ? `（充能卡${getChargeLayerLabel(t)}）` : ''}`, total: tp.total, score: tp.inSet ? tp.recentAvg : null, note: `最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題` };
+          o.pri = prog.order.indexOf(i); if (o.pri < 0) o.pri = 99 + i; // v4.4.8
+          if (tp.passed) o.ts = passTsOf.get(i) || prog.lastTs || 0; // v4.4.8
           if (tp.mech && !tp.passed) { // v3.6.6：過關機制規則 1.0 的卡片
             o.kind = 'doing';
             if (tp.blocked && tp.blocked.kind === 'charging') { o.status = '⏸ 待續戰'; o.note = `先做充能卡：${getLockTaskLabel(lock.tasks[tp.blocked.childIdx])}`; }
@@ -21546,15 +21560,44 @@ ${ruleText}
         }
       }
       const who = markOnly ? '被標記學生' : '';
+      // v4.4.8：同一個座號的多張卡片疊在一起（右下角露出後面幾張），點一下往右展開（隔壁座號往右推），再點一下收回
+      const ghostTone = { passed: 'bg-slate-100 border-slate-300', done: 'bg-slate-100 border-slate-300', doing: 'bg-orange-50 border-orange-300', todo: 'bg-white border-blue-300' };
+      const byPri = (a, b) => ((a.pri === undefined ? 999 : a.pri) - (b.pri === undefined ? 999 : b.pri));
+      const byNewestPass = (a, b) => ((Number(b.ts) || 0) - (Number(a.ts) || 0)) || byPri(a, b);
+      const stackCards = (list, sec, cmp) => {
+        const groups = [], gm = new Map();
+        list.forEach((o) => { const k = normLockSeat(o.seat); if (!gm.has(k)) { const g = []; gm.set(k, g); groups.push(g); } gm.get(k).push(o); });
+        return groups.map((g) => {
+          if (g.length === 1) return card(g[0]);
+          g.sort(cmp);
+          const key = `${sec}|${normLockSeat(g[0].seat)}`;
+          const enc = encodeURIComponent(key);
+          if (lockStackOpen.has(key)) {
+            return g.map((o, k) => `
+            <div class="relative cursor-pointer" onclick="toggleLockStack('${enc}')" title="再點一次收回疊放">
+              ${card(o)}
+              <span class="absolute -top-2 -right-2 z-10 px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[11px] font-black shadow font-math">${k + 1}/${g.length}</span>
+            </div>`).join('');
+          }
+          const ghosts = g.slice(1, 3).map((o, k) => `<div class="absolute inset-0 rounded-2xl border-2 shadow-sm ${ghostTone[o.kind] || ghostTone.todo}" style="transform:translate(${(k + 1) * 5}px, ${(k + 1) * 5}px)"></div>`).reverse().join(''); // 第 2 張錯開 5px、第 3 張錯開 10px（最遠的放最底層）
+          return `
+            <div class="relative cursor-pointer mr-2.5 mb-2.5" onclick="toggleLockStack('${enc}')" title="${escapeLockHtml(getSeatDisplayLabel(g[0].seat))}共有 ${g.length} 張卡片，點一下展開">
+              ${ghosts}
+              <div class="relative h-full">${card(g[0])}</div>
+              <span class="absolute -top-2 -right-2 z-10 px-1.5 py-0.5 rounded-full bg-slate-700 text-white text-[11px] font-black shadow">共 ${g.length} 張</span>
+            </div>`;
+        }).join('');
+      };
+      const doingAll = doing.concat(done).sort((a, b) => seatNum(a.seat) - seatNum(b.seat));
       grid.innerHTML = (false ? [ // v3.4.5：標記模式一律不顯示這行提醒
         `<p class="col-span-full text-center text-xs font-black text-rose-600">🚩 只顯示被標記的學生（${markedN} 人），其他學生已隱藏；${teacherBoardSortBy === 'marked' ? '排序改選其他項目即可顯示全部' : '再按一次「🚩 標記」顯示全部'}</p>`
       ] : []).concat(buildChargeHelpSectionHtml(helpCards, markOnly, divider)).concat([
         divider(`⏳ 已指派、尚未作答（${notStarted.length}）`, 'blue'),
-        notStarted.length ? notStarted.map(card).join('') : empty(`目前沒有${who}${scope}尚未作答的鎖定指派`),
+        notStarted.length ? stackCards(notStarted, 'todo', byPri) : empty(`目前沒有${who}${scope}尚未作答的鎖定指派`),
         divider(`✏️ 作答中（${doing.length}）・已完成（${done.length}）`, 'orange'),
-        (doing.length || done.length) ? doing.map(card).join('') + done.map(card).join('') : empty(`目前沒有${who}${scope}作答中的鎖定指派`),
+        (doing.length || done.length) ? stackCards(doingAll, 'doing', byPri) : empty(`目前沒有${who}${scope}作答中的鎖定指派`),
         divider(`🏅 已通過（${passed.length}）`, 'slate'),
-        passed.length ? passed.map(card).join('') : empty(`${who}還沒有${scope}通過的鎖定指派`)
+        passed.length ? stackCards(passed, 'passed', byNewestPass) : empty(`${who}還沒有${scope}通過的鎖定指派`)
       ]).join('');
       setupLockBoardStampObserver(grid); // v3.1.9：捲進畫面才蓋章
     }
