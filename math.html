@@ -716,7 +716,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.5.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.5.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3623,8 +3623,19 @@
     // ===== v4.5.5：公升毫升直式（康軒三上 8-3）=====
     //   上方兩個單位格（學生把「公升」「毫升」拖曳進去），下面三列：第一個數、第二個數、答案；公升欄最多 2 位、毫升欄 3 位
     //   數字靠右對齊；沒有數字的前面格子（例如 50 毫升的百位）空白或 0 都算對
+    function parseMeasureVertFromText(q) { // v4.5.6：「2 公升 950 毫升 ＋ 5 公升 500 毫升 ＝」「3 公升 － 250 毫升 ＝」
+      const m = q && q.measure;
+      if (!m || m.kind !== 'calc' || q.operation !== 'cap' || !Array.isArray(m.segments)) return null;
+      const seg = m.segments.find((s) => s && s.t === 'text');
+      const t = String((seg && seg.v) || '');
+      const mt = t.match(/^\s*(\d+) 公升(?: (\d+) 毫升)? ([＋－]) (?:(\d+) 公升 ?)?(?:(\d+) 毫升)?\s*＝\s*$/);
+      if (!mt || (mt[4] === undefined && mt[5] === undefined)) return null;
+      const x = Number(mt[1]) * 1000 + Number(mt[2] || 0);
+      const y = Number(mt[4] || 0) * 1000 + Number(mt[5] || 0);
+      return { x, y, op: mt[3] === '－' ? 'sub' : 'add' };
+    }
     function getMeasureVert(q = activeQuestion) {
-      const v = q && q.measure && q.measure.vert;
+      const v = (q && q.measure && q.measure.vert) || parseMeasureVertFromText(q); // v4.5.6：更新前出的舊題目從題目文字補直式
       if (!v || !(Number(v.x) > 0) || !(Number(v.y) > 0)) return null;
       const x = Number(v.x), y = Number(v.y);
       const op = v.op === 'sub' ? 'sub' : 'add';
@@ -3654,7 +3665,7 @@
         const lit = String(Math.floor(n / 1000));
         const ml = String(n % 1000);
         map[`mv_${r}L0`] = lit.length >= 2 ? lit[lit.length - 2] : '';
-        map[`mv_${r}L1`] = lit[lit.length - 1];
+        map[`mv_${r}L1`] = n < 1000 ? '' : lit[lit.length - 1]; // v4.5.6：0 公升（例如 250 毫升）的公升格空白或 0 都對
         const m3 = ml.padStart(3, ' ');
         ['M0', 'M1', 'M2'].forEach((c, i) => { map[`mv_${r}${c}`] = m3[i] === ' ' ? '' : m3[i]; });
       });
@@ -6460,7 +6471,7 @@
       }
       if (Math.random() < 0.3) { // v4.5.3：幾公升減幾毫升（康軒三上 8-3，例如 1 公升 － 350 毫升）
         const a = r(1, 3), b = r(2, 19) * 50;
-        return { kind: 'calc', segments: [T(`${a} 公升 － ${b} 毫升 ＝`), A('a'), T('毫升')], answers: { a: a * 1000 - b } };
+        return { kind: 'calc', segments: [T(`${a} 公升 － ${b} 毫升 ＝`), A('a'), T('毫升')], answers: { a: a * 1000 - b }, vert: { x: a * 1000, y: b, op: 'sub' } }; // v4.5.6：整公升減毫升也用直式（借位）
       }
       let x = r(2, 8) * 1000 + r(1, 19) * 50;
       let y = r(1, 6) * 1000 + r(1, 19) * 50;
@@ -9949,6 +9960,7 @@
       if (!v) { box.innerHTML = ''; return; }
       if (box.getAttribute('data-qid') !== String(q.id)) msPickedUnit = ''; // 同一題重畫時保留已選的單位
       box.setAttribute('data-qid', String(q.id));
+      if (typeof studentAnswers === 'object' && studentAnswers) CELL_KEYS_MEASURE.forEach((k) => { if (studentAnswers[k] === undefined) studentAnswers[k] = ''; }); // v4.5.6：舊題目存的作答沒有直式格子
       const cols = `2rem repeat(${v.lw}, 2.6rem) 1.1rem repeat(3, 2.6rem)`;
       const cellCls = 'answer-cell relative w-full h-11 sm:h-12 rounded-xl border-2 border-slate-300 bg-slate-50/70 text-pink-600 font-math text-2xl sm:text-3xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60';
       const hint = '<span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-black leading-none"></span>';
