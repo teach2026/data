@@ -716,7 +716,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.5.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.5.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1446,6 +1446,8 @@
           </div>
           <div id="ms-figure" class="hidden flex justify-center"></div>
           <div id="ms-equation-row" class="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-2 text-2xl sm:text-3xl font-black text-slate-800 font-math py-2"></div>
+          <!-- v4.5.5：公升毫升直式（拖曳單位＋填數字） -->
+          <div id="ms-vertical" class="hidden flex flex-col items-center gap-2"></div>
           <p id="ms-unit-tip" class="text-center text-xs sm:text-sm font-bold text-slate-500"></p>
         </div>
 
@@ -2822,7 +2824,13 @@
         <div class="flex flex-wrap items-center gap-2 mb-2.5">
           <span class="text-sm font-black text-amber-900">要加入的任務：</span>
           <span id="lock-assign-task-label" class="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-sm font-black text-slate-800">—</span>
-          <button type="button" onclick="openSeatSetupModal()" title="設定全班最後一號、學生狀態（已轉學）" class="ml-auto px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-extrabold text-amber-900 hover:bg-amber-100 active:scale-95 transition-all">🪑 調整座號</button><!-- v3.0.6 -->
+          <!-- v4.5.4：優先鎖定＝這項任務插隊排到第 1 個，學生先做 -->
+          <label class="ml-auto inline-flex items-center gap-1.5 cursor-pointer shrink-0" title="打開後，這項任務會排在學生原本的鎖定任務前面，學生先做這一項">
+            <span class="text-xs font-extrabold text-amber-900">優先鎖定</span>
+            <input type="checkbox" id="lock-assign-priority" onchange="toggleLockPriority(this.checked)" class="sr-only peer" />
+            <div class="relative w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-orange-500"></div>
+          </label>
+          <button type="button" onclick="openSeatSetupModal()" title="設定全班最後一號、學生狀態（已轉學）" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-extrabold text-amber-900 hover:bg-amber-100 active:scale-95 transition-all">🪑 調整座號</button><!-- v3.0.6 -->
         </div>
         <!-- v3.3.5：這項任務沒有題庫時，直接在這裡閃爍提醒（不用等按下加入才跳警示） -->
         <div id="lock-assign-nobank-warn" class="hidden lock-warn-blink mb-2 px-3 py-2 rounded-xl bg-rose-50 border-2 border-rose-400 flex flex-wrap items-center justify-between gap-2">
@@ -3223,6 +3231,16 @@
     function isChoiceOnlyUnit(op, grade) {
       return op === MIX_OP || (op === 'cap' && grade === '3a') || isBuiltinChoiceOp(op);
     }
+    // v4.5.3：三上容量除了選擇題（題庫），也可以出「計算題」（換算、幾公升幾毫升的加減，學生自己填數字，不能用猜的）
+    //   cap3aCalcOn＝老師在題型選單選了「計算題」；選擇題仍走原本的題庫流程
+    var cap3aCalcOn = false;
+    try { cap3aCalcOn = localStorage.getItem('math_badge_cap3a_calc_v1') === '1'; } catch (e) {}
+    function isCap3aCalcUnit(op, grade) { return op === 'cap' && grade === '3a'; }
+    function isCap3aCalcNow(op, grade) { return isCap3aCalcUnit(op, grade) && cap3aCalcOn; }
+    function setCap3aCalc(on) {
+      cap3aCalcOn = !!on;
+      try { localStorage.setItem('math_badge_cap3a_calc_v1', cap3aCalcOn ? '1' : '0'); } catch (e) {}
+    }
     // v3.0.2：舊紀錄（v2.7.1 前）沒記年段／題型，題庫題目可從 bankScope（如 cap|3a）補回年段，
     // 「三上容量」這類只有選擇題的單元就判為選擇題，不再誤判成「應用題」
     // ===== v3.4.2：減法分年段 =====
@@ -3423,6 +3441,9 @@
     ['a', 'b'].forEach((p) => {
       for (let i = 0; i < MEASURE_PART_MAX_DIGITS; i++) CELL_KEYS_MEASURE.push(`ms_${p}${i}`);
     });
+    // v4.5.5：公升毫升直式的格子（a＝第一個數、b＝第二個數、c＝答案；L＝公升（最多 2 位）、M＝毫升 3 位；u0、u1＝拖曳的單位）
+    ['a', 'b', 'c'].forEach((r) => { ['L0', 'L1', 'M0', 'M1', 'M2'].forEach((c) => CELL_KEYS_MEASURE.push(`mv_${r}${c}`)); });
+    CELL_KEYS_MEASURE.push('mv_u0', 'mv_u1');
 
     // 各題型（加減乘除）專屬錯題類型即時診斷設定（中間三項依題型分別顯示）
     const DIAGNOSIS_CONFIG_BY_OP = {
@@ -3599,6 +3620,48 @@
       return keys;
     }
 
+    // ===== v4.5.5：公升毫升直式（康軒三上 8-3）=====
+    //   上方兩個單位格（學生把「公升」「毫升」拖曳進去），下面三列：第一個數、第二個數、答案；公升欄最多 2 位、毫升欄 3 位
+    //   數字靠右對齊；沒有數字的前面格子（例如 50 毫升的百位）空白或 0 都算對
+    function getMeasureVert(q = activeQuestion) {
+      const v = q && q.measure && q.measure.vert;
+      if (!v || !(Number(v.x) > 0) || !(Number(v.y) > 0)) return null;
+      const x = Number(v.x), y = Number(v.y);
+      const op = v.op === 'sub' ? 'sub' : 'add';
+      const z = op === 'sub' ? x - y : x + y;
+      if (z < 0) return null;
+      const lw = Math.max(1, ...[x, y, z].map((n) => String(Math.floor(n / 1000)).length));
+      return { x, y, z, op, lw: Math.min(2, lw) };
+    }
+    function getMeasureVertRowKeys(q, r) { // 由左到右
+      const v = getMeasureVert(q);
+      if (!v) return [];
+      const L = v.lw === 2 ? [`mv_${r}L0`, `mv_${r}L1`] : [`mv_${r}L1`];
+      return [...L, `mv_${r}M0`, `mv_${r}M1`, `mv_${r}M2`];
+    }
+    function getMeasureVertDigitKeys(q = activeQuestion) {
+      return ['a', 'b', 'c'].flatMap((r) => getMeasureVertRowKeys(q, r));
+    }
+    function getMeasureVertFlow(q = activeQuestion) { // 抄兩個數（左到右），答案從毫升的個位往左填
+      if (!getMeasureVert(q)) return [];
+      return [...getMeasureVertRowKeys(q, 'a'), ...getMeasureVertRowKeys(q, 'b'), ...getMeasureVertRowKeys(q, 'c').slice().reverse()];
+    }
+    function getMeasureVertCorrect(q = activeQuestion) {
+      const v = getMeasureVert(q);
+      if (!v) return {};
+      const map = { mv_u0: '公升', mv_u1: '毫升' };
+      [['a', v.x], ['b', v.y], ['c', v.z]].forEach(([r, n]) => {
+        const lit = String(Math.floor(n / 1000));
+        const ml = String(n % 1000);
+        map[`mv_${r}L0`] = lit.length >= 2 ? lit[lit.length - 2] : '';
+        map[`mv_${r}L1`] = lit[lit.length - 1];
+        const m3 = ml.padStart(3, ' ');
+        ['M0', 'M1', 'M2'].forEach((c, i) => { map[`mv_${r}${c}`] = m3[i] === ' ' ? '' : m3[i]; });
+      });
+      return map;
+    }
+    function isMeasureVertKey(key) { return /^mv_/.test(String(key || '')); }
+
     function isTrack3b(q = activeQuestion) {
       if (isArithmeticQuestion(q)) return false;
       if (isMeasureQuestion(q)) return false;
@@ -3649,7 +3712,7 @@
     }
 
     function getActiveCellKeysBase(q = activeQuestion) {
-      if (isMeasureQuestion(q)) return getMeasureCellKeys(q);
+      if (isMeasureQuestion(q)) return getMeasureVert(q) ? [...getMeasureCellKeys(q), ...getMeasureVertDigitKeys(q), 'mv_u0', 'mv_u1'] : getMeasureCellKeys(q); // v4.5.5：直式格子＋單位格
       if (isArithmeticQuestion(q)) {
         const eqKeys = getArithActiveEqKeys(q);
         if (isNineTableQ(q)) return eqKeys; // v3.4.5：九九乘法只填答案，不用直式
@@ -3665,7 +3728,7 @@
     }
 
     function getActiveFlowOrder(q = activeQuestion) {
-      if (isMeasureQuestion(q)) return getMeasureCellKeys(q);
+      if (isMeasureQuestion(q)) return getMeasureVert(q) ? [...getMeasureVertFlow(q), ...getMeasureCellKeys(q)] : getMeasureCellKeys(q); // v4.5.5：先直式、再填橫式答案
       if (isArithmeticQuestion(q)) {
         const eqKeys = getArithActiveEqKeys(q);
         if (isNineTableQ(q)) return eqKeys; // v3.4.5：九九乘法只填答案，不用直式
@@ -3681,7 +3744,7 @@
     }
 
     function getActiveFirstCellKeyBase(q = activeQuestion) {
-      if (isMeasureQuestion(q)) return getMeasureCellKeys(q)[0] || null;
+      if (isMeasureQuestion(q)) return (getMeasureVert(q) ? getMeasureVertFlow(q)[0] : getMeasureCellKeys(q)[0]) || null; // v4.5.5
       if (isArithmeticQuestion(q)) {
         if (isNineTableQ(q)) return getArithActiveEqKeys(q)[0] || null; // v3.4.5
         return (q && q.dividend >= 1000) ? 'ar_a1000' : (q && q.dividend >= 100) ? 'ar_a100' : 'ar_a10'; // v4.2.9
@@ -3754,7 +3817,7 @@
     }
 
     function getRequiredCellKeys(q = activeQuestion) {
-      if (isMeasureQuestion(q)) return getMeasureCellKeys(q);
+      if (isMeasureQuestion(q)) { if (!getMeasureVert(q)) return getMeasureCellKeys(q); const c = getMeasureVertCorrect(q); return [...getMeasureCellKeys(q), ...getMeasureVertDigitKeys(q).filter((k) => c[k] !== ''), 'mv_u0', 'mv_u1']; } // v4.5.5
       if (isArithmeticQuestion(q)) {
         const correct = getCorrectAnswerMap(q);
         return getActiveCellKeys(q).filter((k) => correct[k] !== '' && !isZeroOrBlankAllowedCell(q, k));
@@ -4214,6 +4277,7 @@
     }
 
     function isZeroOrBlankAllowedCell(q, key) {
+      if (isMeasureVertKey(key) && key !== 'mv_u0' && key !== 'mv_u1' && isMeasureQuestion(q) && getMeasureVertCorrect(q)[key] === '') return true; // v4.5.5：直式前面沒有數字的格子，空白或 0 都對
       if (isWordGridQuestion(q)) {
         const D = Number(q.dividend) || 0;
         if (key === 't3_d100' && D < 100) return true;
@@ -6007,6 +6071,7 @@
         getMeasureAnswerParts(q).forEach(({ part, value }) => {
           for (let i = 0; i < value.length && i < MEASURE_PART_MAX_DIGITS; i++) map[`ms_${part}${i}`] = value[i];
         });
+        if (getMeasureVert(q)) Object.assign(map, getMeasureVertCorrect(q)); // v4.5.5
         return map;
       }
       if (isArithmeticQuestion(q)) {
@@ -6373,7 +6438,12 @@
 
       // 容量 cap
       if (level === 'easy') {
-        if (Math.random() < 0.5) {
+        const pe = Math.random();
+        if (pe < 0.25) { // v4.5.3：毫升換成公升（康軒三上 8-2）
+          const a = r(1, 9);
+          return { kind: 'convert', segments: [T(`${a * 1000} 毫升 ＝`), A('a'), T('公升')], answers: { a } };
+        }
+        if (pe < 0.5) {
           const a = r(1, 9);
           return { kind: 'convert', segments: [T(`${a} 公升 ＝`), A('a'), T('毫升')], answers: { a: a * 1000 } };
         }
@@ -6385,20 +6455,26 @@
           const a = r(1, 9), b = r(1, 99) * 10 + (Math.random() < 0.3 ? r(1, 9) : 0);
           return { kind: 'convert', segments: [T(`${a * 1000 + b} 毫升 ＝`), A('a'), T('公升'), A('b'), T('毫升')], answers: { a, b } };
         }
-        const a = r(1, 9), b = r(1, 99) * 10;
+        const a = r(1, 9), b = Math.random() < 0.3 ? r(1, 9) : r(1, 99) * 10; // v4.5.3：3 成出「6 公升 5 毫升」這種中間要補 0 的題目
         return { kind: 'convert', segments: [T(`${a} 公升 ${b} 毫升 ＝`), A('a'), T('毫升')], answers: { a: a * 1000 + b } };
+      }
+      if (Math.random() < 0.3) { // v4.5.3：幾公升減幾毫升（康軒三上 8-3，例如 1 公升 － 350 毫升）
+        const a = r(1, 3), b = r(2, 19) * 50;
+        return { kind: 'calc', segments: [T(`${a} 公升 － ${b} 毫升 ＝`), A('a'), T('毫升')], answers: { a: a * 1000 - b } };
       }
       let x = r(2, 8) * 1000 + r(1, 19) * 50;
       let y = r(1, 6) * 1000 + r(1, 19) * 50;
       const isAdd = Math.random() < 0.5;
       if (!isAdd && y > x) { const t = x; x = y; y = t; }
       if (!isAdd && x === y) x += 1150;
+      if (!isAdd && x - y < 1000) x += 1000; // v4.5.3：相減的答案不出「0 公升幾毫升」
       const res = isAdd ? x + y : x - y;
       const fmt = (n) => `${Math.floor(n / 1000)} 公升 ${n % 1000} 毫升`;
       return {
         kind: 'calc',
         segments: [T(`${fmt(x)} ${isAdd ? '＋' : '－'} ${fmt(y)} ＝`), A('a'), T('公升'), A('b'), T('毫升')],
-        answers: { a: Math.floor(res / 1000), b: res % 1000 }
+        answers: { a: Math.floor(res / 1000), b: res % 1000 },
+        vert: { x, y, op: isAdd ? 'add' : 'sub' } // v4.5.5：直式（學生拖曳「公升」「毫升」到直式上方，再填數字）
       };
     }
 
@@ -6430,7 +6506,8 @@
           lead: cand.lead || '',
           figure: cand.figure || null,
           segments: cand.segments,
-          answers: { a: cand.answers.a, b: (cand.answers.b === undefined ? null : cand.answers.b) }
+          answers: { a: cand.answers.a, b: (cand.answers.b === undefined ? null : cand.answers.b) },
+          ...(cand.vert ? { vert: cand.vert } : {}) // v4.5.5
         },
         isExtra,
         createdAt: Date.now()
@@ -8086,6 +8163,16 @@
           return { copyError: false, quotientError: kind === 'count' && wrong, multError: kind === 'half' && wrong, subError: false };
         }
         if (getQuestionOperation(q) === 'area' && isCalc) return { copyError: false, quotientError: false, multError: false, subError: aWrong || bWrong };
+        if (getMeasureVert(q)) { // v4.5.5：公升毫升直式：單位放錯→卡 2；抄錯數字→卡 1；答案的公升錯→卡 3；毫升錯→卡 4
+          const bad = (k) => !isCellAnswerCorrect(q, k, ans[k] || '', correct);
+          const rowBad = (r, part) => getMeasureVertRowKeys(q, r).filter((k) => (part === 'L' ? /L\d$/ : /M\d$/).test(k)).some(bad);
+          return {
+            copyError: rowBad('a', 'L') || rowBad('a', 'M') || rowBad('b', 'L') || rowBad('b', 'M'),
+            quotientError: bad('mv_u0') || bad('mv_u1'),
+            multError: aWrong || rowBad('c', 'L'),
+            subError: bWrong || rowBad('c', 'M')
+          };
+        }
         return {
           copyError: false,
           quotientError: !isCalc && (aWrong || bWrong),
@@ -9840,6 +9927,7 @@
           return `<span class="inline-flex items-center"><span class="font-normal text-slate-700">(</span><span class="inline-flex items-center gap-0.5 mx-0.5">${cells}</span><span class="font-normal text-slate-700">)</span></span>`;
         }).join('');
       }
+      renderMeasureVertical(q); // v4.5.5
       if (tipEl) {
         const op = getQuestionOperation(q);
         tipEl.textContent = op === 'len'
@@ -9849,6 +9937,103 @@
             : '💡 每一小格是 1 平方公分；2 個半格（三角形）合起來是 1 平方公分'; // v4.5.2：三上不教長 × 寬
       }
     }
+
+    // ===== v4.5.5：公升毫升直式：上方兩格拖曳「公升」「毫升」，下面三列用數字鍵盤填 =====
+    var msPickedUnit = '';
+    var msUnitDropAt = 0;
+    function renderMeasureVertical(q) {
+      const box = document.getElementById('ms-vertical');
+      if (!box) return;
+      const v = getMeasureVert(q);
+      box.classList.toggle('hidden', !v);
+      if (!v) { box.innerHTML = ''; return; }
+      if (box.getAttribute('data-qid') !== String(q.id)) msPickedUnit = ''; // 同一題重畫時保留已選的單位
+      box.setAttribute('data-qid', String(q.id));
+      const cols = `2rem repeat(${v.lw}, 2.6rem) 1.1rem repeat(3, 2.6rem)`;
+      const cellCls = 'answer-cell relative w-full h-11 sm:h-12 rounded-xl border-2 border-slate-300 bg-slate-50/70 text-pink-600 font-math text-2xl sm:text-3xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60';
+      const hint = '<span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-black leading-none"></span>';
+      const cell = (key) => `<button type="button" id="cell-${key}" data-cell="${key}" onclick="selectCell('${key}')" class="${cellCls}"><span class="cell-val"></span>${hint}</button>`;
+      const slot = (key, span) => `<button type="button" id="cell-${key}" data-cell="${key}" data-unit-slot="${key}" onclick="tapMeasureUnitSlot('${key}')" style="grid-column: span ${span}" class="answer-cell relative h-10 rounded-xl border-2 border-dashed border-sky-400 bg-sky-50/70 text-sky-700 text-base sm:text-lg font-black flex items-center justify-center transition-all"><span class="cell-val"></span>${hint}</button>`;
+      const row = (r, sign) => {
+        const keys = getMeasureVertRowKeys(q, r);
+        const L = keys.filter((k) => /L\d$/.test(k)), M = keys.filter((k) => /M\d$/.test(k));
+        return `<span class="flex items-center justify-center text-2xl sm:text-3xl font-black text-slate-700">${sign}</span>${L.map(cell).join('')}<span></span>${M.map(cell).join('')}`;
+      };
+      const chip = (u) => `<button type="button" data-unit-chip="${u}" onpointerdown="msUnitPointerDown(event, '${u}')" class="px-3 py-1.5 rounded-xl bg-white border-2 border-sky-300 text-sky-700 text-base font-black shadow-sm select-none active:scale-95 transition-all" style="touch-action:none">${u}</button>`;
+      box.innerHTML = `
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <span class="text-xs sm:text-sm font-bold text-slate-500">用直式算：先把單位拖到直式上方 👉</span>${chip('毫升')}${chip('公升')}
+        </div>
+        <div class="grid gap-1 items-center" style="grid-template-columns: ${cols}">
+          <span></span>${slot('mv_u0', v.lw)}<span></span>${slot('mv_u1', 3)}
+          ${row('a', '')}
+          ${row('b', v.op === 'sub' ? '－' : '＋')}
+          <div class="h-0.5 bg-slate-700 rounded-full my-0.5" style="grid-column: 1 / -1"></div>
+          ${row('c', '')}
+        </div>`;
+      syncMeasureUnitChips();
+    }
+    function canEditMeasureUnits() {
+      if (!activeQuestion || isGraded) return false;
+      if (!isStudentAnsweringStarted) { showToast('請先按上方的「▶️ 開始作答」按鈕再作答喔！'); return false; }
+      return true;
+    }
+    function setMeasureUnit(key, unit) {
+      if (!canEditMeasureUnits()) return;
+      if (!isTeacherSession && !isTeacherLocked) { isTeacherLocked = true; try { updateNavButtonsUI(); } catch (e) {} }
+      const other = key === 'mv_u0' ? 'mv_u1' : 'mv_u0';
+      if (studentAnswers[other] === unit) studentAnswers[other] = ''; // 同一個單位只能放一格（等於把它搬過來）
+      studentAnswers[key] = unit;
+      msPickedUnit = '';
+      syncMeasureUnitChips();
+      renderStudentCells();
+    }
+    function syncMeasureUnitChips() {
+      document.querySelectorAll('#ms-vertical [data-unit-chip]').forEach((b) => {
+        const on = b.getAttribute('data-unit-chip') === msPickedUnit;
+        b.classList.toggle('ring-4', on);
+        b.classList.toggle('ring-sky-300', on);
+      });
+    }
+    window.tapMeasureUnitSlot = function(key) {
+      if (Date.now() - msUnitDropAt < 400) return; // 剛拖曳放下時瀏覽器會再送一次點擊，不要把剛放好的單位拿掉
+      if (msPickedUnit) { setMeasureUnit(key, msPickedUnit); return; }
+      if (!canEditMeasureUnits()) return;
+      if (studentAnswers[key]) { studentAnswers[key] = ''; renderStudentCells(); } // 再點一次＝拿掉
+      else showToast('把上面的「公升」或「毫升」拖到這一格（或先點單位，再點這一格）');
+    };
+    window.msUnitPointerDown = function(ev, unit) {
+      if (!canEditMeasureUnits()) return;
+      ev.preventDefault();
+      const sx = ev.clientX, sy = ev.clientY;
+      let ghost = null;
+      const move = (e) => {
+        if (!ghost && Math.hypot(e.clientX - sx, e.clientY - sy) > 6) {
+          ghost = document.createElement('div');
+          ghost.textContent = unit;
+          ghost.className = 'fixed z-[9999] pointer-events-none px-3 py-1.5 rounded-xl bg-sky-500 text-white text-base font-black shadow-lg';
+          document.body.appendChild(ghost);
+        }
+        if (ghost) { ghost.style.left = `${e.clientX - 24}px`; ghost.style.top = `${e.clientY - 20}px`; }
+      };
+      const up = (e) => {
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        document.removeEventListener('pointercancel', up);
+        if (ghost) {
+          ghost.remove();
+          const el = document.elementFromPoint(e.clientX, e.clientY);
+          const slotEl = el && el.closest ? el.closest('[data-unit-slot]') : null;
+          if (slotEl) { msUnitDropAt = Date.now(); setMeasureUnit(slotEl.getAttribute('data-unit-slot'), unit); }
+          return;
+        }
+        msPickedUnit = msPickedUnit === unit ? '' : unit; // 沒有拖曳＝點一下選取，再點上方的格子放進去
+        syncMeasureUnitChips();
+      };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+      document.addEventListener('pointercancel', up);
+    };
 
     // v3.4.6：九九乘法逆向缺項：a ×（ ）＝ 積、（ ）× b ＝ 積（用 CSS order 調整橫式順序；其他題目還原）
     function syncNineFillLayout() {
@@ -13103,12 +13288,13 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         opt.disabled = !enabled;
         opt.className = enabled ? 'bg-white text-slate-800 font-bold' : 'bg-white text-slate-400';
       };
+      const capCalcUnit = isCap3aCalcUnit(opValue, teacherGradeTrack); // v4.5.3：三上容量也可以選「計算題」
       setOptState(choiceOpt, isMix);
-      setOptState(calcOpt, !isMix);
+      setOptState(calcOpt, !isMix || capCalcUnit);
       setOptState(wordOpt, !isMix);
       if (isMix) {
         if (styleBeforeChoiceUnit === null) styleBeforeChoiceUnit = currentQuestionStyle;
-        currentQuestionStyle = 'word'; // 程式內部選擇題沿用應用題的出題流程
+        currentQuestionStyle = (capCalcUnit && cap3aCalcOn) ? 'calc' : 'word'; // 程式內部選擇題沿用應用題的出題流程；v4.5.3：三上容量計算題＝calc
       } else if (styleBeforeChoiceUnit !== null) {
         // v2.4.0：離開選擇題單元時，恢復老師原本選的計算題／應用題
         currentQuestionStyle = styleBeforeChoiceUnit === 'word' ? 'word' : 'calc';
@@ -13141,7 +13327,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       if (nineSel && nineSel.value !== String(teacherNineTable)) nineSel.value = String(teacherNineTable);
       const styleSel = document.getElementById('teacher-style-select');
       if (styleSel) {
-        const shown = isMix ? 'choice' : isTimes ? 'fill' : currentQuestionStyle; // v3.4.7
+        const shown = (isMix && !(capCalcUnit && cap3aCalcOn)) ? 'choice' : isTimes ? 'fill' : currentQuestionStyle; // v3.4.7
         if (styleSel.value !== shown) styleSel.value = shown;
       }
       renderAssignTaskButton(); // v3.7.7
@@ -13198,7 +13384,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       renderTeacherDashboard();
       showToast(op === MIX_OP
         ? '已切換為「四則」：選擇題，學生判斷要用加、減、乘、除哪一種，請按「指派任務」派出'
-        : (isBuiltinChoiceOp(op) ? `已切換為「三上${OPERATION_LABELS[op]}」：選擇題（題目已內建），學生選出正確答案，請按「指派任務」派出` : isChoiceOnlyUnit(op, teacherGradeTrack) ? '已切換為「三上容量」：選擇題，從題庫出題，學生選出正確答案，請按「指派任務」派出' : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派任務」派出`)); // v2.3.9
+        : (isBuiltinChoiceOp(op) ? `已切換為「三上${OPERATION_LABELS[op]}」：選擇題（題目已內建），學生選出正確答案，請按「指派任務」派出` : isCap3aCalcNow(op, teacherGradeTrack) ? '已切換為「三上容量」：計算題（公升和毫升的換算、加減），請按「指派任務」派出；也可以在題型改選「選擇題」' : isChoiceOnlyUnit(op, teacherGradeTrack) ? '已切換為「三上容量」：選擇題，從題庫出題，學生選出正確答案，請按「指派任務」派出' : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派任務」派出`)); // v2.3.9
     };
 
     window.setTeacherBoardOperation = function(op) {
@@ -14606,6 +14792,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
 
     // v3.4.7：題型選單要顯示的值（三上四則／容量＝選擇題；九九乘法＝填充題；其他＝老師選的計算題／應用題）
     function getStyleSelValue(op) {
+      if (isCap3aCalcNow(op, teacherGradeTrack)) return 'calc'; // v4.5.3
       if (isChoiceOnlyUnit(op, teacherGradeTrack)) return 'choice';
       if (op === TIMES_OP) return 'fill';
       return currentQuestionStyle;
@@ -14627,12 +14814,23 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       // v2.1.8：「四則」只能出應用題
       // v2.4.0：三上四則、三上容量只能出「選擇題」；其他單元不能選「選擇題」
       const choiceOnly = isChoiceOnlyUnit(currentOperation, teacherGradeTrack);
+      if (isCap3aCalcUnit(currentOperation, teacherGradeTrack) && (style === 'calc' || style === 'choice')) { // v4.5.3：三上容量可選選擇題或計算題
+        setCap3aCalc(style === 'calc');
+        currentQuestionStyle = style === 'calc' ? 'calc' : 'word';
+        const selC = document.getElementById('teacher-style-select');
+        if (selC) selC.value = style;
+        updateDifficultyButtonsUI();
+        showToast(style === 'calc'
+          ? '已切換為「計算題」：公升和毫升的換算、加減，學生自己算出答案填進去，請按「指派任務」派出'
+          : '已切換為「選擇題」：從容量題庫出題，請按「指派任務」派出');
+        return;
+      }
       if (choiceOnly || style === 'choice') {
         const sel0 = document.getElementById('teacher-style-select');
         if (choiceOnly) {
           currentQuestionStyle = 'word';
           if (sel0) sel0.value = 'choice';
-          if (style !== 'choice') showToast(currentOperation === MIX_OP ? '「三上四則」只能出選擇題喔！' : '「三上容量」只能出選擇題喔！');
+          if (style !== 'choice') showToast(currentOperation === MIX_OP ? '「三上四則」只能出選擇題喔！' : '「三上容量」只能出選擇題或計算題喔！');
         } else {
           if (sel0) sel0.value = currentQuestionStyle;
           showToast('只有「三上四則」與「三上容量」可以出選擇題喔！');
@@ -16716,6 +16914,14 @@ ${ruleText}
     const LOCK_ACK_STORAGE = 'math_badge_lock_ack_v1';
     const LOCK_AUTO_CLEAR_MS = 2 * 60 * 1000; // 全部完成 2 分鐘後，老師端自動解除
     let lockAssignSelectedSeats = new Set();
+    // v4.5.4：「優先鎖定」開關：打開時，加入的任務排到學生鎖定任務的第 1 個（學生先做這一項）；開關狀態記在這台電腦
+    var lockPriorityOn = false;
+    try { lockPriorityOn = localStorage.getItem('math_badge_lock_priority_v1') === '1'; } catch (e) {}
+    window.toggleLockPriority = function(on) {
+      lockPriorityOn = !!on;
+      try { localStorage.setItem('math_badge_lock_priority_v1', lockPriorityOn ? '1' : '0'); } catch (e) {}
+      showToast(lockPriorityOn ? '⚡ 已打開「優先鎖定」：加入的任務會插隊排到第 1 個，學生先做' : '已關閉「優先鎖定」：加入的任務排在原本任務之後');
+    };
     const lockAckKeys = (() => {
       try { return new Set(JSON.parse(localStorage.getItem(LOCK_ACK_STORAGE) || '[]')); } catch (e) { return new Set(); }
     })();
@@ -17128,7 +17334,7 @@ ${ruleText}
       const difficulty = (diffSel && DIFFICULTY_LABELS[diffSel.value]) ? diffSel.value : currentDifficulty;
       const op = (opSel && BANK_OPS.includes(opSel.value)) ? opSel.value : currentOperation;
       const grade = teacherGradeTrack;
-      const style = isChoiceOnlyUnit(op, grade) ? 'choice' : (currentQuestionStyle === 'word' ? 'word' : 'calc');
+      const style = isCap3aCalcNow(op, grade) ? 'calc' : isChoiceOnlyUnit(op, grade) ? 'choice' : (currentQuestionStyle === 'word' ? 'word' : 'calc'); // v4.5.3
       if (op === TIMES_OP) return { op, grade, style: 'calc', difficulty, table: teacherNineTable }; // v2.7.8：九九乘法記下幾的乘法
       if (op === 'sub') return { op, grade, style, difficulty, subV: 2 }; // v3.4.2：新的減法任務（之後不再當成舊的三上減法轉換）
       if (op === 'add') return { op, grade, style, difficulty, addV: 2 }; // v4.2.9：新的加法任務（不再當成舊的三上二位數加法轉換）
@@ -17260,6 +17466,7 @@ ${ruleText}
       return reason;
     }
     function renderLockAssignModal() {
+      { const pri = document.getElementById('lock-assign-priority'); if (pri) pri.checked = lockPriorityOn; } // v4.5.4
       const labelEl = document.getElementById('lock-assign-task-label');
       if (labelEl) labelEl.textContent = getLockTaskLabel(getTeacherLockTaskSelection());
       renderLockAssignNoBankWarn(); // v3.3.5
@@ -17630,7 +17837,7 @@ ${ruleText}
       seats.forEach((s) => { priors[s] = getPriorLockProgress(s, sel); });
       const resumable = seats.filter((s) => priors[s] && !priors[s].passed && (priors[s].scores.length || priors[s].priorSets));
       if (!resumable.length) {
-        applyLockTaskToSeats(sel, res.seed, seats, priors, false);
+        applyLockTaskToSeats(sel, res.seed, seats, priors, false, { priority: lockPriorityOn });
         return;
       }
       const fmtTime = (ts) => {
@@ -17649,7 +17856,7 @@ ${ruleText}
       });
       const choice = await askLockResume(getLockTaskLabel(sel), `${lines.join('\n')}\n\n接續作答：接著上次的組別和題數繼續算。\n重頭開始：從第 1 組第 1 題重新算。`);
       if (!choice) return;
-      applyLockTaskToSeats(sel, res.seed, seats, priors, choice === 'continue');
+      applyLockTaskToSeats(sel, res.seed, seats, priors, choice === 'continue', { priority: lockPriorityOn });
     };
 
     // v3.6.2：「待加強」卡片座號旁的小鎖：一鍵把這張卡片的單元（年段・單元・題型・難度）鎖定指派給這位學生
@@ -17763,6 +17970,7 @@ ${ruleText}
       const assignments = { ...getLockAssignments() };
       let appended = 0;
       let resumed = 0;
+      let prioritized = 0; // v4.5.4
       seats.forEach((s) => {
         const cur = getSeatLock(s);
         const p = priors[s];
@@ -17773,7 +17981,8 @@ ${ruleText}
         if (cur && !computeLockProgress(s, cur).allDone) {
           const next = { lockId: cur.lockId, taskIds: [...cur.taskIds, taskId], createdAt: cur.createdAt || nowTs };
           if (cur.help && typeof cur.help === 'object') next.help = cur.help; // v3.6.6
-          if (Array.isArray(cur.order)) next.order = cur.order; // v4.4.5：保留老師排的順序
+          if (opts.priority) { next.order = [taskId, ...getLockOrder(cur).map((i) => cur.taskIds[i])]; prioritized += 1; } // v4.5.4：優先鎖定＝排到第 1 個（作答紀錄照 taskIds 位置對應，進度不受影響）
+          else if (Array.isArray(cur.order)) next.order = cur.order; // v4.4.5：保留老師排的順序
           if (cur.retry && typeof cur.retry === 'object') next.retry = cur.retry;
           const oldCarry = cur.carry && typeof cur.carry === 'object' ? cur.carry : null;
           if (oldCarry || carry) next.carry = { ...(oldCarry || {}), ...(carry || {}) };
@@ -17791,7 +18000,8 @@ ${ruleText}
       if (!opts.keepBoard) { try { setTeacherBoardSort('lock'); if (BOARD_OPS.includes(sel.op)) setTeacherBoardOperation(sel.op); } catch (e) {} }
       else { try { renderExtraPracticeSection(); } catch (e) {} } // v3.6.2：待加強卡片上的小鎖立刻變成「已鎖定」
       const notes = [];
-      if (appended) notes.push(`其中 ${appended} 位排在原本任務之後`);
+      if (prioritized) notes.push(`其中 ${prioritized} 位已插隊排到第 1 個，先做這一項`); // v4.5.4
+      if (appended - prioritized > 0) notes.push(`其中 ${appended - prioritized} 位排在原本任務之後`);
       if (resumed) notes.push(`${resumed} 位接續上次進度`);
       showToast(`🔒 已把「${getLockTaskLabel(sel)}」加給 ${seats.length} 位學生${notes.length ? `（${notes.join('；')}）` : ''}`);
     }
@@ -19653,7 +19863,7 @@ ${ruleText}
       if (diffSel && DIFFICULTY_LABELS[diffSel.value]) currentDifficulty = diffSel.value;
       const opSel = document.getElementById('teacher-operation-select');
       if (opSel && BANK_OPS.includes(opSel.value)) currentOperation = opSel.value;
-      if (currentQuestionStyle === 'word' || isChoiceOnlyUnit(currentOperation, teacherGradeTrack)) { // v2.3.9
+      if (currentQuestionStyle === 'word' || (isChoiceOnlyUnit(currentOperation, teacherGradeTrack) && !isCap3aCalcNow(currentOperation, teacherGradeTrack))) { // v2.3.9；v4.5.3：三上容量計算題走計算題流程
         return dispatchWordProblemQuestion();
       }
       // v19.4：改派計算題時，取消還在等待的 AI 應用題，避免 AI 稍後回來把計算題蓋掉
@@ -20696,7 +20906,7 @@ ${ruleText}
       const activeDiagOp = BOARD_OPS.includes(teacherBoardOperation) // v2.2.2：四則也有自己的診斷
         ? teacherBoardOperation
         : 'div';
-      const capChoiceDiag = activeDiagOp === 'cap' && teacherGradeTrack === '3a'; // v2.3.9：三上容量是選擇題，用容量選擇題的診斷
+      const capChoiceDiag = activeDiagOp === 'cap' && teacherGradeTrack === '3a' && !(classQuestion && isMeasureQuestion(classQuestion)); // v2.3.9：三上容量是選擇題，用容量選擇題的診斷；v4.5.3：派的是容量計算題時，改用計算題的診斷
       updateDiagnosisCardHeaders(capChoiceDiag ? 'capChoice' : activeDiagOp);
 
       const targetRecords = Object.values(allSubmissionsMap).filter((r) => {
