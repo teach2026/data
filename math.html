@@ -709,7 +709,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -25198,12 +25198,13 @@ ${ruleText}
     const LOCAL_LOCK_POS_KEY = 'badge_teacher_lock_pos';
     const TEACHER_LOCK_TOPIC = `tw_math_div_v5/${roomCode}/tlock`;
 
-    function detectLockDeviceType() {
-      const ua = navigator.userAgent || '';
-      const touch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
-      const isTablet = /iPad|Tablet/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua)) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+    function detectLockDeviceType(ua = navigator.userAgent || '', touchPoints = navigator.maxTouchPoints || 0, sw = screen.width || window.innerWidth, sh = screen.height || window.innerHeight) {
+      const touch = touchPoints > 0 || 'ontouchstart' in window;
+      // v4.4.3：觸控螢幕、短邊小於 600 一律算手機（iPhone 用「桌面版網站」或在 App 裡開啟時，網頁看不出是手機，以前會被當成平板而不顯示鎖頭）
+      if (touchPoints > 0 && Math.min(sw, sh) < 600) return 'phone';
+      const isTablet = /iPad|Tablet/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua)) || (/Macintosh/i.test(ua) && touchPoints > 1);
       if (isTablet) return 'tablet';
-      const shortSide = Math.min(screen.width || window.innerWidth, screen.height || window.innerHeight);
+      const shortSide = Math.min(sw, sh);
       if (/Android|iPhone|iPod|Mobile/i.test(ua) && touch && shortSide < 600) return 'phone';
       if (/Android/i.test(ua) && touch) return 'tablet'; // 大螢幕 Android 視為平板
       return 'desktop';
