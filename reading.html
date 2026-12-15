@@ -224,7 +224,9 @@
         /* v2.9.6：手機在電腦版網頁沒開時，只留標題與雲端連線，其他畫面模糊且不能操作 */
         body.phone-desktop-gate #portal-student,
         body.phone-desktop-gate #portal-teacher,
-        body.phone-desktop-gate #headerRightTools {
+        body.phone-desktop-gate #headerRightTools,
+        body.tablet-cloud-gate #portal-student,
+        body.tablet-cloud-gate #headerRightTools {
             filter: blur(6px);
             pointer-events: none;
             user-select: none;
@@ -314,7 +316,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.7</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -538,7 +540,7 @@
     <!-- v2.9.6：手機打開時，電腦版網頁沒開 → 畫面模糊並提醒（鎖頭仍可按，用來解鎖平板） -->
     <div id="phoneDesktopGate" class="hidden fixed inset-0 z-[39] flex items-center justify-center p-6 pointer-events-none">
         <div class="bg-white/95 rounded-3xl px-6 py-5 shadow-2xl border border-slate-200 max-w-xs w-full text-center space-y-2 animate-pop">
-            <div class="text-4xl">💻</div>
+            <div id="phoneDesktopGateIcon" class="text-4xl">💻</div>
             <h3 id="phoneDesktopGateTitle" class="text-lg font-black text-slate-800">請先打開電腦版網頁</h3>
             <p id="phoneDesktopGateDesc" class="text-xs font-bold text-slate-500">電腦版網頁打開後，這裡會自動恢復</p>
             <p id="phoneDesktopGateHold" class="hidden text-xs font-black text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"></p>
@@ -7070,6 +7072,7 @@
 
         // v2.9.6：手機打開時先確認電腦版網頁有沒有開；沒開就只留標題與雲端連線，其他畫面模糊並提醒
         function renderPhoneDesktopGate() {
+            if (LOCK_DEVICE === 'tablet') { renderTabletCloudGate(); return; }
             if (LOCK_DEVICE !== 'phone') return;
             const gate = document.getElementById('phoneDesktopGate');
             if (!gate) return;
@@ -7091,6 +7094,28 @@
                     : '📱 有平板正在等待解鎖：連點兩下右下角鎖頭';
             }
         }
+
+        // v2.9.7：平板學生端還沒連上雲端（單機展示模式）時，只留標題與連線狀態，其他畫面模糊並顯示「雲端連線中...」
+        //         避免學生選了座號卻收不到最新指派
+        function renderTabletCloudGate() {
+            if (LOCK_DEVICE !== 'tablet') return;
+            const gate = document.getElementById('phoneDesktopGate');
+            if (!gate) return;
+            const show = !useFirestore && state.role !== 'teacher';
+            const wasShown = document.body.classList.contains('tablet-cloud-gate');
+            document.body.classList.toggle('tablet-cloud-gate', show);
+            gate.classList.toggle('hidden', !show);
+            if (!show || wasShown) return;
+            const iconEl = document.getElementById('phoneDesktopGateIcon');
+            const titleEl = document.getElementById('phoneDesktopGateTitle');
+            const descEl = document.getElementById('phoneDesktopGateDesc');
+            if (iconEl) iconEl.textContent = '☁️';
+            if (titleEl) titleEl.textContent = '雲端連線中...';
+            if (descEl) descEl.textContent = '連上雲端後才能選座號，請稍候';
+            document.getElementById('phoneDesktopGateHold')?.classList.add('hidden');
+            try { document.activeElement?.blur(); } catch (e) {}
+        }
+        if (LOCK_DEVICE === 'tablet') setInterval(renderTabletCloudGate, 1000); // 連線狀態一變就跟著顯示／解除
 
         // v2.9.6：老師的電腦開著網頁時，每分鐘回報一次「電腦版網頁已開啟」（手機據此決定要解鎖電腦還是平板）
         function ensureDesktopHeartbeat() {
