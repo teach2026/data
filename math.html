@@ -709,7 +709,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -5233,7 +5233,7 @@
 
     const hasPriorityConfigOnBoot = loadPriorityTeacherConfigImmediately();
     restoreShareUrlFromIndexedDB();
-    fetchPersistentShareUrlFromRemote();
+    { let hasUrl = false; try { hasUrl = !!getSavedTeacherShareUrl(); } catch (e) {} if (!hasUrl) fetchPersistentShareUrlFromRemote(); } // v4.4.6：已有分享網址就不必另外開兩條連線
 
     let syncChannel = null;
     let mqttClient = null;
@@ -24195,6 +24195,7 @@ ${ruleText}
     //   老師每 15 秒送一則很小的訊號（約 0.2KB，只有目前任務代碼），不是整份資料：
     //   學生比對代碼，跟自己的不同才主動向老師索取（之後間隔逐次加倍，最長 1 分鐘一次，補到為止；鎖定任務中的學生不索取）；
     //   大家也靠這則訊號確認連線還活著（見假連線檢查）。舊版學生看不懂這則訊號，會直接略過。
+    var lastStateRxAt = 0; // v4.4.6：最後一次收到老師狀態的時間
     var lastMqttRxAt = 0, teacherPingTick = 0, pingReqKey = '', pingReqCount = 0, pingReqAt = 0;
     function sendTeacherPing() {
       if (currentMode !== 'teacher' || !mqttClient || !mqttConnected) return;
@@ -24292,12 +24293,10 @@ ${ruleText}
       } else if (data.type === 'REQUEST_SYNC') {
         if (currentMode === 'teacher') {
           queueSyncReply(data.senderId || ''); // v4.3.5：短時間內多位學生索取，合併成一次回覆
-        } else if (currentMode === 'student') {
-          broadcastStudentActiveQuestion();
-          if (classQuestion && classQuestion.id && (handledQuestionIds.has(classQuestion.id) || (activeQuestion && activeQuestion.id === classQuestion.id))) {
-            confirmQuestionAssignedToTeacher(classQuestion.id, getQuestionConfirmCode(classQuestion));
-          }
         }
+        // v4.4.6：學生端不再回應別台學生的索取請求。以前每台學生收到別人的請求都會回送訊息，
+        //   全班同時連線（或一起斷線重連）時，訊息量是人數的三次方，公用伺服器會把全班切斷，重連後又再索取，一直循環。
+        //   只有學生會送索取請求，老師端照常回覆；學生的作答狀態本來就會定時回報，不受影響。
       } else if (data.type === 'STUDENT_QUESTION_ASSIGNED_ACK') {
         if ((data.questionId || data.confirmCode) && (data.seat || data.clientId || data.senderId)) {
           recordTeacherQuestionAssigned(
@@ -24536,7 +24535,7 @@ ${ruleText}
             clean: true,
             keepalive: 25,
             connectTimeout: 8000,
-            reconnectPeriod: 3000
+            reconnectPeriod: 3000 + Math.floor(Math.random() * 5000) // v4.4.6：每台錯開 3～8 秒重連，全班不會同一秒一起連
           });
           const thisClient = mqttClient; // v3.6.9
 
@@ -24596,7 +24595,13 @@ ${ruleText}
                 broadcastTeacherState(false, true);
               }
             } else if (currentMode === 'student') {
-              requestTeacherSync();
+              // v4.4.6：伺服器保留的老師狀態一連上就會送來，不必每台都馬上索取；6～10 秒內沒收到才索取（錯開時間）
+              const connAt = Date.now();
+              setTimeout(() => {
+                if (thisClient !== mqttClient || !mqttConnected || currentMode !== 'student') return;
+                if (lastStateRxAt >= connAt) return;
+                requestTeacherSync();
+              }, 6000 + Math.floor(Math.random() * 4000));
             }
 
             if (pendingMqttSubmissions.length > 0) {
@@ -24611,6 +24616,7 @@ ${ruleText}
 
           mqttClient.on('message', (topic, messageBuf, packet) => {
             if (thisClient === mqttClient) lastMqttRxAt = Date.now(); // v4.3.6：最後一次收到伺服器訊息的時間（判斷假連線）
+            if (topic === `tw_math_div_v5/${roomCode}/state`) lastStateRxAt = Date.now(); // v4.4.6
             try {
               const data = JSON.parse(messageBuf.toString());
               if (topic === TEACHER_LOCK_TOPIC) { if (thisClient === mqttClient) applyCloudLock(data, !!(packet && packet.retain)); return; } // v4.4.2
@@ -24707,9 +24713,10 @@ ${ruleText}
       }, 5000);
       // v3.6.9：卡住超過 30 秒還沒連上，就整個重新連線（還是連同一台伺服器，才收得到老師的題目）
       let lastOkAt = Date.now();
+      const reconnectJitterMs = Math.floor(Math.random() * 15000); // v4.4.6
       setInterval(() => {
         if (mqttConnected) { lastOkAt = Date.now(); return; }
-        if (Date.now() - lastOkAt < 30000) return;
+        if (Date.now() - lastOkAt < 30000 + reconnectJitterMs) return; // v4.4.6：每台錯開
         lastOkAt = Date.now();
         updateSyncStatusBadge();
         brokerIdx = 0;
