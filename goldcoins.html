@@ -189,7 +189,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1248,6 +1248,7 @@
             const wsMerged = XLSX.utils.aoa_to_sheet(merged);
             wsMerged['!cols'] = [{ wch: 12 }, { wch: 60 }, { wch: 24 }, { wch: 8 }, { wch: 8 }];
             const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, wsMerged, '合併明細'); // 方便閱讀的合併顯示（匯入時不讀）
             XLSX.utils.book_append_sheet(wb, ws, '獎勵明細');
             // 「金幣未給」與「兌換記錄」也一起匯出（各一個工作表）
             const inFilter = id => !rewardLogFilter || id === rewardLogFilter;
@@ -1263,7 +1264,6 @@
             const wsRedeem = XLSX.utils.aoa_to_sheet(redeemRows);
             wsRedeem['!cols'] = [{ wch: 18 }, { wch: 6 }, { wch: 20 }];
             XLSX.utils.book_append_sheet(wb, wsRedeem, '兌換記錄');
-            XLSX.utils.book_append_sheet(wb, wsMerged, '合併明細'); // 方便閱讀的合併顯示（匯入時不讀）
             const now = new Date();
             XLSX.writeFile(wb, exportFileName('明細', now));
             showToast(`已匯出 ${list.length} 筆獎勵明細 📤`, 'success');
