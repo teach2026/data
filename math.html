@@ -709,7 +709,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3854,6 +3854,13 @@
 
     const CHANNEL_NAME = 'div_quiz_sync_v5';
     const SESSION_TEACHER_KEY = 'div_quiz_is_teacher_v5';
+    // v4.4.1：教師端記號改存「最後一次開著教師端的時間」：教師端開著時每 5 秒更新；
+    //   重新整理（10 分鐘內）仍回到教師端；切回學生端、或超過 10 分鐘沒開教師端，下次打開一律是學生端。
+    const TEACHER_RESUME_MS = 10 * 60 * 1000;
+    function markTeacherSessionAlive() { try { sessionStorage.setItem(SESSION_TEACHER_KEY, String(Date.now())); } catch (e) {} }
+    function readTeacherSessionAlive() {
+      try { const t = Number(sessionStorage.getItem(SESSION_TEACHER_KEY)) || 0; return t > 1e12 && Date.now() - t >= 0 && Date.now() - t < TEACHER_RESUME_MS; } catch (e) { return false; }
+    }
     const SESSION_CLIENT_ID_KEY = 'div_quiz_client_id_v5';
 
     function createEmptyAnswers() {
@@ -12728,7 +12735,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       const viewTeacher = document.getElementById('view-teacher');
       if (mode === 'teacher') {
         isTeacherSession = true;
-        try { sessionStorage.setItem(SESSION_TEACHER_KEY, '1'); } catch (e) {}
+        markTeacherSessionAlive(); // v4.4.1
         setTimeout(() => { try { pushSeatMarksDiff(); pushSeatSetupIfNewer(); loadDurableCloudData(); } catch (e) {} }, 0); // v3.2.8；v3.3.5 題庫、素材、標記
         loadPriorityTeacherConfigImmediately();
         if (!currentTeacherOwnerToken) {
@@ -12751,6 +12758,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         syncTeacherAiGradingFlag();
         startWeakestAutoPick(); // v2.7.1：選單自動跳到全班平均最低的單元・題型・難度
       } else {
+        if (isTeacherSession) { isTeacherSession = false; try { sessionStorage.removeItem(SESSION_TEACHER_KEY); } catch (e) {} } // v4.4.1：切回學生端就清掉教師端記號，下次要再點教師端才進得去
         if (viewTeacher) viewTeacher.classList.add('hidden');
         if (viewStudent) viewStudent.classList.remove('hidden');
         if (!activeQuestion) {
@@ -25490,7 +25498,7 @@ ${ruleText}
       initAiFloatingSubmit();
       { const styleSel = document.getElementById('teacher-style-select'); if (styleSel) styleSel.value = getStyleSelValue(currentOperation); }
       try {
-        isTeacherSession = sessionStorage.getItem(SESSION_TEACHER_KEY) === '1';
+        isTeacherSession = readTeacherSessionAlive(); // v4.4.1
       } catch (e) {}
 
       loadPriorityTeacherConfigImmediately();
@@ -25555,6 +25563,7 @@ ${ruleText}
       setInterval(() => { try { if (typeof refreshCloudListeners === 'function') refreshCloudListeners(); } catch (e) {} }, 2000); // v4.3.4：換座號、切換身分時改監聽對象（只在本機比對）
       teacherHeartbeatTimer = setInterval(() => {
         if (currentMode === 'teacher') {
+          if (document.visibilityState !== 'hidden') markTeacherSessionAlive(); // v4.4.1
           broadcastTeacherState(false, true);
           teacherPingTick = (teacherPingTick + 1) % 3;
           if (teacherPingTick === 0) sendTeacherPing(); // v4.3.6：每 15 秒一則存活訊號
@@ -25566,6 +25575,7 @@ ${ruleText}
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
           if (currentMode === 'teacher') {
+            if (readTeacherSessionAlive()) markTeacherSessionAlive(); // v4.4.1：喚醒時已超過 10 分鐘就不再延長（下次打開是學生端）
             broadcastTeacherState(false, true);
           } else if (currentMode === 'student') {
             // v16.7：平板休眠喚醒後若跨裝置連線已中斷，立即重新連線（連上後會自動向老師端要最新題目）
