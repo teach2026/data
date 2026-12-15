@@ -184,10 +184,10 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.4</span>
                     <!-- 雲端連線狀態 -->
-                    <span id="cloud-status-badge" title="資料儲存狀態"
-                        class="self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
+                    <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
+                        class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
                         <span id="cloud-status-dot" class="w-2 h-2 rounded-full bg-gray-400"></span>
                         <span id="cloud-status-text">僅本機儲存</span>
                     </span>
@@ -2171,9 +2171,11 @@
             document.getElementById('modal-content').innerHTML = contentHtml;
             document.getElementById('modal-actions').innerHTML = actionsHtml;
             document.getElementById('custom-modal-backdrop').classList.remove('hidden');
+            window.cloudDiagOpen = false; // 連線檢查視窗開啟後會再設回 true
         }
 
         function closeModal() {
+            window.cloudDiagOpen = false;
             document.getElementById('custom-modal-backdrop').classList.add('hidden');
         }
 
@@ -2565,7 +2567,7 @@
             if (localLoaded && updateDailyCredits()) { saveData(); renderAll(); } // 跨日時更新信用指數
             if (!localLoaded) return;
             // 雲端模式下要等讀到雲端資料後才備份，避免用舊資料備份
-            if (typeof __firebase_config !== 'undefined' && !window.cloudReady) return;
+            if (window.cloudExpected !== false && !window.cloudReady) return; // 雲端模組還沒決定前也先等
             const now = new Date();
             const today = getTodayStr();
             // 只補「最近一個已經過的時段」：較早的時段若當時沒人開網頁，就不補（避免記錄到之後才改的資料）
@@ -2861,6 +2863,21 @@
             );
         }
 
+        // 設定視窗：雲端連線選項（Gemini資料庫／個人資料庫，全班裝置一起切換）
+        function cloudOptionHtml() {
+            const info = typeof window.getCloudModeInfo === 'function' ? window.getCloudModeInfo() : { selected: 'gemini', name: '僅本機儲存' };
+            const opt = (m, label) => `<button onclick="changeCloudMode('${m}')" class="btn-bounce py-2 rounded-xl text-sm font-black border-2 ${info.selected === m ? 'bg-sky-600 border-sky-600 text-white' : 'bg-white border-sky-200 text-sky-800 hover:bg-sky-100'}">${label}</button>`;
+            return `
+                    <div class="rounded-2xl border-2 border-sky-200 bg-sky-50 p-3">
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span class="font-extrabold text-sm text-sky-900">☁️ 雲端連線選項<span class="ml-1 text-xs font-bold text-sky-700/80">（這台：${info.name}）</span></span>
+                            <button onclick="openCloudDiag()" class="btn-bounce shrink-0 px-3 py-1 rounded-xl bg-white border-2 border-sky-200 text-sky-800 text-xs font-extrabold">🩺 連線檢查</button>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">${opt('gemini', '✨ Gemini資料庫')}${opt('personal', '☁️ 個人資料庫')}</div>
+                        <p class="text-xs font-bold text-sky-800/80 mt-1.5">全班裝置一起切換；個人資料庫每台第一次要輸入連線代碼</p>
+                    </div>`;
+        }
+
         // 設定視窗
         function openSettingsModal() {
             const btn = 'btn-bounce w-full px-4 py-3 rounded-2xl font-extrabold text-sm shadow-cute-sm flex items-center gap-3 text-left';
@@ -2891,6 +2908,7 @@
                         <span class="text-xl">${lockDisabled ? '🔓' : '🔒'}</span><span class="flex-1">上鎖開關：${lockDisabled ? '已關閉' : '已開啟'}<br><span class="text-xs font-bold opacity-80">${lockDisabled ? '不論何時打開都不上鎖' : '打開、切換網頁或 10 分鐘沒操作會上鎖'}</span></span>
                         <span class="shrink-0 w-11 h-6 rounded-full relative transition-colors ${lockDisabled ? 'bg-gray-300' : 'bg-teal-500'}"><span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform" style="transform: translateX(${lockDisabled ? 0 : 20}px)"></span></span>
                     </button>
+                    ${cloudOptionHtml()}
                 </div>
                 `,
                 ''
@@ -2928,6 +2946,7 @@
         const SETTING_ROWS = [
             { name: '音效', note: '開啟／關閉', get: () => soundEnabled ? '開啟' : '關閉' },
             { name: '上鎖開關', note: '開啟＝照上鎖規則；關閉＝所有裝置都不上鎖', get: () => lockDisabled ? '關閉' : '開啟' },
+            { name: '雲端連線選項', note: '匯出當時這台使用的資料庫，僅供參考，匯入時不套用', get: () => typeof window.getCloudModeInfo === 'function' ? window.getCloudModeInfo().name : '僅本機儲存' },
             { name: '手機設定的電腦狀態', note: '匯出當時電腦是上鎖或解鎖，僅供參考，匯入時不套用', get: () => desktopLocked ? '上鎖' : '解鎖' },
             { name: '全班人數', note: '超過這個座號的學生不顯示（資料保留）', get: () => students.filter(s => !s.beyond).reduce((m, s) => Math.max(m, parseInt(s.no) || 0), 0) },
             { name: '座號區不顯示的已轉學座號', note: '以逗號分隔', get: () => seatText(students.filter(s => s.hideInGrid)) },
@@ -3235,7 +3254,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const wasLocked = appLocked;
             appLocked = (lockDisabled || DEVICE_TYPE === 'phone') ? false : DEVICE_TYPE === 'tablet' ? true : (localLockState ? localLockState === 'locked' : desktopLocked);
             if (wasLocked && !appLocked) lastActivityAt = Date.now(); // 剛解鎖（含手機解鎖）：重新計算閒置時間
-            if (appLocked && !lockPrompting) closeModal();
+            if (appLocked && !lockPrompting && !window.cloudDiagOpen) closeModal(); // 連線檢查視窗上鎖時也可查看
             renderLockState();
         }
 
@@ -3462,7 +3481,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (!appLocked) return;
             const t = e.target;
             if (t && t.closest && t.closest('#app-lock-btn')) return;
-            if (lockPrompting && t && t.closest && t.closest('#custom-modal-backdrop')) return; // 輸入解鎖密碼的視窗可操作
+            if ((lockPrompting || window.cloudDiagOpen) && t && t.closest && t.closest('#custom-modal-backdrop')) return; // 輸入解鎖密碼、連線檢查的視窗可操作
+            if (t && t.closest && t.closest('[data-lock-ok]')) return; // 雲端狀態標籤：上鎖時也能點開連線檢查
             e.preventDefault();
             e.stopPropagation();
             if (e.type === 'click') showToast('🔒 目前已上鎖，無法操作', 'warn');
@@ -3935,32 +3955,84 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         };
     </script>
 
-    <!-- Firebase 雲端資料庫連線與即時同步模組 -->
+    <!-- Firebase 雲端資料庫連線與即時同步模組（Gemini資料庫／個人資料庫） -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, doc, setDoc, onSnapshot, getDocFromServer } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-        let db = null;
-        let auth = null;
-        let currentUser = null;
-        let stateDocRef = null;
+        // ===== 雲端連線選項 =====
+        //   Gemini資料庫：原本的方式，由 Gemini 提供雲端設定（部分帳號拿不到）
+        //   個人資料庫：老師自己的 Firebase 專案 math-badge（與閱讀練功坊、數學徽章王共用，每天的免費額度也共用）
+        //   老師在「設定」切換一次，所有輸入過連線代碼的裝置都會跟著換（選項存在個人資料庫的 star_switch/owner）
+        const PERSONAL_CLOUD_CONFIG = {
+            apiKey: 'AIzaSyDURFuSTw6AgNzeXvjgE6pq8f3XkHxkjVo',
+            authDomain: 'math-badge.firebaseapp.com',
+            projectId: 'math-badge',
+            storageBucket: 'math-badge.firebasestorage.app',
+            messagingSenderId: '572301103879',
+            appId: '1:572301103879:web:8e189900f95c2737062ba2'
+        };
+        const PERSONAL_ROOT_ID = 'math-badge';
+        // 在本機測試（localhost）時寫到測試位置，不會動到正式資料
+        const IS_LOCAL_TEST = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+        const STAR_COLL = IS_LOCAL_TEST ? 'star_rewards_localtest' : 'star_rewards';
+        const SWITCH_COLL = IS_LOCAL_TEST ? 'star_switch_localtest' : 'star_switch';
+        const PERSONAL_JOIN_CODE = '5827'; // 只是避免別班誤用，不是密碼
+        const JOINED_KEY = 'star_cloud_joined';
+        const MODE_KEY = 'star_cloud_mode';
+        const MODE_NAMES = { gemini: 'Gemini資料庫', personal: '個人資料庫', local: '僅本機儲存' };
+
+        const hasGeminiConfig = () => typeof __firebase_config !== 'undefined' && !!__firebase_config;
+        const isClassLink = () => { try { return new URLSearchParams(location.search).get('class') === PERSONAL_JOIN_CODE; } catch (e) { return false; } };
+        if (isClassLink()) { try { localStorage.setItem(JOINED_KEY, PERSONAL_JOIN_CODE); } catch (e) {} } // 本班專用連結：點開就完成連線代碼
+        const isJoined = () => { try { return localStorage.getItem(JOINED_KEY) === PERSONAL_JOIN_CODE; } catch (e) { return false; } };
+
+        let cloudMode = 'local';      // 這台目前連的資料庫：gemini / personal / local
+        let switchInfo = {};          // 老師選的資料庫（個人資料庫上的選項）
+        let switchRead = false;
+        let conn = null;              // { mode, ref, unsub }
+        let connectSeq = 0;
+        let cloudSwitching = false;   // 老師正在切換（先不要自動跟隨）
+        let lastLogin = { ok: null, code: '' };
         let isInitialSnapshotHandled = false;
         let pendingPayload = null;
-
         let cloudInitStarted = false;
 
+        // ---- 登入（各資料庫只登入一次） ----
+        const sessions = {};
+        const apps = {}; // 每個資料庫只建立一次（重複建立會出錯），登入失敗時重用
+        function signIn(kind) {
+            if (!sessions[kind]) {
+                sessions[kind] = (async () => {
+                    if (kind === 'gemini') {
+                        const app = apps.gemini || (apps.gemini = initializeApp(JSON.parse(__firebase_config), 'gemini'));
+                        const auth = getAuth(app);
+                        const cred = (typeof __initial_auth_token !== 'undefined' && __initial_auth_token)
+                            ? await signInWithCustomToken(auth, __initial_auth_token)
+                            : await signInAnonymously(auth);
+                        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                        return { db: getFirestore(app), user: cred.user, root: appId, coll: 'classRewards' };
+                    }
+                    const app = apps.personal || (apps.personal = initializeApp(PERSONAL_CLOUD_CONFIG, 'personal'));
+                    const cred = await signInAnonymously(getAuth(app));
+                    return { db: getFirestore(app), user: cred.user, root: PERSONAL_ROOT_ID, coll: STAR_COLL };
+                })().catch(e => { sessions[kind] = null; throw e; });
+            }
+            return sessions[kind];
+        }
+        const stateRef = s => doc(s.db, 'artifacts', s.root, 'public', 'data', s.coll, 'mainState');
+        const switchRef = s => doc(s.db, 'artifacts', PERSONAL_ROOT_ID, 'public', 'data', SWITCH_COLL, 'owner');
+
+        // ---- 寫入 ----
         async function writePayloadToCloud(payload) {
             // 尚未讀到雲端第一筆資料前一律只暫存，避免預設或舊資料蓋掉雲端
-            if (!currentUser || !stateDocRef || !isInitialSnapshotHandled) {
+            if (!conn || !isInitialSnapshotHandled) {
                 pendingPayload = payload;
                 return;
             }
             try {
-                await setDoc(stateDocRef, {
-                    ...payload,
-                    updatedAt: Date.now()
-                });
+                await setDoc(conn.ref, { ...payload, updatedAt: Date.now() });
                 saveWarned = false;
             } catch (err) {
                 if (!saveWarned) {
@@ -3969,91 +4041,373 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 }
             }
         }
-
-        window.cloudSaveData = function (payload) {
-            writePayloadToCloud(payload);
-        };
+        window.cloudSaveData = function (payload) { writePayloadToCloud(payload); };
 
         // 只更新上鎖相關欄位，不覆蓋學生資料
         window.cloudSaveLock = function (fields) {
-            if (!currentUser || !stateDocRef || !isInitialSnapshotHandled) return;
-            setDoc(stateDocRef, fields, { merge: true }).catch(() => showToast('⚠️ 上鎖狀態同步失敗，請檢查網路連線', 'warn'));
+            if (!conn || !isInitialSnapshotHandled) return;
+            setDoc(conn.ref, fields, { merge: true }).catch(() => showToast('⚠️ 上鎖狀態同步失敗，請檢查網路連線', 'warn'));
         };
+
+        // ---- 連線到指定的資料庫；useLocal = 不讀雲端，改把這台的資料寫上去 ----
+        function disconnect() {
+            if (conn) { try { conn.unsub(); } catch (e) {} }
+            conn = null;
+            isInitialSnapshotHandled = false;
+            pendingPayload = null;
+            window.cloudReady = false;
+        }
+        async function connect(mode, useLocal = false) {
+            const seq = ++connectSeq;
+            disconnect();
+            cloudMode = mode;
+            window.cloudExpected = mode !== 'local';
+            try { localStorage.setItem(MODE_KEY, mode); } catch (e) {}
+            if (mode === 'local') { setCloudStatus('local'); return; }
+            setCloudStatus('connecting');
+            try {
+                const s = await signIn(mode);
+                if (seq !== connectSeq) return;
+                lastLogin = { ok: true, code: '' };
+                const ref = stateRef(s);
+                let writeLocalFirst = useLocal;
+                const unsub = onSnapshot(ref, { includeMetadataChanges: true }, (snapshot) => {
+                    if (seq !== connectSeq) return;
+                    // 資料來自本機快取＝沒連上雲端；有未送出的變更＝同步中
+                    if (snapshot.metadata.fromCache) setCloudStatus('offline');
+                    else if (snapshot.metadata.hasPendingWrites) setCloudStatus('syncing');
+                    else setCloudStatus('online');
+                    if (snapshot.metadata.fromCache && !isInitialSnapshotHandled) return; // 等到真正讀到雲端再套用
+                    const isFirst = !isInitialSnapshotHandled;
+                    isInitialSnapshotHandled = true;
+                    window.cloudReady = true;
+                    if (isFirst && writeLocalFirst) {
+                        // 老師選擇「用這台的資料」：把這台目前的資料寫上去
+                        writeLocalFirst = false;
+                        pendingPayload = null;
+                        saveData();
+                        return;
+                    }
+                    if (snapshot.exists()) {
+                        // 雲端已有資料：以雲端為準，開啟前暫存的變更捨棄
+                        pendingPayload = null;
+                        // 上鎖指令隨時生效（快速模式中也要能被手機鎖住）
+                        if (!snapshot.metadata.hasPendingWrites) applyLockData(snapshot.data(), true);
+                        // 快速模式中有尚未同步的本機變更時，先不套用雲端資料，避免蓋掉剛按的讚／金幣
+                        if (!snapshot.metadata.hasPendingWrites && !(typeof cloudDeferred !== 'undefined' && cloudDeferred)) {
+                            applyLoadedData(snapshot.data());
+                        }
+                    } else if (isFirst) {
+                        // 若雲端尚無資料，把目前資料（含本機已存資料）初始化寫入雲端
+                        pendingPayload = null;
+                        saveData();
+                    }
+                }, (error) => {
+                    if (seq !== connectSeq) return;
+                    lastLogin = { ok: true, code: error.code || error.message || '' };
+                    setCloudStatus('error');
+                    showToast('⚠️ 讀取雲端資料失敗，目前只存在這台裝置', 'warn');
+                });
+                conn = { mode, ref, unsub };
+            } catch (e) {
+                if (seq !== connectSeq) return;
+                lastLogin = { ok: false, code: e.code || e.message || '' };
+                setCloudStatus('error');
+                showToast('⚠️ 雲端連線初始化失敗', 'warn');
+            }
+        }
+
+        // ---- 跟著老師選的資料庫 ----
+        function desiredMode() {
+            if (!isJoined()) return hasGeminiConfig() ? 'gemini' : 'local';
+            // 還沒讀到老師的選項前，先用這台上次的連線方式
+            let saved = '';
+            try { saved = localStorage.getItem(MODE_KEY) || ''; } catch (e) {}
+            const want = switchRead ? (switchInfo.mode || 'gemini') : (saved === 'personal' ? 'personal' : 'gemini');
+            if (want === 'personal') return 'personal';
+            return hasGeminiConfig() ? 'gemini' : 'local';
+        }
+        function followCloudMode() {
+            if (cloudSwitching) return;
+            const want = desiredMode();
+            if (want !== cloudMode) {
+                if (switchRead && want !== cloudMode && cloudMode !== 'local') showToast(`☁️ 老師已改用「${MODE_NAMES[want === 'local' ? (switchInfo.mode || 'gemini') : want]}」`, 'success');
+                connect(want);
+            }
+        }
+        let switchWatching = false;
+        function watchCloudSwitch() {
+            if (switchWatching) return;
+            switchWatching = true;
+            const go = async () => {
+                try {
+                    const p = await signIn('personal');
+                    onSnapshot(switchRef(p), { includeMetadataChanges: true }, (snap) => {
+                        if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+                        switchInfo = (snap.exists() ? snap.data() : null) || {};
+                        switchRead = true;
+                        followCloudMode();
+                    }, (err) => { console.warn('雲端連線選項讀取失敗', err); setTimeout(go, 5 * 60 * 1000); });
+                } catch (e) {
+                    console.warn('個人資料庫登入失敗', e);
+                    setTimeout(go, 5 * 60 * 1000);
+                }
+            };
+            go();
+        }
 
         window.initCloudSync = async function () {
             if (cloudInitStarted) return;
             cloudInitStarted = true;
-            try {
-                if (typeof __firebase_config === 'undefined') { setCloudStatus('local'); return; } // 無雲端設定：僅使用本機儲存
-                setCloudStatus('connecting');
-                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-                const firebaseConfig = JSON.parse(__firebase_config);
+            // 先用這台上次的連線方式，不必等讀到老師的選項
+            const first = desiredMode();
+            window.cloudExpected = first !== 'local';
+            connect(first);
+            // 輸入過連線代碼的裝置才需要知道老師選哪個資料庫
+            if (isJoined()) watchCloudSwitch();
+        };
 
-                const app = initializeApp(firebaseConfig);
-                auth = getAuth(app);
-                db = getFirestore(app);
+        // ---- 老師切換資料庫（設定 →「雲端連線選項」） ----
+        const fmtTime = t => t ? new Date(t).toLocaleString('zh-TW', { hour12: false }) : '不明';
+        const btnGray = 'px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600';
+        const btnMain = 'btn-bounce px-4 py-2 rounded-xl bg-sky-600 text-white font-extrabold shadow-cute-sm';
+        const btnWarn = 'btn-bounce px-4 py-2 rounded-xl bg-rose-100 text-rose-700 font-extrabold';
+        const p = (text, cls = 'text-gray-700') => `<p class="text-sm font-bold ${cls} leading-relaxed whitespace-pre-line">${text}</p>`;
 
-                // 遵守規則 3：先完成驗證再進行任何 Firestore 操作
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
-                    currentUser = cred.user;
-                } else {
-                    const cred = await signInAnonymously(auth);
-                    currentUser = cred.user;
+        window.changeCloudMode = async function (target) {
+            const selected = switchInfo.mode || (cloudMode === 'personal' ? 'personal' : 'gemini');
+            if (target === selected && target === cloudMode) { showToast(`目前已經是「${MODE_NAMES[target]}」`); return; }
+            if (target === 'personal') {
+                if (!isJoined()) { openCloudCodeModal(() => window.changeCloudMode('personal')); return; }
+                openModal('☁️ 改用個人資料庫', p('正在讀取個人資料庫…'), '');
+                let snap;
+                try {
+                    const s = await signIn('personal');
+                    snap = await getDocFromServer(stateRef(s));
+                } catch (e) {
+                    openModal('⚠️ 沒有切換成功', p(`連不上個人資料庫（${/quota|exhausted/i.test(e.code || '') ? '今天的免費額度已用完，約下午 4 點恢復' : (e.code || e.message || '原因不明')}）。\n目前的資料沒有變動。`), `<button onclick="closeModal()" class="${btnGray}">關閉</button>`);
+                    return;
                 }
+                const here = cloudMode === 'local'
+                    ? '這台目前是「僅本機儲存」，資料可能不是最新的。\n建議先用「匯出／匯入 Excel」讀入最新的備份，再切換。'
+                    : `這台目前的資料來自「${MODE_NAMES[cloudMode]}」。`;
+                if (snap.exists()) {
+                    const d = snap.data();
+                    openModal('☁️ 改用個人資料庫',
+                        p(`個人資料庫已經有資料\n（最後更新：${fmtTime(d.updatedAt)}，${(d.students || []).length} 位學生）`, 'text-sky-800') +
+                        `<div class="mt-2">${p(here, 'text-gray-500')}</div>`,
+                        `<button onclick="closeModal()" class="${btnGray}">取消</button>
+                         <button onclick="confirmCloudOverwrite()" class="${btnWarn}">改用這台的資料</button>
+                         <button onclick="doSwitchToPersonal(false)" class="${btnMain}">使用個人資料庫的資料</button>`);
+                } else {
+                    openModal('☁️ 改用個人資料庫',
+                        p('個人資料庫還沒有資料，會把這台目前的資料放上去。', 'text-sky-800') +
+                        `<div class="mt-2">${p(here, cloudMode === 'local' ? 'text-rose-600' : 'text-gray-500')}</div>`,
+                        `<button onclick="closeModal()" class="${btnGray}">取消</button>
+                         <button onclick="doSwitchToPersonal(true)" class="${btnMain}">放上這台的資料</button>`);
+                }
+                return;
+            }
+            // 改回 Gemini資料庫
+            openModal('☁️ 改用 Gemini資料庫',
+                p('全班裝置會改用 Gemini資料庫，使用那邊的資料（可能比個人資料庫舊）。\n個人資料庫的資料會保留，之後可以再切回來。') +
+                (hasGeminiConfig() ? '' : `<div class="mt-2">${p('⚠️ 這台拿不到 Gemini 的雲端設定，切換後這台會變成「僅本機儲存」。', 'text-rose-600')}</div>`),
+                `<button onclick="closeModal()" class="${btnGray}">取消</button>
+                 <button onclick="doSwitchToGemini()" class="${btnMain}">改用 Gemini資料庫</button>`);
+        };
 
-                if (!currentUser) return;
+        window.confirmCloudOverwrite = function () {
+            openModal('⚠️ 確定用這台的資料？',
+                p('個人資料庫上原本的資料會被這台的資料取代，無法復原。\n不確定時請按取消，先匯出 Excel 備份。', 'text-rose-700'),
+                `<button onclick="closeModal()" class="${btnGray}">取消</button>
+                 <button onclick="doSwitchToPersonal(true)" class="${btnWarn}">確定取代</button>`);
+        };
 
-                // 遵守規則 1：使用標準公開路徑，支援手機端與教師端跨裝置即時同步
-                stateDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'classRewards', 'mainState');
+        async function writeSwitch(mode) {
+            const s = await signIn('personal');
+            await setDoc(switchRef(s), { mode, t: Date.now() });
+            switchInfo = { mode, t: Date.now() };
+            switchRead = true;
+        }
 
-                // 監聽雲端即時變更 (附帶錯誤回呼)
-                onSnapshot(
-                    stateDocRef,
-                    { includeMetadataChanges: true },
-                    (snapshot) => {
-                        // 資料來自本機快取＝沒連上雲端；有未送出的變更＝同步中
-                        if (snapshot.metadata.fromCache) setCloudStatus('offline');
-                        else if (snapshot.metadata.hasPendingWrites) setCloudStatus('syncing');
-                        else setCloudStatus('online');
-                        if (snapshot.metadata.fromCache && !isInitialSnapshotHandled) return; // 等到真正讀到雲端再套用
-                        const isFirst = !isInitialSnapshotHandled;
-                        isInitialSnapshotHandled = true;
-                        window.cloudReady = true;
-                        if (snapshot.exists()) {
-                            // 雲端已有資料：以雲端為準，開啟前暫存的變更捨棄
-                            pendingPayload = null;
-                            // 上鎖指令隨時生效（快速模式中也要能被手機鎖住）
-                            if (!snapshot.metadata.hasPendingWrites) applyLockData(snapshot.data(), true);
-                            // 快速模式中有尚未同步的本機變更時，先不套用雲端資料，避免蓋掉剛按的讚／金幣
-                            if (!snapshot.metadata.hasPendingWrites && !(typeof cloudDeferred !== 'undefined' && cloudDeferred)) {
-                                applyLoadedData(snapshot.data());
-                            }
-                        } else if (isFirst) {
-                            // 若雲端尚無資料，把目前資料（含本機已存資料）初始化寫入雲端
-                            pendingPayload = null;
-                            saveData();
-                        }
-                    },
-                    (error) => {
-                        setCloudStatus('error');
-                        showToast('⚠️ 讀取雲端資料失敗，目前只存在這台裝置', 'warn');
-                    }
-                );
+        window.doSwitchToPersonal = async function (useLocal) {
+            closeModal();
+            cloudSwitching = true;
+            try {
+                await connect('personal', useLocal);
+                // 等這台讀到（或寫上）個人資料庫的資料，再通知其他裝置切換
+                for (let i = 0; i < 60 && !isInitialSnapshotHandled; i++) await new Promise(r => setTimeout(r, 250));
+                if (!isInitialSnapshotHandled) throw new Error('連線逾時');
+                await writeSwitch('personal');
+                watchCloudSwitch();
+                showToast(useLocal ? '☁️ 已改用個人資料庫，並放上這台的資料' : '☁️ 已改用個人資料庫', 'success');
             } catch (e) {
-                setCloudStatus('error');
-                showToast('⚠️ 雲端連線初始化失敗', 'warn');
+                showToast(`⚠️ 沒有切換成功（${e.code || e.message || '原因不明'}）`, 'warn');
+            } finally {
+                cloudSwitching = false;
+                followCloudMode();
             }
         };
 
+        window.doSwitchToGemini = async function () {
+            closeModal();
+            cloudSwitching = true;
+            try {
+                await writeSwitch('gemini');
+                showToast('☁️ 已改用 Gemini資料庫', 'success');
+            } catch (e) {
+                showToast(`⚠️ 沒有切換成功（${e.code || e.message || '原因不明'}）`, 'warn');
+            } finally {
+                cloudSwitching = false;
+                followCloudMode();
+            }
+        };
+
+        // ---- 連線代碼 ----
+        function openCloudCodeModal(onOk) {
+            window.cloudCodeDone = onOk;
+            openModal('🔑 輸入連線代碼',
+                p('個人資料庫只限本班使用，每台裝置只要輸入一次。') +
+                `<input id="input-cloud-code" type="text" inputmode="numeric" autocomplete="off" placeholder="請輸入連線代碼"
+                    class="mt-3 w-full px-3 py-2 rounded-xl border-2 border-sky-200 font-bold focus:outline-none focus:border-sky-400"
+                    onkeydown="if(event.key==='Enter'){submitCloudCode()}">
+                 <p id="cloud-code-error" class="hidden text-xs font-bold text-rose-600 mt-2">代碼不正確，請再試一次</p>`,
+                `<button onclick="closeModal()" class="${btnGray}">取消</button>
+                 <button onclick="submitCloudCode()" class="${btnMain}">確定</button>`);
+            window.cloudDiagOpen = true; // 上鎖時也能輸入
+            setTimeout(() => document.getElementById('input-cloud-code')?.focus(), 50);
+        }
+        window.openCloudCodeModal = openCloudCodeModal;
+        window.submitCloudCode = function () {
+            const input = document.getElementById('input-cloud-code');
+            if (!input) return;
+            if (input.value.normalize('NFKC').trim() !== PERSONAL_JOIN_CODE) {
+                input.value = '';
+                document.getElementById('cloud-code-error')?.classList.remove('hidden');
+                return;
+            }
+            try { localStorage.setItem(JOINED_KEY, PERSONAL_JOIN_CODE); } catch (e) {}
+            const done = window.cloudCodeDone;
+            window.cloudCodeDone = null;
+            closeModal();
+            watchCloudSwitch();
+            if (done) { done(); return; }
+            showToast('✅ 連線代碼正確，這台會跟著老師選的資料庫', 'success');
+        };
+
+        // ---- 連線檢查 ----
+        const diagEsc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        async function canReach(url) {
+            const t0 = Date.now();
+            try {
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 8000);
+                await fetch(url, { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal });
+                clearTimeout(timer);
+                return { ok: true, ms: Date.now() - t0 };
+            } catch (e) { return { ok: false }; }
+        }
+        let diagRunId = 0;
+        window.openCloudDiag = async function () {
+            const runId = ++diagRunId;
+            openModal(
+                `<span class="flex items-center justify-between"><span>🩺 連線檢查</span><button onclick="closeModal()" title="關閉" aria-label="關閉" class="btn-bounce w-9 h-9 -mt-1 -mr-1 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 text-lg font-black leading-none flex items-center justify-center">✕</button></span>`,
+                `<div id="cloud-diag-summary" class="rounded-xl border px-3 py-2.5 text-sm font-black whitespace-pre-line bg-slate-50 border-slate-200 text-slate-600">檢查中，請稍候…</div>
+                 <div id="cloud-diag-rows" class="mt-3 rounded-xl border border-slate-200 divide-y divide-slate-100 max-h-[50vh] overflow-y-auto"></div>`,
+                `${isJoined() ? '' : `<button onclick="openCloudCodeModal()" class="btn-bounce px-4 py-2 rounded-xl bg-indigo-600 text-white font-extrabold shadow-cute-sm">🔑 輸入連線代碼</button>`}
+                 <button onclick="reconnectCloud()" class="${btnMain}">🔄 重新連線並檢查</button>`);
+            window.cloudDiagOpen = true; // 上鎖時也能查看
+            const rows = [];
+            const icon = { ok: '✅', bad: '❌', warn: '⚠️', info: 'ℹ️', wait: '⏳' };
+            const draw = () => {
+                const el = document.getElementById('cloud-diag-rows');
+                if (runId !== diagRunId || !el) return;
+                el.innerHTML = rows.map(r => `<div class="px-3 py-2 flex items-start gap-2 text-xs"><span class="shrink-0">${icon[r.st]}</span><span class="shrink-0 w-24 font-black text-slate-700">${r.name}</span><span class="min-w-0 break-words font-bold text-slate-600">${diagEsc(r.text)}</span></div>`).join('');
+            };
+            const put = (name, st, text) => {
+                const old = rows.find(r => r.name === name);
+                if (old) Object.assign(old, { st, text }); else rows.push({ name, st, text });
+                draw();
+            };
+            const summary = (kind, title, advice) => {
+                const el = document.getElementById('cloud-diag-summary');
+                if (runId !== diagRunId || !el) return;
+                const cls = { ok: 'bg-emerald-50 border-emerald-200 text-emerald-800', bad: 'bg-rose-50 border-rose-200 text-rose-800' }[kind];
+                el.className = `rounded-xl border px-3 py-2.5 text-sm font-black whitespace-pre-line ${cls}`;
+                el.textContent = advice ? `${title}\n👉 ${advice}` : title;
+            };
+
+            put('程式版本', 'ok', document.getElementById('appVersionLabel')?.textContent || '');
+            put('檢查時間', 'info', new Date().toLocaleString('zh-TW', { hour12: false }) + '（請和手機對照是否正確）');
+            put('目前連線', cloudMode === 'local' ? 'bad' : 'info', MODE_NAMES[cloudMode]);
+            put('老師的選項', 'info', switchRead ? MODE_NAMES[switchInfo.mode || 'gemini'] : (isJoined() ? '讀取中…' : '尚未輸入連線代碼，無法得知'));
+            put('Gemini 設定', hasGeminiConfig() ? 'ok' : (cloudMode === 'personal' ? 'info' : 'bad'), hasGeminiConfig() ? '已取得' : '沒有拿到');
+            put('連線代碼', isJoined() ? 'ok' : 'info', isJoined() ? '已輸入（可使用個人資料庫）' : '尚未輸入');
+            put('登入雲端', 'wait', '檢查中…');
+            put('網路', 'wait', '檢查中…');
+            put('登入伺服器', 'wait', '檢查中…');
+            put('資料伺服器', 'wait', '檢查中…');
+            put('讀取雲端資料', 'wait', '檢查中…');
+            put('未上傳的資料', 'wait', '檢查中…');
+
+            for (let i = 0; i < 40 && cloudMode !== 'local' && lastLogin.ok === null; i++) await new Promise(r => setTimeout(r, 250));
+            if (cloudMode === 'local') put('登入雲端', 'info', '沒有連線雲端');
+            else put('登入雲端', lastLogin.ok ? 'ok' : 'bad', lastLogin.ok ? '已登入' : `失敗（代碼：${lastLogin.code || '無'}）`);
+
+            const [net, idp, fs] = await Promise.all([
+                canReach('https://www.gstatic.com/generate_204'),
+                canReach('https://identitytoolkit.googleapis.com/'),
+                canReach('https://firestore.googleapis.com/')
+            ]);
+            const anyNet = net.ok || idp.ok || fs.ok;
+            put('網路', anyNet ? 'ok' : 'bad', anyNet ? `正常${navigator.onLine === false ? '（裝置回報離線）' : ''}` : '連不到網路');
+            put('登入伺服器', idp.ok ? 'ok' : 'bad', idp.ok ? `連得到（${idp.ms} 毫秒）` : '連不到，可能被網路擋住');
+            put('資料伺服器', fs.ok ? 'ok' : 'bad', fs.ok ? `連得到（${fs.ms} 毫秒）` : '連不到，可能被網路擋住');
+
+            let readOk = false, readErr = '';
+            if (conn) {
+                const t0 = Date.now();
+                try {
+                    const snap = await Promise.race([getDocFromServer(conn.ref), new Promise((_, rej) => setTimeout(() => rej(new Error('逾時')), 15000))]);
+                    readOk = true;
+                    put('讀取雲端資料', 'ok', `成功（${Date.now() - t0} 毫秒），最後更新：${snap.exists() ? fmtTime(snap.data().updatedAt) : '還沒有資料'}`);
+                } catch (e) {
+                    readErr = e.code || e.message || '';
+                    put('讀取雲端資料', 'bad', `失敗（${readErr || '原因不明'}）`);
+                }
+            } else {
+                put('讀取雲端資料', cloudMode === 'local' ? 'info' : 'bad', cloudMode === 'local' ? '沒有連線雲端' : '還沒登入，無法讀取');
+            }
+            const unsent = !!pendingPayload || cloudStatus === 'syncing' || (typeof cloudDeferred !== 'undefined' && cloudDeferred);
+            put('未上傳的資料', unsent ? 'warn' : (cloudMode === 'local' ? 'info' : 'ok'),
+                unsent ? '有，請先不要關閉網頁' : (cloudMode === 'local' ? '這台的紀錄只存在這台，不會同步' : '沒有'));
+
+            if (runId !== diagRunId) return;
+            if (readOk && cloudStatus !== 'error') summary('ok', `✅ 連線正常（${MODE_NAMES[cloudMode]}），各裝置資料即時同步`);
+            else if (!anyNet) summary('bad', '❌ 連不到網路', '請檢查 Wi-Fi，連上後按「重新連線並檢查」。');
+            else if (cloudMode === 'local' && !isJoined()) summary('bad', '❌ 沒有拿到 Gemini 的雲端設定', '老師若已改用個人資料庫，請按「輸入連線代碼」；或換回原本使用的 Gemini 帳號再打開。');
+            else if (cloudMode === 'local') summary('bad', '❌ 老師目前使用 Gemini資料庫，但這台拿不到 Gemini 的雲端設定', '請到「設定」的「雲端連線選項」改成「個人資料庫」，或換回原本使用的 Gemini 帳號。');
+            else if (/quota|exhausted/i.test(readErr + lastLogin.code)) summary('bad', '❌ 今天的免費額度已用完', '約下午 4 點恢復；這段時間的變更先存在這台。');
+            else if (/restricted|not-allowed|disabled|configuration/i.test(lastLogin.code)) summary('bad', '❌ 個人資料庫不接受登入', '請到 Firebase 主控台確認「匿名登入」有開啟。');
+            else if (/permission/i.test(readErr)) summary('bad', '❌ 雲端拒絕讀取', '請確認 Firebase 的存取規則。');
+            else summary('bad', '❌ 連不上雲端', '請按「重新連線並檢查」；仍不行請換個網路或稍後再試。');
+        };
+        window.reconnectCloud = function () {
+            if (cloudSwitching) return;
+            lastLogin = { ok: null, code: '' };
+            connect(desiredMode());
+            window.openCloudDiag();
+        };
+        window.getCloudModeInfo = () => ({ mode: cloudMode, name: MODE_NAMES[cloudMode], selected: switchInfo.mode || (cloudMode === 'personal' ? 'personal' : 'gemini'), joined: isJoined(), hasGemini: hasGeminiConfig() });
+
         // 雲端連線狀態標籤
         const CLOUD_STATUS = {
-            local:      { text: '僅本機儲存',     box: 'bg-gray-50 text-gray-500 border-gray-200',          dot: 'bg-gray-400',    tip: '沒有雲端設定，資料只存在這台裝置，不會同步到其他裝置' },
-            connecting: { text: '雲端連線中…',    box: 'bg-amber-50 text-amber-700 border-amber-200',       dot: 'bg-amber-400 animate-pulse', tip: '正在連線雲端' },
-            online:     { text: '雲端即時連線',   box: 'bg-emerald-50 text-emerald-700 border-emerald-300', dot: 'bg-emerald-500', tip: '已連上雲端，各裝置資料即時同步' },
+            local:      { text: '僅本機儲存',     box: 'bg-gray-50 text-gray-500 border-gray-200',          dot: 'bg-gray-400',    tip: '沒有連上雲端，資料只存在這台裝置，不會同步到其他裝置（點一下做連線檢查）' },
+            connecting: { text: '雲端連線中…',    box: 'bg-amber-50 text-amber-700 border-amber-200',       dot: 'bg-amber-400 animate-pulse', tip: '正在連線雲端（點一下做連線檢查）' },
+            online:     { text: '雲端即時連線',   box: 'bg-emerald-50 text-emerald-700 border-emerald-300', dot: 'bg-emerald-500', tip: '已連上雲端，各裝置資料即時同步（點一下做連線檢查）' },
             syncing:    { text: '同步中…',        box: 'bg-sky-50 text-sky-700 border-sky-200',             dot: 'bg-sky-400 animate-pulse', tip: '變更正在上傳雲端' },
-            offline:    { text: '離線・未同步',   box: 'bg-rose-50 text-rose-600 border-rose-300',          dot: 'bg-rose-500',    tip: '目前沒連上雲端，變更暫存在這台裝置，恢復連線後會自動上傳' },
-            error:      { text: '雲端連線失敗',   box: 'bg-rose-50 text-rose-600 border-rose-300',          dot: 'bg-rose-500',    tip: '無法連上雲端，資料只存在這台裝置，其他裝置看不到' }
+            offline:    { text: '離線・未同步',   box: 'bg-rose-50 text-rose-600 border-rose-300',          dot: 'bg-rose-500',    tip: '目前沒連上雲端，變更暫存在這台裝置，恢復連線後會自動上傳（點一下做連線檢查）' },
+            error:      { text: '雲端連線失敗',   box: 'bg-rose-50 text-rose-600 border-rose-300',          dot: 'bg-rose-500',    tip: '無法連上雲端，資料只存在這台裝置，其他裝置看不到（點一下做連線檢查）' }
         };
         let cloudStatus = 'local';
         function setCloudStatus(state) {
@@ -4064,14 +4418,14 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             window.cloudStatusNow = state;
             const badge = document.getElementById('cloud-status-badge');
             if (!badge) return;
-            badge.className = `self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold ${cfg.box}`;
+            badge.className = `self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold cursor-pointer ${cfg.box}`;
             badge.title = cfg.tip;
             document.getElementById('cloud-status-dot').className = `w-2 h-2 rounded-full ${cfg.dot}`;
-            document.getElementById('cloud-status-text').textContent = cfg.text;
+            document.getElementById('cloud-status-text').textContent = cfg.text + (cloudMode === 'personal' && (state === 'online' || state === 'syncing') ? '・個人' : '');
             // 手機端（標題區隱藏）：未連上雲端時於畫面中間顯示「同步中…」
             const syncFloat = document.getElementById('cloud-sync-float');
             if (syncFloat) {
-                const show = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone' && state !== 'online' && state !== 'local';
+                const show = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone' && state !== 'online' && state !== 'local' && state !== 'error';
                 const setShow = v => { syncFloat.classList.toggle('hidden', !v); syncFloat.classList.toggle('flex', v); };
                 clearTimeout(window.syncFloatTimer);
                 if (show && state === 'syncing' && prev === 'online') {
