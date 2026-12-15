@@ -716,7 +716,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.5.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.5.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2604,6 +2604,17 @@
       <h3 id="lock-card-modal-title" class="text-xl font-black text-slate-800">鎖定卡片</h3>
       <p id="lock-card-modal-desc" class="text-sm text-slate-500 mt-2"></p>
       <div id="lock-card-modal-actions" class="mt-6 grid gap-3"></div>
+    </div>
+  </div>
+
+  <!-- ==================== v4.5.1：鎖定卡片作答回顧（題目、作答、正確答案） ==================== -->
+  <div id="lock-review-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeLockAnswerReview()">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border border-blue-200 text-center flex flex-col max-h-[88vh]">
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center text-2xl mb-2 shrink-0">🔍</div>
+      <h3 id="lock-review-title" class="text-xl font-black text-slate-800 shrink-0">作答回顧</h3>
+      <p id="lock-review-desc" class="text-xs font-bold text-slate-500 mt-1 shrink-0"></p>
+      <div id="lock-review-list" class="mt-3 space-y-2.5 overflow-y-auto pr-1 min-h-0"></div>
+      <button type="button" onclick="closeLockAnswerReview()" class="mt-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm shrink-0">關閉</button>
     </div>
   </div>
 
@@ -11840,6 +11851,13 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       if (activeQuestion.adjDown && !activeQuestion.lockId) submissionPayload.adjDown = String(activeQuestion.adjDown); // v4.1.0：被自動降階跳過的難度
       if (isFirstAttemptForThisQ) { const pg = getPaceGroup(seat, activeQuestion); if (pg) submissionPayload.paceGroup = pg; } else if (existingRec && existingRec.paceGroup) submissionPayload.paceGroup = existingRec.paceGroup; // v4.1.7：作答速度分組（送出當下判定、記在紀錄裡）
 
+      try { // v4.5.1：記下題目、正確答案與學生這次的作答（老師點鎖定卡片「這一段第 N 題」可回顧）
+        const rv = buildAnswerReview(activeQuestion, attemptObj.answers, opChoiceSelected);
+        attemptObj.mine = String(rv.mine || '').slice(0, 120);
+        submissionPayload.review = { q: rv.q === submissionPayload.questionText ? '' : String(rv.q || '').slice(0, 400), correct: String(rv.correct || '').slice(0, 120) };
+        if (rv.opts) submissionPayload.review.opts = rv.opts;
+      } catch (e) {}
+
       if (activeQuestion.isWordProblem && activeQuestion.wordOp) { // v3.7.4：應用題記下單元、年段（燈號分組用）
         submissionPayload.wordOp = String(activeQuestion.wordOp);
         submissionPayload.wordGrade = String(activeQuestion.wordGrade || '');
@@ -16799,7 +16817,8 @@ ${ruleText}
           return { mech: 2, passed: run.passed, sets: [], setAvgs: [], total: items.length, inSet: recent.length,
             curCorrect: recent.filter((x) => x === 100).length, recentAvg: recent.length ? Math.round(segAvg(recent)) : 0,
             setOffset: 0, segScores, segN: run.seg.length, inExt: !run.passed && run.judge.state === 'ext', rush: run.judge.rush || 0, rushAt: run.judge.rushAt,
-            fails: run.fails, lastFail: run.fails.length ? run.fails[run.fails.length - 1] : null, blocked: null };
+            fails: run.fails, lastFail: run.fails.length ? run.fails[run.fails.length - 1] : null, blocked: null,
+            segRecs: run.seg.map((x) => x.rec).filter(Boolean), recentRecs: run.seg.slice(-LOCK_SET_SIZE).map((x) => x.rec).filter(Boolean) }; // v4.5.1：作答回顧
         }
         const scores = [...(carry ? carry.scores : []), ...list.map((r) => r.attempts[0].score)];
         const setOffset = carry ? carry.priorSets : 0;
@@ -16809,7 +16828,8 @@ ${ruleText}
         const recent = ev.recent;
         const curCorrect = recent.filter((x) => x === 100).length;
         const recentAvg = recent.length ? Math.round(recent.reduce((a, b) => a + (Number(b) || 0), 0) / recent.length) : 0;
-        return { passed: ev.passed, sets: [], setAvgs: [], total: ev.used, inSet: recent.length, curCorrect, recentAvg, setOffset };
+        const recentRecs = recent.length ? list.slice(0, Math.max(0, ev.used - (carry ? carry.scores.length : 0))).slice(-recent.length) : []; // v4.5.1：作答回顧
+        return { passed: ev.passed, sets: [], setAvgs: [], total: ev.used, inSet: recent.length, curCorrect, recentAvg, setOffset, recentRecs, segRecs: recentRecs };
       });
       // v3.6.6：這一段沒過、還沒重新開始 → 卡片暫停：等充能卡（charging）、等系統派卡（waiting）、或需要老師協助（help）
       tasks.forEach((tp, i) => {
@@ -21451,6 +21471,7 @@ ${ruleText}
 
     // v4.4.8：鎖定指派看板「同座號疊放」目前展開的是哪幾疊（區塊|座號）
     const lockStackOpen = new Set();
+    const lockReviewRefs = new Map(); // v4.5.1：看板卡片「這一段第 N 題」對應的作答紀錄
     const lockStackFlashAt = new Map(); // v4.5.0：剛展開的時間（只在展開後 1.6 秒內閃，看板重畫時不會一直重閃）
     window.toggleLockStack = function(enc) {
       const key = decodeURIComponent(enc || '');
@@ -21498,9 +21519,14 @@ ${ruleText}
                 </div>
                 <span class="text-[11px] font-bold text-slate-400 font-math">共 ${o.total} 題</span>
               </div>
-              <p class="text-[11px] font-bold text-slate-400">${o.note}</p>
+              ${(o.recs && o.recs.length) ? (() => { // v4.5.1：點這一行看這幾題的題目、作答與正確答案
+                const rid = `r${lockReviewRefs.size + 1}`;
+                lockReviewRefs.set(rid, { seat: o.seat, label: o.label, note: o.note, keys: o.recs.map((r) => `${r.seat}_${r.questionId}`) });
+                return `<button type="button" onclick="event.stopPropagation();openLockAnswerReview('${rid}')" title="點一下看這幾題的作答內容與正確答案" class="text-left text-[11px] font-bold text-slate-400 hover:text-blue-600 underline decoration-dotted underline-offset-2 cursor-pointer">${o.note} 🔍</button>`;
+              })() : `<p class="text-[11px] font-bold text-slate-400">${o.note}</p>`}
             </div>`;
       };
+      lockReviewRefs.clear();
       // 目前的鎖定指派
       const curLockIds = new Set();
       Object.keys(getLockAssignments()).forEach((s) => {
@@ -21521,6 +21547,7 @@ ${ruleText}
           if (opFilter && t.op !== opFilter) return;
           const o = { seat: normLockSeat(s), op: t.op, idx: i, label: `${t.charge ? '⚡ ' : ''}${getLockTaskLabel(t)}${t.charge ? `（充能卡${getChargeLayerLabel(t)}）` : ''}`, total: tp.total, score: tp.inSet ? tp.recentAvg : null, note: `最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題` };
           o.pri = prog.order.indexOf(i); if (o.pri < 0) o.pri = 99 + i; // v4.4.8
+          o.recs = (tp.mech && !tp.passed) ? (tp.segRecs || []) : (tp.recentRecs || []); // v4.5.1：作答回顧
           if (tp.passed) o.ts = passTsOf.get(i) || prog.lastTs || 0; // v4.4.8
           if (tp.mech && !tp.passed) { // v3.6.6：過關機制規則 1.0 的卡片
             o.kind = 'doing';
@@ -21553,7 +21580,10 @@ ${ruleText}
           const d = new Date(ev.ts);
           const sameDay = d.toDateString() === new Date().toDateString();
           if (opFilter && ev.op !== opFilter) return;
-          passed.push({ seat: s, op: ev.op, idx: null, label: ev.label, total: ev.total, score: ev.setAvg, kind: 'passed', status: sameDay ? '已過關' : `已過關 ${d.getMonth() + 1}/${d.getDate()}`, note: `過關時最近 ${LOCK_SET_SIZE} 題答對 ${ev.setCorrect} 題（已解除鎖定）`, ts: ev.ts });
+          const evRecs = Object.values(allSubmissionsMap || {}).filter((r) => r && normLockSeat(r.seat) === s && r.lockId === ev.lockId && (Number(r.lockTaskIdx) || 0) === (Number(ev.taskIdx) || 0)
+            && isLockCountedRecord(r) && Array.isArray(r.attempts) && r.attempts.length && (Number(r.attempts[0].timestamp) || 0) <= ev.ts)
+            .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0)).slice(-LOCK_SET_SIZE); // v4.5.1：過關時的那幾題
+          passed.push({ seat: s, op: ev.op, idx: null, label: ev.label, total: ev.total, score: ev.setAvg, kind: 'passed', status: sameDay ? '已過關' : `已過關 ${d.getMonth() + 1}/${d.getDate()}`, note: `過關時最近 ${LOCK_SET_SIZE} 題答對 ${ev.setCorrect} 題（已解除鎖定）`, ts: ev.ts, recs: evRecs });
         });
       });
       const bySeat = (a, b) => (seatNum(a.seat) - seatNum(b.seat)) || ((a.idx === null ? 99 : a.idx) - (b.idx === null ? 99 : b.idx));
@@ -22212,6 +22242,113 @@ ${ruleText}
       detailUnitFilter = { cat, key, label };
       renderStudentDetailModalContent();
     };
+    // ===== v4.5.1：作答回顧：題目、學生作答、正確答案 =====
+    //   新紀錄在交卷時就記下（review／attempt.mine）；舊紀錄盡量從題目數字推算，推不出來的顯示「舊紀錄沒有存」。
+    function buildAnswerReview(q, ans, pick) {
+      ans = ans || {};
+      const out = { q: '', correct: '', mine: '' };
+      if (!q) return out;
+      const dig = (keys) => keys.map((k) => String(ans[k] == null ? '' : ans[k]).trim()).join('').replace(/^0+(?=\d)/, '');
+      const blank = (v) => (v === '' ? '（空白）' : v);
+      if (isAiModeRecord(q)) { out.q = q.questionText || ''; out.correct = 'AI 批改'; out.mine = '手寫作答'; return out; }
+      if (isTextChoiceQuestion(q)) {
+        const opts = q.choiceOptions.map(String);
+        out.q = q.questionText || ''; out.opts = opts.slice(0, 6);
+        out.correct = opts[Number(q.choiceAnswer) - 1] || '';
+        out.mine = pick ? (opts[Number(pick) - 1] || '') : '';
+        return out;
+      }
+      if (q.isOpChoice || q.questionStyle === 'choice' || q.operation === MIX_OP) {
+        out.q = q.questionText || '';
+        out.correct = q.choiceAnswer ? `用${OPERATION_LABELS[q.choiceAnswer] || q.choiceAnswer}` : '';
+        out.mine = pick && OPERATION_LABELS[pick] ? `用${OPERATION_LABELS[pick]}` : '';
+        return out;
+      }
+      if (isWordGridQuestion(q) || q.isWordProblem || q.questionStyle === 'word') {
+        out.q = q.questionText || '';
+        out.correct = String(q.expectedAnswerRaw || q.expectedAnswer || '');
+        const ex = (ans.wq_a || ans.wq_b) ? `${ans.wq_a || '□'} ÷ ${ans.wq_b || '□'}，` : '';
+        const wa = dig(['wa']);
+        if (ex || wa || ans.wa2) out.mine = `${ex}答 ${blank(wa)}${ans.wa2 ? `、${ans.wa2}` : ''}`;
+        else out.mine = Object.values(ans).map((v) => String(v || '').trim()).filter(Boolean).join(' ') || '';
+        return out;
+      }
+      if (isMeasureQuestion(q)) {
+        out.q = q.questionText || String(q.dividend || '');
+        const parts = getMeasureAnswerParts(q);
+        out.correct = parts.map((p) => p.value).join('、');
+        out.mine = parts.map((p) => blank(dig(Array.from({ length: Math.min(p.value.length, MEASURE_PART_MAX_DIGITS) }, (_, i) => `ms_${p.part}${i}`)))).join('、');
+        return out;
+      }
+      const a = Number(q.dividend) || 0, b = Number(q.divisor) || 0;
+      if (isArithmeticQuestion(q)) {
+        const sym = OPERATION_SYMBOLS[q.operation] || '';
+        const fb = isNineTableQ(q) ? q.fillBlank : '';
+        out.q = fb === 'left' ? `（ ） ${sym} ${b} ＝ ${q.quotient}` : fb === 'right' ? `${a} ${sym} （ ） ＝ ${q.quotient}` : `${a} ${sym} ${b} ＝ （ ）`;
+        out.correct = String(isNineTableQ(q) ? getNineFillAnswer(q) : (Number(q.quotient) || 0));
+        out.mine = blank(dig(['ar_eq1000', 'ar_eq100', 'ar_eq10', 'ar_eq1']));
+        const v = dig(['ar_c1000', 'ar_c100', 'ar_c10', 'ar_c1']);
+        if (v !== '' && v !== out.mine) out.mine += `（直式寫 ${v}）`;
+        return out;
+      }
+      if (b > 0) { // 除法計算題
+        out.q = `${a} ÷ ${b} ＝ （ ）…（ ）`;
+        out.correct = `${Math.floor(a / b)} 餘 ${a % b}`;
+        const myQ = dig(isTrack3b(q) ? ['eq_q100', 'eq_q10', 'eq_q1'] : ['eq_q']);
+        out.mine = `${blank(myQ)} 餘 ${blank(dig(['eq_r']))}`;
+        return out;
+      }
+      out.q = q.questionText || '';
+      return out;
+    }
+    function getRecordReview(rec) {
+      const saved = (rec && rec.review) || {};
+      const atts = (rec && Array.isArray(rec.attempts)) ? rec.attempts : [];
+      let base = {};
+      try { base = buildAnswerReview(rec, (atts[0] || {}).answers, ((atts[0] || {}).errors || {}).pickedOp); } catch (e) {}
+      const tries = atts.map((att) => {
+        let mine = att.mine;
+        if (mine === undefined) { try { mine = buildAnswerReview(rec, att.answers, (att.errors || {}).pickedOp).mine; } catch (e) { mine = ''; } }
+        return { score: Number(att.score) || 0, mine: String(mine || ''), ts: att.timestamp };
+      });
+      let correct = saved.correct || base.correct || '';
+      if (!correct) { const ok = tries.find((t) => t.score === 100 && t.mine); if (ok) correct = ok.mine; } // 舊紀錄：答對的那次就是正確答案
+      tries.forEach((t) => { if (!t.mine && t.score === 100 && correct) t.mine = correct; });
+      return { q: saved.q || rec.questionText || base.q || formatQuestionExpr(rec, OPERATION_SYMBOLS[rec.operation] || '÷'), correct, opts: saved.opts || base.opts || null, tries };
+    }
+    window.openLockAnswerReview = function(rid) {
+      const ref = lockReviewRefs.get(rid);
+      if (!ref) return;
+      const recs = ref.keys.map((k) => allSubmissionsMap[k]).filter((r) => r && Array.isArray(r.attempts) && r.attempts.length);
+      const esc = escapeLockHtml;
+      document.getElementById('lock-review-title').textContent = `${getSeatDisplayLabel(ref.seat)}・作答回顧`;
+      document.getElementById('lock-review-desc').textContent = `${ref.label}｜${ref.note}`;
+      document.getElementById('lock-review-list').innerHTML = recs.length ? recs.map((rec, n) => {
+        const rv = getRecordReview(rec);
+        const first = rv.tries[0] || { score: 0 };
+        const ok = first.score === 100;
+        const optsHtml = rv.opts ? `<div class="flex flex-wrap gap-1.5 mt-1.5">${rv.opts.map((t, i) => `<span class="px-2 py-0.5 rounded-lg border text-xs font-bold ${t === rv.correct ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-white border-slate-200 text-slate-600'}">${String.fromCharCode(0x2460 + i)} ${fracHtml(escChoiceText(t))}</span>`).join('')}</div>` : '';
+        const triesHtml = rv.tries.map((t, i) => `
+              <div class="flex items-start gap-1.5 text-xs font-bold ${t.score === 100 ? 'text-emerald-700' : 'text-rose-700'}">
+                <span class="shrink-0">${t.score === 100 ? '✅' : '❌'} 第 ${i + 1} 次${i === 0 ? '（計分）' : ''}・${t.score} 分：</span>
+                <span class="font-math break-all">${t.mine ? fracHtml(escChoiceText(t.mine)) : '<span class="text-slate-400">舊紀錄沒有存作答內容</span>'}</span>
+              </div>`).join('');
+        return `
+            <div class="rounded-2xl border p-3 text-left ${ok ? 'bg-emerald-50/40 border-emerald-200' : 'bg-rose-50/40 border-rose-200'}">
+              <div class="flex items-start justify-between gap-2">
+                <p class="text-sm font-black text-slate-800 font-math leading-snug"><span class="text-xs text-slate-400 mr-1">第 ${n + 1} 題</span>${fracHtml(escChoiceText(rv.q || ''))}</p>
+                <span class="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-black ${ok ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${ok ? '答對' : '答錯'}</span>
+              </div>
+              ${optsHtml}
+              <div class="mt-2 space-y-1">${triesHtml}</div>
+              <p class="mt-1.5 text-xs font-black text-blue-700">正確答案：<span class="font-math">${rv.correct ? fracHtml(escChoiceText(rv.correct)) : '<span class="text-slate-400 font-bold">舊紀錄沒有存</span>'}</span></p>
+            </div>`;
+      }).join('') : `<p class="text-sm font-bold text-slate-400 py-6">找不到這幾題的作答紀錄</p>`;
+      document.getElementById('lock-review-modal').classList.remove('hidden');
+      void esc;
+    };
+    window.closeLockAnswerReview = function() { document.getElementById('lock-review-modal').classList.add('hidden'); };
+
     // 每一次作答的錯誤類型（與「錯題類型即時診斷」的分類相同）
     function getAttemptDiagItems(rec, att) {
       if (!att) return [];
@@ -23546,6 +23683,7 @@ ${ruleText}
       if (payload.practice && !payload.lockId) allSubmissionsMap[key].practice = true; // v4.1.0
       if (payload.adjDown && !allSubmissionsMap[key].adjDown) allSubmissionsMap[key].adjDown = String(payload.adjDown); // v4.1.0
       if (payload.paceGroup && !allSubmissionsMap[key].paceGroup) allSubmissionsMap[key].paceGroup = String(payload.paceGroup); // v4.1.7：作答速度分組
+      if (payload.review && typeof payload.review === 'object' && !allSubmissionsMap[key].review) allSubmissionsMap[key].review = payload.review; // v4.5.1：題目與正確答案（作答回顧用）
       migrateSubRecord(allSubmissionsMap[key]); // v3.4.2：舊版送來的減法紀錄（沒記年段）＝二上
 
       const incomingAttempts = Array.isArray(payload.allAttempts)
