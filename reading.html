@@ -316,7 +316,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.9</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.0</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -7287,9 +7287,26 @@
                     report = true;
                 }
             }
-            if (fromServer && first) { cloudLockSynced = true; report = true; }
+            if (fromServer && first) { cloudLockSynced = true; report = true; warmPhoneWriteChannel(); }
             refreshLock();
             if (report) reportDesktopLock();
+        }
+
+        // v3.0.0：手機連上雲端後立刻送一筆很小的資料，先把「送資料」的通道打開（暖機），
+        //         老師第一次連點兩下鎖頭時，指令才不會因為要先建立通道而慢幾秒
+        //         手機從背景回到前景（重新打開）時也再暖機一次；30 秒內不重複
+        let lastPhoneWarmAt = 0;
+        function warmPhoneWriteChannel() {
+            if (LOCK_DEVICE !== 'phone' || !isLockCloudReady()) return;
+            const now = Date.now();
+            if (now - lastPhoneWarmAt < 30 * 1000) return;
+            lastPhoneWarmAt = now;
+            setDoc(getTeacherLockDocRef(), { phoneSeenAt: now }, { merge: true }).catch(() => {});
+        }
+        if (LOCK_DEVICE === 'phone') {
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible' && cloudLockSynced) warmPhoneWriteChannel();
+            });
         }
 
         function ensureTeacherLockListener() {
