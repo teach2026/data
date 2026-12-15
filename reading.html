@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.3</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -5102,11 +5102,11 @@
         let personalStoriesReadAt = 0;
 
         function isPersonalStudentMode() {
-            return cloudMode === 'personal' && state.role !== 'teacher';
+            return state.role !== 'teacher'; // v2.9.3：Gemini 資料庫也一樣省量
         }
 
         function refreshPersonalListeners() {
-            if (cloudMode !== 'personal' || !useFirestore || !personalHooks) return;
+            if (!useFirestore || !personalHooks) return; // v2.9.3：兩種資料庫都用
             const isTeacher = state.role === 'teacher';
             if (isTeacher && !personalLogsLoaded) {
                 personalLogsLoaded = true;
@@ -5398,7 +5398,7 @@
                     applyLatestTierLogsSnapshot(snapshot);
                 }, (err) => console.warn('Tier legacy logs listener error:', err));
                 };
-                personalLogsLoaded = !isPersonal || state.role === 'teacher';
+                personalLogsLoaded = state.role === 'teacher'; // v2.9.3：學生端兩種資料庫都不讀舊紀錄
                 if (personalLogsLoaded) await loadTeacherLogs();
 
                 try {
@@ -5472,8 +5472,7 @@
                         if (state.role === 'teacher') openAlertModal('⚠️', '資料同步失敗', `學生作答資料無法從雲端讀取（${String(err?.code || err?.message || '').slice(0, 60)}）。\n請確認網路後重新整理網頁。`);
                     }
                 });
-                if (!isPersonal) listenWholeClass();
-                else { // v2.8.4：省量監聽
+                { // v2.8.4：省量監聽（v2.9.3：Gemini 資料庫也一樣，學生只聽自己的紀錄）
                     personalHooks = { studentsColRef, listenWholeClass, loadTeacherLogs };
                     refreshPersonalListeners();
                     if (state.role !== 'teacher') readClassOnceForStudent(studentsColRef);
@@ -13405,7 +13404,7 @@
             serverRefreshInFlight = (async () => {
                 // v2.4.9：讀取失敗時，自動重啟雲端連線再試一次（第二次給更長時間），仍失敗才顯示提醒
                 const fetchOnce = async (ms) => {
-                    if (cloudMode === 'personal') { // v2.8.4：平常只讀 1 筆設定；缺少派發中的文章才重讀題庫
+                    if (true) { // v2.8.4（v2.9.3 兩種資料庫都用）：平常只讀 1 筆設定；缺少派發中的文章才重讀題庫
                         const snap = await withTimeout(getDocFromServer(cloudConfigDocRef), ms);
                         const cfg = snap.exists() ? snap.data() : null;
                         if (cfg && hasMissingDispatchedStory(cfg) && Date.now() - personalStoriesReadAt > 10 * 60 * 1000) {
