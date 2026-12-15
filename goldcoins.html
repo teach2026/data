@@ -189,7 +189,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1248,8 +1248,22 @@
             const wsMerged = XLSX.utils.aoa_to_sheet(merged);
             wsMerged['!cols'] = [{ wch: 12 }, { wch: 60 }, { wch: 24 }, { wch: 8 }, { wch: 8 }];
             const wb = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(wb, wsMerged, '合併明細');
             XLSX.utils.book_append_sheet(wb, ws, '獎勵明細');
+            // 「金幣未給」與「兌換記錄」也一起匯出（各一個工作表）
+            const inFilter = id => !rewardLogFilter || id === rewardLogFilter;
+            const pendRows = [['座號', '姓名', '金幣未給(正數=要給,負數=要收回)']].concat(
+                students.filter(s => getStatus(s) !== 'hidden' && !s.beyond && inFilter(s.id))
+                    .sort((a, b) => (parseInt(a.no) || 0) - (parseInt(b.no) || 0))
+                    .map(s => [s.no, s.name || '', pendingCoins[s.id] || 0]));
+            const wsPend = XLSX.utils.aoa_to_sheet(pendRows);
+            wsPend['!cols'] = [{ wch: 6 }, { wch: 10 }, { wch: 30 }];
+            XLSX.utils.book_append_sheet(wb, wsPend, '金幣未給');
+            const redeemRows = [['日期', '座號', '兌換物品']].concat(
+                redeemLog.filter(e => inFilter(e.s)).map(e => [fmtDateTime(e.t), e.n, e.i]));
+            const wsRedeem = XLSX.utils.aoa_to_sheet(redeemRows);
+            wsRedeem['!cols'] = [{ wch: 18 }, { wch: 6 }, { wch: 20 }];
+            XLSX.utils.book_append_sheet(wb, wsRedeem, '兌換記錄');
+            XLSX.utils.book_append_sheet(wb, wsMerged, '合併明細'); // 方便閱讀的合併顯示（匯入時不讀）
             const now = new Date();
             XLSX.writeFile(wb, exportFileName('明細', now));
             showToast(`已匯出 ${list.length} 筆獎勵明細 📤`, 'success');
@@ -1266,7 +1280,7 @@
             }
             const reader = new FileReader();
             reader.onload = () => {
-                let added = 0, skipped = 0;
+                let added = 0, skipped = 0, pendSet = 0, redeemAdded = 0;
                 try {
                     const wb = XLSX.read(new Uint8Array(reader.result), { type: 'array' });
                     const ws = wb.Sheets['獎勵明細'] || wb.Sheets[wb.SheetNames[0]];
@@ -1292,6 +1306,40 @@
                             added++;
                         });
                     });
+                    // 「金幣未給」工作表：有列出的座號就用檔案上的數量（0 = 已發完）
+                    const wsP = wb.Sheets['金幣未給'];
+                    if (wsP) {
+                        XLSX.utils.sheet_to_json(wsP, { defval: '' }).forEach(r => {
+                            const no = parseInt(r['座號']);
+                            const stu = students.find(s => (parseInt(s.no) || 0) === no);
+                            const v = Object.keys(r).find(h => h.startsWith('金幣未給'));
+                            if (!stu || !v) return;
+                            const n = parseInt(r[v]) || 0;
+                            if (n) pendingCoins[stu.id] = n; else delete pendingCoins[stu.id];
+                            pendSet++;
+                        });
+                    }
+                    // 「兌換記錄」工作表：加入目前記錄，重複的自動略過
+                    const wsR = wb.Sheets['兌換記錄'];
+                    if (wsR) {
+                        const rkey = e => `${Math.floor(e.t / 60000)}|${parseInt(e.n) || e.n}|${e.i}`;
+                        const rexist = new Map();
+                        redeemLog.forEach(e => rexist.set(rkey(e), (rexist.get(rkey(e)) || 0) + 1));
+                        XLSX.utils.sheet_to_json(wsR, { defval: '' }).forEach((r, idx) => {
+                            const m = String(r['日期'] ?? '').match(/(\d{4})\D(\d{1,2})\D(\d{1,2})\D+(\d{1,2}):(\d{2})/);
+                            const no = String(r['座號'] ?? '').trim();
+                            if (!m || !no) return;
+                            const t = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+                            const stu = students.find(s => (parseInt(s.no) || 0) === (parseInt(no) || -1));
+                            const e = { id: 'x' + t.toString(36) + idx, t, s: stu ? stu.id : '', n: stu ? stu.no : no.padStart(2, '0'), i: String(r['兌換物品'] ?? '').trim() || '其他' };
+                            const left = rexist.get(rkey(e)) || 0;
+                            if (left > 0) { rexist.set(rkey(e), left - 1); return; }
+                            redeemLog.push(e);
+                            redeemAdded++;
+                        });
+                        redeemLog.sort((a, b) => a.t - b.t);
+                        if (redeemLog.length > REDEEM_LOG_LIMIT) redeemLog = redeemLog.slice(-REDEEM_LOG_LIMIT);
+                    }
                 } catch (e) {
                     showToast('檔案格式不正確，無法匯入！', 'warn');
                     return;
@@ -1300,7 +1348,8 @@
                 if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
                 saveData();
                 openRewardLogModal(rewardLogFilter);
-                showToast(`已匯入 ${added} 筆獎勵明細${skipped ? `（略過重複或空白 ${skipped} 筆）` : ''} 📥`, 'success');
+                if (typeof updatePendingBadge === 'function') updatePendingBadge();
+                showToast(`已匯入獎勵明細 ${added} 筆、兌換記錄 ${redeemAdded} 筆${pendSet ? `、金幣未給 ${pendSet} 位` : ''}${skipped ? `（略過重複或空白 ${skipped} 筆）` : ''} 📥`, 'success');
             };
             reader.readAsArrayBuffer(file);
         }
