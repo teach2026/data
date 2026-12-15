@@ -316,7 +316,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.8</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -544,6 +544,14 @@
             <h3 id="phoneDesktopGateTitle" class="text-lg font-black text-slate-800">請先打開電腦版網頁</h3>
             <p id="phoneDesktopGateDesc" class="text-xs font-bold text-slate-500">電腦版網頁打開後，這裡會自動恢復</p>
             <p id="phoneDesktopGateHold" class="hidden text-xs font-black text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"></p>
+            <!-- v2.9.8：平板沒有自動重新整理時，教學生按瀏覽器上方的 ↻ -->
+            <div id="tabletRefreshHelp" class="hidden pointer-events-auto space-y-2 pt-1">
+                <div class="flex items-center justify-center gap-2 text-sm font-black text-slate-700">
+                    請按瀏覽器上方的
+                    <span class="inline-flex items-center justify-center w-9 h-9 rounded-full border-2 border-slate-400 bg-slate-100 text-xl text-slate-700 animate-pulse">↻</span>
+                </div>
+                <button type="button" onclick="manualTabletRefresh()" class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-sm shadow-sm transition active:scale-95">↻ 或按這裡更新</button>
+            </div>
         </div>
     </div>
 
@@ -7097,22 +7105,73 @@
 
         // v2.9.7：平板學生端還沒連上雲端（單機展示模式）時，只留標題與連線狀態，其他畫面模糊並顯示「雲端連線中...」
         //         避免學生選了座號卻收不到最新指派
+        // v2.9.8：平板學生端每次打開都先重新整理一次，確保拿到最新版本與老師最新派發；
+        //         重新整理完成前畫面模糊；若沒有自動重新整理，提示學生按瀏覽器上方的 ↻
+        const TABLET_REFRESH_STAMP_KEY = `reading_workshop_tablet_refresh_at_${appId}`;
+        const TABLET_IDLE_REFRESH_MS = 10 * 60 * 1000; // 平板收到背景超過 10 分鐘，回來時再更新一次
+        let tabletPageFresh = true;
+        let tabletRefreshHelpTimer = null;
+        let tabletHiddenAt = 0;
+        function getNavigationType() {
+            try {
+                const nav = performance.getEntriesByType('navigation')[0];
+                if (nav && nav.type) return nav.type;
+            } catch (e) {}
+            try { return performance.navigation && performance.navigation.type === 1 ? 'reload' : 'navigate'; } catch (e) {}
+            return 'navigate';
+        }
+        function startTabletRefresh() {
+            tabletPageFresh = false;
+            try { sessionStorage.setItem(TABLET_REFRESH_STAMP_KEY, String(Date.now())); } catch (e) {}
+            renderTabletCloudGate();
+            if (tabletRefreshHelpTimer) clearTimeout(tabletRefreshHelpTimer);
+            // 3 秒還沒換頁（瀏覽器不允許自動重新整理）：改成提示學生自己按 ↻
+            tabletRefreshHelpTimer = setTimeout(() => {
+                document.getElementById('tabletRefreshHelp')?.classList.remove('hidden');
+            }, 3000);
+            setTimeout(() => { try { location.reload(); } catch (e) {} }, 300);
+        }
+        function manualTabletRefresh() { try { location.reload(); } catch (e) {} }
+        if (LOCK_DEVICE === 'tablet') {
+            let justRefreshed = getNavigationType() === 'reload';
+            try {
+                const stamp = Number(sessionStorage.getItem(TABLET_REFRESH_STAMP_KEY) || 0);
+                if (stamp && Date.now() - stamp < 2 * 60 * 1000) justRefreshed = true; // 剛剛自動重新整理過
+                sessionStorage.removeItem(TABLET_REFRESH_STAMP_KEY);
+            } catch (e) {}
+            if (!justRefreshed) {
+                tabletPageFresh = false;
+                window.addEventListener('DOMContentLoaded', () => startTabletRefresh());
+            }
+            // 平板放著沒用（切到別的 App、螢幕關掉）超過 10 分鐘，回來時再更新一次；作答中不打斷
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'hidden') { tabletHiddenAt = Date.now(); return; }
+                if (!tabletHiddenAt || Date.now() - tabletHiddenAt < TABLET_IDLE_REFRESH_MS) return;
+                tabletHiddenAt = 0;
+                if (state.role === 'teacher' || state.isQuizActive) return;
+                startTabletRefresh();
+            });
+        }
+
         function renderTabletCloudGate() {
             if (LOCK_DEVICE !== 'tablet') return;
             const gate = document.getElementById('phoneDesktopGate');
             if (!gate) return;
-            const show = !useFirestore && state.role !== 'teacher';
-            const wasShown = document.body.classList.contains('tablet-cloud-gate');
-            document.body.classList.toggle('tablet-cloud-gate', show);
-            gate.classList.toggle('hidden', !show);
-            if (!show || wasShown) return;
+            const mode = state.role === 'teacher' ? '' : (!tabletPageFresh ? 'refresh' : (!useFirestore ? 'cloud' : ''));
+            const wasMode = document.body.dataset.tabletGateMode || '';
+            document.body.classList.toggle('tablet-cloud-gate', !!mode);
+            gate.classList.toggle('hidden', !mode);
+            if (mode === wasMode) return;
+            document.body.dataset.tabletGateMode = mode;
+            if (!mode) return;
             const iconEl = document.getElementById('phoneDesktopGateIcon');
             const titleEl = document.getElementById('phoneDesktopGateTitle');
             const descEl = document.getElementById('phoneDesktopGateDesc');
-            if (iconEl) iconEl.textContent = '☁️';
-            if (titleEl) titleEl.textContent = '雲端連線中...';
-            if (descEl) descEl.textContent = '連上雲端後才能選座號，請稍候';
+            if (iconEl) iconEl.textContent = mode === 'refresh' ? '🔄' : '☁️';
+            if (titleEl) titleEl.textContent = mode === 'refresh' ? '正在更新到最新版本...' : '雲端連線中...';
+            if (descEl) descEl.textContent = mode === 'refresh' ? '更新完成後才能選座號，請稍候' : '連上雲端後才能選座號，請稍候';
             document.getElementById('phoneDesktopGateHold')?.classList.add('hidden');
+            if (mode !== 'refresh') document.getElementById('tabletRefreshHelp')?.classList.add('hidden');
             try { document.activeElement?.blur(); } catch (e) {}
         }
         if (LOCK_DEVICE === 'tablet') setInterval(renderTabletCloudGate, 1000); // 連線狀態一變就跟著顯示／解除
@@ -16926,6 +16985,7 @@
         window.submitUnlockPassword = submitUnlockPassword; // v2.8.7
         window.cancelUnlockPassword = cancelUnlockPassword;
         window.cancelTabletWait = cancelTabletWait; // v2.9.6
+        window.manualTabletRefresh = manualTabletRefresh; // v2.9.8
         window.setTeacherLockEnabled = setTeacherLockEnabled;
         window.closeStreakCelebration = closeStreakCelebration;
         window.skipMedalCelebration = skipMedalCelebration;
