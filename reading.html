@@ -316,7 +316,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.9</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -7005,7 +7005,19 @@
                 return id;
             } catch (e) { return 'tb_' + Math.random().toString(36).slice(2, 10); }
         })();
+        let tabletActive = null; // v2.9.9：雲端上正在使用教師端的平板 { id, at }（平板每分鐘回報）
         function isDesktopOnline() { return desktopOnlineAt > 0 && Date.now() - desktopOnlineAt < DESKTOP_ONLINE_MS; }
+        function getActiveTablet() { return tabletActive && tabletActive.id && Date.now() - Number(tabletActive.at || 0) < DESKTOP_ONLINE_MS ? tabletActive : null; }
+
+        // v2.9.9：上鎖後，電腦（或平板）自動跳回學生端；要再進教師端須重新解鎖（手機永遠不上鎖）
+        function lockBackToStudent(message) {
+            if (LOCK_DEVICE === 'phone') return;
+            if (LOCK_DEVICE === 'tablet') tabletUnlocked = false;
+            state.teacherUnlocked = false;
+            if (state.role === 'teacher') switchRole('student');
+            refreshLock();
+            if (message) showGlobalToast(message);
+        }
         function getActiveTabletHold(h = tabletHold) {
             if (!h || !h.id) return null;
             const age = Date.now() - Number(h.at || 0);
@@ -7061,8 +7073,11 @@
             if (settingEl) settingEl.checked = !lockDisabled;
             const noteEl = document.getElementById('settingTeacherLockNote');
             if (noteEl) noteEl.textContent = lockDisabled ? '不論何時打開都不上鎖' : '打開、切換網頁或 10 分鐘沒操作會上鎖';
-            let showLocked = appLocked, title = LOCK_DEVICE === 'tablet' ? '平板永遠上鎖' : (appLocked ? '已上鎖' : '已解鎖');
-            if (lockDisabled) {
+            let showLocked = appLocked, title = LOCK_DEVICE === 'tablet' ? (tabletUnlocked ? '已解鎖（連點兩下上鎖並回到學生端）' : '平板永遠上鎖') : (appLocked ? '已上鎖' : '已解鎖');
+            if (LOCK_DEVICE === 'phone' && !lockDisabled && cloudLockSynced && !isDesktopOnline() && getActiveTablet()) {
+                showLocked = false; // v2.9.9：電腦沒開、平板正在用教師端 → 手機鎖頭顯示平板的狀態
+                title = '平板已解鎖（連點兩下上鎖，平板會回到學生端）';
+            } else if (lockDisabled) {
                 showLocked = false;
                 title = LOCK_DEVICE === 'phone' ? '上鎖功能已關閉（連點兩下：開啟上鎖並鎖住電腦）' : '上鎖功能已關閉（可到「設定」開啟）';
             } else if (LOCK_DEVICE === 'phone') { // 手機顯示的是「電腦」的狀態
@@ -7074,7 +7089,8 @@
             // v2.8.8：老師的手機在學生端也顯示鎖頭，不必切到教師端就能解鎖電腦
             // 平板以學生使用為主：不顯示鎖頭，教師端單純維持上鎖
             // v2.9.1：手機一律顯示鎖頭（學生端畫面也顯示，一上課就能連點兩下幫電腦解鎖）；電腦只在教師端顯示
-            if (btn) btn.classList.toggle('hidden', LOCK_DEVICE === 'tablet' || (state.role !== 'teacher' && LOCK_DEVICE !== 'phone'));
+            // v2.9.9：平板被手機解鎖、正在用教師端時，也顯示鎖頭（連點兩下上鎖並回到學生端）
+            if (btn) btn.classList.toggle('hidden', LOCK_DEVICE === 'tablet' ? !(state.role === 'teacher' && tabletUnlocked) : (state.role !== 'teacher' && LOCK_DEVICE !== 'phone'));
             renderPhoneDesktopGate();
         }
 
@@ -7095,9 +7111,12 @@
             if (titleEl) titleEl.textContent = checking ? '正在確認電腦版網頁…' : '請先打開電腦版網頁';
             if (descEl) descEl.textContent = checking ? '連上雲端後會自動顯示' : '電腦版網頁打開後，這裡會自動恢復';
             const hold = checking ? null : getActiveTabletHold();
+            const activeTb = checking ? null : getActiveTablet(); // v2.9.9
             if (holdEl) {
-                holdEl.classList.toggle('hidden', !hold);
-                holdEl.textContent = hold && hold.id === 'conflict'
+                holdEl.classList.toggle('hidden', !hold && !activeTb);
+                holdEl.textContent = activeTb
+                    ? '📱 平板正在使用教師端：連點兩下右下角鎖頭可上鎖'
+                    : hold && hold.id === 'conflict'
                     ? '⚠️ 有兩台平板同時按住「教師端」，請只用一台重新按住'
                     : '📱 有平板正在等待解鎖：連點兩下右下角鎖頭';
             }
@@ -7178,10 +7197,16 @@
 
         // v2.9.6：老師的電腦開著網頁時，每分鐘回報一次「電腦版網頁已開啟」（手機據此決定要解鎖電腦還是平板）
         function ensureDesktopHeartbeat() {
-            const want = LOCK_DEVICE === 'desktop' && isTeacherDevice() && isLockCloudReady();
+            // v2.9.9：被手機解鎖、正在用教師端的平板也每分鐘回報，手機才能把它上鎖
+            const want = isLockCloudReady() && ((LOCK_DEVICE === 'desktop' && isTeacherDevice()) || (LOCK_DEVICE === 'tablet' && tabletUnlocked && state.role === 'teacher'));
             if (want && !desktopBeatTimer) {
                 const beat = () => {
                     if (!isLockCloudReady()) return;
+                    if (LOCK_DEVICE === 'tablet') {
+                        tabletActive = { id: TABLET_ID, at: Date.now() };
+                        setDoc(getTeacherLockDocRef(), { tabletActive }, { merge: true }).catch(() => {});
+                        return;
+                    }
                     desktopOnlineAt = Date.now();
                     setDoc(getTeacherLockDocRef(), { desktopOnlineAt }, { merge: true }).catch(() => {});
                 };
@@ -7194,7 +7219,7 @@
         }
         window.addEventListener('pagehide', () => {
             if (!desktopBeatTimer || !isLockCloudReady()) return;
-            setDoc(getTeacherLockDocRef(), { desktopOnlineAt: 0 }, { merge: true }).catch(() => {}); // 關掉網頁：手機立刻知道
+            setDoc(getTeacherLockDocRef(), LOCK_DEVICE === 'tablet' ? { tabletActive: null } : { desktopOnlineAt: 0 }, { merge: true }).catch(() => {}); // 關掉網頁：手機立刻知道
         });
         if (LOCK_DEVICE === 'phone') setInterval(renderPhoneDesktopGate, 15 * 1000); // 電腦關掉後不再回報，手機定時重新判斷
 
@@ -7229,9 +7254,15 @@
             if (typeof data.desktopLocked === 'boolean') desktopLocked = data.desktopLocked;
             if (LOCK_DEVICE !== 'desktop' || typeof data.desktopOnlineAt === 'number') desktopOnlineAt = Number(data.desktopOnlineAt || 0); // v2.9.6
             tabletHold = data.tabletHold && data.tabletHold.id ? data.tabletHold : null; // v2.9.6
+            if (LOCK_DEVICE !== 'tablet') tabletActive = data.tabletActive && data.tabletActive.id ? data.tabletActive : null; // v2.9.9
             const cmd = data.lockCmd;
             if (cmd && cmd.t && (!lockCmd || cmd.t > lockCmd.t)) {
                 lockCmd = { t: cmd.t, locked: !!cmd.locked };
+                // v2.9.9：手機把這台平板上鎖 → 平板回到學生端
+                if (!first && LOCK_DEVICE === 'tablet' && cmd.target === 'tablet' && cmd.tabletId === TABLET_ID && cmd.locked && tabletUnlocked) {
+                    playSound('wrong');
+                    lockBackToStudent('🔒 手機已將平板上鎖，已回到學生端');
+                }
                 // 教師端開著時收到的新指令才照做；剛開啟時讀到的舊指令不算，維持上鎖
                 // v2.9.6：給平板的解鎖指令，電腦不理會
                 if (!first && LOCK_DEVICE === 'desktop' && cmd.target !== 'tablet') {
@@ -7246,6 +7277,9 @@
                         switchRole('teacher');
                         playSound('unlock');
                         showGlobalToast('🔓 手機已解鎖，已切換到教師端');
+                    } else if (lockCmd.locked) { // v2.9.9：手機上鎖 → 電腦跳回學生端
+                        if (state.role === 'teacher' || before !== appLocked) playSound('wrong');
+                        lockBackToStudent(state.role === 'teacher' ? '🔒 手機已將電腦上鎖，已回到學生端' : '');
                     } else if (before !== appLocked) {
                         playSound(appLocked ? 'wrong' : 'unlock');
                         showGlobalToast(appLocked ? '🔒 手機已將電腦上鎖' : '🔓 手機已解鎖，之後會照規則自動上鎖');
@@ -7375,7 +7409,17 @@
             refreshLock();
             reportDesktopLock();
             playSound('wrong');
-            showGlobalToast('🔒 已重新上鎖');
+            lockBackToStudent('🔒 已上鎖，已回到學生端'); // v2.9.9
+        }
+
+        // v2.9.9：平板正在用教師端時，連點兩下鎖頭 → 上鎖並回到學生端
+        function tabletLockTap() {
+            if (!tabletUnlocked) return;
+            const now = Date.now();
+            if (now - lockTapTime >= 400) { lockTapTime = now; return; }
+            lockTapTime = 0;
+            playSound('wrong');
+            lockBackToStudent('🔒 已上鎖，已回到學生端');
         }
 
         function phoneLockTap() {
@@ -7388,6 +7432,16 @@
                 return;
             }
             if (!isDesktopOnline()) { // v2.9.6：電腦版網頁沒開 → 改為解鎖正在按住「教師端」的平板
+                const activeTb = getActiveTablet();
+                if (activeTb) { // v2.9.9：平板正在用教師端 → 上鎖，平板回到學生端
+                    lockCmd = { t: Math.max(now, (lockCmd ? lockCmd.t : 0) + 1), locked: true, target: 'tablet', tabletId: activeTb.id };
+                    tabletActive = null;
+                    cloudSaveLock({ lockCmd, tabletActive: null });
+                    renderLockState();
+                    playSound('wrong');
+                    showGlobalToast('🔒 已將平板上鎖，平板已回到學生端');
+                    return;
+                }
                 const hold = getActiveTabletHold();
                 if (hold && hold.id === 'conflict') {
                     playSound('wrong');
@@ -7424,6 +7478,7 @@
 
         function onTeacherLockTap() {
             if (LOCK_DEVICE === 'phone') { phoneLockTap(); return; }
+            if (LOCK_DEVICE === 'tablet') { tabletLockTap(); return; } // v2.9.9
             if (lockDisabled) { showGlobalToast('🔓 上鎖功能已關閉（可到「設定」開啟）'); return; }
             if (LOCK_DEVICE === 'desktop') desktopLockTap();
         }
@@ -7736,6 +7791,7 @@
                     tabletUnlocked = false;
                     state.teacherUnlocked = false;
                     refreshLock();
+                    if (isLockCloudReady()) setDoc(getTeacherLockDocRef(), { tabletActive: null }, { merge: true }).catch(() => {}); // v2.9.9：通知手機這台平板已不在教師端
                 }
                 if (headerInner) {
                     headerInner.classList.remove('max-w-7xl');
