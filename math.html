@@ -716,7 +716,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.5.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.5.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3507,9 +3507,9 @@
         badgeText: '面積診斷',
         badgeCls: 'px-2.5 py-0.5 rounded-full bg-lime-100 text-lime-800 text-xs font-extrabold',
         card1: { title: '抄寫錯誤', desc: '答案數字抄寫或填寫位置錯誤' },
-        card2: { title: '面積概念錯誤', desc: '長 × 寬或邊長 × 邊長概念錯誤' },
-        card3: { title: '乘法計算錯誤', desc: '面積乘法計算錯誤' },
-        card4: { title: '加減計算錯誤', desc: '面積合併或相減計算錯誤' },
+        card2: { title: '數方格錯誤', desc: '數格子時漏數、多數或重複數' }, // v4.5.2：三上面積改成方格圖
+        card3: { title: '半格拼湊錯誤', desc: '2 個半格（三角形）沒有合成 1 平方公分' },
+        card4: { title: '比較／相減錯誤', desc: '比較兩個面積、合起來或求沒塗色部分時算錯' },
         card5: { title: '更換題目', desc: '因為題目太難而選擇換題' }
       },
       cap: {
@@ -6123,6 +6123,155 @@
       return segments.map((s) => (s.t === 'ans' ? '(　)' : s.v)).join(' ').replace(/\s+/g, ' ').trim();
     }
 
+    // ==========================================
+    // v4.5.2：三上面積（康軒三上第 6 單元：6-1 認識平方公分、6-2 切割拼湊算面積）
+    //   全部用方格圖（每一小格 1 平方公分），不出「長 × 寬」公式（四下才教）
+    //   measure.kind：'count' 數方格、'half' 有半格（三角形）的切割拼湊、'calc' 比較兩個圖形／算沒塗色的部分
+    //   figure.type＝'cells'：{ w, h, cells:[[x,y]], halves:[[x,y,直角位置 tl|tr|bl|br]], frame }
+    //   figure.type＝'cells2'：{ shapes:[{ label, w, h, cells, halves }] }（兩個圖形並排）
+    // ==========================================
+    function areaShapeHasHole(cells, w, h) {
+      const filled = new Set(cells.map(([x, y]) => `${x},${y}`));
+      const seen = new Set();
+      const stack = [[-1, -1]];
+      while (stack.length) {
+        const [x, y] = stack.pop();
+        const k = `${x},${y}`;
+        if (x < -1 || y < -1 || x > w || y > h || seen.has(k) || filled.has(k)) continue;
+        seen.add(k);
+        stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+      }
+      return (w + 2) * (h + 2) - seen.size !== filled.size; // 外面灌不到的空格＝洞
+    }
+    function makeAreaPolyomino(n, maxW, maxH) {
+      for (let tries = 0; tries < 60; tries++) {
+        const set = new Set([`${Math.floor(maxW / 2)},${Math.floor(maxH / 2)}`]);
+        let guard = 0;
+        while (set.size < n && guard++ < 800) {
+          const arr = [...set];
+          const [x, y] = arr[Math.floor(Math.random() * arr.length)].split(',').map(Number);
+          const d = [[1, 0], [-1, 0], [0, 1], [0, -1]][Math.floor(Math.random() * 4)];
+          const nx = x + d[0], ny = y + d[1];
+          if (nx < 0 || ny < 0 || nx >= maxW || ny >= maxH) continue;
+          set.add(`${nx},${ny}`);
+        }
+        if (set.size !== n) continue;
+        let cells = [...set].map((k) => k.split(',').map(Number));
+        const minX = Math.min(...cells.map((c) => c[0]));
+        const minY = Math.min(...cells.map((c) => c[1]));
+        cells = cells.map(([x, y]) => [x - minX, y - minY]);
+        const w = Math.max(...cells.map((c) => c[0])) + 1;
+        const h = Math.max(...cells.map((c) => c[1])) + 1;
+        if (w < 2 || h < 2) continue; // 不要一直線
+        if (w * h === n) continue; // 不規則圖形才算（長方形另外出）
+        if (areaShapeHasHole(cells, w, h)) continue; // 不要中間有洞的圖形
+        return { w, h, cells, halves: [] };
+      }
+      const w = Math.min(maxW, Math.max(2, Math.ceil(n / 2)));
+      const cells = [];
+      for (let i = 0; i < n; i++) cells.push([i % w, Math.floor(i / w)]);
+      return { w, h: Math.ceil(n / w), cells, halves: [] };
+    }
+    function makeAreaRect(w, h) {
+      const cells = [];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cells.push([x, y]);
+      return { w, h, cells, halves: [] };
+    }
+    // 在圖形旁邊的空格放半格（直角三角形），三角形的直角邊貼著圖形；count 一定是偶數（面積才是整數）
+    function addAreaHalves(shape, count) {
+      const has = (x, y) => shape.cells.some((c) => c[0] === x && c[1] === y);
+      const opts = [];
+      for (let y = -1; y <= shape.h; y++) {
+        for (let x = -1; x <= shape.w; x++) {
+          if (has(x, y)) continue;
+          const L = has(x - 1, y), R = has(x + 1, y), T = has(x, y - 1), B = has(x, y + 1);
+          const corners = [];
+          if (L && B) corners.push('bl'); if (L && T) corners.push('tl'); if (R && B) corners.push('br'); if (R && T) corners.push('tr');
+          if (!corners.length) { if (L) corners.push('bl', 'tl'); if (R) corners.push('br', 'tr'); if (T) corners.push('tl', 'tr'); if (B) corners.push('bl', 'br'); }
+          if (corners.length) opts.push([x, y, corners[Math.floor(Math.random() * corners.length)]]);
+        }
+      }
+      for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = opts[i]; opts[i] = opts[j]; opts[j] = t; }
+      const halves = opts.slice(0, Math.min(count - (count % 2), opts.length - (opts.length % 2)));
+      const all = [...shape.cells, ...halves];
+      const minX = Math.min(...all.map((c) => c[0]));
+      const minY = Math.min(...all.map((c) => c[1]));
+      const cells = shape.cells.map(([x, y]) => [x - minX, y - minY]);
+      const hs = halves.map(([x, y, c]) => [x - minX, y - minY, c]);
+      const pts = [...cells, ...hs];
+      return {
+        w: Math.max(...pts.map((c) => c[0])) + 1,
+        h: Math.max(...pts.map((c) => c[1])) + 1,
+        cells,
+        halves: hs
+      };
+    }
+    function areaOfShape(s) { return s.cells.length + (s.halves ? s.halves.length : 0) / 2; }
+    function generateArea3aCandidate(level) {
+      const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+      const T = (v) => ({ t: 'text', v: String(v) });
+      const A = (p) => ({ t: 'ans', p });
+      const ansSeg = [T('面積 ＝'), A('a'), T('平方公分')];
+      const LEAD = '下圖每一小格都是 1 平方公分，';
+      const one = (shape, kind, lead) => ({
+        kind,
+        lead,
+        figure: Object.assign({ type: 'cells' }, shape),
+        segments: ansSeg,
+        answers: { a: areaOfShape(shape) }
+      });
+      const halfShape = (nMin, nMax, hMin, hMax, maxW, maxH) => {
+        for (let i = 0; i < 20; i++) {
+          const s = addAreaHalves(makeAreaPolyomino(r(nMin, nMax), maxW, maxH), r(hMin, hMax) * 2);
+          if (s.halves.length >= 2 && s.w <= maxW + 2 && s.h <= maxH + 2) return s;
+        }
+        return addAreaHalves(makeAreaRect(3, 2), 2);
+      };
+      const compare = (mk, askSum) => {
+        let a, b;
+        for (let i = 0; i < 30; i++) {
+          a = mk(); b = mk();
+          const d = Math.abs(areaOfShape(a) - areaOfShape(b));
+          if (askSum ? true : (d >= 1 && d <= 6)) break;
+        }
+        if (!askSum && areaOfShape(a) === areaOfShape(b)) b = makeAreaPolyomino(b.cells.length + 1, 5, 4);
+        const sa = areaOfShape(a), sb = areaOfShape(b);
+        return {
+          kind: 'calc',
+          lead: askSum
+            ? `${LEAD}甲、乙兩個圖形的面積合起來是多少？`
+            : `${LEAD}比一比甲、乙兩個圖形，面積比較大的那一個，比另一個大多少？`,
+          figure: { type: 'cells2', shapes: [Object.assign({ label: '甲' }, a), Object.assign({ label: '乙' }, b)] },
+          segments: askSum ? [T('合起來 ＝'), A('a'), T('平方公分')] : [T('大'), A('a'), T('平方公分')],
+          answers: { a: askSum ? sa + sb : Math.abs(sa - sb) }
+        };
+      };
+
+      if (level === 'easy') {
+        if (Math.random() < 0.4) return one(makeAreaRect(r(2, 6), r(2, 4)), 'count', `${LEAD}綠色長方形的面積是多少？`);
+        return one(makeAreaPolyomino(r(5, 12), 5, 4), 'count', `${LEAD}綠色圖形的面積是多少？`);
+      }
+      if (level === 'medium') {
+        const p = Math.random();
+        if (p < 0.45) return one(halfShape(4, 10, 1, 2, 5, 4), 'half', `${LEAD}2 個半格（三角形）可以拼成 1 格。綠色圖形的面積是多少？`);
+        if (p < 0.85) return compare(() => makeAreaPolyomino(r(6, 13), 5, 4), false);
+        return compare(() => makeAreaPolyomino(r(5, 10), 4, 4), true);
+      }
+      const p = Math.random();
+      if (p < 0.35) return one(halfShape(8, 15, 2, 4, 6, 4), 'half', `${LEAD}綠色圖形的面積是多少？`);
+      if (p < 0.7) return compare(() => halfShape(5, 11, 1, 2, 5, 4), false);
+      const fw = r(5, 7), fh = r(4, 5);
+      const shaded = makeAreaPolyomino(r(Math.ceil(fw * fh * 0.3), Math.floor(fw * fh * 0.55)), fw, fh);
+      const ox = r(0, fw - shaded.w), oy = r(0, fh - shaded.h);
+      return {
+        kind: 'calc',
+        lead: `下圖是一張方格紙，每一小格都是 1 平方公分，綠色是塗了顏色的部分。沒有塗顏色的部分，面積是多少？`,
+        figure: { type: 'cells', frame: true, w: fw, h: fh, cells: shaded.cells.map(([x, y]) => [x + ox, y + oy]), halves: [] },
+        segments: ansSeg,
+        answers: { a: fw * fh - shaded.cells.length }
+      };
+    }
+
     function generateMeasureCandidate(op, difficulty) {
       const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
       const T = (v) => ({ t: 'text', v: String(v) });
@@ -6160,7 +6309,8 @@
         };
       }
 
-      if (op === 'area') {
+      if (op === 'area') return generateArea3aCandidate(level); // v4.5.2：三上面積改成方格圖（數方格、半格拼湊、比較）
+      if (op === 'area_formula') { // v4.5.2：以下「長 × 寬」題目是四下（周長與面積）的內容，三上不出；保留給之後四下單元使用
         if (level === 'easy') {
           if (Math.random() < 0.3) {
             const w = r(2, 6), h = r(2, 5);
@@ -7931,6 +8081,11 @@
         const bWrong = partWrong('b');
         const kind = (q.measure && q.measure.kind) || '';
         const isCalc = kind === 'calc';
+        if (kind === 'count' || kind === 'half') { // v4.5.2：三上面積：數方格錯→卡 2；半格拼湊錯→卡 3（比較／塗色的 calc 題→卡 4）
+          const wrong = aWrong || bWrong;
+          return { copyError: false, quotientError: kind === 'count' && wrong, multError: kind === 'half' && wrong, subError: false };
+        }
+        if (getQuestionOperation(q) === 'area' && isCalc) return { copyError: false, quotientError: false, multError: false, subError: aWrong || bWrong };
         return {
           copyError: false,
           quotientError: !isCalc && (aWrong || bWrong),
@@ -9576,8 +9731,49 @@
       syncAiWideHandwritingLayout();
     }
 
+    // v4.5.2：三上面積方格圖（cells：一個圖形；cells2：甲、乙兩個圖形並排；frame：整張方格紙＋塗色部分）
+    function renderAreaCellsSvg(fig) {
+      const shapes = fig.type === 'cells2' ? (fig.shapes || []) : [fig];
+      if (!shapes.length) return '';
+      const pad = fig.frame ? 0 : 1; // 圖形四周多留一圈方格，看起來像方格紙
+      const dims = shapes.map((s) => ({ gw: (Number(s.w) || 1) + pad * 2, gh: (Number(s.h) || 1) + pad * 2 }));
+      const gapCells = shapes.length > 1 ? 1 : 0;
+      const totalW = dims.reduce((a, d) => a + d.gw, 0) + gapCells * (shapes.length - 1);
+      const totalH = Math.max(...dims.map((d) => d.gh));
+      const unit = Math.max(16, Math.min(34, Math.floor(340 / Math.max(totalW, totalH))));
+      const labelH = shapes.some((s) => s.label) ? 30 : 0;
+      const padX = 6, padT = 6 + labelH, padB = 6;
+      const FILL = '#bef264', EDGE = '#4d7c0f', GRID = '#cbd5e1';
+      let out = '';
+      let x0 = padX;
+      shapes.forEach((s, i) => {
+        const { gw, gh } = dims[i];
+        const oy = padT;
+        for (let k = 0; k <= gw; k++) out += `<line x1="${x0 + k * unit}" y1="${oy}" x2="${x0 + k * unit}" y2="${oy + gh * unit}" stroke="${GRID}" stroke-width="1"/>`;
+        for (let k = 0; k <= gh; k++) out += `<line x1="${x0}" y1="${oy + k * unit}" x2="${x0 + gw * unit}" y2="${oy + k * unit}" stroke="${GRID}" stroke-width="1"/>`;
+        (s.cells || []).forEach(([cx, cy]) => {
+          out += `<rect x="${x0 + (cx + pad) * unit}" y="${oy + (cy + pad) * unit}" width="${unit}" height="${unit}" fill="${FILL}" stroke="${EDGE}" stroke-width="1.5"/>`;
+        });
+        (s.halves || []).forEach(([cx, cy, c]) => {
+          const px = x0 + (cx + pad) * unit, py = oy + (cy + pad) * unit, u = unit;
+          const pts = c === 'tl' ? [[px, py], [px + u, py], [px, py + u]]
+            : c === 'tr' ? [[px, py], [px + u, py], [px + u, py + u]]
+              : c === 'br' ? [[px + u, py], [px + u, py + u], [px, py + u]]
+                : [[px, py], [px, py + u], [px + u, py + u]];
+          out += `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" fill="${FILL}" stroke="${EDGE}" stroke-width="1.5"/>`;
+        });
+        if (fig.frame) out += `<rect x="${x0}" y="${oy}" width="${gw * unit}" height="${gh * unit}" fill="none" stroke="#334155" stroke-width="2.5"/>`;
+        if (s.label) out += `<text x="${x0 + gw * unit / 2}" y="${oy - 9}" text-anchor="middle" font-size="18" font-weight="800" fill="#334155">${s.label}</text>`;
+        x0 += gw * unit + gapCells * unit;
+      });
+      const vbW = x0 - gapCells * unit + padX;
+      const vbH = padT + totalH * unit + padB;
+      return `<svg viewBox="0 0 ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="max-width:100%;height:auto" aria-hidden="true">${out}</svg>`;
+    }
+
     function renderMeasureFigureSvg(fig) {
       if (!fig) return '';
+      if (fig.type === 'cells' || fig.type === 'cells2') return renderAreaCellsSvg(fig); // v4.5.2
       const w = Math.max(1, Number(fig.w) || 1);
       const h = Math.max(1, Number(fig.h) || 1);
       const unit = Math.max(14, Math.min(30, Math.floor(260 / Math.max(w, h))));
@@ -9650,7 +9846,7 @@
           ? '💡 1 公分 = 10 毫米'
           : op === 'cap'
             ? '💡 1 公升 = 1000 毫升'
-            : '💡 長方形面積 = 長 × 寬；正方形面積 = 邊長 × 邊長';
+            : '💡 每一小格是 1 平方公分；2 個半格（三角形）合起來是 1 平方公分'; // v4.5.2：三上不教長 × 寬
       }
     }
 
@@ -11115,7 +11311,7 @@ score 填三部分加總。feedback 要具體說出缺了哪一部分（例如�
       const extraCount = Math.max(0, Math.min(10, Number(opts.extraCount ?? 0) || 0));
       const prompt = `你是一位台灣國小數學老師。${imageBlob ? '請先辨識圖片中的數學題目（若有多題，取最主要的一題），' : `原題是：「${sourceText}」。`}再出一題「相同單元、相同題型、相同年級程度」但數字和情境都不同的類似題，讓學生在白板上手寫作答。
 難易度：${diffText}。
-${hint ? `老師指定的情境提示（請把這些人物、場景或物品自然地寫進題目）：「${hint}」\n` : ''}要求：
+${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提示（請把這些人物、場景或物品自然地寫進題目）：「${hint}」\n` : ''}要求：
 - 題目使用繁體中文，用詞適合國小學生。
 - 答案必須是唯一確定的「整數」，請你自行驗算確保答案正確。
 - 不要出必須看圖才能作答的題目；若原題需要看圖，請改寫成用文字就能完整描述的題目。
@@ -11191,7 +11387,7 @@ ${avoidText ? `- 不要和這一題相同或太像：「${avoidText}」\n` : ''}
       const prompt = `你是一位台灣國小數學老師。原題是：「${sourceText || mainQuestion}」。
 請出 ${count} 題和原題「相同單元、相同題型、相同年級程度」的類似題，給學生按「下一題」時練習，讓學生在白板上手寫作答。
 難易度：${diffText}。
-${hint ? `老師指定的情境提示（請把這些人物、場景或物品自然地寫進題目）：「${hint}」\n` : ''}要求：
+${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提示（請把這些人物、場景或物品自然地寫進題目）：「${hint}」\n` : ''}要求：
 - 題目使用繁體中文，用詞適合國小學生；每題的數字與情境都要不同，也不要和這一題相同：「${mainQuestion}」。
 - 每題答案都必須是唯一確定的「整數」，請自行驗算確保正確。
 - 不要出必須看圖才能作答的題目。
@@ -11975,10 +12171,16 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
         const diagLines = [];
         if (isMeasureQ) {
           const mOp = getQuestionOperation(activeQuestion);
-          const tip = mOp === 'len' ? '記得 1 公分 = 10 毫米喔！' : (mOp === 'cap' ? '記得 1 公升 = 1000 毫升喔！' : '記得長方形面積 = 長 × 寬喔！');
+          const tip = mOp === 'len' ? '記得 1 公分 = 10 毫米喔！' : (mOp === 'cap' ? '記得 1 公升 = 1000 毫升喔！' : '每一小格是 1 平方公分喔！');
+          if (mOp === 'area') { // v4.5.2：三上面積（方格圖）
+            if (errors.quotientError) diagLines.push('數方格的結果不正確。可以一排一排數，數過的格子做個記號，就不會漏數或重複數喔！');
+            if (errors.multError) diagLines.push('有半格（三角形）的地方，要 2 個半格合成 1 平方公分。先數整格，再數半格有幾個喔！');
+            if (errors.subError) diagLines.push('先分別數出每個部分的面積，再比較或相減（相加）喔！');
+          } else {
           if (errors.quotientError) diagLines.push(`單位換算或面積計算不正確，${tip}`);
           if (errors.multError) diagLines.push(`計算結果的第一格有誤，請再算一次。${tip}`);
           if (errors.subError) diagLines.push('計算結果的第二格有誤，請檢查進位與退位喔！');
+          }
         } else {
         if (errors.copyError) diagLines.push('題目數字或橫式答案抄寫有誤，請再核對一次。');
         if (errors.quotientError) diagLines.push('直式的計算結果或估商不正確，請重新算算看。');
@@ -14581,10 +14783,57 @@ ${ruleText}
     }
 
     // 長度、面積、容量的應用題（需要 Gemini 出題）
+    // v4.5.2：三上面積應用題（內建，不用 AI；答案由程式計算）。只用「數 1 平方公分的格子」與「2 個半格合成 1 格」，不用長 × 寬公式
+    function buildAreaWordProblem3a(difficulty) {
+      const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+      const names = getWordNamePool();
+      const n1 = pickOne(names);
+      const n2 = pickOne(names.filter((n) => n !== n1)) || n1;
+      const level = (difficulty === 'medium' || difficulty === 'hard') ? difficulty : 'easy';
+      const pick = Math.random();
+      if (level === 'easy') {
+        if (pick < 0.5) {
+          const a = r(6, 25), b = r(5, 20);
+          return { text: `在方格紙上，每一格都是 1 平方公分。${n1}塗了 ${a} 格，${n2}塗了 ${b} 格，兩人塗的面積合起來是多少平方公分？`, answer: String(a + b), unit: '平方公分', solution: `${a} ＋ ${b} ＝ ${a + b}（平方公分）` };
+        }
+        const a = r(12, 30), b = r(3, a - 4);
+        return { text: `${n1}用 ${a} 張 1 平方公分的正方形貼紙拼成一個圖形，後來拿掉了 ${b} 張，剩下的圖形面積是多少平方公分？`, answer: String(a - b), unit: '平方公分', solution: `${a} － ${b} ＝ ${a - b}（平方公分）` };
+      }
+      if (level === 'medium') {
+        if (pick < 0.5) {
+          const a = r(4, 15), h = r(1, 4) * 2;
+          return { text: `${n1}用 ${a} 個 1 平方公分的正方形，和 ${h} 個半格三角形（2 個半格三角形合起來是 1 平方公分）拼成一個圖形，這個圖形的面積是多少平方公分？`, answer: String(a + h / 2), unit: '平方公分', solution: `${h} 個半格 ＝ ${h / 2} 平方公分，${a} ＋ ${h / 2} ＝ ${a + h / 2}（平方公分）` };
+        }
+        const rows = r(3, 6), cols = r(4, 8), k = r(Math.ceil(rows * cols / 4), Math.floor(rows * cols * 0.7));
+        return { text: `一張方格紙有 ${rows} 排，每排 ${cols} 格，每一格都是 1 平方公分。${n1}塗了其中 ${k} 格，沒有塗顏色的部分，面積是多少平方公分？`, answer: String(rows * cols - k), unit: '平方公分', solution: `全部有 ${cols} × ${rows} ＝ ${rows * cols} 格，${rows * cols} － ${k} ＝ ${rows * cols - k}（平方公分）` };
+      }
+      if (pick < 0.5) {
+        const k = r(3, 12);
+        return { text: `一張 1 平方公分的正方形色紙，沿著對角線剪成 2 個一樣大的三角形。${n1}剪了 ${k} 張這樣的色紙，再用剪出來的全部三角形（不重疊）拼成一個新圖形，新圖形的面積是多少平方公分？`, answer: String(k), unit: '平方公分', solution: `${k} 張色紙剪成 ${k * 2} 個三角形，2 個三角形 ＝ 1 平方公分，${k * 2} ÷ 2 ＝ ${k}（平方公分）；剪開再拼，面積不變` };
+      }
+      let a, h, b;
+      do { a = r(6, 14); h = r(1, 4) * 2; b = r(6, 18); } while (a + h / 2 === b);
+      const sa = a + h / 2;
+      return { text: `甲圖形由 ${a} 個 1 平方公分的正方形和 ${h} 個半格三角形拼成；乙圖形由 ${b} 個 1 平方公分的正方形拼成。面積比較大的圖形，比另一個大多少平方公分？`, answer: String(Math.abs(sa - b)), unit: '平方公分', solution: `甲 ＝ ${a} ＋ ${h / 2} ＝ ${sa}，乙 ＝ ${b}，${Math.max(sa, b)} － ${Math.min(sa, b)} ＝ ${Math.abs(sa - b)}（平方公分）` };
+    }
+
+    function buildAreaWordPool(difficulty, avoidText = '', count = 6) { // v4.5.2：學生按「下一題」用的內建面積應用題
+      const seen = new Set([avoidText]);
+      const out = [];
+      for (let i = 0; i < count * 8 && out.length < count; i++) {
+        const w = buildAreaWordProblem3a(difficulty);
+        if (seen.has(w.text)) continue;
+        seen.add(w.text);
+        out.push({ question: w.text, answer: w.answer, unit: w.unit, solution: w.solution });
+      }
+      return out;
+    }
+
     async function generateMeasureWordProblemWithGemini(op, difficulty) {
       const unitName = OPERATION_LABELS[op] || '長度';
       const diffText = { easy: '簡單', medium: '中等', hard: '稍難' }[difficulty] || '簡單';
-      const prompt = `你是一位台灣國小數學老師。請出一題國小中年級「${unitName}」單元的生活情境應用題，難度：${diffText}，讓學生在白板上手寫作答。
+      const areaRule = op === 'area' ? '\n範圍（三年級上學期）：學生只學過「1 平方公分」和用 1 平方公分的方格數面積、2 個半格合成 1 格的切割拼湊；還沒學長方形面積公式（長 × 寬），題目不可以要求用長 × 寬計算。' : ''; // v4.5.2
+      const prompt = `你是一位台灣國小數學老師。請出一題國小中年級「${unitName}」單元的生活情境應用題，難度：${diffText}，讓學生在白板上手寫作答。${areaRule}
 要求：繁體中文、用詞適合國小學生；答案必須是唯一確定的「整數」，請自行驗算；不要出必須看圖才能作答的題目。
 回覆欄位：question（題目全文）、answer（答案數字，只填整數）、unit（答案單位）、solution（算式與步驟）。`;
       const schema = {
@@ -16208,7 +16457,7 @@ ${ruleText}
           return;
         }
       }
-      if (!bankPick && isMeasureOp && !hasGemini) {
+      if (!bankPick && isMeasureOp && !hasGemini && op !== 'area') { // v4.5.2：面積有內建應用題，不用金鑰
         showToast('⚠️ 長度、面積、容量的應用題需要 Gemini 金鑰出題，請先到「設定」輸入金鑰或匯入題庫，或改用「計算題」');
         return;
       }
@@ -16238,9 +16487,12 @@ ${ruleText}
           if (!made) made = buildTemplateWordProblem(rndOp, baseQ.dividend, baseQ.divisor);
           made.choice = rndOp;
         } else if (isMeasureOp) {
-          showToast(`🤖 Gemini 正在出${OPERATION_LABELS[op]}應用題…`);
-          made = await generateMeasureWordProblemWithGemini(op, difficulty);
-          if (myToken !== wordDispatchToken) return; // v19.4：已被新的派題取消
+          if (op !== 'area' || hasGemini) { // v4.5.2：面積沒有金鑰時直接用內建題目
+            showToast(`🤖 Gemini 正在出${OPERATION_LABELS[op]}應用題…`);
+            made = await generateMeasureWordProblemWithGemini(op, difficulty);
+            if (myToken !== wordDispatchToken) return; // v19.4：已被新的派題取消
+          }
+          if (!made && op === 'area') made = buildAreaWordProblem3a(difficulty); // v4.5.2：AI 失敗或沒有金鑰時，改用內建三上面積應用題
           if (!made) {
             showToast(`⚠️ AI 出題失敗，請再按一次「指派任務」（${lastGeminiErrorMsg || '請檢查金鑰'}）`);
             return;
@@ -16296,8 +16548,14 @@ ${ruleText}
       // 長度、面積、容量：「下一題」類題在背景請 Gemini 準備，準備好後隨心跳補給學生
       if (isMeasureOp && !bankPick) {
         const targetId = wordQ.id;
-        generateAiExtraPoolWithGemini(made.text, made.text, { difficulty: 'same' })
-          .catch(() => [])
+        // v4.5.2：面積：沒有金鑰或 AI 失敗時，用內建三上面積應用題當「下一題」類題
+        const builtinAreaPool = () => (op === 'area' ? buildAreaWordPool(difficulty, made.text) : []);
+        const areaRule = op === 'area' ? '範圍（三年級上學期）：只用 1 平方公分的方格數面積、2 個半格合成 1 格的切割拼湊；還沒學長 × 寬公式，不可以要求用長 × 寬計算。' : '';
+        ((op === 'area' && !hasGemini)
+          ? Promise.resolve(builtinAreaPool())
+          : generateAiExtraPoolWithGemini(made.text, made.text, { difficulty: 'same', extraRule: areaRule })
+            .catch(() => [])
+            .then((pool) => ((pool && pool.length) ? pool : builtinAreaPool())))
           .then((pool) => {
             if (pool && pool.length && classQuestion && classQuestion.id === targetId) {
               classQuestion.extraPool = pool.slice(0, 10);
@@ -16337,7 +16595,7 @@ ${ruleText}
         // v2.0.9：題庫出題時，備用題改成接在這題後面的題號（不再隨機）
         extraPool: bankPick
           ? bankPick.matches.filter((it) => it.no > bankPick.item.no).concat(bankPick.matches.filter((it) => it.no < bankPick.item.no)).slice(0, 10).map(bankItemToPoolEntry)
-          : (isMeasureOp ? [] : (op === MIX_OP ? buildMixWordProblemPool(difficulty, [...mixPrevHistory, made.choice]) : buildWordProblemPool(op, difficulty))),
+          : (isMeasureOp ? (op === 'area' ? buildAreaWordPool(difficulty, made.text) : []) : (op === MIX_OP ? buildMixWordProblemPool(difficulty, [...mixPrevHistory, made.choice]) : buildWordProblemPool(op, difficulty))),
         opHistory: op === MIX_OP && !bankPick ? mixPrevHistory : [], // v2.4.8：這題之前的兩題四則算法
         fromWordBank: !!bankPick,
         bankPlusOne: bankPick ? !!made.plusOne : null, // v20.3：題庫標示這題要不要＋1（AI 出題時沒有標示）
@@ -16894,6 +17152,8 @@ ${ruleText}
         if (isCapChoiceUnit && !Array.isArray(made.options)) return { error: '題庫裡的三上容量題目沒有選項，請重新匯入題庫。' };
       } else if (isCapChoiceUnit) {
         return { error: `題庫裡沒有「三上・${OPERATION_LABELS[op] || op}・${DIFFICULTY_LABELS[difficulty] || difficulty}」的選擇題，請先到「設定」匯入題庫。` };
+      } else if (op === 'area') {
+        made = buildAreaWordProblem3a(difficulty); // v4.5.2：面積有內建應用題，沒有題庫也能鎖定
       } else if (MEASURE_OPS.includes(op)) {
         return { error: `長度、面積、容量的應用題要有題庫才能鎖定指派（題庫裡沒有「${WORD_BANK_GRADE_LABEL[grade] || grade}・${OPERATION_LABELS[op]}・${DIFFICULTY_LABELS[difficulty]}」），可以改用「計算題」。` };
       } else if (op === MIX_OP) {
@@ -16979,7 +17239,7 @@ ${ruleText}
       if (!BANK_OPS.includes(op) || op === 'ai') return { text: 'AI類題不能鎖定指派，請改選加、減、乘、除等單元', needBank: false };
       if (style === 'calc') return '';
       if (getWordBankMatches(op, grade, difficulty).length) return '';
-      if ((isChoiceOnlyUnit(op, grade) && op !== MIX_OP) || MEASURE_OPS.includes(op)) return { text: '此部分沒有題庫', needBank: true };
+      if ((isChoiceOnlyUnit(op, grade) && op !== MIX_OP) || (MEASURE_OPS.includes(op) && op !== 'area')) return { text: '此部分沒有題庫', needBank: true }; // v4.5.2：面積有內建應用題
       return '';
     }
     function showLockAssignBlock(reason, flash) {
@@ -17816,7 +18076,7 @@ ${ruleText}
     }
     function isChargeSelAvailable(sel) { // 長度、面積、容量的應用題／選擇題一定要有題庫；其他單元內建就能出題
       if (!sel) return false;
-      if (sel.style === 'calc' || !MEASURE_OPS.includes(sel.op)) return true;
+      if (sel.style === 'calc' || !MEASURE_OPS.includes(sel.op) || sel.op === 'area') return true; // v4.5.2：面積有內建應用題
       return chargeBankHas(sel.op, sel.grade, sel.difficulty, true);
     }
     function lowerGradeBankSel(t, diffs) { // 題庫裡有沒有同一單元、更低年段的題目
@@ -17855,7 +18115,12 @@ ${ruleText}
           const d = DIAGNOSIS_CONFIG_BY_OP.capChoice[{ unit: 'card1', amount: 'card2', both: 'card3', item: 'card4' }[e.capChoiceErr]];
           if (d) names.push(d.title);
         } else if (e.pickedOp && OPERATION_LABELS[e.pickedOp]) names.push(`誤選${OPERATION_LABELS[e.pickedOp]}`); // v3.7.0：四則
-        else {
+        else if (getRecordCategory(x.rec) === 'area' && DIAGNOSIS_CONFIG_BY_OP.area) { // v4.5.2：面積用方格圖的錯因名稱
+          const ac = DIAGNOSIS_CONFIG_BY_OP.area;
+          if (e.quotientError) names.push(ac.card2.title);
+          if (e.multError) names.push(ac.card3.title);
+          if (e.subError) names.push(ac.card4.title);
+        } else {
           if (e.copyError) names.push('抄寫錯誤');
           if (e.quotientError) names.push('估商錯誤');
           if (e.multError) names.push('乘法算錯');
