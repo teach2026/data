@@ -304,7 +304,7 @@
                     🌱
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v2.9.5</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -7045,7 +7045,13 @@
                     if (!lockCmd.locked) markTeacherDevice(); // v2.8.8
                     if (!lockCmd.locked) lockPrompting = false; // 正在輸入密碼時手機已解鎖
                     refreshLock();
-                    if (before !== appLocked) {
+                    if (!lockCmd.locked && state.role !== 'teacher') {
+                        // v2.9.5：被手機解鎖過的電腦停在學生端時，手機一解鎖就直接進入教師端
+                        state.teacherUnlocked = true;
+                        switchRole('teacher');
+                        playSound('unlock');
+                        showGlobalToast('🔓 手機已解鎖，已切換到教師端');
+                    } else if (before !== appLocked) {
                         playSound(appLocked ? 'wrong' : 'unlock');
                         showGlobalToast(appLocked ? '🔒 手機已將電腦上鎖' : '🔓 手機已解鎖，之後會照規則自動上鎖');
                     }
