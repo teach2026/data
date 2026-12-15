@@ -709,7 +709,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -16680,6 +16680,88 @@ ${ruleText}
 
     // 進度：每項任務依作答先後，每 6 題一組；一組第一次作答 100 分 ≥ 5 題 → 過關
     // v2.5.4：老師選「接續作答」時，先放入上次還沒做完那一組的成績（carry），組別編號也接著算
+    // ===== v4.4.5：鎖定任務的作答順序＝老師排的順序（前方編號 ①②③），老師可以拖曳調整 =====
+    //   lock.order 記任務編號（taskId）的順序；沒記的照指派先後，新指派的排最後。
+    //   充能卡固定排在它要補的那張卡前面（先補底再回來挑戰）。作答紀錄仍用 taskIds 的位置對應，所以調順序不影響進度。
+    function getLockOrder(lock) {
+      if (!lock || !Array.isArray(lock.taskIds)) return [];
+      const ids = lock.taskIds;
+      const pos = new Map(ids.map((id, i) => [id, i]));
+      const base = [];
+      if (Array.isArray(lock.order)) lock.order.forEach((id) => { const i = pos.get(id); if (i !== undefined && !base.includes(i)) base.push(i); });
+      for (let i = 0; i < ids.length; i++) if (!base.includes(i)) base.push(i);
+      const tasks = Array.isArray(lock.tasks) ? lock.tasks : [];
+      const parentOf = (i) => { const c = tasks[i] && tasks[i].charge; return (c && c.parent && pos.has(c.parent)) ? pos.get(c.parent) : -1; };
+      const out = base.filter((i) => parentOf(i) < 0);
+      base.filter((i) => parentOf(i) >= 0).sort((a, b) => a - b).forEach((k) => {
+        const at = out.indexOf(parentOf(k));
+        if (at < 0) out.push(k); else out.splice(at, 0, k);
+      });
+      return out;
+    }
+    var lockChipDrag = null; // 拖曳中不重畫清單
+    function moveLockTaskOrder(seat, fromIdx, toIdx) {
+      const s = normLockSeat(seat);
+      const lock = getSeatLock(s);
+      if (!lock) return;
+      const order = getLockOrder(lock);
+      const a = order.indexOf(fromIdx), b = order.indexOf(toIdx);
+      if (a < 0 || b < 0 || a === b) return;
+      order.splice(a, 1);
+      order.splice(b, 0, fromIdx);
+      const all = { ...getLockAssignments() };
+      if (!all[s]) return;
+      all[s] = { ...all[s], order: order.map((i) => lock.taskIds[i]) };
+      saveLockData(all);
+      showToast(`↕️ 已調整 ${getSeatDisplayLabel(s)} 的作答順序`);
+    }
+    function refreshLockListsAfterDrag() {
+      try { renderLockAssignModal(); } catch (e) {}
+      try { renderLockListPanel(); } catch (e) {}
+      try { renderDetailLockPanel(); } catch (e) {}
+    }
+    document.addEventListener('pointerdown', (e) => {
+      const chip = e.target && e.target.closest ? e.target.closest('[data-lock-chip]') : null;
+      if (!chip || e.target.closest('button') || (e.button || 0) > 0) return;
+      try { if (isTeacherLockActive()) return; } catch (err) {} // v4.4.2：上鎖時不能調整
+      lockChipDrag = { chip, box: chip.parentElement, seat: chip.dataset.seat, x: e.clientX, y: e.clientY, moved: false, target: null };
+    });
+    document.addEventListener('pointermove', (e) => {
+      const d = lockChipDrag;
+      if (!d) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y;
+      if (!d.moved) {
+        if (Math.hypot(dx, dy) < 6) return;
+        d.moved = true;
+        d.chip.style.position = 'relative';
+        d.chip.style.zIndex = '30';
+        d.chip.style.opacity = '0.85';
+        d.chip.style.pointerEvents = 'none';
+        d.chip.style.boxShadow = '0 8px 20px rgba(15,23,42,0.25)';
+      }
+      d.chip.style.transform = `translate(${dx}px, ${dy}px)`;
+      let tgt = null;
+      Array.from(d.box.children).forEach((c) => {
+        if (!c.hasAttribute('data-lock-chip')) return;
+        c.style.outline = '';
+        if (c === d.chip) return;
+        const r = c.getBoundingClientRect();
+        if (e.clientX >= r.left - 4 && e.clientX <= r.right + 4 && e.clientY >= r.top - 4 && e.clientY <= r.bottom + 4) tgt = c;
+      });
+      if (tgt) { tgt.style.outline = '2px dashed #6366f1'; tgt.style.outlineOffset = '2px'; }
+      d.target = tgt;
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    function endLockChipDrag() {
+      const d = lockChipDrag;
+      lockChipDrag = null;
+      if (!d || !d.moved) return;
+      if (d.target) moveLockTaskOrder(d.seat, Number(d.chip.dataset.idx), Number(d.target.dataset.idx));
+      refreshLockListsAfterDrag();
+    }
+    document.addEventListener('pointerup', endLockChipDrag);
+    document.addEventListener('pointercancel', endLockChipDrag);
+
     function computeLockProgress(seat, lock) {
       const s = normLockSeat(seat);
       const recs = Object.values(allSubmissionsMap || {}).filter((r) =>
@@ -16725,10 +16807,10 @@ ${ruleText}
         else if (help && (Number(help.ts) || 0) > failTs) tp.blocked = { kind: 'help', help };
         else tp.blocked = { kind: 'waiting' };
       });
-      // v3.2.0：最新指派的任務優先：「現在要做的」改成還沒過關的任務中最新加入的那一項（舊的排在後面）
-      let lastOpen = -1;
-      tasks.forEach((t, i) => { if (!t.passed) lastOpen = i; });
-      return { tasks, currentIdx: lastOpen === -1 ? lock.tasks.length - 1 : lastOpen, allDone: lastOpen === -1, lastTs };
+      // v4.4.5：照老師排的順序（前方編號 ①②③），還沒過關的第一項就是「現在要做的」（v3.2.0 是最新指派的先做）
+      const order = getLockOrder(lock);
+      const firstOpen = order.find((i) => tasks[i] && !tasks[i].passed);
+      return { tasks, order, currentIdx: firstOpen === undefined ? order[order.length - 1] : firstOpen, allDone: firstOpen === undefined, lastTs };
     }
 
     function isStudentLockActive() {
@@ -16956,7 +17038,7 @@ ${ruleText}
         }).join('');
       }
       const listEl = document.getElementById('lock-assign-list');
-      if (listEl) listEl.innerHTML = buildLockListHtml(false);
+      if (listEl && !lockChipDrag) listEl.innerHTML = buildLockListHtml(false);
       updateLockAssignCountBadge();
     }
 
@@ -17015,7 +17097,7 @@ ${ruleText}
       if (lockListExpandedSeats.has(s)) lockListExpandedSeats.delete(s);
       else lockListExpandedSeats.add(s);
       const listEl = document.getElementById('lock-assign-list');
-      if (listEl) listEl.innerHTML = buildLockListHtml(false);
+      if (listEl && !lockChipDrag) listEl.innerHTML = buildLockListHtml(false);
       renderLockListPanel();
     };
     // v2.7.6：主畫面「鎖定清單」排序：座號／平均（目前優先練習單元的平均分數低的排前面）／指派量（還沒過關的單元多的排前面）
@@ -17079,7 +17161,7 @@ ${ruleText}
             // v2.6.3：每一項任務後面都有 ✕，可以只取消這一項
             const xBtn = (i) => `<button type="button" onclick="event.stopPropagation(); removeLockTask('${s}', ${i})" title="取消這一項鎖定" class="ml-1 w-5 h-5 inline-flex items-center justify-center rounded-md bg-white/80 border border-rose-200 text-rose-600 hover:bg-rose-100 text-[11px] font-black leading-none align-middle">✕</button>`;
             // v2.6.4：任務順序改用序號 ①②③（取代灰色箭頭，換行時不會被誤會）
-            const seqNo = (i) => `<span class="mr-1">${i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`}</span>`;
+            const seqNo = (i0) => { const i = prog.order.indexOf(i0); return `<span class="mr-1">${i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`}</span>`; }; // v4.4.5：編號＝作答順序
             const chipList = lock.tasks.map((t, i) => {
               const tp = prog.tasks[i];
               const gradePre = WORD_BANK_GRADE_LABEL[t.grade] ? `${WORD_BANK_GRADE_LABEL[t.grade]}・` : ''; // v4.4.4：單元前加年段（三上、二上…），看得出學生是不是下修
@@ -17106,7 +17188,7 @@ ${ruleText}
             const expanded = !!onlySeat || others === 0 || lockListExpandedSeats.has(s);
             let chips;
             if (expanded) {
-              chips = chipList.join('') + ((others > 0 && !onlySeat)
+              chips = prog.order.map((i) => others > 0 ? `<span data-lock-chip="1" data-seat="${s}" data-idx="${i}" class="inline-flex cursor-grab active:cursor-grabbing select-none" style="touch-action:none" title="按住拖曳，可調整作答順序">${chipList[i]}</span>` : chipList[i]).join('') + ((others > 0 && !onlySeat) // v4.4.5：照作答順序排，可拖曳調整
                 ? `<button type="button" onclick="toggleLockSeatExpand('${s}')" class="px-2 py-1 rounded-lg text-[11px] font-black text-slate-500 hover:bg-slate-100 whitespace-nowrap">收起 ▲</button>`
                 : '');
             } else {
@@ -17140,7 +17222,7 @@ ${ruleText}
       const body = document.getElementById('lock-list-panel-body');
       const sortSel = document.getElementById('lock-list-sort'); // v2.7.6
       if (sortSel) sortSel.value = lockListSortMode;
-      if (body && lockListPanelOpen) body.innerHTML = buildLockListHtml(true);
+      if (body && lockListPanelOpen && !lockChipDrag) body.innerHTML = buildLockListHtml(true);
     }
 
     function escapeLockHtml(str) {
@@ -17392,6 +17474,7 @@ ${ruleText}
         if (cur && !computeLockProgress(s, cur).allDone) {
           const next = { lockId: cur.lockId, taskIds: [...cur.taskIds, taskId], createdAt: cur.createdAt || nowTs };
           if (cur.help && typeof cur.help === 'object') next.help = cur.help; // v3.6.6
+          if (Array.isArray(cur.order)) next.order = cur.order; // v4.4.5：保留老師排的順序
           if (cur.retry && typeof cur.retry === 'object') next.retry = cur.retry;
           const oldCarry = cur.carry && typeof cur.carry === 'object' ? cur.carry : null;
           if (oldCarry || carry) next.carry = { ...(oldCarry || {}), ...(carry || {}) };
@@ -17466,6 +17549,7 @@ ${ruleText}
         next = { lockId: `lk_${nowTs}_${s}_${Math.random().toString(36).slice(2, 6)}`, taskIds: keepIds, createdAt: lock.createdAt || nowTs };
         if (Object.keys(c).length) next.carry = c;
       }
+      if (Array.isArray(lock.order)) next.order = lock.order; // v4.4.5：保留老師排的順序
       saveLockData({ ...getLockAssignments(), [s]: next });
       renderLockAssignModal();
       showToast(`🔓 已取消 ${getSeatDisplayLabel(s)} 的「${label}」鎖定，其他任務照常進行`);
@@ -18759,7 +18843,8 @@ ${ruleText}
         const prog = computeLockProgress(seat, lock);
         st.lockOpen = !prog.allDone;
         st.curLockIdx = prog.allDone ? -1 : prog.currentIdx;
-        lock.tasks.forEach((t, i) => {
+        prog.order.forEach((i) => { // v4.4.5：照作答順序
+          const t = lock.tasks[i];
           const tp = prog.tasks[i] || {};
           st.lockItems.push({
             idx: i, label: getStudentCardLabel(t), passed: !!tp.passed, cur: i === st.curLockIdx,
@@ -18813,7 +18898,7 @@ ${ruleText}
       const tag = (txt, cls) => `<span class="shrink-0 text-[11px] font-black px-2 py-0.5 rounded-lg ${cls}">${txt}</span>`;
       const name = (txt) => `<span class="min-w-0 leading-snug">${escapeLockHtml(txt)}</span>`;
       const parts = [];
-      const pending = st.lockItems.filter((it) => !it.passed).reverse(); // 和任務卡片一樣：最新指派的排最前面
+      const pending = st.lockItems.filter((it) => !it.passed); // v4.4.5：和任務卡片一樣照老師排的順序
       const passed = st.lockItems.filter((it) => it.passed).reverse();
       if (st.lockItems.length) parts.push('<div class="px-1 pt-0.5 text-[11px] font-black text-slate-400">🔒 老師指定任務</div>');
       pending.forEach((it) => {
@@ -19078,9 +19163,9 @@ ${ruleText}
       const pillEl = document.getElementById('grade-mode-pill');
       const instEl = document.getElementById('student-question-instruction');
       if (pillEl) pillEl.textContent = '🔒 老師指定任務';
-      if (instEl) instEl.textContent = prog.allDone ? '老師指定的任務全部完成了！' : '請完成老師指定的練習（最新指派的先做）';
+      if (instEl) instEl.textContent = prog.allDone ? '老師指定的任務全部完成了！' : '請完成老師指定的練習（照順序從最左邊開始）';
       // v2.8.1：比照閱讀練功坊：上列＝待完成（左右滑動），下列＝已過關（左右滑動，最近過關的排最前面，蓋章時看得到）
-      const pendingIdx = lock.tasks.map((_, i) => i).filter((i) => !prog.tasks[i].passed).reverse(); // v3.2.0：最新指派的排最左邊
+      const pendingIdx = prog.order.filter((i) => !prog.tasks[i].passed); // v4.4.5：照老師排的順序（v3.2.0 是最新指派的排最左邊）
       const doneIdx = lock.tasks.map((_, i) => i).filter((i) => prog.tasks[i].passed).reverse();
       const pendingCards = pendingIdx.map((i) => buildStudentLockCardHtml(lock, prog, i)).join('')
         || '<div class="w-full text-center text-sm font-bold text-slate-400 py-4">🎉 老師指定的任務都完成了！</div>';
@@ -19090,7 +19175,7 @@ ${ruleText}
             <h3 class="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2">
               <span>📚</span> 待完成的任務 <span class="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">${pendingIdx.length} 項</span>
             </h3>
-            <span class="text-xs font-bold text-slate-500">從最左邊（最新指派）開始，按「▶ 開始練習」</span>
+            <span class="text-xs font-bold text-slate-500">照順序從最左邊開始，按「▶ 開始練習」</span>
           </div>
           <div class="flex gap-3 overflow-x-auto pb-3 pt-1 px-1">${pendingCards}</div>
         </div>
@@ -22191,7 +22276,7 @@ ${ruleText}
       const n = lock ? lock.tasks.length : 0;
       btn.textContent = `🔒 鎖定指派${n ? `（${n} 項）` : ''} ${detailLockPanelOpen ? '▲' : '▼'}`;
       panel.classList.toggle('hidden', !detailLockPanelOpen);
-      if (detailLockPanelOpen) body.innerHTML = buildLockListHtml(true, detailModalSeat);
+      if (detailLockPanelOpen && !lockChipDrag) body.innerHTML = buildLockListHtml(true, detailModalSeat);
     }
 
     window.closeDetailModal = function() {
@@ -22875,7 +22960,7 @@ ${ruleText}
           '九九乘法平均(分)': computeStudentStats(seat, TIMES_OP).avg ?? 0, // v2.8.2
           '九九乘法徽章數': countSeatMedals(seat, TIMES_OP), // v3.6.7：各表・各難度徽章加總
           '補強之星(顆)': countLockStars(seat),
-          '目前鎖定指派': (() => { const l = getSeatLock(seat); if (!l) return ''; const p = computeLockProgress(seat, l); return l.tasks.map((t, i) => `${i + 1}.${getLockTaskLabel(t)}（${p.tasks[i].passed ? '已過關' : (i === p.currentIdx ? '進行中' : '排隊中')}）`).join('；'); })()
+          '目前鎖定指派': (() => { const l = getSeatLock(seat); if (!l) return ''; const p = computeLockProgress(seat, l); return p.order.map((i, n) => `${n + 1}.${getLockTaskLabel(l.tasks[i])}（${p.tasks[i].passed ? '已過關' : (i === p.currentIdx ? '進行中' : '排隊中')}）`).join('；'); })()
         };
       });
 
