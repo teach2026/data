@@ -184,7 +184,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3459,6 +3459,12 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const now = Date.now();
             if (now - lockTapTime < 400) {
                 lockTapTime = 0;
+                // 手機沒連上雲端時，指令送不到電腦：直接說明，不要假裝成功
+                if (!window.cloudReady) {
+                    playTone('undo');
+                    showToast('⚠️ 這支手機沒有連上雲端，無法幫電腦上鎖或解鎖。請按下方「設定」→「🩺 連線檢查」（電腦用個人資料庫時，手機也要輸入連線代碼）', 'warn');
+                    return;
+                }
                 const wasDisabled = lockDisabled;
                 desktopLocked = lockDisabled ? true : !desktopLocked; // 上鎖功能關閉時電腦是解鎖的，所以一定是要上鎖
                 if (desktopLocked) lockDisabled = false; // 上鎖：「設定」的上鎖開關一併開啟；解鎖則不動開關
@@ -3468,9 +3474,11 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 // 只送上鎖指令，快速模式中也會立刻送出
                 if (typeof window.cloudSaveLock === 'function') window.cloudSaveLock({ lockDisabled, desktopLocked, lockCmd });
                 playTone(desktopLocked ? 'undo' : 'like');
-                showToast(desktopLocked
+                // 註明送到哪個資料庫：電腦要連同一個資料庫才收得到
+                const dbName = typeof window.getCloudModeInfo === 'function' ? `（${window.getCloudModeInfo().name}）` : '';
+                showToast((desktopLocked
                     ? (wasDisabled ? '🔒 電腦網頁端已上鎖，「設定」的上鎖開關也已開啟' : '🔒 電腦網頁端已上鎖')
-                    : '🔓 已幫電腦解鎖一次，之後會照規則自動上鎖', desktopLocked ? undefined : 'success');
+                    : '🔓 已幫電腦解鎖一次，之後會照規則自動上鎖') + dbName, desktopLocked ? undefined : 'success');
             } else {
                 lockTapTime = now;
             }
