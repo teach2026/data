@@ -189,7 +189,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.7</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.8</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -251,9 +251,9 @@
     <div id="cloud-sync-float" class="hidden fixed inset-0 z-[79] bg-white/30 backdrop-blur-md items-center justify-center select-none" onclick="event.stopPropagation()">
         <div class="bg-rose-600/85 backdrop-blur-sm text-white px-5 py-3 rounded-2xl shadow-lg text-sm font-bold flex items-center gap-2">☁️ 同步中…</div>
     </div>
-    <!-- 手機：往下拉才出現的面板（標題、雲端狀態、回復上一步） -->
-    <div id="pull-panel" aria-hidden="true" class="fixed top-0 inset-x-0 z-40 px-4 pt-3 pb-3 bg-white/95 backdrop-blur-md border-b-2 border-amber-200 shadow-cute-sm -translate-y-full transition-transform duration-300">
-        <div class="max-w-lg mx-auto">
+    <!-- 手機：往下拉才出現的面板（標題、雲端狀態、回復上一步）；展開時把座號區與整個版面往下推，不會蓋住 -->
+    <div id="pull-panel" aria-hidden="true" class="overflow-hidden" style="max-height: 0; transition: max-height 0.3s ease;">
+        <div class="max-w-lg mx-auto px-4 pt-3 pb-1">
             <div class="flex items-center gap-2.5">
                 <div class="w-10 h-10 shrink-0 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-400 flex items-center justify-center text-2xl shadow-cute-sm">🌟</div>
                 <div class="min-w-0">
@@ -2345,8 +2345,23 @@
             if (open === pullOpen || DEVICE_TYPE !== 'phone') return;
             pullOpen = open;
             const panel = document.getElementById('pull-panel');
-            panel.classList.toggle('-translate-y-full', !open);
             panel.setAttribute('aria-hidden', String(!open));
+            if (open) {
+                updatePullPanel(); // 先填好版本與雲端狀態，再量高度
+                panel.style.transition = 'max-height 0.3s ease';
+                panel.style.maxHeight = panel.scrollHeight + 'px';
+            } else {
+                const top = window.scrollY || 0, h = panel.offsetHeight;
+                if (top > 0) {
+                    // 已往下捲動時收起：不做動畫，並把捲動位置一起往上移，眼前的畫面才不會跳動
+                    panel.style.transition = 'none';
+                    panel.style.maxHeight = '0px';
+                    window.scrollTo(0, Math.max(0, top - h));
+                } else {
+                    panel.style.transition = 'max-height 0.3s ease';
+                    panel.style.maxHeight = '0px';
+                }
+            }
             clearInterval(pullCloudTimer);
             if (open) {
                 updatePullPanel();
@@ -2368,7 +2383,6 @@
                 else if (dy < -40 && pullOpen) { setPullPanel(false); startY = null; }             // 往上滑收起
             }, { passive: true });
             window.addEventListener('touchend', () => { startY = null; }, { passive: true });
-            window.addEventListener('scroll', () => { if (pullOpen && (window.scrollY || 0) > 60) setPullPanel(false); }, { passive: true });
         })();
 
         function renderTeacherView() {
