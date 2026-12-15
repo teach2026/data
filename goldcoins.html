@@ -189,7 +189,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.1.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -468,7 +468,7 @@
                     <span class="text-xs font-bold text-rose-100">違規扣除</span>
                 </button>
 
-                <button onclick="handleCoinAction('redeem')"
+                <button onclick="openRedeemItemPicker()"
                     class="btn-bounce bg-gradient-to-b from-emerald-400 to-emerald-500 hover:from-emerald-500 hover:to-emerald-600 text-white rounded-2xl py-2.5 px-3 shadow-cute-sm border-b-4 border-emerald-700 flex flex-col items-center justify-center gap-0.5">
                     <span class="text-2xl drop-shadow">🎁</span>
                     <span class="text-base font-black tracking-wide whitespace-nowrap">兌換 -1幣</span>
@@ -548,15 +548,20 @@
                     class="btn-bounce px-4 py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
                     <span>📜</span><span>獎勵明細</span>
                 </button>
+                <!-- v1.1.9：兌換記錄（日期、座號、兌換物品） -->
+                <button onclick="openRedeemLogModal()"
+                    class="btn-bounce px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
+                    <span>🎁</span><span>兌換記錄</span>
+                </button>
 
                 <button onclick="batchConvertAllStudents()"
                     class="btn-bounce px-4 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-500 text-choco font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
-                    <span>🔄</span><span>全班滿5讚一鍵換幣</span>
+                    <span>🔄</span><span>一鍵換幣</span>
                 </button>
 
                 <button onclick="confirmStartNewDay()"
                     class="btn-bounce px-4 py-2.5 rounded-2xl bg-purple-100 hover:bg-purple-200 text-purple-800 border border-purple-300 font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
-                    <span>🌅</span><span>開啟新的一天 (重設回復起點)</span>
+                    <span>🌅</span><span>開啟新的一天</span>
                 </button>
             </div>
         </section>
@@ -771,6 +776,11 @@
             get coins() { return this.value; }, set coins(v) { this.value = v; }
         };
         const REWARD_LOG_LIMIT = 3000; // 明細上限，避免資料超過雲端 1MB 上限；超過時刪除最舊的紀錄
+        // v1.1.9：兌換記錄（日期、座號、兌換物品）；老師按「兌換 -1幣」時先選兌換物品
+        const REDEEM_LOG_LIMIT = 1000; // 上限，避免資料超過雲端 1MB
+        const REDEEM_ITEMS = ['點心', '飲料', '文具', '禮品', '郵票', '其他'];
+        let redeemLog = []; // [{ id, t: 時間戳, s: 學生編號, n: 座號, i: 兌換物品 }]
+        let currentRedeemItem = '';
         let rewardLog = []; // [{ id, t: 時間戳, s: 學生編號, n: 座號, r: 理由, k: 'l' 讚 | 'c' 金幣, a: 數量 }]
 
         // 按「理由」按鈕：彈出輸入視窗；沒有設定時預設理由為「黑板」
@@ -1312,6 +1322,101 @@
             showToast('已刪除全部獎勵明細', 'success');
         }
 
+        // ===== v1.1.9：兌換記錄（日期、座號、兌換物品） =====
+        function addRedeemLog(s) {
+            const id = 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+            redeemLog.push({ id, t: recordTime(), s: s.id, n: s.no, i: currentRedeemItem || '其他' });
+            if (redeemLog.length > REDEEM_LOG_LIMIT) redeemLog = redeemLog.slice(-REDEEM_LOG_LIMIT);
+            return id;
+        }
+        function removeRedeemLog(id) {
+            if (!id) return;
+            const i = redeemLog.findIndex(e => e.id === id);
+            if (i >= 0) redeemLog.splice(i, 1);
+        }
+
+        // 按「兌換 -1幣」：先選兌換物品（點心、飲料、文具、禮品、郵票，或在「其他」旁的框框自己輸入），再兌換
+        let redeemPickTarget = null;
+        function openRedeemItemPicker(targetId) {
+            if (!targetId) {
+                // 兌換模式中再按一次＝結束兌換模式，不用選物品
+                if (quickMode === 'coin' && redeemMode) { handleCoinAction('redeem'); return; }
+                // 沒有選學生時，照原本的提醒
+                const hasPicks = typeof pickCounts === 'object' && pickCounts && Object.keys(pickCounts).length > 0;
+                if (quickMode !== 'coin' && !hasPicks && !getStudent(selectedStudentId)) { handleCoinAction('redeem'); return; }
+            }
+            redeemPickTarget = targetId || null;
+            const btn = (it) => `<button onclick="chooseRedeemItem('${it}')" class="btn-bounce py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">${it}</button>`;
+            openModal(
+                '🎁 兌換什麼呢？',
+                `
+                <div class="grid grid-cols-3 gap-2">${REDEEM_ITEMS.filter(it => it !== '其他').map(btn).join('')}</div>
+                <div class="flex items-center gap-2 mt-2">
+                    <button onclick="chooseRedeemItem('其他')" class="btn-bounce shrink-0 px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">其他</button>
+                    <input id="redeem-other-input" type="text" maxlength="20" placeholder="點這裡自己輸入其他項目"
+                        onkeydown="if (event.key === 'Enter') chooseRedeemItem('其他')"
+                        class="flex-1 min-w-0 px-3 py-3 rounded-2xl border-2 border-amber-200 bg-white text-base font-bold text-choco focus:outline-none focus:border-emerald-400" />
+                </div>
+                <p class="text-[11px] font-bold text-amber-700/80 mt-2">在框框輸入後按「其他」或 Enter；沒輸入就記成「其他」。會記在「🎁 兌換記錄」。</p>
+                `,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>`
+            );
+        }
+        function chooseRedeemItem(item) {
+            if (item === '其他') {
+                const inp = document.getElementById('redeem-other-input');
+                const typed = inp ? String(inp.value || '').trim().slice(0, 20) : '';
+                if (typed) item = typed;
+            }
+            currentRedeemItem = item;
+            const target = redeemPickTarget;
+            redeemPickTarget = null;
+            closeModal();
+            if (target) handleCoinAction('redeem', target);
+            else handleCoinAction('redeem');
+        }
+
+        let redeemLogFilter = '';
+        function openRedeemLogModal(filter = redeemLogFilter) {
+            redeemLogFilter = filter;
+            sortStudentsByNo();
+            const list = redeemLog.filter(e => !filter || e.s === filter).slice().reverse();
+            const counts = {};
+            list.forEach(e => { counts[e.i] = (counts[e.i] || 0) + 1; });
+            const summary = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).map(k => `${escapeHtml(k)} <span class="text-emerald-700">${fmtNum(counts[k])}</span>`).join('｜');
+            const options = [`<option value="">全部座號</option>`].concat(
+                students.filter(s => getStatus(s) !== 'hidden').map(s => `<option value="${s.id}" ${s.id === filter ? 'selected' : ''}>${s.no}號</option>`)
+            ).join('');
+            const rows = list.length === 0
+                ? `<tr><td colspan="3" class="py-6 text-center text-amber-700/70 font-bold">目前沒有兌換記錄</td></tr>`
+                : list.map(e => `
+                    <tr class="border-b border-amber-100">
+                        <td class="py-1.5 px-2 font-num text-xs whitespace-nowrap">${fmtDateTime(e.t)}</td>
+                        <td class="py-1.5 px-2 font-num font-black text-choco whitespace-nowrap">${escapeHtml(String(e.n))}號</td>
+                        <td class="py-1.5 px-2 w-full font-bold text-emerald-700">${escapeHtml(e.i)}</td>
+                    </tr>`).join('');
+            openModal(
+                '🎁 兌換記錄',
+                `
+                <div class="flex flex-wrap items-center gap-2 mb-2">
+                    <select onchange="openRedeemLogModal(this.value)" class="px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">${options}</select>
+                    <span class="text-xs font-extrabold text-amber-800">共 ${list.length} 筆${summary ? `｜${summary}` : ''}</span>
+                </div>
+                <div class="max-h-80 overflow-y-auto rounded-2xl border border-amber-100">
+                    <table class="w-full text-left text-sm">
+                        <thead class="sticky top-0 bg-emerald-100 text-choco text-xs font-black">
+                            <tr class="whitespace-nowrap"><th class="py-2 px-2">日期</th><th class="py-2 px-2">座號</th><th class="py-2 px-2">兌換物品</th></tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>
+                <p class="text-[11px] font-bold text-amber-700/80 mt-2">最多保留最近 ${REDEEM_LOG_LIMIT} 筆；按「兌換 -1幣」時選的物品會記在這裡。</p>
+                `,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>`
+            );
+            document.getElementById('custom-modal-box').classList.add('max-w-2xl');
+        }
+
         // ===== 卡片功能（凍結卡 / 鼓勵卡 / 信用卡） =====
         const CARD_LABELS = { '': '無卡片', freeze: '❄️ 凍結卡', encourage: '🌟 鼓勵卡', credit: '💳 信用卡' };
         const FREEZE_ACTIONS = ['解決問題', '按時到校', '整理座位', '補交作業', '道歉和解', '寫提醒單', '找老師'];
@@ -1604,7 +1709,7 @@
             const s = getStudent(id);
             if (!s || !(redeemCounts[id] > 0)) return;
             const idx = historyCoins.map(h => h.studentId === id && h.type === 'redeem').lastIndexOf(true);
-            if (idx >= 0) historyCoins.splice(idx, 1);
+            if (idx >= 0) { removeRedeemLog(historyCoins[idx].rid); historyCoins.splice(idx, 1); }
             s.redeemedCoins = Math.max(0, s.redeemedCoins - 1);
             redeemCounts[id] -= 1;
             // 兌換次數取消到 0：該座號也取消選取（不再顯示黃底）
@@ -1866,6 +1971,7 @@
                     studentId: student.id,
                     type: 'redeem',
                     coinsDelta: 1,
+                    rid: addRedeemLog(student), // v1.1.9：兌換記錄
                     desc: `${student.no}號 兌換使用 1 枚金幣`
                 });
                 playTone('coin');
@@ -1945,6 +2051,7 @@
                         removeRewardLog(lastAction.logId);
                     } else if (lastAction.type === 'redeem') {
                         student.redeemedCoins = Math.max(0, student.redeemedCoins - lastAction.coinsDelta);
+                        removeRedeemLog(lastAction.rid); // v1.1.9
                     } else if (lastAction.type === 'convert') {
                         student.convertedLikes = Math.max(0, student.convertedLikes - lastAction.likesConsumed);
                         student.goodLikes += lastAction.likesConsumed; // 讚還回去
@@ -2475,7 +2582,7 @@
                                 <button onclick="handleCoinAction('deduct', '${s.id}')" title="扣金幣 +1" class="btn-bounce px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black">-幣</button>
                                 ${isFrozen
                                     ? `<button disabled title="凍結卡：獎勵保留，暫時不能兌換" class="px-2 py-1 rounded-lg bg-gray-200 text-gray-400 text-xs font-black cursor-not-allowed">兌換</button>`
-                                    : `<button onclick="handleCoinAction('redeem', '${s.id}')" title="兌換獎品 (-1可用幣)" class="btn-bounce px-2 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black">兌換</button>`}
+                                    : `<button onclick="openRedeemItemPicker('${s.id}')" title="兌換獎品 (-1可用幣)" class="btn-bounce px-2 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black">兌換</button>`}
                                 </span>`}
                                 <button onclick="openEditStudentModal('${s.id}')" title="細部編輯" class="btn-bounce px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-black">✏️</button>
                             </div>
@@ -2530,6 +2637,7 @@
                 soundEnabled,
                 backups,
                 rewardLog,
+                redeemLog, // v1.1.9
                 groups,
                 groupNames: GROUP_NAMES,
                 pendingCoins,
@@ -2605,6 +2713,7 @@
             if (Array.isArray(data.rewardLog)) {
                 rewardLog = data.rewardLog.slice(-REWARD_LOG_LIMIT);
             }
+            if (Array.isArray(data.redeemLog)) redeemLog = data.redeemLog.slice(-REDEEM_LOG_LIMIT); // v1.1.9
             if (data.manualSave && Array.isArray(data.manualSave.rows)) {
                 manualSave = data.manualSave;
             }
@@ -2928,6 +3037,7 @@
             historyCoins = [];
             quickCounts = {};
             rewardLog = []; // 清空所有記錄時一併清空獎勵明細
+            redeemLog = []; // v1.1.9：兌換記錄也一併清空
             closeModal();
             renderAll(); // 一併寫入本機與雲端
             playTone('undo');

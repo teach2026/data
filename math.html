@@ -718,7 +718,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.5.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.5.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9935,11 +9935,10 @@
         const cellCls = 'answer-cell relative w-9 h-11 sm:w-10 sm:h-12 rounded-xl border-2 border-slate-300 bg-slate-50/70 text-pink-600 font-math text-2xl sm:text-3xl font-bold flex items-center justify-center transition-all hover:bg-blue-50/60 focus:outline-none';
         const answers = {};
         getMeasureAnswerParts(q).forEach(({ part, value }) => { answers[part] = value; });
-        rowEl.innerHTML = (m.segments || []).map((seg) => {
-          if (seg.t !== 'ans') {
-            const safe = String(seg.v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-            return `<span class="whitespace-nowrap">${safe}</span>`;
-          }
+        // v4.5.9：換行時「＝」跟著答案格一起換行，( ) 和後面的單位也不拆開；整段算式換行後靠左對齊
+        const escSeg = (v) => String(v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+        const segs = m.segments || [];
+        const ansHtml = (seg) => {
           const digits = (answers[seg.p] || '').length;
           let cells = '';
           for (let i = 0; i < digits && i < MEASURE_PART_MAX_DIGITS; i++) {
@@ -9947,7 +9946,25 @@
             cells += `<button type="button" id="cell-${key}" data-cell="${key}" onclick="selectCell('${key}')" class="${cellCls}"><span class="cell-val"></span><span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span></button>`;
           }
           return `<span class="inline-flex items-center"><span class="font-normal text-slate-700">(</span><span class="inline-flex items-center gap-0.5 mx-0.5">${cells}</span><span class="font-normal text-slate-700">)</span></span>`;
-        }).join('');
+        };
+        const out = [];
+        let eqPending = false;
+        for (let i = 0; i < segs.length; i++) {
+          const seg = segs[i];
+          if (seg.t !== 'ans') {
+            let v = String(seg.v);
+            const nextIsAns = segs[i + 1] && segs[i + 1].t === 'ans';
+            if (nextIsAns && /＝\s*$/.test(v)) { v = v.replace(/\s*＝\s*$/, ''); eqPending = true; } // 「＝」移到答案格那一組
+            if (v.trim()) out.push(`<span class="whitespace-nowrap">${escSeg(v)}</span>`);
+            continue;
+          }
+          let unit = '';
+          const nx = segs[i + 1];
+          if (nx && nx.t !== 'ans' && !/＝\s*$/.test(String(nx.v))) { unit = String(nx.v); i += 1; } // ( ) 和後面的單位放在一起
+          out.push(`<span class="inline-flex items-center gap-x-1.5 whitespace-nowrap">${eqPending ? '<span>＝</span>' : ''}${ansHtml(seg)}${unit ? `<span>${escSeg(unit)}</span>` : ''}</span>`);
+          eqPending = false;
+        }
+        rowEl.innerHTML = `<div class="inline-flex flex-wrap items-center justify-start gap-x-1.5 gap-y-2 max-w-full">${out.join('')}</div>`;
       }
       renderMeasureVertical(q); // v4.5.5
       if (tipEl) {
