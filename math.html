@@ -718,7 +718,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9960,21 +9960,25 @@
         };
         const out = [];
         let eqPending = false;
+        let tail = null;
         for (let i = 0; i < segs.length; i++) {
           const seg = segs[i];
           if (seg.t !== 'ans') {
             let v = String(seg.v);
             const nextIsAns = segs[i + 1] && segs[i + 1].t === 'ans';
             if (nextIsAns && /＝\s*$/.test(v)) { v = v.replace(/\s*＝\s*$/, ''); eqPending = true; } // 「＝」移到答案格那一組
-            if (v.trim()) out.push(`<span class="whitespace-nowrap">${escSeg(v)}</span>`);
+            if (v.trim()) (tail || out).push(`<span class="whitespace-nowrap">${escSeg(v)}</span>`);
             continue;
           }
           let unit = '';
           const nx = segs[i + 1];
           if (nx && nx.t !== 'ans' && !/＝\s*$/.test(String(nx.v))) { unit = String(nx.v); i += 1; } // ( ) 和後面的單位放在一起
-          out.push(`<span class="inline-flex items-center gap-x-1.5 whitespace-nowrap">${eqPending ? '<span>＝</span>' : ''}${ansHtml(seg)}${unit ? `<span>${escSeg(unit)}</span>` : ''}</span>`);
+          const grp = `<span class="inline-flex items-center gap-x-1.5 whitespace-nowrap">${eqPending ? '<span>＝</span>' : ''}${ansHtml(seg)}${unit ? `<span>${escSeg(unit)}</span>` : ''}</span>`;
+          if (eqPending) tail = []; // v4.6.1：「＝」右邊整段（所有答案格）綁在一起，放不下就整段一起換行
+          if (tail) tail.push(grp); else out.push(grp);
           eqPending = false;
         }
+        if (tail) out.push(`<span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-2 max-w-full">${tail.join('')}</span>`);
         rowEl.innerHTML = `<div class="inline-flex flex-wrap items-center justify-start gap-x-1.5 gap-y-2 max-w-full">${out.join('')}</div>`;
       }
       renderMeasureVertical(q); // v4.5.5
