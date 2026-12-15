@@ -189,7 +189,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4191,6 +4191,33 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             el.classList.toggle('text-rose-700', !!recordDate);
         }
         setTimeout(updateRecordDateInput, 0);
+
+        // ===== 只點選座號（還沒加減）時不上傳雲端：只存本機，等按下加減、兌換等動作再一起同步，避免手機一直跳「同步中」 =====
+        let pickOnlyDepth = 0;
+        const pickOnly = fn => function (...args) {
+            pickOnlyDepth++;
+            try { return fn.apply(this, args); } finally { pickOnlyDepth--; }
+        };
+        const _renderAllPickOnly = renderAll;
+        renderAll = function (skipCloudSave = false, ...rest) {
+            return _renderAllPickOnly.call(this, skipCloudSave || pickOnlyDepth > 0, ...rest);
+        };
+        const _selectStudentPickOnly = selectStudent;
+        selectStudent = function (...args) {
+            // 一般點選才延後；快速模式、兌換模式、提醒（點了就會記錄）照原本方式
+            const onlyPick = !quickMode && !redeemMode && !(typeof isRemind === 'function' && isRemind());
+            return (onlyPick ? pickOnly(_selectStudentPickOnly) : _selectStudentPickOnly).apply(this, args);
+        };
+        pickUndo = pickOnly(pickUndo);
+        pickAll = pickOnly(pickAll);
+        applyGroupPicks = pickOnly(applyGroupPicks);
+        pickGroupAgain = pickOnly(pickGroupAgain);
+        const _openQuickClearPickOnly = openQuickClearModal;
+        openQuickClearModal = function (...args) {
+            // 一般模式下有點選時，「清除」只是取消點選，也不用同步
+            const onlyPick = !quickMode && !redeemMode && Object.keys(pickCounts).length > 0;
+            return (onlyPick ? pickOnly(_openQuickClearPickOnly) : _openQuickClearPickOnly).apply(this, args);
+        };
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
