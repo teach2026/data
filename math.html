@@ -709,7 +709,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.4.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -11280,6 +11280,12 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
     function getTeacherInboxTopic() {
       return `tw_math_div_v5/${roomCode}/up`;
     }
+    // v4.4.9：每台平板（每個分頁）自己的私人頻道。老師只回給某一台的資料（索取題目、按「同步」、手寫批改結果）
+    //   改送到這裡，不再走全班共用頻道（以前每回一台，全班每台都會收到整份老師狀態再丟掉）。
+    function getClientInboxTopic(clientId) {
+      const id = String(clientId || tabClientId).replace(/[^a-zA-Z0-9_-]/g, '');
+      return `tw_math_div_v5/${roomCode}/to/${id}`;
+    }
     function syncAiGradeTopicSubscription() {
       if (!mqttClient || !mqttConnected) return;
       try {
@@ -11318,7 +11324,8 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       }
       if (mqttClient && mqttConnected) {
         try {
-          mqttClient.publish(`tw_math_div_v5/${roomCode}/events`, JSON.stringify(msg), { qos: 1 });
+          // v4.4.9：批改結果只送給那一台的私人頻道
+          mqttClient.publish(msg.targetClientId ? getClientInboxTopic(msg.targetClientId) : `tw_math_div_v5/${roomCode}/events`, JSON.stringify(msg), { qos: 1 });
         } catch (e) {}
       }
     }
@@ -12414,7 +12421,7 @@ ${hint ? `老師指定的情境提示（請把這些人物、場景或物品自�
       }
       if (mqttClient && mqttConnected) {
         try {
-          mqttClient.publish(`tw_math_div_v5/${roomCode}/events`, JSON.stringify(forceReq), { qos: 1 });
+          mqttClient.publish(getTeacherInboxTopic(), JSON.stringify(forceReq), { qos: 1 }); // v4.4.9：老師專用頻道
         } catch (e) {}
       }
 
@@ -24059,7 +24066,7 @@ ${ruleText}
       if (mqttClient && !skipMqttState) {
         try {
           if (targetClientId) {
-            mqttClient.publish(`tw_math_div_v5/${roomCode}/events`, JSON.stringify(payload), { qos: 1 });
+            mqttClient.publish(getClientInboxTopic(targetClientId), JSON.stringify(payload), { qos: 1 }); // v4.4.9：只送給那一台
           } else {
             mqttClient.publish(`tw_math_div_v5/${roomCode}/state`, JSON.stringify(latestTeacherStatePayload), { retain: true, qos: 1 });
             if (!isHeartbeat) {
@@ -24134,7 +24141,7 @@ ${ruleText}
       }
       if (mqttClient && mqttConnected) {
         try {
-          mqttClient.publish(`tw_math_div_v5/${roomCode}/events`, JSON.stringify(msg), { qos: 1 });
+          mqttClient.publish(getTeacherInboxTopic(), JSON.stringify(msg), { qos: 1 }); // v4.4.9：老師專用頻道
         } catch (e) {}
       }
       if (cloudSyncEnabled && cloudApi && typeof cloudApi.pushEasySwitchEvent === 'function') {
@@ -24153,7 +24160,8 @@ ${ruleText}
       }
       if (mqttClient && mqttConnected) {
         try {
-          mqttClient.publish(`tw_math_div_v5/${roomCode}/submissions`, JSON.stringify(msg), { qos: 1 });
+          // v4.4.9：作答成績改送老師專用頻道（學生平板本來就只留自己的紀錄，不必收到全班每一題）
+          mqttClient.publish(getTeacherInboxTopic(), JSON.stringify(msg), { qos: 1 });
         } catch (e) {
           pendingMqttSubmissions.push(msg);
         }
@@ -24181,7 +24189,7 @@ ${ruleText}
       }
       if (mqttClient && mqttConnected) {
         try {
-          mqttClient.publish(`tw_math_div_v5/${roomCode}/events`, JSON.stringify(msg), { qos: 1 });
+          mqttClient.publish(getTeacherInboxTopic(), JSON.stringify(msg), { qos: 1 }); // v4.4.9：老師專用頻道
         } catch (e) {}
       }
       if (cloudSyncEnabled && cloudApi) {
@@ -24582,10 +24590,16 @@ ${ruleText}
             clientId: `twdiv_${roomCode}_${tabClientId}_${Math.random().toString(36).slice(2, 6)}`,
             clean: true,
             keepalive: 25,
+            // v4.4.9：每 25 秒一定向伺服器打一次招呼（不因有送出訊息就延後），伺服器的回應就是「連線還活著」的證明
+            reschedulePings: false,
             connectTimeout: 8000,
             reconnectPeriod: 3000 + Math.floor(Math.random() * 5000) // v4.4.6：每台錯開 3～8 秒重連，全班不會同一秒一起連
           });
           const thisClient = mqttClient; // v3.6.9
+          // v4.4.9：收到伺服器的任何回應（包含上面每 25 秒的招呼回應）都算連線正常。
+          //   4.4.7 起學生的回報改送老師專用頻道，平板收不到自己的訊息；老師電腦休眠或程式在背景時存活訊號會變慢或停止，
+          //   以前全班平板會在 60 秒後幾乎同時判定「假連線」一起重連，每分鐘循環一次。
+          mqttClient.on('packetreceive', () => { if (thisClient === mqttClient) lastMqttRxAt = Date.now(); });
 
           mqttClient.on('connect', () => {
             mqttConnected = true;
@@ -24604,7 +24618,8 @@ ${ruleText}
               `tw_math_div_v5/${roomCode}/seatsetup`, // v3.2.8：調整座號專用頻道
               `tw_math_div_v5/${roomCode}/bank/+`, // v3.3.5：題庫（每個年段＋單元一份）
               `tw_math_div_v5/${roomCode}/materials`, // v3.3.5：出題素材
-              TEACHER_LOCK_TOPIC // v4.4.2：教師端上鎖
+              TEACHER_LOCK_TOPIC, // v4.4.2：教師端上鎖
+              getClientInboxTopic() // v4.4.9：這台自己的私人頻道（老師個別回覆）
             ]);
             try { onLockChannelConnected(); } catch (e) {}
             // v3.2.8：連線 3 秒後（頻道上保留的那份應該已經收到），這台電腦有比較新的標記／座號設定就補送
@@ -24621,7 +24636,9 @@ ${ruleText}
             // v2.8.0：老師端連線 3 秒後，如果本機的鎖定清單比頻道上的新（例如以前的版本建立的），補送一次
             setTimeout(() => { try { if (currentMode === 'teacher' && (Number(teacherSettings.lockUpdatedAt) || 0) > lastMqttLockTs) publishLockSnapshotMqtt(); } catch (e) {} }, 3000);
 
-            const existingLocalUrl = getSavedTeacherShareUrl();
+            // v4.4.9：只有老師電腦在連線時補存分享網址。以前每台學生平板每次連線都重送兩則保留訊息（其中一個是所有班級共用的頻道），
+            //   全班每台都會收到、每收到一則就把整份資料重存一次；全班一起重連時訊息量是人數的平方。
+            const existingLocalUrl = currentMode === 'teacher' ? getSavedTeacherShareUrl() : '';
             if (existingLocalUrl) {
               try {
                 const syncUrlPayload = JSON.stringify({
@@ -24656,7 +24673,7 @@ ${ruleText}
               const queue = pendingMqttSubmissions.splice(0);
               queue.forEach((m) => {
                 try {
-                  mqttClient.publish(`tw_math_div_v5/${roomCode}/submissions`, JSON.stringify(m), { qos: 1 });
+                  mqttClient.publish(getTeacherInboxTopic(), JSON.stringify(m), { qos: 1 }); // v4.4.9：老師專用頻道
                 } catch (e) {}
               });
             }
@@ -24673,7 +24690,8 @@ ${ruleText}
                   const incomingUrl = String(data.shareUrl).trim();
                   const incomingTs = Number(data.updatedAt) || 0;
                   const localTs = Number(teacherSettings.updatedAt) || 0;
-                  if (incomingUrl && (!getSavedTeacherShareUrl() || incomingTs >= localTs)) {
+                  // v4.4.9：網址跟這台已存的一樣就不必重存整份資料
+                  if (incomingUrl && incomingUrl !== getSavedTeacherShareUrl() && (!getSavedTeacherShareUrl() || incomingTs >= localTs)) {
                     mergeShareUrlRecord({
                       id: data.id || `url_mqtt_${incomingTs || Date.now()}`,
                       url: incomingUrl,
