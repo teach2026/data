@@ -148,6 +148,10 @@
         .phone-mode #app-lock-btn { font-size: 1.6rem; }
         /* v1.5.7 儲存（左、小）＋回復（右、大），固定高度、文字不換行；右側留給鎖頭 */
         .phone-mode #phone-undo-row { height: 3rem; }
+        /* v1.5.9 手機：按讚區、金幣區右上角「組」小字，提示按住可選群組 */
+        .zone-group-tip { display: none; }
+        .phone-mode #tab-likes-zone, .phone-mode #tab-coins-zone { position: relative; }
+        .phone-mode .zone-group-tip { display: flex; position: absolute; top: 0.25rem; right: 0.4rem; width: 1.15rem; height: 1.15rem; align-items: center; justify-content: center; border-radius: 9999px; background: rgba(255, 255, 255, 0.85); color: #b45309; border: 1px solid #fcd34d; font-size: 0.65rem; font-weight: 900; line-height: 1; pointer-events: none; }
         /* v1.5.8 鎖頭直接放在這一列最右邊（跟著版面，不再浮在畫面上） */
         .phone-mode #phone-undo-row #app-lock-btn { position: relative !important; inset: auto !important; left: auto !important; top: auto !important; order: 1; flex: 0 0 auto; width: 3rem !important; height: 3rem !important; z-index: 65; }
         .phone-mode #phone-undo-row #pull-undo-btn { order: 0; flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 0.75rem; white-space: nowrap; }
@@ -242,7 +246,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.5.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.5.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4648,7 +4652,14 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, () => clearTimeout(t)));
             el.addEventListener('click', e => { if (fired) { fired = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
         }
-        setTimeout(() => { setupZoneLongPress('tab-likes-zone', 'likes'); setupZoneLongPress('tab-coins-zone', 'coins'); }, 0);
+        setTimeout(() => {
+            setupZoneLongPress('tab-likes-zone', 'likes'); setupZoneLongPress('tab-coins-zone', 'coins');
+            // v1.5.9 右上角「組」：提示按住可選群組
+            ['tab-likes-zone', 'tab-coins-zone'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el && !el.querySelector('.zone-group-tip')) el.insertAdjacentHTML('beforeend', '<span class="zone-group-tip" title="按住可選群組">組</span>');
+            });
+        }, 0);
 
         // 沒有已選座號、也沒有可復原的加減時，不開啟視窗
         const _openQuickClearPickAll = openQuickClearModal;
