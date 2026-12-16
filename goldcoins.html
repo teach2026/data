@@ -257,7 +257,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.9.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.9.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1403,7 +1403,7 @@
             const grouped = groupRewardLog(list);
             window._logGroups = grouped; // v1.6.5 點日期／理由可修改
             const rows = list.length === 0
-                ? `<tr><td colspan="6" class="py-6 text-center text-amber-700/70 font-bold">目前沒有獎勵紀錄</td></tr>`
+                ? `<tr><td colspan="7" class="py-6 text-center text-amber-700/70 font-bold">目前沒有獎勵紀錄</td></tr>`
                 : grouped.map((e, gi) => `
                     <tr data-gi="${gi}" ${e.pin ? `data-pin-gi="${gi}"` : ''} class="border-b border-amber-100 ${e.pin ? 'bg-rose-50' : ''}">
                         <td onclick="editLogDate(${gi})" title="點一下修改日期" class="py-1.5 px-2 font-num text-xs whitespace-nowrap cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400"><span class="hidden sm:inline">${e.day.slice(0, 5)}</span>${e.day.slice(5)}</td>
@@ -1411,7 +1411,8 @@
                         <td class="py-1.5 px-1 text-center whitespace-nowrap">${e.pin ? `<span data-lock-ok onpointerdown="startPinDrag(event, ${gi})" title="按住上下拖曳，調整置頂順序" class="inline-flex items-center justify-center w-6 h-7 mr-0.5 rounded-lg bg-rose-100 text-rose-500 text-sm font-black cursor-grab select-none align-middle" style="touch-action:none">☰</span>` : ""}<button data-lock-ok onclick="toggleLogPin(${gi})" title="${e.pin ? '取消置頂' : '置頂，提醒處理'}" class="w-7 h-7 rounded-full text-sm leading-none ${e.pin ? 'bg-rose-200' : 'bg-gray-100 opacity-40 hover:opacity-100'}">📌</button></td>
                         <td class="py-1.5 px-1 text-center whitespace-nowrap">${logKindIcon(e)}</td>
                         <td class="py-1.5 px-1 sm:px-2 w-full font-num font-black text-choco leading-relaxed">${groupSeatText(e.seats)}</td>
-                        <td class="py-1.5 pl-1 pr-2 text-center"><button onclick="deleteLogRow(${gi})" title="刪除這一筆" class="w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button></td>
+                        <td class="py-1.5 px-1 text-center"><button onclick="deleteLogRow(${gi})" title="刪除這一筆" class="w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button></td>
+                        <td class="py-1.5 pl-1 pr-2 text-center"><button onclick="cancelLogRow(${gi})" title="取消這件事：讚與金幣一起還原" class="w-6 h-6 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-700 text-xs font-black leading-none">↺</button></td>
                     </tr>`).join('');
             openModal(
                 '📜 獎勵、提醒與處罰明細',
@@ -1424,7 +1425,7 @@
                 <div id="reward-log-scroll" onscroll="rewardLogScrollTop = this.scrollTop" class="max-h-80 overflow-y-auto rounded-2xl border border-amber-100">
                     <table class="w-full text-left text-sm">
                         <thead class="sticky top-0 bg-amber-100 text-choco text-xs font-black">
-                            <tr class="whitespace-nowrap"><th class="py-2 px-2">日期</th><th class="py-2 px-2">理由</th><th class="py-2 px-1 text-center">置頂</th><th class="py-2 px-1 text-center">項目</th><th class="py-2 px-1 sm:px-2">座號</th><th class="py-2 pl-1 pr-2 text-center">刪除</th></tr>
+                            <tr class="whitespace-nowrap"><th class="py-2 px-2">日期</th><th class="py-2 px-2">理由</th><th class="py-2 px-1 text-center">置頂</th><th class="py-2 px-1 text-center">項目</th><th class="py-2 px-1 sm:px-2">座號</th><th class="py-2 px-1 text-center">刪除</th><th class="py-2 pl-1 pr-2 text-center">取消</th></tr>
                         </thead>
                         <tbody>${rows}</tbody>
                     </table>
@@ -5394,6 +5395,59 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (inp) inp.value = reason === '其他' ? typed : (reason === '黑板' ? '' : reason);
             chooseActionReason('提醒'); // 沿用理由視窗的「提醒」記錄方式
         }
+
+        // ===== v1.9.2 明細「取消」：這件事取消了，讚與金幣一起還原成沒有這筆之前（「刪除」只刪紀錄） =====
+        function cancelLogRow(gi) {
+            const g = (window._logGroups || [])[gi];
+            if (!g) return;
+            const seats = sortedSeats(g.seats).map(([no, n]) => n > 1 ? `${no}×${n}` : no).join('、');
+            openModal('↺ 取消這件事？',
+                `<p class="text-sm font-bold text-choco">${escapeHtml(g.day)}｜${escapeHtml(seats)}｜${escapeHtml(g.r)}</p>
+                <p class="text-xs font-bold text-amber-700 mt-2 leading-relaxed">當作沒有發生：加的讚／金幣會扣回來，扣的讚／金幣會還給學生（有信用卡負債時先抵債），抵銷的負債會加回去，並刪除這筆明細。「金幣未給」也會跟著調整。</p>`,
+                `<button onclick="openRewardLogModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">不要</button>
+                <button onclick="confirmCancelLogRow(${gi})" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定取消</button>`);
+        }
+        function revertLogEntry(e) {
+            const s = getStudent(e.s);
+            if (!s) return;
+            const a = Number(e.a) || 0;
+            if (e.o) {
+                const m = String(e.r || '').match(/^(\d+)讚抵債(\d+)枚/);
+                if (m) { // 自動 5 讚抵債
+                    const n = +m[2];
+                    s.goodLikes += n * 5; s.convertedLikes = Math.max(0, (s.convertedLikes || 0) - n * 5);
+                    s.earnedCoins = Math.max(0, s.earnedCoins - n);
+                    s.borrowedCoins = (s.borrowedCoins || 0) + n;
+                } else s.borrowedCoins = (s.borrowedCoins || 0) + 1; // 抵銷負債
+                return;
+            }
+            if (!a) return; // 提醒
+            if (e.k === 'l') {
+                if (a > 0) s.goodLikes = Math.max(0, s.goodLikes - a);
+                else s.badLikes = Math.max(0, s.badLikes + a);
+            } else if (a > 0) {
+                s.earnedCoins = Math.max(0, s.earnedCoins - a);
+            } else {
+                s.deductedCoins = Math.max(0, s.deductedCoins + a);
+                const back = Math.min(s.borrowedCoins || 0, -a); // 還回來的金幣先抵信用卡負債
+                if (back) s.borrowedCoins -= back;
+            }
+        }
+        function confirmCancelLogRow(gi) {
+            const g = (window._logGroups || [])[gi];
+            if (!g) return;
+            const ids = new Set(g.ids);
+            rewardLog.filter(e => ids.has(e.id)).forEach(revertLogEntry);
+            rewardLog = rewardLog.filter(e => !ids.has(e.id));
+            historyLikes = historyLikes.filter(h => !ids.has(h.logId));
+            historyCoins = historyCoins.filter(h => !ids.has(h.logId));
+            userActed = true;
+            saveData();
+            renderAll();
+            showToast('↺ 已取消這件事，讚與金幣已還原', 'success');
+            openRewardLogModal();
+        }
+        confirmCancelLogRow = trackPendingCoins(confirmCancelLogRow);
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
