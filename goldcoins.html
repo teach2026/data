@@ -189,7 +189,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2879,6 +2879,8 @@
             if (!localLoaded) return;
             // 雲端模式下要等讀到雲端資料後才備份，避免用舊資料備份
             if (window.cloudExpected !== false && !window.cloudReady) return; // 雲端模組還沒決定前也先等
+            // v1.2.9 自動備份存在大型資料裡：沒下載大型資料的裝置（手機）不做備份，交給電腦、平板
+            if (window.cloudExpected !== false && !window.heavyLoaded) return;
             const now = new Date();
             const today = getTodayStr();
             // 只補「最近一個已經過的時段」：較早的時段若當時沒人開網頁，就不補（避免記錄到之後才改的資料）
@@ -3871,6 +3873,13 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (now - lockTapTime < 400) {
                 lockTapTime = 0;
                 // 手機沒連上雲端時，指令送不到電腦：直接說明，不要假裝成功
+                // v1.2.9 雲端還在連線：顯示「連線中…」，連上後自動送出（不用再點一次）
+                if (!window.cloudReady && window.cloudExpected !== false && typeof window.waitCloudReady === 'function') {
+                    // 等連線期間就顯示「解鎖中…／上鎖中…」（背景模糊）
+                    const willLock = lockDisabled ? true : !desktopLocked;
+                    window.waitCloudReady(willLock ? '🔒 上鎖中…' : '🔓 解鎖中…').then(ok => { if (ok && window.cloudReady) { lockTapTime = Date.now(); onLockButtonClick(); } });
+                    return;
+                }
                 if (!window.cloudReady) {
                     playTone('undo');
                     showToast('⚠️ 這支手機沒有連上雲端，無法幫電腦上鎖或解鎖。請按下方「設定」→「🩺 連線檢查」（電腦用個人資料庫時，手機也要輸入連線代碼）', 'warn');
@@ -4386,6 +4395,27 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             return (onlyPick ? pickOnly(_openQuickClearPickOnly) : _openQuickClearPickOnly).apply(this, args);
         };
 
+        // ===== v1.2.9 大型資料（明細、兌換記錄、備份、手動儲存）：手機用到時才下載 =====
+        const needHeavy = fn => async function (...args) {
+            if (typeof window.ensureHeavy === 'function' && !(await window.ensureHeavy())) return;
+            return fn.apply(this, args);
+        };
+        openRewardLogModal = needHeavy(openRewardLogModal);
+        openLogSearchModal = needHeavy(openLogSearchModal);
+        openRedeemLogModal = needHeavy(openRedeemLogModal);
+        openRestoreModal = needHeavy(openRestoreModal);
+        openExcelModal = needHeavy(openExcelModal);
+        openClearAllModal = needHeavy(openClearAllModal);
+
+        // ===== v1.2.9 手機：打開時不等雲端，可以先點座號；按下加減等鈕時雲端還沒連上，就在這一刻等連上再執行 =====
+        document.addEventListener('click', e => {
+            if (DEVICE_TYPE !== 'phone' || window.cloudReady || window.cloudExpected === false || typeof window.waitCloudReady !== 'function') return;
+            const el = e.target.closest && e.target.closest('#likes-action-buttons button, #coins-action-buttons button, #btn-convert-likes, [id^="btn-undo-"], #quick-clear-btn');
+            if (!el) return;
+            e.preventDefault(); e.stopPropagation();
+            window.waitCloudReady().then(ok => { if (ok && window.cloudReady) el.click(); });
+        }, true);
+
         // 初始化日期顯示與預設畫面
         window.onload = function () {
             updateReasonSelect(); // 理由下拉選單選項
@@ -4411,7 +4441,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, onSnapshot, getDocFromServer } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, doc, setDoc, onSnapshot, getDocFromServer, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ===== 雲端連線選項 =====
         //   Gemini資料庫：原本的方式，由 Gemini 提供雲端設定（部分帳號拿不到）
@@ -4488,9 +4518,13 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (cloudWriting) { queuedPayload = payload; return; }
             cloudWriting = true;
             lastWriteAt = Date.now();
-            const ref = conn.ref;
+            const ref = conn.ref, heavyRef = conn.heavyRef;
+            if (isPhoneDev()) setCloudStatus('syncing'); // 老師剛操作完：顯示同步中，等兩份都送達
             try {
-                await setDoc(ref, { ...payload, updatedAt: Date.now() });
+                // v1.2.9 主檔只放學生等常用資料；明細、兌換記錄、自動備份、手動儲存另外存（只送有變動的部分）
+                const { rewardLog: _r, redeemLog: _x, backups: _b, manualSave: _m, ...light } = payload;
+                await setDoc(ref, { ...light, updatedAt: Date.now() });
+                await syncHeavy(heavyRef);
                 saveWarned = false;
             } catch (err) {
                 if (!saveWarned) {
@@ -4499,6 +4533,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 }
             } finally {
                 cloudWriting = false;
+                if (cloudStatus === 'syncing') setCloudStatus(snapState || 'online');
             }
             if (queuedPayload) {
                 const next = queuedPayload;
@@ -4511,6 +4546,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         let cloudSaveTimer = null, cloudSaveLatest = null;
         // 同一次操作中連續呼叫多次時，只送最後一份
         window.cloudSaveData = function (payload) {
+            // v1.2.9 手機：老師還沒操作前不上傳（打開時的自動更新，等第一次操作時一起送）
+            if (isPhoneDev() && !userActed) return;
             cloudSaveLatest = payload;
             if (document.visibilityState === 'hidden') { // 要關閉／切走網頁：馬上送
                 clearTimeout(cloudSaveTimer); cloudSaveTimer = null; cloudSaveLatest = null;
@@ -4523,6 +4560,156 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 if (p) writePayloadToCloud(p);
             }, 0);
         };
+
+        // ===== v1.2.9 大型資料（獎勵明細、兌換記錄、自動備份、手動儲存）另存在 heavyState =====
+        // 手機打開時不下載；按加減時只把新增／刪除的那幾筆送上去（不用先下載全部）
+        // 電腦、平板打開時才即時接收；手機要看明細、兌換記錄、復原、匯出時才臨時下載一次
+        const HEAVY_KEYS = ['rewardLog', 'redeemLog', 'backups', 'manualSave'];
+        const isPhoneDev = () => typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone';
+        let userActed = false;
+        document.addEventListener('pointerdown', () => { userActed = true; }, { capture: true, passive: true });
+        let snapState = '';
+        let synced = null; // 雲端已有的：{ r: Map(id→明細), x: Map(id→兌換), b: 備份字串, m: 手動儲存字串 }
+        window.heavyLoaded = false;
+        const heavyRefOf = mainRef => doc(mainRef.firestore, ...mainRef.path.replace(/mainState$/, 'heavyState').split('/'));
+        const jsonOf = v => JSON.stringify(v ?? null);
+        function initSyncedFromLocal() {
+            synced = { r: new Map(rewardLog.map(e => [e.id, e])), x: new Map(redeemLog.map(e => [e.id, e])), b: jsonOf(backups || {}), m: jsonOf(manualSave) };
+        }
+        function heavyOf(d) {
+            return {
+                rewardLog: Array.isArray(d.rewardLog) ? d.rewardLog : [],
+                redeemLog: Array.isArray(d.redeemLog) ? d.redeemLog : [],
+                backups: d.backups && typeof d.backups === 'object' ? d.backups : {},
+                manualSave: d.manualSave && Array.isArray(d.manualSave.rows) ? d.manualSave : null
+            };
+        }
+        // 套用雲端的大型資料：保留這台還沒送出的新增／刪除
+        function applyHeavyData(d) {
+            const h = heavyOf(d || {});
+            if (!synced) initSyncedFromLocal();
+            const merge = (cloud, local, map) => {
+                const localIds = new Set(local.map(e => e.id));
+                const removed = new Set([...map.keys()].filter(id => !localIds.has(id)));
+                const out = cloud.filter(e => !removed.has(e.id));
+                const ids = new Set(out.map(e => e.id));
+                local.forEach(e => { if (!map.has(e.id) && !ids.has(e.id)) out.push(e); });
+                return out.sort((a, b) => (a.t || 0) - (b.t || 0));
+            };
+            rewardLog = merge(h.rewardLog, rewardLog, synced.r);
+            redeemLog = merge(h.redeemLog, redeemLog, synced.x);
+            if (jsonOf(backups || {}) === synced.b) backups = h.backups;
+            if (jsonOf(manualSave) === synced.m) manualSave = h.manualSave;
+            synced = { r: new Map(h.rewardLog.map(e => [e.id, e])), x: new Map(h.redeemLog.map(e => [e.id, e])), b: jsonOf(h.backups), m: jsonOf(h.manualSave) };
+            window.heavyLoaded = true;
+        }
+        // 只送有變動的部分：新增的用 arrayUnion、刪除的用 arrayRemove，備份與手動儲存有改才整欄更新
+        async function syncHeavy(heavyRef) {
+            if (!heavyRef) return;
+            if (conn && conn.fullHeavy) {
+                // 新的資料庫或「用這台的資料」：整份放上去
+                const full = { rewardLog, redeemLog, backups: backups || {}, manualSave: manualSave || null };
+                await setDoc(heavyRef, full);
+                conn.fullHeavy = false;
+                initSyncedFromLocal();
+                window.heavyLoaded = true;
+                return;
+            }
+            if (!synced) initSyncedFromLocal();
+            const diff = (arr, map) => { const ids = new Set(arr.map(e => e.id)); return { add: arr.filter(e => !map.has(e.id)), del: [...map.values()].filter(e => !ids.has(e.id)) }; };
+            const r = diff(rewardLog, synced.r), x = diff(redeemLog, synced.x);
+            const b = jsonOf(backups || {}), m = jsonOf(manualSave);
+            const upd = {};
+            if (r.add.length) upd.rewardLog = arrayUnion(...r.add);
+            if (x.add.length) upd.redeemLog = arrayUnion(...x.add);
+            if (b !== synced.b) upd.backups = backups || {};
+            if (m !== synced.m) upd.manualSave = manualSave || null;
+            // 全部刪除（例如清空明細）：直接整欄改成空的
+            if (!rewardLog.length && r.del.length) { upd.rewardLog = []; r.del = []; }
+            if (!redeemLog.length && x.del.length) { upd.redeemLog = []; x.del = []; }
+            if (Object.keys(upd).length) await setDoc(heavyRef, upd, { mergeFields: Object.keys(upd) });
+            const del = {};
+            if (r.del.length) del.rewardLog = arrayRemove(...r.del);
+            if (x.del.length) del.redeemLog = arrayRemove(...x.del);
+            if (Object.keys(del).length) await setDoc(heavyRef, del, { mergeFields: Object.keys(del) });
+            // 記下雲端現在有的
+            r.add.forEach(e => synced.r.set(e.id, e)); r.del.forEach(e => synced.r.delete(e.id));
+            x.add.forEach(e => synced.x.set(e.id, e)); x.del.forEach(e => synced.x.delete(e.id));
+            if (upd.rewardLog && !rewardLog.length) synced.r.clear();
+            if (upd.redeemLog && !redeemLog.length) synced.x.clear();
+            synced.b = b; synced.m = m;
+        }
+        // v1.2.9 手機按加減、解鎖時若雲端還沒連上：在這一刻顯示「連線中…」等連上（最多 20 秒）
+        window.waitCloudReady = function (text = '☁️ 連線中…') {
+            if (window.cloudReady || window.cloudExpected === false || cloudMode === 'local') return Promise.resolve(true);
+            const float = document.getElementById('cloud-sync-float');
+            const label = float && float.querySelector('div');
+            window.lockOnlySync = (window.lockOnlySync || 0) + 1;
+            if (float && label) { label.textContent = text; float.classList.remove('hidden'); float.classList.add('flex'); }
+            return new Promise(resolve => {
+                const start = Date.now();
+                const tick = () => {
+                    if (window.cloudReady) return done(true);
+                    if (Date.now() - start > 20000 || cloudStatus === 'error') return done(false);
+                    setTimeout(tick, 150);
+                };
+                const done = ok => {
+                    window.lockOnlySync = Math.max(0, (window.lockOnlySync || 1) - 1);
+                    if (window.lockOnlySync === 0 && label) { label.textContent = '☁️ 同步中…'; float.classList.add('hidden'); float.classList.remove('flex'); }
+                    if (!ok) showToast('⚠️ 雲端還沒連上，請檢查網路後再按一次', 'warn');
+                    resolve(ok);
+                };
+                tick();
+            });
+        };
+
+        // 手機要看明細、兌換記錄、復原、匯出時：臨時下載一次大型資料
+        window.ensureHeavy = async function () {
+            if (window.heavyLoaded || !conn) return true;
+            if (!isInitialSnapshotHandled && !(await window.waitCloudReady())) return false;
+            if (window.heavyLoaded || !conn) return true;
+            const float = document.getElementById('cloud-sync-float');
+            const label = float && float.querySelector('div');
+            window.lockOnlySync = (window.lockOnlySync || 0) + 1;
+            if (float && label) { label.textContent = '📖 讀取中…'; float.classList.remove('hidden'); float.classList.add('flex'); }
+            try {
+                const snap = await getDocFromServer(conn.heavyRef);
+                applyHeavyData(snap.exists() ? snap.data() : {});
+                return true;
+            } catch (e) {
+                showToast('⚠️ 讀取雲端資料失敗，請檢查網路後再試', 'warn');
+                return false;
+            } finally {
+                window.lockOnlySync = Math.max(0, (window.lockOnlySync || 1) - 1);
+                if (window.lockOnlySync === 0 && label) { label.textContent = '☁️ 同步中…'; setCloudStatus(cloudStatus === 'syncing' ? 'online' : cloudStatus); }
+            }
+        };
+        // 舊版資料（大型資料還放在主檔）：搬到 heavyState，再把主檔瘦身
+        const hasLegacy = d => d && HEAVY_KEYS.some(k => d[k] !== undefined);
+        async function migrateLegacy(mainRef, heavyRef, data) {
+            const legacy = heavyOf(data);
+            const hs = await getDocFromServer(heavyRef);
+            let h;
+            if (!hs.exists()) {
+                h = legacy;
+                await setDoc(heavyRef, h);
+            } else {
+                // 已搬過（舊版裝置又寫回來）：只補上 heavyState 沒有的紀錄
+                h = heavyOf(hs.data());
+                const known = new Set(h.rewardLog.map(e => e.id)), knownX = new Set(h.redeemLog.map(e => e.id));
+                const extraR = legacy.rewardLog.filter(e => !known.has(e.id)), extraX = legacy.redeemLog.filter(e => !knownX.has(e.id));
+                const upd = {};
+                if (extraR.length) upd.rewardLog = arrayUnion(...extraR);
+                if (extraX.length) upd.redeemLog = arrayUnion(...extraX);
+                if (Object.keys(upd).length) await setDoc(heavyRef, upd, { mergeFields: Object.keys(upd) });
+                h = { ...h, rewardLog: h.rewardLog.concat(extraR), redeemLog: h.redeemLog.concat(extraX) };
+            }
+            synced = null;
+            applyHeavyData(h);
+            const light = { ...data };
+            HEAVY_KEYS.forEach(k => delete light[k]);
+            await setDoc(mainRef, light); // 主檔瘦身
+        }
 
         // v1.2.6 上傳通道閒置約 1 分鐘就會自動關閉，下次上傳要重新建立（手機要好幾秒）
         // 所以：閒置超過 50 秒後，只要手機一碰螢幕或切回這個網頁，就先送一筆很小的資料把通道重新建好
@@ -4566,8 +4753,10 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
         // ---- 連線到指定的資料庫；useLocal = 不讀雲端，改把這台的資料寫上去 ----
         function disconnect() {
-            if (conn) { try { conn.unsub(); } catch (e) {} }
+            if (conn) { try { conn.unsub(); } catch (e) {} try { conn.heavyUnsub && conn.heavyUnsub(); } catch (e) {} }
             conn = null;
+            synced = null;
+            window.heavyLoaded = false;
             isInitialSnapshotHandled = false;
             pendingPayload = null;
             window.cloudReady = false;
@@ -4585,17 +4774,48 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 if (seq !== connectSeq) return;
                 lastLogin = { ok: true, code: '' };
                 const ref = stateRef(s);
+                const heavyRef = heavyRefOf(ref);
                 let writeLocalFirst = useLocal;
+                let migrating = false;
                 const unsub = onSnapshot(ref, { includeMetadataChanges: true }, (snapshot) => {
                     if (seq !== connectSeq) return;
                     // 資料來自本機快取＝沒連上雲端；有未送出的變更＝同步中
-                    if (snapshot.metadata.fromCache) setCloudStatus('offline');
-                    else if (snapshot.metadata.hasPendingWrites) setCloudStatus('syncing');
-                    else setCloudStatus('online');
+                    snapState = snapshot.metadata.fromCache ? 'offline' : snapshot.metadata.hasPendingWrites ? 'syncing' : 'online';
+                    setCloudStatus(snapState === 'online' && cloudWriting ? 'syncing' : snapState);
                     if (snapshot.metadata.fromCache && !isInitialSnapshotHandled) return; // 等到真正讀到雲端再套用
+                    // v1.2.9 舊版資料：先把大型資料搬出主檔，搬完再繼續
+                    if (!isInitialSnapshotHandled && snapshot.exists() && !writeLocalFirst && hasLegacy(snapshot.data())) {
+                        if (migrating) return;
+                        migrating = true;
+                        migrateLegacy(ref, heavyRef, snapshot.data())
+                            .then(() => { migrating = false; if (seq === connectSeq) handleSnap(snapshot); })
+                            .catch(e => { migrating = false; if (seq !== connectSeq) return; setCloudStatus('error'); showToast('⚠️ 雲端資料整理失敗，請重新整理網頁', 'warn'); });
+                        return;
+                    }
+                    if (migrating) return;
+                    handleSnap(snapshot);
+                }, (error) => {
+                    if (seq !== connectSeq) return;
+                    lastLogin = { ok: true, code: error.code || error.message || '' };
+                    setCloudStatus('error');
+                    showToast('⚠️ 讀取雲端資料失敗，目前只存在這台裝置', 'warn');
+                });
+                conn = { mode, ref, heavyRef, unsub };
+                function handleSnap(snapshot) {
                     const isFirst = !isInitialSnapshotHandled;
                     isInitialSnapshotHandled = true;
                     window.cloudReady = true;
+                    if (isFirst) {
+                        if (!synced) initSyncedFromLocal(); // 這台已有的明細視為雲端已有，不重送
+                        if (writeLocalFirst || !snapshot.exists()) conn.fullHeavy = true;
+                        // 電腦、平板：即時接收大型資料；手機不下載
+                        if (!isPhoneDev()) {
+                            conn.heavyUnsub = onSnapshot(heavyRef, { includeMetadataChanges: true }, (hs) => {
+                                if (seq !== connectSeq || hs.metadata.fromCache || hs.metadata.hasPendingWrites || conn.fullHeavy) return;
+                                applyHeavyData(hs.exists() ? hs.data() : {});
+                            }, () => {});
+                        }
+                    }
                     // v1.2.5 一連上就先送一筆很小的資料，把上傳通道先建好；
                     // 不然第一次上傳（例如手機幫電腦解鎖）要等好幾秒建立連線
                     if (isFirst) warmUpWrite(true);
@@ -4603,30 +4823,28 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                         // 老師選擇「用這台的資料」：把這台目前的資料寫上去
                         writeLocalFirst = false;
                         pendingPayload = null;
+                        userActed = true;
                         saveData();
                         return;
                     }
                     if (snapshot.exists()) {
                         // 雲端已有資料：以雲端為準，開啟前暫存的變更捨棄
                         pendingPayload = null;
+                        const data = { ...snapshot.data() };
+                        HEAVY_KEYS.forEach(k => delete data[k]); // 大型資料由 heavyState 處理（舊版裝置寫回主檔的不套用）
                         // 上鎖指令隨時生效（快速模式中也要能被手機鎖住）
-                        if (!snapshot.metadata.hasPendingWrites) applyLockData(snapshot.data(), true);
+                        if (!snapshot.metadata.hasPendingWrites) applyLockData(data, true);
                         // 快速模式中有尚未同步的本機變更時，先不套用雲端資料，避免蓋掉剛按的讚／金幣
-                        if (!snapshot.metadata.hasPendingWrites && !(typeof cloudDeferred !== 'undefined' && cloudDeferred)) {
-                            applyLoadedData(snapshot.data());
+                        if (!snapshot.metadata.hasPendingWrites && !cloudWriting && !(typeof cloudDeferred !== 'undefined' && cloudDeferred)) {
+                            applyLoadedData(data);
                         }
                     } else if (isFirst) {
                         // 若雲端尚無資料，把目前資料（含本機已存資料）初始化寫入雲端
                         pendingPayload = null;
+                        userActed = true;
                         saveData();
                     }
-                }, (error) => {
-                    if (seq !== connectSeq) return;
-                    lastLogin = { ok: true, code: error.code || error.message || '' };
-                    setCloudStatus('error');
-                    showToast('⚠️ 讀取雲端資料失敗，目前只存在這台裝置', 'warn');
-                });
-                conn = { mode, ref, unsub };
+                }
             } catch (e) {
                 if (seq !== connectSeq) return;
                 lastLogin = { ok: false, code: e.code || e.message || '' };
@@ -4946,8 +5164,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (syncFloat && window.lockOnlySync > 0) {
                 // 上鎖／解鎖指令送出中：維持「解鎖中…」提示，送達後才收回
             } else if (syncFloat) {
-                const show = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone' && state !== 'online' && state !== 'local' && state !== 'error'
-;
+                // v1.2.9 只有老師按了加減、正在上傳時才擋畫面；打開時的連線在背景進行，不擋點座號
+                const show = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone' && state === 'syncing' && cloudWriting;
                 const setShow = v => { syncFloat.classList.toggle('hidden', !v); syncFloat.classList.toggle('flex', v); };
                 clearTimeout(window.syncFloatTimer);
                 if (show && state === 'syncing' && prev === 'online') {
