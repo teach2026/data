@@ -246,7 +246,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.5.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4546,19 +4546,21 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const group = currentGroup();
             const counts = Object.values(pickCounts);
             if (group || counts.length === 0) { pickAll(); return; } // 群組或還沒點座號：照一般「+1」
-            if (counts.some(n => n >= 2)) {
-                showToast('有座號是 +2 以上，不能反向選取', 'warn');
+            // v1.6.0 已點的數字都一樣（+1、+2、+3…）才反向；其他座號用同樣的數字。數字不一樣就不反向
+            if (counts.some(n => n !== counts[0])) {
+                showToast('已點的座號加的數字不一樣，不能反向選取', 'warn');
                 return;
             }
+            const same = counts[0];
             const next = {};
-            students.filter(s => getStatus(s) === 'active' && !s.beyond && !(pickCounts[s.id] > 0)).forEach(s => { next[s.id] = 1; });
+            students.filter(s => getStatus(s) === 'active' && !s.beyond && !(pickCounts[s.id] > 0)).forEach(s => { next[s.id] = same; });
             pickCounts = next;
             groupPicked = null;
             selectedStudentId = null;
             flyCounts = null;
             playTone('like');
             renderAll();
-            showToast(`🔁 反向選取：${Object.keys(next).length} 位 +1`, 'success');
+            showToast(`🔁 反向選取：${Object.keys(next).length} 位 +${same}`, 'success');
         }
 
         // ===== v1.3.6 長按「按讚區／金幣區」：切到該區並跳出群組選單，點一次群組 = 該群組座號 +1（可重複、可疊加）=====
