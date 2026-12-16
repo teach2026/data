@@ -189,7 +189,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.4</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -223,6 +223,7 @@
                     <span>⚙️</span><span class="hidden sm:inline">設定</span>
                 </button>
                 <input id="import-file-input" type="file" accept=".xlsx,.xls" class="hidden" style="display:none" onchange="handleImportFile(this)">
+                <input id="birthday-file-input" type="file" accept=".xlsx,.xls,.csv" class="hidden" style="display:none" onchange="importBirthdays(this)">
                 <input id="import-log-input" type="file" accept=".xlsx,.xls" class="hidden" style="display:none" onchange="importRewardLog(this)">
 
                 <!-- 模式切換器 (手機快速端 vs 教師總表端) -->
@@ -3106,11 +3107,94 @@
                     <button onclick="closeModal(); document.getElementById('import-file-input').click()" class="${btn} bg-sky-100 hover:bg-sky-200 text-sky-800">
                         <span class="text-xl">📥</span><span>匯入 Excel<br><span class="text-xs font-bold opacity-80">讀取備份檔，取代目前資料</span></span>
                     </button>
+                    <button onclick="closeModal(); document.getElementById('birthday-file-input').click()" class="${btn} bg-pink-100 hover:bg-pink-200 text-pink-800">
+                        <span class="text-xl">🎂</span><span>匯入生日<br><span class="text-xs font-bold opacity-80">Excel 欄位：座號、生日（例：3/15），已設定 ${students.filter(s => s.birthday).length} 位</span></span>
+                    </button>
                 </div>
                 `,
                 `<button onclick="openSettingsModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">返回</button>`
             );
         }
+
+        // ===== v1.2.4 生日：學生資料存 birthday（MM-DD），日期處輪播壽星與預告 =====
+        function parseBirthday(v) {
+            if (v === undefined || v === null || v === '') return '';
+            let m = 0, d = 0;
+            if (v instanceof Date) { m = v.getMonth() + 1; d = v.getDate(); }
+            else if (typeof v === 'number' && v > 1000) { const t = new Date(Math.round((v - 25569) * 86400000)); m = t.getUTCMonth() + 1; d = t.getUTCDate(); }
+            else {
+                const str = String(v).trim();
+                let r = str.match(/^(\d{2,4})\D+(\d{1,2})\D+(\d{1,2})/); // 2015/3/15、104/3/15
+                if (r) { m = +r[2]; d = +r[3]; }
+                else if ((r = str.match(/^(\d{1,2})\s*(?:[\/\-.月])\s*(\d{1,2})/))) { m = +r[1]; d = +r[2]; } // 3/15、3月15日
+                else if ((r = str.match(/^(\d{1,2})(\d{2})$/))) { m = +r[1]; d = +r[2]; } // 0315
+            }
+            if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return '';
+            return `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+        function importBirthdays(input) {
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file) return;
+            if (typeof XLSX === 'undefined') { showToast('Excel 功能載入失敗，請檢查網路後重新整理', 'warn'); return; }
+            const reader = new FileReader();
+            reader.onload = () => {
+                let ok = 0, bad = [];
+                try {
+                    const wb = XLSX.read(new Uint8Array(reader.result), { type: 'array', cellDates: true });
+                    const ws = wb.Sheets['生日'] || wb.Sheets[wb.SheetNames[0]];
+                    XLSX.utils.sheet_to_json(ws, { defval: '' }).forEach(r => {
+                        const noKey = Object.keys(r).find(h => normHeader(h) === normHeader('座號'));
+                        const bKey = Object.keys(r).find(h => normHeader(h).includes('生日'));
+                        if (!noKey || !bKey) return;
+                        const no = parseInt(r[noKey]);
+                        if (!no) return;
+                        const stu = students.find(s => (parseInt(s.no) || 0) === no);
+                        const b = parseBirthday(r[bKey]);
+                        if (!stu || (!b && r[bKey] !== '')) { bad.push(no); return; }
+                        if (b) stu.birthday = b; else delete stu.birthday;
+                        ok++;
+                    });
+                } catch (e) { showToast('檔案格式不正確，無法匯入生日！', 'warn'); return; }
+                if (!ok) { showToast('找不到生日資料（需要「座號」「生日」兩欄）', 'warn'); return; }
+                saveData();
+                updateBirthdayTicker(true);
+                showToast(`🎂 已匯入 ${ok} 位的生日` + (bad.length ? `；${bad.join('、')}號無法辨識` : ''), bad.length ? 'warn' : 'success');
+            };
+            reader.readAsArrayBuffer(file);
+        }
+        function birthdaySeats(date) {
+            const key = `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+            return students.filter(s => s.birthday === key && getStatus(s) !== 'transferred' && !s.beyond)
+                .map(s => parseInt(s.no) || s.no).sort((a, b) => a - b);
+        }
+        function birthdayTickerItems() {
+            const items = [`📅 ${getTodayStr()} 班級紀錄中`];
+            const now = new Date();
+            const today = birthdaySeats(now);
+            if (today.length) items.push(`🎂 ${today.join('、')}號生日快樂！`);
+            // 預告：明天；週五則預告週六、週日、下週一
+            const ahead = now.getDay() === 5 ? [[1, '週六'], [2, '週日'], [3, '下週一']] : [[1, '明天']];
+            ahead.forEach(([n, label]) => {
+                const seats = birthdaySeats(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
+                if (seats.length) items.push(`🎈 預告：${label} ${seats.join('、')}號生日`);
+            });
+            return items;
+        }
+        let birthdayTickIdx = 0;
+        function updateBirthdayTicker(reset = false) {
+            const el = document.getElementById('today-date-label');
+            if (!el) return;
+            const items = birthdayTickerItems();
+            if (reset) birthdayTickIdx = 0;
+            const text = items[birthdayTickIdx % items.length];
+            birthdayTickIdx = (birthdayTickIdx + 1) % items.length;
+            el.textContent = text;
+            el.classList.toggle('text-pink-600', text.startsWith('🎂'));
+            el.classList.toggle('text-violet-600', text.startsWith('🎈'));
+            el.classList.toggle('text-amber-600', text.startsWith('📅'));
+        }
+        setInterval(updateBirthdayTicker, 3000);
 
         // 設定視窗：雲端連線選項（Gemini資料庫／個人資料庫，全班裝置一起切換）
         function cloudOptionHtml() {
@@ -3310,6 +3394,10 @@
             const wsManual = XLSX.utils.aoa_to_sheet(manualSheetRows());
             wsManual['!cols'] = MANUAL_COLUMNS.map(([label]) => ({ wch: label === '儲存時間' ? 18 : Math.max(8, label.length * 2 + 2) }));
             XLSX.utils.book_append_sheet(wb, wsManual, '手動儲存');
+            // 第五個工作表：生日（v1.2.4）
+            const wsBirth = XLSX.utils.aoa_to_sheet([['座號', '生日']].concat(students.filter(s => s.birthday).map(s => [parseInt(s.no) || s.no, s.birthday.replace('-', '/').replace(/^0/, '').replace(/\/0/, '/')])));
+            wsBirth['!cols'] = [{ wch: 8 }, { wch: 10 }];
+            XLSX.utils.book_append_sheet(wb, wsBirth, '生日');
             // 座號清單設為文字格式，避免在 Excel 修改時「02,11」被當成數字
             [wsGroups, wsSet].forEach(w => Object.keys(w).forEach(a => { if (/^B\d+$/.test(a) && w[a].t === 's') w[a].z = '@'; }));
             XLSX.writeFile(wb, exportFileName('備份', new Date()));
@@ -3380,6 +3468,18 @@
                     showToast('Excel 裡找不到學生資料（需要「座號」欄）！', 'warn');
                     return;
                 }
+                // 生日：有「生日」工作表就用檔案的；沒有就沿用目前同座號的生日（v1.2.4）
+                const wsBirth = wb.Sheets['生日'];
+                const birthMap = {};
+                if (wsBirth) {
+                    XLSX.utils.sheet_to_json(wsBirth, { defval: '' }).forEach(r => {
+                        const no = parseInt(r['座號']); const b = parseBirthday(r['生日']);
+                        if (no && b) birthMap[no] = b;
+                    });
+                } else {
+                    students.forEach(s => { if (s.birthday) birthMap[parseInt(s.no) || 0] = s.birthday; });
+                }
+                list.forEach(s => { const b = birthMap[parseInt(s.no) || 0]; if (b) s.birthday = b; else delete s.birthday; });
                 // 編號重複時重新給號，避免學生資料互相覆蓋
                 const seen = new Set();
                 list.forEach((s, idx) => { s.id = String(s.id); if (seen.has(s.id)) s.id = 's_' + Date.now() + '_d' + idx; seen.add(s.id); });
@@ -4224,6 +4324,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             updateReasonSelect(); // 理由下拉選單選項
             const dateStr = getTodayStr();
             document.getElementById('today-date-label').textContent = `📅 ${dateStr} 班級紀錄中`;
+            setTimeout(() => updateBirthdayTicker(true), 0);
 
             loadLocalData(); // 先讀本機資料，再畫畫面
             if (migrateLikesModel()) saveData(); // 預設名單也轉換成新的讚數算法
