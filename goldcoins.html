@@ -146,7 +146,10 @@
         /* v1.4.6 手機：鎖頭更透明，看得到後面的內容 */
         /* v1.5.6 透明度改回原本；鎖頭縮小，放在回復鈕右側（回復鈕讓出位置） */
         .phone-mode #app-lock-btn { font-size: 1.6rem; }
-        .phone-mode #phone-undo-row { padding-right: var(--lock-size, 0px); }
+        /* v1.5.7 儲存（左、小）＋回復（右、大），固定高度、文字不換行；右側留給鎖頭 */
+        .phone-mode #phone-undo-row { height: 3rem; padding-right: 3.5rem; }
+        .phone-mode #phone-undo-row #pull-undo-btn { order: 0; flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 0.75rem; white-space: nowrap; }
+        .phone-mode #phone-undo-row #phone-save-btn { order: -1; flex: 0 0 auto; height: 100%; padding: 0 0.75rem; }
         .tablet-mode #app-lock-btn { display: none !important; } /* 平板永遠上鎖，不顯示鎖頭 */
         /* v1.4.4 手機：日期、清除、全部+1 一打開就顯示（不再隱藏這一列） */
         .phone-mode #mobile-student-grid { max-height: 170px; }
@@ -237,7 +240,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.5.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.5.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2705,7 +2708,7 @@
             if (!btn) return;
             const list = currentMobileZone === 'coins' ? historyCoins : historyLikes;
             btn.disabled = list.length === 0;
-            document.getElementById('pull-undo-text').textContent = currentMobileZone === 'coins' ? '回復金幣區上一步' : '回復按讚區上一步';
+            document.getElementById('pull-undo-text').textContent = DEVICE_TYPE === 'phone' ? '回復上一步' : currentMobileZone === 'coins' ? '回復金幣區上一步' : '回復按讚區上一步'; // v1.5.7 手機文字精簡
             document.getElementById('pull-undo-badge').textContent = list.length;
             if (!pullOpen) return;
             document.getElementById('pull-version').textContent = document.getElementById('appVersionLabel').textContent;
@@ -3655,6 +3658,18 @@
             const wsBirth = XLSX.utils.aoa_to_sheet([['座號', '生日']].concat(students.filter(s => s.birthday).map(s => [parseInt(s.no) || s.no, s.birthday.replace('-', '/').replace(/^0/, '').replace(/\/0/, '/')])));
             wsBirth['!cols'] = [{ wch: 8 }, { wch: 10 }];
             XLSX.utils.book_append_sheet(wb, wsBirth, '生日');
+            // v1.5.7 完整備份：獎勵明細、兌換記錄（格式同「明細」匯出），以及自動備份、所有手動儲存
+            const wsLog = XLSX.utils.aoa_to_sheet([['日期', '座號', '理由', '加讚', '加金幣']].concat(
+                rewardLog.map(e => [fmtDateTime(e.t), e.n, e.r, e.k === 'l' ? e.a : '', e.k === 'c' ? e.a : ''])));
+            wsLog['!cols'] = [{ wch: 18 }, { wch: 6 }, { wch: 24 }, { wch: 8 }, { wch: 8 }];
+            XLSX.utils.book_append_sheet(wb, wsLog, '獎勵明細');
+            const wsRd = XLSX.utils.aoa_to_sheet([['日期', '座號', '兌換物品']].concat(redeemLog.map(e => [fmtDateTime(e.t), e.n, e.i])));
+            wsRd['!cols'] = [{ wch: 18 }, { wch: 6 }, { wch: 20 }];
+            XLSX.utils.book_append_sheet(wb, wsRd, '兌換記錄');
+            const sysJson = JSON.stringify({ v: 1, backups: backups || {}, manualSave: manualSave || null, rewardLog, redeemLog });
+            const sysRows = [['系統資料（匯入時用來完整還原明細、兌換記錄、自動備份與所有手動儲存，請勿修改）']];
+            for (let i = 0; i < sysJson.length; i += 30000) sysRows.push([sysJson.slice(i, i + 30000)]);
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sysRows), SYS_SHEET);
             // 座號清單設為文字格式，避免在 Excel 修改時「02,11」被當成數字
             [wsGroups, wsSet].forEach(w => Object.keys(w).forEach(a => { if (/^B\d+$/.test(a) && w[a].t === 's') w[a].z = '@'; }));
             XLSX.writeFile(wb, exportFileName('備份', new Date()));
@@ -3662,6 +3677,32 @@
         }
 
         let pendingImport = null;
+        const SYS_SHEET = '系統資料(請勿修改)';
+        // v1.5.7 讀「系統資料」工作表（完整的明細、兌換記錄、自動備份、手動儲存）；沒有或讀不到時回傳 null
+        function readSysSheet(wb) {
+            const ws = wb.Sheets[SYS_SHEET];
+            if (!ws) return null;
+            const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+            const json = rows.slice(1).map(r => String(r[0] ?? '')).join('');
+            try { const d = JSON.parse(json); return d && typeof d === 'object' ? d : null; } catch (e) { return null; }
+        }
+        // 把檔案裡的明細／兌換記錄併入目前的（同一筆不重複）
+        function mergeLogsFrom(sys) {
+            let addR = 0, addX = 0;
+            if (Array.isArray(sys.rewardLog)) {
+                const ids = new Set(rewardLog.map(e => e.id));
+                sys.rewardLog.forEach(e => { if (e && e.id && !ids.has(e.id)) { rewardLog.push(e); ids.add(e.id); addR++; } });
+                rewardLog.sort((a, b) => a.t - b.t);
+                if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
+            }
+            if (Array.isArray(sys.redeemLog)) {
+                const ids = new Set(redeemLog.map(e => e.id));
+                sys.redeemLog.forEach(e => { if (e && e.id && !ids.has(e.id)) { redeemLog.push(e); ids.add(e.id); addX++; } });
+                redeemLog.sort((a, b) => a.t - b.t);
+                if (redeemLog.length > REDEEM_LOG_LIMIT) redeemLog = redeemLog.slice(-REDEEM_LOG_LIMIT);
+            }
+            return { addR, addX };
+        }
 
         // 信用指數計算日期：接受「2026/12/04」「2026-12-04」或 Excel 日期數字，轉成 2026/12/04（不晚於今天）
         function parseExcelDate(v) {
@@ -3752,6 +3793,8 @@
                 } catch (e) { /* 群組工作表讀取失敗時略過 */ }
                 try { data.settingSheet = readSettingSheet(wb); } catch (e) { data.settingSheet = null; }
                 try { const m = readManualSheet(wb); if (m) data.manualSave = m; } catch (e) { /* 手動儲存工作表讀取失敗時略過 */ }
+                // v1.5.7 系統資料：有就用它還原所有手動儲存、自動備份，並併入明細與兌換記錄
+                try { const sys = readSysSheet(wb); if (sys) { data.sys = sys; if (sys.manualSave && Array.isArray(sys.manualSave.rows)) data.manualSave = sys.manualSave; if (sys.backups && typeof sys.backups === 'object') data.backups = sys.backups; } } catch (e) {}
                 // 舊版匯出檔沒有「信用指數計算日期」：請老師確認檔案是哪天匯出的，匯入後補算到今天
                 data.needCreditDate = !list.some(s => parseExcelDate(s.creditDate));
                 pendingImport = data;
@@ -3759,7 +3802,7 @@
                     + (unknown.length ? `<p class="leading-relaxed mt-2 text-amber-700 font-bold">認不得的欄位（會略過）：${escapeHtml(unknown.join('、'))}</p>` : '');
                 openModal(
                     '📥 匯入 Excel 資料？',
-                    `<p class="leading-relaxed">檔案：<strong>${file.name.replace(/</g, '&lt;')}</strong><br>學生人數：<strong>${data.students.length}</strong> 位<br>群組標記：<strong>${data.groupRows && data.groupRows.length ? '會覆蓋目前群組' : '檔案沒有，維持目前群組'}</strong><br>設定：<strong>${data.settingSheet ? '會覆蓋目前設定' : '檔案沒有，維持目前設定'}</strong><br>手動儲存：<strong>${data.manualSave ? '會覆蓋目前的手動儲存' : '檔案沒有，維持目前的手動儲存'}</strong></p>${warn}
+                    `<p class="leading-relaxed">檔案：<strong>${file.name.replace(/</g, '&lt;')}</strong><br>學生人數：<strong>${data.students.length}</strong> 位<br>群組標記：<strong>${data.groupRows && data.groupRows.length ? '會覆蓋目前群組' : '檔案沒有，維持目前群組'}</strong><br>設定：<strong>${data.settingSheet ? '會覆蓋目前設定' : '檔案沒有，維持目前設定'}</strong><br>手動儲存：<strong>${data.manualSave ? '會覆蓋目前的手動儲存' : '檔案沒有，維持目前的手動儲存'}</strong><br>明細與兌換記錄：<strong>${data.sys ? `併入（明細 ${(data.sys.rewardLog || []).length} 筆、兌換 ${(data.sys.redeemLog || []).length} 筆，重複的略過）` : '檔案沒有，維持目前的記錄'}</strong><br>自動備份：<strong>${data.backups ? '會覆蓋目前的自動備份' : '檔案沒有，維持目前的自動備份'}</strong></p>${warn}
 ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 border-amber-200"><p class="text-xs font-bold text-amber-800 leading-relaxed">這個檔案沒有「信用指數計算日期」，請確認它是哪一天匯出的（信用指數會從那天補算到今天）：</p><input id="import-credit-date" type="date" value="${toInputDate(new Date(Math.min(file.lastModified || Date.now(), Date.now())))}" max="${toInputDate(new Date())}" class="mt-1.5 w-full px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none"></div>` : ''}
                      <p class="leading-relaxed mt-2 text-rose-600 font-bold">匯入後會<strong>取代目前所有學生資料</strong>，建議先按「匯出」備份現在的資料。</p>`,
                     `
@@ -3815,7 +3858,9 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (data.settingSheet) applySettingSheet(data, data.settingSheet);
             delete data.settingSheet;
             if (!appLocked) localLockState = 'unlocked'; // 匯入的上鎖設定不中斷這台目前的操作，之後照規則上鎖
+            const sys = data.sys; delete data.sys;
             applyLoadedData(data, true);
+            if (sys) mergeLogsFrom(sys); // v1.5.7 明細、兌換記錄併入
             if (DEVICE_TYPE === 'desktop' && !lockDisabled) desktopLocked = appLocked;
             closeModal();
             renderAll(); // 一併寫入本機與雲端
@@ -3952,8 +3997,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const ref = document.getElementById('phone-undo-row');
             if (!ref || !ref.offsetWidth) return;
             const r0 = ref.getBoundingClientRect();
-            const size = Math.round(r0.height);
-            document.documentElement.style.setProperty('--lock-size', (size + 8) + 'px');
+            const size = Math.round(r0.height); // v1.5.7 這一列固定 3rem 高，不再跟著變動
             const r = ref.getBoundingClientRect();
             Object.assign(btn.style, { width: size + 'px', height: size + 'px', left: Math.round(r.right - size) + 'px', right: 'auto', bottom: 'auto', top: Math.round(r.top) + 'px' });
             btn.dataset.placed = '1';
