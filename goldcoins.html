@@ -127,9 +127,6 @@
         .phone-mode #record-date-text.backdated { background: #ffe4e6; border-color: #fb7185; color: #be123c; }
         .phone-mode #record-date { position: absolute; left: 0; top: 0; width: 4.5rem; min-width: 0; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
         .phone-mode #quick-clear-btn { white-space: nowrap; }
-        .low-earn-dot { display: none; } .phone-mode .low-earn-dot { display: block; } /* v1.9.9 只在手機顯示 */
-        /* v1.9.4 手機：日期／提醒／清除／全+1 四顆統一高度，寬度依內容 */
-        .phone-mode #record-date-text, .phone-mode #remind-btn:not(.hidden), .phone-mode #quick-clear-btn:not(.hidden), .phone-mode #pick-all-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.15rem; height: 2rem; padding: 0 0.5rem !important; margin-top: 0; margin-bottom: 0; border-width: 2px; border-radius: 0.75rem; font-size: 0.8rem; line-height: 1; white-space: nowrap; box-sizing: border-box; }
         /* v1.3.1 手機：按讚區、金幣區按鈕不顯示下方小字說明 */
         .phone-mode #likes-action-buttons button > span.text-xs,
         .phone-mode #coins-action-buttons button > span.text-xs { display: none; }
@@ -170,6 +167,10 @@
         .phone-mode #phone-undo-row #app-lock-btn { position: relative !important; inset: auto !important; left: auto !important; top: auto !important; order: 1; flex: 0 0 auto; width: 3rem !important; height: 3rem !important; z-index: 65; }
         .phone-mode #phone-undo-row #pull-undo-btn { order: 0; flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 0.75rem; white-space: nowrap; }
         .phone-mode #phone-undo-row #phone-save-btn { order: -1; flex: 0 0 auto; height: 100%; padding: 0 0.75rem; }
+        /* v1.8.0 電腦端快速操作套用手機版介面：上方標題列（含雲端狀態、版本）照常顯示，不重複顯示手機標題；鎖頭維持電腦原本的位置與功能 */
+        .desktop-phone #pull-panel { display: none !important; }
+        .desktop-phone #cloud-status-badge { display: inline-flex !important; }
+        .desktop-phone header h1 { font-size: revert; }
         .tablet-mode #app-lock-btn { display: none !important; } /* 平板永遠上鎖，不顯示鎖頭 */
         /* v1.4.4 手機：日期、清除、全部+1 一打開就顯示（不再隱藏這一列） */
         .phone-mode #mobile-student-grid { max-height: 170px; }
@@ -260,7 +261,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.0.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -366,9 +367,8 @@
                 <input id="record-date" type="date" title="紀錄日期：可改成之前的日期補登獎勵或處罰" onchange="onRecordDateChange(this)" class="mx-1 min-w-[112px] flex-1 max-w-[150px] px-1.5 py-0.5 rounded-xl border-2 border-amber-200 bg-white text-xs font-extrabold text-amber-800 focus:outline-none">
                 <span id="mobile-student-count" class="hidden text-xs font-bold text-amber-500">共 8 位</span>
                 <div class="flex items-center gap-1.5">
-                <button id="remind-btn" onclick="remindTap()" title="點座號後按這裡：只記錄提醒，不扣讚、不扣金幣" class="btn-bounce px-3 py-1 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 border-2 border-gray-300 text-xs font-black whitespace-nowrap">📝 提醒</button>
                 <button id="quick-clear-btn" onclick="openQuickClearModal()" title="把這次快速模式的加減全部取消" class="hidden btn-bounce px-3 py-1 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 border-2 border-rose-200 text-xs font-black">🧹 清除</button>
-                <button id="pick-all-btn" onclick="pickAllTap()" title="全班座號都 +1" class="btn-bounce px-3 py-1 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 border-2 border-amber-300 text-xs font-black whitespace-nowrap">全+1</button>
+                <button id="pick-all-btn" onclick="pickAllTap()" title="全班座號都 +1" class="btn-bounce px-3 py-1 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 border-2 border-amber-300 text-xs font-black whitespace-nowrap">全部+1</button>
                 </div>
             </div>
             <div id="mobile-student-grid" class="grid grid-cols-5 gap-1.5 max-h-36 overflow-y-auto px-0.5 pt-1.5 pb-1 pr-1">
@@ -614,18 +614,18 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-                <button data-lock-ok onclick="openPendingCoinsModal()"
+                <button onclick="openPendingCoinsModal()"
                     class="btn-bounce relative px-4 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
                     <span class="gold-coin"></span><span>金幣未給</span>
                     <span class="pending-badge hidden absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 rounded-full bg-white text-rose-600 border-2 border-rose-500 font-num text-xs font-black leading-[18px] text-center"></span>
                 </button>
-                <button data-lock-ok onclick="rewardLogScrollTop = 0; openRewardLogModal()"
+                <button onclick="openRewardLogModal()"
                     class="btn-bounce relative px-4 py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
                     <span>📜</span><span>獎勵明細</span>
                     <span class="pin-badge hidden absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 rounded-full bg-white text-rose-600 border-2 border-rose-500 font-num text-xs font-black leading-[18px] text-center"></span>
                 </button>
                 <!-- v1.1.9：兌換記錄（日期、座號、兌換物品） -->
-                <button data-lock-ok onclick="openRedeemLogModal()"
+                <button onclick="openRedeemLogModal()"
                     class="btn-bounce px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
                     <span>🎁</span><span>兌換記錄</span>
                 </button>
@@ -677,7 +677,7 @@
                 class="btn-bounce px-1 py-3.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold text-sm shadow-cute-sm flex items-center justify-center gap-1 whitespace-nowrap">
                 <span>⚙️</span><span>設定</span>
             </button>
-            <button data-lock-ok onclick="openPendingCoinsModal()" title="金幣未給"
+            <button onclick="openPendingCoinsModal()" title="金幣未給"
                 class="btn-bounce relative px-1 py-3.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center justify-center gap-1 whitespace-nowrap">
                 <span class="gold-coin"></span><span>金幣未給</span>
                 <span class="pending-badge hidden absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 rounded-full bg-white text-rose-600 border-2 border-rose-500 font-num text-xs font-black leading-[18px] text-center"></span>
@@ -1225,11 +1225,11 @@
                 if (!map.has(key)) map.set(key, { day, r: e.r, k: e.k, a: e.a, last: 0, seats: new Map(), ids: [] });
                 const g = map.get(key);
                 g.ids.push(e.id);
-                if (e.p) { g.pin = true; g.pinOrder = Math.min(g.pinOrder ?? Infinity, Number(e.p) || 1); } // v1.6.8 置頂（v1.8.4 p＝置頂順序）
+                if (e.p) g.pin = true; // v1.6.8 置頂
                 g.last = Math.max(g.last, e.t);
                 g.seats.set(e.n, (g.seats.get(e.n) || 0) + 1);
             });
-            return [...map.values()].sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (a.pin ? (a.pinOrder - b.pinOrder) : 0) || b.last - a.last); // 置頂的在最上面，其餘最近的在上面
+            return [...map.values()].sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || b.last - a.last); // 置頂的在最上面，其餘最近的在上面
         }
         // 座號依序排列；同一人多次時標示 ×次數
         const sortedSeats = seats => [...seats].sort((a, b) => (parseInt(a[0]) || 0) - (parseInt(b[0]) || 0));
@@ -1243,17 +1243,13 @@
             const g = (window._logGroups || [])[gi];
             if (!g) return;
             const ids = new Set(g.ids);
-            const off = window._logRowOff; // v1.9.0 修改後讓這一列停在原本畫面上的位置
-            let anchorId = null;
             rewardLog = rewardLog.map(e => {
                 if (!ids.has(e.id)) return e;
                 const ne = Object.assign({}, e);
                 fn(ne);
                 ne.id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-                if (!anchorId) anchorId = ne.id;
                 return ne;
             }).sort((a, b) => (a.t || 0) - (b.t || 0));
-            window._logAnchor = (anchorId && off != null) ? { id: anchorId, off, t: Date.now() } : null;
             userActed = true;
             saveData();
             openRewardLogModal();
@@ -1297,66 +1293,9 @@
             const g = (window._logGroups || [])[gi];
             if (!g) return;
             const on = !g.pin;
-            const top = Math.min(0, ...rewardLog.filter(e => e.p).map(e => Number(e.p) || 1)); // 新置頂的排在最上面
-            editLogEntries(gi, e => { if (on) e.p = top - 1; else delete e.p; });
+            editLogEntries(gi, e => { if (on) e.p = 1; else delete e.p; });
             showToast(on ? '📌 已置頂' : '已取消置頂', 'success');
             updatePendingBadge();
-        }
-        // v1.8.4 置頂項目按住 ☰ 上下拖曳排列順序（上鎖時也可以）
-        function startPinDrag(ev, gi) {
-            ev.preventDefault();
-            const handle = ev.currentTarget;
-            const srcRow = handle.closest('tr');
-            if (!srcRow) return;
-            const rows = () => [...document.querySelectorAll('tr[data-pin-gi]')];
-            let target = srcRow;
-            srcRow.style.opacity = '0.5';
-            try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
-            const scroller = document.getElementById('reward-log-scroll');
-            const move = e => {
-                // 靠近上下邊緣時自動捲動
-                if (scroller) {
-                    const r = scroller.getBoundingClientRect();
-                    if (e.clientY < r.top + 30) scroller.scrollTop -= 12;
-                    else if (e.clientY > r.bottom - 30) scroller.scrollTop += 12;
-                }
-                const over = rows().find(tr => { const r = tr.getBoundingClientRect(); return e.clientY >= r.top && e.clientY <= r.bottom; });
-                if (over && over !== target) {
-                    rows().forEach(tr => { tr.style.boxShadow = ''; });
-                    target = over;
-                    if (target !== srcRow) {
-                        const below = rows().indexOf(target) > rows().indexOf(srcRow);
-                        target.style.boxShadow = below ? 'inset 0 -3px 0 #f43f5e' : 'inset 0 3px 0 #f43f5e';
-                    }
-                }
-            };
-            const up = () => {
-                handle.removeEventListener('pointermove', move);
-                handle.removeEventListener('pointerup', up);
-                handle.removeEventListener('pointercancel', up);
-                rows().forEach(tr => { tr.style.boxShadow = ''; });
-                srcRow.style.opacity = '';
-                const order = rows().map(tr => Number(tr.dataset.pinGi));
-                const from = order.indexOf(gi), to = order.indexOf(Number(target.dataset.pinGi));
-                if (from < 0 || to < 0 || from === to) return;
-                order.splice(to, 0, order.splice(from, 1)[0]);
-                const groups = window._logGroups || [];
-                const rank = new Map();
-                order.forEach((g, i) => (groups[g]?.ids || []).forEach(id => rank.set(id, i + 1)));
-                rewardLog = rewardLog.map(e => {
-                    if (!rank.has(e.id) || Number(e.p) === rank.get(e.id)) return e;
-                    const ne = Object.assign({}, e, { p: rank.get(e.id) });
-                    ne.id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // 換新編號，雲端才會同步這次變更
-                    return ne;
-                });
-                userActed = true;
-                saveData();
-                openRewardLogModal();
-                playTone('like');
-            };
-            handle.addEventListener('pointermove', move);
-            handle.addEventListener('pointerup', up);
-            handle.addEventListener('pointercancel', up);
         }
         // v1.6.7 刪除明細的一筆（只刪紀錄，學生的讚與金幣不變）
         function deleteLogRow(gi) {
@@ -1385,20 +1324,14 @@
             const n = Math.abs(e.a || 0);
             const more = n > 1 ? `<span class="font-num text-xs font-black text-amber-600">×${n}</span>` : '';
             if (e.o) return `<span class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 text-sm font-black" title="抵銷負債">抵</span>`; // v1.7.6
-            if (!Number(e.a)) return ''; // v1.9.8 提醒（沒加也沒扣）：項目欄空白
             if (e.k === 'l') return `${e.a < 0 ? '<span class="text-lg inline-flex items-center justify-center w-8 h-8 rounded-lg border-[3px] border-rose-600" title="扣讚">👎</span>' : '<span class="text-lg" title="按讚">👍</span>'}${more}`;
             return e.a < 0 ? `<span class="gold-coin coin-x inline-block align-middle text-2xl" title="扣金幣"></span>${more}` : `<span class="gold-coin inline-block align-middle text-2xl" title="加金幣"></span>${more}`;
         }
         let rewardLogFilter = '';
-        let rewardLogScrollTop = 0;
-        // v1.9.1 依項目篩選：全部／提醒／按讚／扣讚／加金幣／扣金幣／抵銷
-        let rewardLogKind = '';
-        const LOG_FILTER_KINDS = [['', '全部項目'], ['rm', '提醒'], ['gl', '按讚'], ['bl', '扣讚'], ['gc', '加金幣'], ['bc', '扣金幣'], ['of', '抵銷']];
-        const logKindOk = (e, k) => !k || (k === 'of' ? !!e.o && String(e.r || '').startsWith('抵銷負債') : e.o ? false : k === 'rm' ? !e.a : k === 'gl' ? e.k === 'l' && e.a > 0 : k === 'bl' ? e.k === 'l' && e.a < 0 : k === 'gc' ? e.k !== 'l' && e.a > 0 : e.k !== 'l' && e.a < 0);
         function openRewardLogModal(filter = rewardLogFilter) {
             rewardLogFilter = filter;
             sortStudentsByNo();
-            const list = rewardLog.filter(e => (!filter || e.s === filter) && logKindOk(e, rewardLogKind)).slice().reverse();
+            const list = rewardLog.filter(e => !filter || e.s === filter).slice().reverse();
             let sumL = 0, sumC = 0, sumBL = 0, sumBC = 0;
             list.forEach(e => { if (e.k === 'l') { if (e.a < 0) sumBL -= e.a; else sumL += e.a; } else { if (e.a < 0) sumBC -= e.a; else sumC += e.a; } });
             const options = [`<option value="">全部座號</option>`].concat(
@@ -1407,29 +1340,27 @@
             const grouped = groupRewardLog(list);
             window._logGroups = grouped; // v1.6.5 點日期／理由可修改
             const rows = list.length === 0
-                ? `<tr><td colspan="7" class="py-6 text-center text-amber-700/70 font-bold">目前沒有獎勵紀錄</td></tr>`
+                ? `<tr><td colspan="6" class="py-6 text-center text-amber-700/70 font-bold">目前沒有獎勵紀錄</td></tr>`
                 : grouped.map((e, gi) => `
-                    <tr data-gi="${gi}" ${e.pin ? `data-pin-gi="${gi}"` : ''} class="border-b border-amber-100 ${e.pin ? 'bg-rose-50' : ''}">
+                    <tr class="border-b border-amber-100 ${e.pin ? 'bg-rose-50' : ''}">
                         <td onclick="editLogDate(${gi})" title="點一下修改日期" class="py-1.5 px-2 font-num text-xs whitespace-nowrap cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400"><span class="hidden sm:inline">${e.day.slice(0, 5)}</span>${e.day.slice(5)}</td>
                         <td onclick="editLogReason(${gi})" title="點一下修改理由" class="py-1.5 px-2 text-xs font-bold cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400 ${e.r.length <= 4 ? 'whitespace-nowrap' : 'min-w-[4rem] sm:min-w-[9rem]'} ${e.pin ? 'text-rose-600' : e.r === '黑板' ? 'text-gray-500' : 'text-choco'}">${escapeHtml(e.r)}</td>
-                        <td class="py-1.5 px-1 text-center whitespace-nowrap">${e.pin ? `<span data-lock-ok onpointerdown="startPinDrag(event, ${gi})" title="按住上下拖曳，調整置頂順序" class="inline-flex items-center justify-center w-6 h-7 mr-0.5 rounded-lg bg-rose-100 text-rose-500 text-sm font-black cursor-grab select-none align-middle" style="touch-action:none">☰</span>` : ""}<button data-lock-ok onclick="toggleLogPin(${gi})" title="${e.pin ? '取消置頂' : '置頂，提醒處理'}" class="w-7 h-7 rounded-full text-sm leading-none ${e.pin ? 'bg-rose-200' : 'bg-gray-100 opacity-40 hover:opacity-100'}">📌</button></td>
                         <td class="py-1.5 px-1 text-center whitespace-nowrap">${logKindIcon(e)}</td>
                         <td class="py-1.5 px-1 sm:px-2 w-full font-num font-black text-choco leading-relaxed">${groupSeatText(e.seats)}</td>
-                        <td class="py-1.5 px-1 text-center"><button onclick="deleteLogRow(${gi})" title="刪除這一筆" class="w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button></td>
-                        <td class="py-1.5 pl-1 pr-2 text-center"><button onclick="cancelLogRow(${gi})" title="取消這件事：讚與金幣一起還原" class="w-6 h-6 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-700 text-xs font-black leading-none">↺</button></td>
+                        <td class="py-1.5 px-1 text-center"><button onclick="toggleLogPin(${gi})" title="${e.pin ? '取消置頂' : '置頂，提醒處理'}" class="w-7 h-7 rounded-full text-sm leading-none ${e.pin ? 'bg-rose-200' : 'bg-gray-100 opacity-40 hover:opacity-100'}">📌</button></td>
+                        <td class="py-1.5 pl-1 pr-2 text-center"><button onclick="deleteLogRow(${gi})" title="刪除這一筆" class="w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button></td>
                     </tr>`).join('');
             openModal(
                 '📜 獎勵、提醒與處罰明細',
                 `
                 <div class="flex flex-wrap items-center gap-2 mb-2">
-                    <select data-lock-ok onchange="rewardLogScrollTop = 0; openRewardLogModal(this.value)" class="px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">${options}</select>
+                    <select onchange="openRewardLogModal(this.value)" class="px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">${options}</select>
                     <span class="text-xs font-extrabold text-amber-800">共 ${list.length} 筆｜讚 <span class="text-blue-600">+${fmtNum(sumL)}</span>｜扣讚 <span class="text-rose-600">-${fmtNum(sumBL)}</span>｜金幣 <span class="text-amber-600">+${fmtNum(sumC)}</span>｜扣金幣 <span class="text-rose-600">-${fmtNum(sumBC)}</span></span>
-                    <select data-lock-ok onchange="rewardLogScrollTop = 0; rewardLogKind = this.value; openRewardLogModal()" title="依項目篩選" class="ml-auto px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">${LOG_FILTER_KINDS.map(([v, t]) => `<option value="${v}" ${v === rewardLogKind ? 'selected' : ''}>${t}</option>`).join('')}</select>
                 </div>
-                <div id="reward-log-scroll" onscroll="rewardLogScrollTop = this.scrollTop" class="max-h-80 overflow-y-auto rounded-2xl border border-amber-100">
+                <div class="max-h-80 overflow-y-auto rounded-2xl border border-amber-100">
                     <table class="w-full text-left text-sm">
-                        <thead class="sticky top-0 z-10 bg-amber-100 text-choco text-xs font-black">
-                            <tr class="whitespace-nowrap"><th class="py-2 px-2">日期</th><th class="py-2 px-2">理由</th><th class="py-2 px-1 text-center">置頂</th><th class="py-2 px-1 text-center">項目</th><th class="py-2 px-1 sm:px-2">座號</th><th class="py-2 px-1 text-center">刪除</th><th class="py-2 pl-1 pr-2 text-center">取消</th></tr>
+                        <thead class="sticky top-0 bg-amber-100 text-choco text-xs font-black">
+                            <tr class="whitespace-nowrap"><th class="py-2 px-2">日期</th><th class="py-2 px-2">理由</th><th class="py-2 px-1 text-center">項目</th><th class="py-2 px-1 sm:px-2">座號</th><th class="py-2 px-1 text-center">置頂</th><th class="py-2 pl-1 pr-2 text-center">刪除</th></tr>
                         </thead>
                         <tbody>${rows}</tbody>
                     </table>
@@ -1437,28 +1368,14 @@
                 <p class="text-[11px] font-bold text-amber-700/80 mt-2">最多保留最近 ${REWARD_LOG_LIMIT} 筆；需要長期保存請按「匯出 Excel」。</p>
                 `,
                 `
-                <button data-lock-ok onclick="openLogSearchModal()" class="btn-bounce px-4 py-2 rounded-xl bg-violet-100 text-violet-800 font-extrabold shadow-cute-sm">🔍 搜尋</button>
-                <button data-lock-ok onclick="exportRewardLog()" class="btn-bounce px-4 py-2 rounded-xl bg-amber-100 text-amber-900 font-extrabold shadow-cute-sm">📤 匯出</button>
+                <button onclick="openLogSearchModal()" class="btn-bounce px-4 py-2 rounded-xl bg-violet-100 text-violet-800 font-extrabold shadow-cute-sm">🔍 搜尋</button>
+                <button onclick="exportRewardLog()" class="btn-bounce px-4 py-2 rounded-xl bg-amber-100 text-amber-900 font-extrabold shadow-cute-sm">📤 匯出</button>
                 <button onclick="document.getElementById('import-log-input').click()" class="btn-bounce px-4 py-2 rounded-xl bg-sky-100 text-sky-800 font-extrabold shadow-cute-sm">📥 匯入</button>
                 <button onclick="openClearRewardLogModal()" class="btn-bounce mr-auto px-4 py-2 rounded-xl bg-rose-100 text-rose-700 font-extrabold shadow-cute-sm">🗑️ 全部刪除</button>
                 <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>
                 `
             );
             document.getElementById('custom-modal-box').classList.add('max-w-2xl');
-            // 修改理由、日期、置頂或刪除後重新顯示時，停在原本捲動的位置（從主畫面或換座號開啟才回到最上面）
-            const sc = document.getElementById('reward-log-scroll');
-            if (sc) sc.scrollTop = rewardLogScrollTop;
-            // v1.9.0 修改理由／日期／置頂後：讓剛改的那一列停在原本畫面上的位置（理由相同會合併、日期改了會移動）
-            const anc = window._logAnchor;
-            if (sc && anc && Date.now() - anc.t < 3000) {
-                const gi = (window._logGroups || []).findIndex(g => g.ids.includes(anc.id));
-                const keep = () => {
-                    const tr = sc.querySelector(`tr[data-gi="${gi}"]`);
-                    if (tr) { sc.scrollTop = Math.max(0, tr.offsetTop - anc.off); rewardLogScrollTop = sc.scrollTop; }
-                };
-                if (gi >= 0) { keep(); requestAnimationFrame(keep); setTimeout(keep, 120); }
-            }
-            if (sc) sc.onpointerdown = ev => { const tr = ev.target.closest('tr[data-gi]'); if (tr) window._logRowOff = tr.offsetTop - sc.scrollTop; };
         }
 
         // ===== 明細搜尋：依關鍵字統計座號，或依座號統計問題 =====
@@ -1469,17 +1386,17 @@
                 `
                 <div class="grid grid-cols-2 gap-2 mb-3">
                     <label class="text-xs font-extrabold text-amber-800">關鍵字
-                        <input data-lock-ok id="log-search-kw" type="text" autocomplete="off" placeholder="例如：罵人" value="${escapeHtml(logSearch.kw)}" oninput="runLogSearch()"
+                        <input id="log-search-kw" type="text" autocomplete="off" placeholder="例如：罵人" value="${escapeHtml(logSearch.kw)}" oninput="runLogSearch()"
                             class="mt-1 w-full px-3 py-2 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">
                     </label>
                     <label class="text-xs font-extrabold text-amber-800">座號
-                        <input data-lock-ok id="log-search-no" type="text" inputmode="numeric" autocomplete="off" placeholder="例如：5" value="${escapeHtml(logSearch.no)}" oninput="runLogSearch()"
+                        <input id="log-search-no" type="text" inputmode="numeric" autocomplete="off" placeholder="例如：5" value="${escapeHtml(logSearch.no)}" oninput="runLogSearch()"
                             class="mt-1 w-full px-3 py-2 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">
                     </label>
                 </div>
                 <div id="log-search-result" class="max-h-80 overflow-y-auto pr-1"></div>
                 `,
-                `<button data-lock-ok onclick="openRewardLogModal()" class="mr-auto px-4 py-2 rounded-xl bg-amber-100 text-amber-900 font-extrabold shadow-cute-sm">↩️ 回明細</button>
+                `<button onclick="openRewardLogModal()" class="mr-auto px-4 py-2 rounded-xl bg-amber-100 text-amber-900 font-extrabold shadow-cute-sm">↩️ 回明細</button>
                  <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>`
             );
             document.getElementById('custom-modal-box').classList.add('max-w-2xl');
@@ -1769,7 +1686,7 @@
                 '🎁 兌換記錄',
                 `
                 <div class="flex flex-wrap items-center gap-2 mb-2">
-                    <select data-lock-ok onchange="openRedeemLogModal(this.value)" class="px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">${options}</select>
+                    <select onchange="openRedeemLogModal(this.value)" class="px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">${options}</select>
                     <span class="text-xs font-extrabold text-amber-800">共 ${list.length} 筆${summary ? `｜${summary}` : ''}</span>
                 </div>
                 <div class="max-h-80 overflow-y-auto rounded-2xl border border-amber-100">
@@ -2565,7 +2482,6 @@
                     } else if (lastAction.type === 'offset') { // v1.7.6 抵銷負債：負債加回 1 枚
                         student.borrowedCoins = (student.borrowedCoins || 0) + 1;
                         removeRewardLog(lastAction.logId);
-                        if (lastAction.pendAdj) { pendingCoins[student.id] = (pendingCoins[student.id] || 0) - 1; if (!pendingCoins[student.id]) delete pendingCoins[student.id]; updatePendingBadge(); } // v1.8.8 少收的 1 枚加回來
                     } else if (lastAction.type === 'redeem') {
                         student.redeemedCoins = Math.max(0, student.redeemedCoins - lastAction.coinsDelta);
                         removeRedeemLog(lastAction.rid); // v1.1.9
@@ -2603,7 +2519,17 @@
                 navTeacher.className = 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-1.5 bg-white text-choco shadow-sm';
                 navMobile.className = 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-1.5 text-amber-800/70 hover:text-choco';
             }
+            applyDesktopPhoneUI(); // v1.8.0 電腦端快速操作也用手機版介面
             renderAll();
+        }
+        // v1.8.0 電腦端在「快速操作」畫面也套用手機版介面（不含鎖頭；電腦上方標題列照常保留）
+        const phoneUI = () => typeof DEVICE_TYPE !== 'undefined' && (DEVICE_TYPE === 'phone' || (DEVICE_TYPE === 'desktop' && currentAppMode === 'mobile'));
+        function applyDesktopPhoneUI() {
+            if (typeof DEVICE_TYPE === 'undefined' || DEVICE_TYPE !== 'desktop') return;
+            const on = currentAppMode === 'mobile';
+            document.body.classList.toggle('phone-mode', on);
+            document.body.classList.toggle('desktop-phone', on);
+            if (on && typeof placePhoneHeader === 'function') setTimeout(placePhoneHeader, 0);
         }
 
         function batchConvertAllStudents() {
@@ -2839,7 +2765,7 @@
             // 選到群組時「全部+1」改為「股長+1」等
             const allBtn = document.getElementById('pick-all-btn'), group = currentGroup();
             if (allBtn) {
-                allBtn.textContent = `${group || '全'}+1`;
+                allBtn.textContent = `${group || '全部'}+1`;
                 allBtn.title = group ? `「${group}」已選的座號再 +1` : '全班座號都 +1';
             }
             const btn = document.getElementById('quick-clear-btn');
@@ -2847,7 +2773,7 @@
             const hasPick = Object.keys(pickCounts).length > 0;
             if (!hasPick && typeof pendingGroupReason !== 'undefined') pendingGroupReason = null; // 清除點選後，預選理由也取消
             const show = hasPick || !!lastBatch;
-            btn.classList.toggle('hidden', !show && DEVICE_TYPE !== 'phone'); // v1.3.3 手機：清除鈕常駐
+            btn.classList.toggle('hidden', !show && !phoneUI()); // v1.3.3 手機：清除鈕常駐
             btn.innerHTML = hasPick || !lastBatch ? '🧹 清除' : '↩️ 復原';
             btn.classList.toggle('px-3', hasPick); btn.classList.toggle('px-2', !hasPick); // 復原鈕縮小一點
             btn.title = hasPick ? '清除目前已選的座號（還沒加減，不影響讚與金幣）' : '取消剛才套用的整批加減';
@@ -2861,11 +2787,6 @@
             const shown = students.filter(s => getStatus(s) !== 'hidden' && !(getStatus(s) === 'transferred' && s.hideInGrid));
             const activeCount = shown.filter(s => getStatus(s) === 'active').length;
             document.getElementById('mobile-student-count').textContent = `共 ${activeCount} 位`;
-            // v1.9.9 手機：累計獲得金幣在全班最低 20% 的學生，座號左下角顯示紅點（提醒老師多鼓勵）
-            const earnAct = shown.filter(s => getStatus(s) === 'active').map(s => s.earnedCoins || 0).sort((a, b) => a - b);
-            const lowCut = earnAct.length ? earnAct[Math.max(0, Math.ceil(earnAct.length * 0.2) - 1)] : -1;
-            const highCut = earnAct.length ? earnAct[Math.max(0, earnAct.length - Math.ceil(earnAct.length * 0.2))] : Infinity; // v2.0.1 最多的前 20%：鑽石
-            const midCut = earnAct.length ? earnAct[Math.max(0, earnAct.length - Math.ceil(earnAct.length * 0.4))] : Infinity; // v2.0.2 前 20%～40%：灰白色鑽石
 
             grid.innerHTML = shown.map(s => {
                 if (getStatus(s) === 'transferred') {
@@ -2891,7 +2812,6 @@
                         }">
                         ${quickMode ? '' : (flyBadge(s) || quickBadge(s, canConvert))}
                         <span class="font-num text-base font-black text-choco leading-none">${s.no}</span>
-                        ${(s.earnedCoins || 0) >= highCut && highCut > lowCut ? `<span class="low-earn-dot absolute left-1 bottom-0.5 text-[11px] leading-none" title="累計獲得金幣在全班前 20%，很棒！">💎</span>` : (s.earnedCoins || 0) >= midCut && midCut > lowCut ? `<span class="low-earn-dot absolute left-1 bottom-0.5 text-[11px] leading-none" style="filter: grayscale(1) brightness(1.3)" title="累計獲得金幣在全班前 20%～40%，加油！">💎</span>` : (s.earnedCoins || 0) <= lowCut ? `<span class="low-earn-dot absolute left-1 bottom-0.5 w-2.5 h-2.5 rounded-full bg-rose-500" title="累計獲得金幣在全班最低 20%，多鼓勵喔！"></span>` : ''}
                         ${(s.borrowedCoins || 0) > 0 ? `<span class="absolute right-1 bottom-0.5 font-num text-[11px] font-black text-rose-600 leading-none">-${s.borrowedCoins}</span><span class="absolute right-1 top-0.5 text-[10px] font-black text-rose-600 leading-none" title="按住可抵銷負債">抵</span>` : ''}
                     </button>
                     ${quickMode ? quickBadge(s, canConvert) : pickBadge(s)}
@@ -2967,7 +2887,7 @@
             if (!btn) return;
             const list = currentMobileZone === 'coins' ? historyCoins : historyLikes;
             btn.disabled = list.length === 0;
-            document.getElementById('pull-undo-text').textContent = DEVICE_TYPE === 'phone' ? '復原' : currentMobileZone === 'coins' ? '回復金幣區上一步' : '回復按讚區上一步'; // v1.5.7 手機文字精簡
+            document.getElementById('pull-undo-text').textContent = phoneUI() ? '回復上一步' : currentMobileZone === 'coins' ? '回復金幣區上一步' : '回復按讚區上一步'; // v1.5.7 手機文字精簡
             document.getElementById('pull-undo-badge').textContent = list.length;
             if (!pullOpen) return;
             document.getElementById('pull-version').textContent = document.getElementById('appVersionLabel').textContent;
@@ -3060,7 +2980,7 @@
                                         ? '<span class="ml-1.5 inline-flex items-center justify-center w-[112px] px-1.5 py-0.5 rounded-lg border-2 border-gray-300 bg-gray-100 text-gray-500 text-base font-black align-middle">已轉學</span>'
                                         : `<select onchange="setStudentCard('${s.id}', this.value)" title="設定卡片"
                                             class="${s.repaidMsg ? 'repaid-blink ' : ''}ml-1.5 w-[112px] px-1.5 py-0.5 rounded-lg border-2 text-base font-black cursor-pointer focus:outline-none ${card === 'freeze' ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : card === 'encourage' ? 'bg-yellow-50 border-yellow-300 text-yellow-700' : card === 'credit' ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-white border-amber-200 text-gray-400'}">
-                                            ${s.repaidMsg ? '<option value="__repaid" selected hidden>恭喜還債！</option>' : ''}${Object.entries(CARD_LABELS).filter(([k]) => k !== 'encourage' || card === 'encourage' || encourageIds.has(s.id)).map(([k, label]) => `<option value="${k}" ${k === card && !s.repaidMsg ? 'selected' : ''}>${k === '' ? cardBlank() : label}</option>`).join('')}
+                                            ${s.repaidMsg ? '<option value="__repaid" selected hidden>恭喜還債</option>' : ''}${Object.entries(CARD_LABELS).filter(([k]) => k !== 'encourage' || card === 'encourage' || encourageIds.has(s.id)).map(([k, label]) => `<option value="${k}" ${k === card && !s.repaidMsg ? 'selected' : ''}>${k === '' ? cardBlank() : label}</option>`).join('')}
                                         </select>`}
                                 </div>
                             </div>
@@ -4186,7 +4106,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const wasLocked = appLocked;
             appLocked = (lockDisabled || DEVICE_TYPE === 'phone') ? false : DEVICE_TYPE === 'tablet' ? true : (localLockState ? localLockState === 'locked' : desktopLocked);
             if (wasLocked && !appLocked) lastActivityAt = Date.now(); // 剛解鎖（含手機解鎖）：重新計算閒置時間
-            if (appLocked && !wasLocked && !lockPrompting && !window.cloudDiagOpen) closeModal(); // 連線檢查視窗上鎖時也可查看；v1.8.5 只在「剛上鎖」時關閉，上鎖中查看明細、置頂排序後同步不會被關掉
+            if (appLocked && !lockPrompting && !window.cloudDiagOpen) closeModal(); // 連線檢查視窗上鎖時也可查看
             renderLockState();
         }
 
@@ -4432,17 +4352,12 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         }
 
         // 上鎖時攔截所有點擊、按鍵（只放行鎖頭），畫面仍可捲動瀏覽
-        let lockBypass = false; // v1.8.2 上鎖時允許的功能（匯出）執行期間暫時放行
-        const _exportRewardLogLock = exportRewardLog;
-        exportRewardLog = function (...args) { lockBypass = true; try { return _exportRewardLogLock.apply(this, args); } finally { setTimeout(() => { lockBypass = false; }, 500); } };
         function lockGuard(e) {
             if (!appLocked) return;
             const t = e.target;
             if (t && t.closest && t.closest('#app-lock-btn')) return;
             if ((lockPrompting || window.cloudDiagOpen) && t && t.closest && t.closest('#custom-modal-backdrop')) return; // 輸入解鎖密碼、連線檢查的視窗可操作
-            if (lockBypass || (t && t.closest && t.closest('a[download]'))) return; // v1.8.2 匯出時程式自己觸發的下載連結要放行
-            if (t && t.closest && t.closest('[data-lock-ok]')) return; // 雲端狀態標籤、金幣未給／獎勵明細／兌換記錄（只能看）、明細的搜尋與匯出
-            if (t && t.closest && t.closest('#custom-modal-backdrop [onclick^="closeModal()"]')) return; // v1.8.1 上鎖時打開的視窗可以關閉
+            if (t && t.closest && t.closest('[data-lock-ok]')) return; // 雲端狀態標籤：上鎖時也能點開連線檢查
             e.preventDefault();
             e.stopPropagation();
             if (e.type === 'click') showToast('🔒 目前已上鎖，無法操作', 'warn');
@@ -4576,21 +4491,21 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
         // 「已給／已回收」：這位學生的金幣已處理完，從清單移除（相抵為 0 的學生本來就不會列出）
         let pendingDoneAt = 0;
-        function markPendingDone(id, one) { // v1.8.7 one＝只收回 1 枚，還有欠就留在名單
+        function markPendingDone(id) {
             const now = Date.now();
-            if (!(one && pendingCoins[id] < -1) && now - pendingDoneAt < 400) return; // 移除後下一位會往上遞補，避免連點誤按到下一位
+            if (now - pendingDoneAt < 400) return; // 移除後下一位會往上遞補，避免連點誤按到下一位
             const n = pendingCoins[id];
             if (!n) return;
             pendingDoneAt = now;
-            const left = one && n < -1 ? n + 1 : 0;
-            if (left) pendingCoins[id] = left; else { delete pendingCoins[id]; delete pendingLocks[id]; }
+            delete pendingCoins[id];
+            delete pendingLocks[id];
             saveData();
             updatePendingBadge();
             const top = document.getElementById('pending-coins-list')?.scrollTop || 0;
             openPendingCoinsModal();
             const list = document.getElementById('pending-coins-list');
             if (list) list.scrollTop = top; // 維持原本的捲動位置
-            showToast(`✅ ${getStudent(id)?.no || ''}號 ${n > 0 ? `已給 ${n} 枚` : `已回收 ${left ? 1 : -n} 枚`}${left ? `，還要收回 ${-left} 枚` : ''}`, 'success');
+            showToast(`✅ ${getStudent(id)?.no || ''}號 ${n > 0 ? `已給 ${n} 枚` : `已回收 ${-n} 枚`}`, 'success');
         }
 
         function openPendingCoinsModal() {
@@ -4602,7 +4517,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     <span class="flex items-center gap-1.5 whitespace-nowrap">
                         <span class="font-num text-base font-black text-choco">${s.no}號</span>
                         <button type="button" onclick="togglePendingLock('${s.id}', this)" title="${pendingLockTitle(!!pendingLocks[s.id])}" aria-label="${s.no}號鎖定保留" aria-pressed="${!!pendingLocks[s.id]}" class="${pendingLockClass(!!pendingLocks[s.id])}">${pendingLockLabel(!!pendingLocks[s.id])}</button>
-                        ${n > 0 ? `<button type="button" onclick="markPendingDone('${s.id}')" title="已經發給該生，從清單移除" class="btn-bounce h-9 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-black cursor-pointer select-none">已給</button>` : `<button type="button" onclick="markPendingDone('${s.id}', true)" title="先收回 1 枚，還有欠的繼續留在名單" class="btn-bounce h-9 px-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-sm font-black cursor-pointer select-none">已收回1枚</button><button type="button" onclick="markPendingDone('${s.id}')" title="全部收回，從清單移除" class="btn-bounce h-9 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-black cursor-pointer select-none">全部收回</button>`}
+                        <button type="button" onclick="markPendingDone('${s.id}')" title="${n > 0 ? '已經發給該生，從清單移除' : '已經跟該生回收，從清單移除'}" class="btn-bounce h-9 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-black cursor-pointer select-none">${n > 0 ? '已給' : '已回收'}</button>
                     </span>
                     <span class="font-num text-base font-black whitespace-nowrap ${n > 0 ? 'text-amber-600' : 'text-rose-600'}">${n > 0 ? `要給 +${n}` : `要收回 ${n}`}</span>
                 </div>`).join('');
@@ -4783,7 +4698,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 pickAllTimer = null;
                 // v1.4.1 手機：已點座號時，只把已點的再 +1（點幾下 +幾）；已點的數字不一樣就不動，提示一下
                 const vals = Object.values(pickCounts);
-                if (DEVICE_TYPE === 'phone' && vals.length && !currentGroup()) {
+                if (phoneUI() && vals.length && !currentGroup()) {
                     if (vals.some(v => v !== vals[0])) {
                         showToast('已點的座號加的數字不一樣，不能一起 +1', 'warn');
                         return;
@@ -4935,10 +4850,10 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function openOffsetMenu(id) {
             const s = getStudent(id);
             if (!s || !((s.borrowedCoins || 0) > 0)) return;
-            const btn = it => `<button onclick="applyOffset('${id}', '${it}')" class="btn-bounce py-2 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-200 text-rose-700 text-base font-black shadow-cute-sm">${it}</button>`;
+            const btn = it => `<button onclick="applyOffset('${id}', '${it}')" class="btn-bounce py-3 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-200 text-rose-700 text-base font-black shadow-cute-sm">${it}</button>`;
             openModal(`抵銷負債：${escapeHtml(s.no)}號`,
                 `<p class="text-xs font-bold text-amber-700/80 mb-2">目前負債 ${s.borrowedCoins} 枚。選一項，負債減少 1 枚，並記入獎勵明細。</p>
-                <div class="grid grid-cols-3 gap-2">${OFFSET_ITEMS.map(btn).join('')}</div>${offsetReasonsHtml(s)}`,
+                <div class="grid grid-cols-3 gap-2">${OFFSET_ITEMS.map(btn).join('')}</div>`,
                 `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">✕ 取消</button>`);
         }
         function applyOffset(id, item) {
@@ -4949,8 +4864,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const logId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
             rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `抵銷負債：${item}`, k: 'c', a: 0, o: 1, g: histGroup() });
             if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
-            historyCoins.push({ type: 'offset', studentId: s.id, logId, t: Date.now(), g: histGroup(), pendAdj: (pendingCoins[s.id] || 0) < 0 ? 1 : 0, desc: `${s.no}號 抵銷負債 1 枚（${item}）` });
-            if ((pendingCoins[s.id] || 0) < 0) { pendingCoins[s.id] += 1; if (!pendingCoins[s.id]) { delete pendingCoins[s.id]; delete pendingLocks[s.id]; } updatePendingBadge(); } // v1.8.8 抵銷負債＝金幣未給少收 1 枚
+            historyCoins.push({ type: 'offset', studentId: s.id, logId, t: Date.now(), g: histGroup(), desc: `${s.no}號 抵銷負債 1 枚（${item}）` });
             closeModal();
             userActed = true;
             saveData();
@@ -5094,7 +5008,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function recordTime() {
             if (!recordDate) return Date.now();
             // v1.6.2 手機：補登只用在這一次的紀錄，記完就自動回到今天
-            if (DEVICE_TYPE === 'phone' && !recordResetTimer) {
+            if (phoneUI() && !recordResetTimer) {
                 recordResetTimer = setTimeout(() => {
                     recordResetTimer = null;
                     recordDate = '';
@@ -5243,7 +5157,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         setInterval(updateCloudWarn, 1000);
         // v1.5.1 手機：標題常駐；「● 雲端」移到標題右邊；回復鈕移到按讚／金幣三顆按鈕下方
         function placePhoneHeader() {
-            if (typeof DEVICE_TYPE === 'undefined' || DEVICE_TYPE !== 'phone') return;
+            if (!phoneUI()) return;
             pullOpen = true;
             const v = document.getElementById('pull-version');
             if (v) v.textContent = document.getElementById('appVersionLabel').textContent;
@@ -5252,7 +5166,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             placeUndoBtn();
         }
         function placeUndoBtn() {
-            if (typeof DEVICE_TYPE === 'undefined' || DEVICE_TYPE !== 'phone') return;
+            if (!phoneUI()) return;
             const btn = document.getElementById('pull-undo-btn');
             const row = document.getElementById(currentMobileZone === 'coins' ? 'coins-action-buttons' : 'likes-action-buttons');
             if (!btn || !row) return;
@@ -5296,273 +5210,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (!el) return;
             const st = window.cloudStatusNow || '';
             el.classList.toggle('on', !!window.cloudReady && (st === 'online' || st === 'syncing'));
-            const tx = el.lastChild; // v2.0.6 背景上傳中：小燈文字改成「上傳中」，不擋畫面
-            if (tx && tx.nodeType === 3) { const want = window.cloudReady && st === 'syncing' ? '上傳中' : '雲端'; if (tx.textContent !== want) tx.textContent = want; }
         }, 500);
-
-        // ===== v1.8.9 有信用卡負債又有 5 個以上可用的讚：自動 5 讚抵債 1 枚 =====
-        let autoRepayOff = 0, autoRepayTimer = 0;
-        function autoRepayCandidates() { return students.filter(s => (s.borrowedCoins || 0) > 0 && getAvailableLikes(s) >= 5); }
-        function runAutoRepay() {
-            autoRepayTimer = 0;
-            if (autoRepayOff || !localLoaded) return;
-            const list = autoRepayCandidates();
-            if (!list.length) return;
-            const msgs = [];
-            list.forEach(s => {
-                const n = Math.min(s.borrowedCoins, Math.floor(getAvailableLikes(s) / 5));
-                const prevMsg = !!s.repaidMsg;
-                s.goodLikes -= n * 5;
-                s.convertedLikes = (s.convertedLikes || 0) + n * 5;
-                s.earnedCoins += n;          // 5 讚換 1 枚金幣
-                s.borrowedCoins -= n;        // 這枚金幣直接拿去還信用卡
-                markRepaid(s);
-                const p = pendingCoins[s.id] || 0;
-                const pendAdj = p < 0 ? Math.min(n, -p) : 0; // 金幣未給：要收回的少收
-                if (pendAdj) { pendingCoins[s.id] = p + pendAdj; if (!pendingCoins[s.id]) { delete pendingCoins[s.id]; delete pendingLocks[s.id]; } }
-                const logId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-                rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `${n * 5}讚抵債${n}枚`, k: 'c', a: 0, o: 1, g: histGroup() });
-                historyCoins.push({ type: 'autorepay', studentId: s.id, n, pendAdj, prevMsg, logId, t: Date.now(), g: histGroup(), desc: `${s.no}號 ${n * 5}讚自動抵債 ${n} 枚` });
-                msgs.push(`${s.no}號 ${n * 5}讚抵債 ${n} 枚，尚欠 ${s.borrowedCoins} 枚`);
-            });
-            if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
-            saveData();
-            updatePendingBadge();
-            renderAll();
-            showToast('🎉 ' + msgs.join('；'), 'success');
-        }
-        function revertAutoRepay(h) {
-            const s = getStudent(h.studentId);
-            if (!s) return;
-            s.goodLikes += h.n * 5;
-            s.convertedLikes = Math.max(0, (s.convertedLikes || 0) - h.n * 5);
-            s.earnedCoins = Math.max(0, s.earnedCoins - h.n);
-            s.borrowedCoins = (s.borrowedCoins || 0) + h.n;
-            if (!h.prevMsg) delete s.repaidMsg;
-            if (h.pendAdj) { pendingCoins[s.id] = (pendingCoins[s.id] || 0) - h.pendAdj; if (!pendingCoins[s.id]) delete pendingCoins[s.id]; updatePendingBadge(); }
-            removeRewardLog(h.logId);
-        }
-        // 復原時：連同之後自動抵債的部分一起還原（t 不早於 since 的自動抵債）
-        function revertAutoRepaysSince(since) {
-            for (let i = historyCoins.length - 1; i >= 0; i--) {
-                const h = historyCoins[i];
-                if (h.type === 'autorepay' && (h.t || 0) >= since) { revertAutoRepay(h); historyCoins.splice(i, 1); }
-            }
-        }
-        function withAutoRepayOff(fn) {
-            return function (...args) {
-                autoRepayOff++;
-                try { return fn.apply(this, args); } finally { setTimeout(() => { autoRepayOff--; }, 0); }
-            };
-        }
-        const _arSave = saveData;
-        saveData = function (...args) {
-            if (!autoRepayOff && !autoRepayTimer && localLoaded && autoRepayCandidates().length) autoRepayTimer = setTimeout(runAutoRepay, 0);
-            return _arSave.apply(this, args);
-        };
-        const _arUndo = undoZoneAction;
-        undoZoneAction = withAutoRepayOff(function (zone) {
-            const h = zone === 'likes' ? historyLikes : historyCoins;
-            const last = [...h].reverse().find(x => x.type !== 'autorepay');
-            revertAutoRepaysSince(last ? (last.t || 0) : 0);
-            return _arUndo.call(this, zone);
-        });
-        const _arBatch = undoLastBatch;
-        undoLastBatch = withAutoRepayOff(function () {
-            if (lastBatch) {
-                const ts = [...historyLikes, ...historyCoins].filter(x => x.bid === lastBatch.bid).map(x => x.t || 0);
-                if (ts.length) revertAutoRepaysSince(Math.min(...ts));
-            }
-            return _arBatch.apply(this, arguments);
-        });
-        quickUndo = withAutoRepayOff(quickUndo);
-        setTimeout(() => { if (autoRepayCandidates().length) runAutoRepay(); }, 1500); // 開啟時把現有的也抵掉
-
-        // ===== v1.9.1 座號區「📝 提醒」鈕：點座號後按，只記入明細，不扣讚、不扣金幣 =====
-        function remindTap() {
-            const ids = Object.keys(pickCounts).length ? Object.keys(pickCounts) : (selectedStudentId ? [selectedStudentId] : []);
-            if (!ids.length) { showToast('請先點選要提醒的座號喔！', 'warn'); return; }
-            const opts = ['遲到', '缺回條', '缺作業', '沒禮貌', '奔跑', '作弄', '嗆聲', '罵人', '打人']; // v2.0.4 常見提醒項目（「其他」在下方自行輸入）
-            const btn = it => `<button onclick="chooseRemind('${escapeHtml(it)}')" class="btn-bounce py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">${escapeHtml(it)}</button>`;
-            openModal(
-                '📝 提醒的理由？',
-                `
-                <div class="grid grid-cols-3 gap-2">${opts.map(btn).join('')}</div>
-                <div class="flex items-center gap-2 mt-2">
-                    <button onclick="chooseRemind('其他')" class="btn-bounce shrink-0 px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">其他</button>
-                    <input id="reason-other-input" type="text" maxlength="28" autocomplete="off" placeholder="點這裡自己輸入提醒內容"
-                        onkeydown="if (event.key === 'Enter') chooseRemind('其他')"
-                        class="flex-1 min-w-0 px-3 py-3 rounded-2xl border-2 border-amber-200 bg-white text-base font-bold text-choco focus:outline-none focus:border-emerald-400" />
-                </div>
-                <p class="text-[11px] font-bold text-amber-700/80 mt-2">「提醒」只記在明細，不扣讚／金幣。</p>
-                `,
-                (ids.length === 1 ? `<button onclick="openRemindList('${ids[0]}')" class="btn-bounce mr-auto px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 border-2 border-gray-300 font-black text-gray-600">📋 提醒列表</button>` : '') + `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>`
-            );
-        }
-        function chooseRemind(reason) {
-            const typed = String(document.getElementById('reason-other-input')?.value || '').trim().slice(0, 28);
-            if (reason === '其他' && !typed) { showToast('請在框框輸入提醒內容喔！', 'warn'); return; }
-            reasonAsk = { zone: 'likes', type: 'bad' };
-            const inp = document.getElementById('reason-other-input');
-            if (inp) inp.value = reason === '其他' ? typed : (reason === '黑板' ? '' : reason);
-            chooseActionReason('提醒'); // 沿用理由視窗的「提醒」記錄方式
-        }
-
-        // ===== v1.9.2 明細「取消」：這件事取消了，讚與金幣一起還原成沒有這筆之前（「刪除」只刪紀錄） =====
-        function cancelLogRow(gi) {
-            const g = (window._logGroups || [])[gi];
-            if (!g) return;
-            const seats = sortedSeats(g.seats).map(([no, n]) => n > 1 ? `${no}×${n}` : no).join('、');
-            openModal('↺ 取消這件事？',
-                `<p class="text-sm font-bold text-choco">${escapeHtml(g.day)}｜${escapeHtml(seats)}｜${escapeHtml(g.r)}</p>
-                <p class="text-xs font-bold text-amber-700 mt-2 leading-relaxed">當作沒有發生：加的讚／金幣會扣回來，扣的讚／金幣會還給學生（有信用卡負債時先抵債），抵銷的負債會加回去，並刪除這筆明細。「金幣未給」也會跟著調整。</p>`,
-                `<button onclick="openRewardLogModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">不要</button>
-                <button onclick="confirmCancelLogRow(${gi})" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定取消</button>`);
-        }
-        function revertLogEntry(e) {
-            const s = getStudent(e.s);
-            if (!s) return;
-            const a = Number(e.a) || 0;
-            if (e.o) {
-                const m = String(e.r || '').match(/^(\d+)讚抵債(\d+)枚/);
-                if (m) { // 自動 5 讚抵債
-                    const n = +m[2];
-                    s.goodLikes += n * 5; s.convertedLikes = Math.max(0, (s.convertedLikes || 0) - n * 5);
-                    s.earnedCoins = Math.max(0, s.earnedCoins - n);
-                    s.borrowedCoins = (s.borrowedCoins || 0) + n;
-                } else s.borrowedCoins = (s.borrowedCoins || 0) + 1; // 抵銷負債
-                return;
-            }
-            if (!a) return; // 提醒
-            if (e.k === 'l') {
-                if (a > 0) s.goodLikes = Math.max(0, s.goodLikes - a);
-                else s.badLikes = Math.max(0, s.badLikes + a);
-            } else if (a > 0) {
-                s.earnedCoins = Math.max(0, s.earnedCoins - a);
-            } else {
-                s.deductedCoins = Math.max(0, s.deductedCoins + a);
-                const back = Math.min(s.borrowedCoins || 0, -a); // 還回來的金幣先抵信用卡負債
-                if (back) s.borrowedCoins -= back;
-            }
-        }
-        function confirmCancelLogRow(gi) {
-            const g = (window._logGroups || [])[gi];
-            if (!g) return;
-            const ids = new Set(g.ids);
-            rewardLog.filter(e => ids.has(e.id)).forEach(revertLogEntry);
-            rewardLog = rewardLog.filter(e => !ids.has(e.id));
-            historyLikes = historyLikes.filter(h => !ids.has(h.logId));
-            historyCoins = historyCoins.filter(h => !ids.has(h.logId));
-            userActed = true;
-            saveData();
-            renderAll();
-            showToast('↺ 已取消這件事，讚與金幣已還原', 'success');
-            openRewardLogModal();
-        }
-        confirmCancelLogRow = trackPendingCoins(confirmCancelLogRow);
-
-        // ===== v1.9.6 抵銷負債視窗：列出該生被扣讚／扣金幣的理由（次數多的在上），X 只在這裡隱藏，明細不動 =====
-        const AUTO_DEDUCT_REASONS = ['扣讚不夠，1金幣換5讚'];
-        function offsetReasonList(s) {
-            const hid = s.offsetHidden || {};
-            const map = new Map();
-            rewardLog.forEach(e => {
-                if (e.s !== s.id || !(Number(e.a) < 0) || e.o || AUTO_DEDUCT_REASONS.includes(e.r)) return;
-                const r = String(e.r || '黑板');
-                if (hid[r] && (e.t || 0) <= hid[r]) return; // 已處理過的那幾次不再計入
-                if (!map.has(r)) map.set(r, { r, l: 0, c: 0, last: 0 });
-                const g = map.get(r);
-                if (e.k === 'l') g.l -= e.a; else g.c -= e.a;
-                g.last = Math.max(g.last, e.t || 0);
-            });
-            return [...map.values()].sort((a, b) => (b.l + b.c) - (a.l + a.c) || b.last - a.last);
-        }
-        function offsetReasonsHtml(s) {
-            const list = offsetReasonList(s);
-            const rows = list.map((g, i) => `
-                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-rose-50">
-                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${escapeHtml(g.r)}</span>
-                    <span class="shrink-0 text-xs font-black text-rose-600 whitespace-nowrap">${g.l ? `扣讚 -${fmtNum(g.l)}` : ''}${g.l && g.c ? '、' : ''}${g.c ? `扣金幣 -${fmtNum(g.c)}` : ''}</span>
-                    <button type="button" onclick="hideOffsetReason('${s.id}', ${i})" title="已處理，只從這裡移除（明細保留）" class="shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button>
-                </div>`).join('');
-            window._offsetReasons = list;
-            return `<p class="text-xs font-extrabold text-amber-800 mt-3 mb-1">被扣讚／扣金幣的理由（次數多的在上；✕ 只從這裡移除，明細保留）</p>
-                <div id="offset-reason-list" class="max-h-48 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-3 text-center text-xs font-bold text-amber-700/70">沒有待處理的理由</p>'}</div>`;
-        }
-        function hideOffsetReason(id, i) {
-            const s = getStudent(id), g = (window._offsetReasons || [])[i];
-            if (!s || !g) return;
-            s.offsetHidden = Object.assign({}, s.offsetHidden, { [g.r]: g.last }); // 之後又因同理由被扣，會再出現
-            const top = document.getElementById('offset-reason-list')?.scrollTop || 0;
-            saveData();
-            openOffsetMenu(id);
-            const box = document.getElementById('offset-reason-list');
-            if (box) box.scrollTop = top;
-        }
-
-        // v1.9.7 只點 1 位時：「提醒列表」列出該生被提醒過的紀錄（不扣讚、不扣金幣的），新的在上
-        function openRemindList(id) {
-            const s = getStudent(id);
-            if (!s) return;
-            const list = rewardLog.filter(e => e.s === id && !Number(e.a) && !e.o).slice().sort((a, b) => (b.t || 0) - (a.t || 0));
-            const rows = list.map(e => `
-                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200">
-                    <span class="shrink-0 font-num text-xs font-bold text-gray-500">${fmtLogDay(e.t)}</span>
-                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${escapeHtml(String(e.r || '提醒').replace(/^提醒：/, ''))}</span>
-                    <button type="button" onclick="remindToDeduct('${id}', '${e.id}', 'l')" title="改成實際扣 1 個讚" class="shrink-0 px-2 h-7 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-black whitespace-nowrap">扣讚</button>
-                    <button type="button" onclick="remindToDeduct('${id}', '${e.id}', 'c')" title="改成實際扣 1 枚金幣" class="shrink-0 px-2 h-7 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-black whitespace-nowrap">扣金幣</button>
-                    <button type="button" onclick="deleteRemind('${id}', '${e.id}')" title="刪除這筆提醒（輸入錯誤時用）" class="shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button>
-                </div>`).join('');
-            openModal(`📋 ${escapeHtml(s.no)}號 提醒列表`,
-                `<p class="text-xs font-bold text-amber-700/80 mb-2">共 ${list.length} 次（只列沒扣讚、沒扣金幣的提醒；新的在上面）</p>
-                <div id="remind-list-box" class="max-h-72 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-4 text-center text-xs font-bold text-amber-700/70">還沒有提醒紀錄</p>'}</div>`,
-                `<button onclick="remindTap()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">返回</button>`);
-        }
-        function fmtLogDay(t) { const d = new Date(t || 0); return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`; }
-
-        // v2.0.3 提醒列表：✕ 直接刪除這筆提醒（明細一起刪除；提醒不影響讚與金幣）
-        function deleteRemind(id, logId) {
-            const e = rewardLog.find(x => x.id === logId);
-            if (!e || Number(e.a) || e.o) return;
-            rewardLog = rewardLog.filter(x => x.id !== logId);
-            historyLikes = historyLikes.filter(h => h.logId !== logId);
-            historyCoins = historyCoins.filter(h => h.logId !== logId);
-            userActed = true;
-            window.quietSync = true; clearTimeout(window.quietSyncT); window.quietSyncT = setTimeout(() => { window.quietSync = false; }, 30000); // v2.0.5 刪除提醒在背景上傳，不顯示「同步中…」擋畫面
-            const top = document.getElementById('remind-list-box')?.scrollTop || 0;
-            saveData();
-            openRemindList(id);
-            const box = document.getElementById('remind-list-box');
-            if (box) box.scrollTop = top;
-            showToast('已刪除這筆提醒', 'success');
-        }
-
-        // v2.0.8 提醒列表：把這筆提醒改成實際扣 1 個讚／1 枚金幣（列入統計，明細同一列補上扣讚／扣金幣，提醒列表移除）
-        function remindToDeduct(id, logId, kind) {
-            const e = rewardLog.find(x => x.id === logId);
-            const s = getStudent(id);
-            if (!e || !s || Number(e.a) || e.o) return;
-            const reason = String(e.r || '提醒').replace(/^提醒：/, '') || '提醒';
-            const keep = reasonState.value;
-            const n0 = rewardLog.length;
-            const top = document.getElementById('remind-list-box')?.scrollTop || 0;
-            reasonState.value = reason;
-            const _rt = recordTime; recordTime = () => e.t || Date.now(); // 新紀錄直接用提醒當時的時間
-            try {
-                if (kind === 'l') handleLikeAction('bad', id); else handleCoinAction('deduct', id);
-            } finally { reasonState.value = keep; recordTime = _rt; }
-            // 原本的提醒移除
-            rewardLog = rewardLog.filter(x => x.id !== logId).sort((a, b) => (a.t || 0) - (b.t || 0));
-            historyLikes = historyLikes.filter(h => h.logId !== logId);
-            historyCoins = historyCoins.filter(h => h.logId !== logId);
-            userActed = true;
-            saveData();
-            renderAll();
-            openRemindList(id);
-            const box = document.getElementById('remind-list-box');
-            if (box) box.scrollTop = top;
-            showToast(`${s.no}號「${reason}」已改成${kind === 'l' ? '扣 1 讚' : '扣 1 枚金幣'}`, 'success');
-        }
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
@@ -5656,7 +5304,6 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
         // ---- 寫入 ----
         async function writePayloadToCloud(payload) {
-            try { localStorage.setItem(unsentKey(), String(Date.now())); } catch (e) {} // v2.0.6 記下「這台有還沒上傳的變更」
             // 尚未讀到雲端第一筆資料前一律只暫存，避免預設或舊資料蓋掉雲端
             if (!conn || !isInitialSnapshotHandled) {
                 pendingPayload = payload;
@@ -5683,8 +5330,6 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 }
             } finally {
                 cloudWriting = false;
-                if (!queuedPayload) window.quietSync = false; // v2.0.5 背景上傳完成
-                if (!queuedPayload && !saveWarned) { try { localStorage.removeItem(unsentKey()); } catch (e) {} } // v2.0.6 都傳完了
                 if (cloudStatus === 'syncing') setCloudStatus(snapState || 'online');
             }
             if (queuedPayload) {
@@ -5748,22 +5393,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             try { await setDoc(conn.seatRef, { ...d, updatedAt: Date.now() }); } catch (e) { lastSeatJson = ''; }
         }
         const jsonOf = v => JSON.stringify(v ?? null);
-        // v2.0.6 記住「雲端已有哪些明細」：關掉網頁時還沒傳完的新增／刪除，下次打開會自動補傳
-        const unsentKey = () => 'starUnsentAt_' + (typeof cloudMode !== 'undefined' ? cloudMode : '');
-        const syncedKey = () => 'starSyncedIds_' + (typeof cloudMode !== 'undefined' ? cloudMode : '');
-        function saveSyncedIds() {
-            if (!synced) return;
-            try { localStorage.setItem(syncedKey(), JSON.stringify({ r: [...synced.r.keys()], x: [...synced.x.keys()] })); } catch (e) {}
-        }
-        function initSyncedFromLocal(useSaved) {
-            let saved = null;
-            if (useSaved) { try { saved = JSON.parse(localStorage.getItem(syncedKey()) || 'null'); } catch (e) {} }
+        function initSyncedFromLocal() {
             synced = { r: new Map(rewardLog.map(e => [e.id, e])), x: new Map(redeemLog.map(e => [e.id, e])), b: jsonOf(backups || {}), m: jsonOf(manualSave) };
-            if (saved && Array.isArray(saved.r) && Array.isArray(saved.x)) {
-                synced.r = new Map(saved.r.map(id => [id, { id }]));
-                synced.x = new Map(saved.x.map(id => [id, { id }]));
-            }
-            saveSyncedIds();
         }
         function heavyOf(d) {
             return {
@@ -5800,7 +5431,6 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (jsonOf(backups || {}) === synced.b) backups = h.backups;
             if (jsonOf(manualSave) === synced.m) manualSave = h.manualSave;
             synced = { r: new Map(h.rewardLog.map(e => [e.id, e])), x: new Map(h.redeemLog.map(e => [e.id, e])), b: jsonOf(h.backups), m: jsonOf(h.manualSave) };
-            saveSyncedIds(); // v2.0.6
             window.heavyLoaded = true;
             if (repaired) {
                 showToast(`🩹 已從這台補回 ${repaired} 筆明細到雲端`, 'success');
@@ -5857,7 +5487,6 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (upd.rewardLog && !rewardLog.length) synced.r.clear();
             if (upd.redeemLog && !redeemLog.length) synced.x.clear();
             synced.b = b; synced.m = m;
-            saveSyncedIds(); // v2.0.6
         }
         // v1.2.9 手機按加減、解鎖時若雲端還沒連上：在這一刻顯示「連線中…」等連上（最多 20 秒）
         window.waitCloudReady = function (text = '☁️ 連線中…', cond = () => window.cloudReady) {
@@ -6056,7 +5685,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     isInitialSnapshotHandled = true;
                     window.cloudReady = true;
                     if (isFirst) {
-                        if (!synced) initSyncedFromLocal(true); // 這台已有的明細視為雲端已有，不重送
+                        if (!synced) initSyncedFromLocal(); // 這台已有的明細視為雲端已有，不重送
                         if (writeLocalFirst || !snapshot.exists()) conn.fullHeavy = true;
                         // 電腦、平板：即時接收大型資料；手機不下載
                         if (!isPhoneDev()) {
@@ -6084,22 +5713,6 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                         pendingPayload = null;
                         const data = { ...snapshot.data() };
                         HEAVY_KEYS.forEach(k => delete data[k]); // 大型資料由 heavyState 處理（舊版裝置寫回主檔的不套用）
-                        // v2.0.6 上次關掉網頁時還有沒傳完的變更：雲端之後沒人改過（雲端較舊）就用這台的補傳；雲端較新才以雲端為準
-                        if (isFirst) {
-                            let unsentAt = 0;
-                            try { unsentAt = Number(localStorage.getItem(unsentKey())) || 0; } catch (e) {}
-                            if (unsentAt && (Number(data.updatedAt) || 0) < unsentAt) {
-                                if (!snapshot.metadata.hasPendingWrites) applyLockData(data, true);
-                                userActed = true;
-                                saveData();
-                                showToast('☁️ 已補傳上次還沒上傳完的變更', 'success');
-                                return;
-                            }
-                            if (unsentAt) {
-                                try { localStorage.removeItem(unsentKey()); } catch (e) {}
-                                showToast('⚠️ 上次有變更沒上傳完，但雲端已有更新的資料，已改用雲端資料', 'warn');
-                            }
-                        }
                         // 上鎖指令隨時生效（快速模式中也要能被手機鎖住）
                         if (!snapshot.metadata.hasPendingWrites) applyLockData(data, true);
                         // 快速模式中有尚未同步的本機變更時，先不套用雲端資料，避免蓋掉剛按的讚／金幣
@@ -6433,7 +6046,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 // 上鎖／解鎖指令送出中：維持「解鎖中…」提示，送達後才收回
             } else if (syncFloat) {
                 // v1.2.9 只有老師按了加減、正在上傳時才擋畫面；打開時的連線在背景進行，不擋點座號
-                const show = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone' && state === 'syncing' && cloudWriting && !window.quietSync; // v2.0.5 刪提醒：背景上傳，不擋畫面
+                const show = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone' && state === 'syncing' && cloudWriting;
                 const setShow = v => { syncFloat.classList.toggle('hidden', !v); syncFloat.classList.toggle('flex', v); };
                 clearTimeout(window.syncFloatTimer);
                 if (show && state === 'syncing' && prev === 'online') {
