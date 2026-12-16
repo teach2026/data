@@ -246,7 +246,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5093,7 +5093,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, onSnapshot, getDocFromServer, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, doc, setDoc, onSnapshot, getDocFromServer, arrayUnion, arrayRemove, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ===== 雲端連線選項 =====
         //   Gemini資料庫：原本的方式，由 Gemini 提供雲端設定（部分帳號拿不到）
@@ -5325,10 +5325,18 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             Object.keys(upd).forEach(k => { (isTransform(k) ? trans : plain)[k] = upd[k]; });
             if (Object.keys(plain).length) await setDoc(heavyRef, plain, { mergeFields: Object.keys(plain) });
             if (Object.keys(trans).length) await setDoc(heavyRef, trans, { merge: true });
-            const del = {};
-            if (r.del.length) del.rewardLog = arrayRemove(...r.del);
-            if (x.del.length) del.redeemLog = arrayRemove(...x.del);
-            if (Object.keys(del).length) await setDoc(heavyRef, del, { merge: true });
+            // v1.6.6 刪除改成「依編號」：arrayRemove 要整筆內容完全相同才刪得掉，有時會刪不掉（手機回復後明細還在）
+            if (r.del.length || x.del.length) {
+                const rIds = new Set(r.del.map(e => e.id)), xIds = new Set(x.del.map(e => e.id));
+                await runTransaction(heavyRef.firestore, async tx => {
+                    const snap = await tx.get(heavyRef);
+                    const d = snap.exists() ? snap.data() : {};
+                    const out = {};
+                    if (rIds.size) out.rewardLog = (Array.isArray(d.rewardLog) ? d.rewardLog : []).filter(e => !rIds.has(e && e.id));
+                    if (xIds.size) out.redeemLog = (Array.isArray(d.redeemLog) ? d.redeemLog : []).filter(e => !xIds.has(e && e.id));
+                    tx.set(heavyRef, out, { mergeFields: Object.keys(out) });
+                });
+            }
             // 記下雲端現在有的
             r.add.forEach(e => synced.r.set(e.id, e)); r.del.forEach(e => synced.r.delete(e.id));
             x.add.forEach(e => synced.x.set(e.id, e)); x.del.forEach(e => synced.x.delete(e.id));
