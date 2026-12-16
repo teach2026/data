@@ -204,7 +204,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.3.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.3.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4304,15 +4304,19 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         }
         // ===== v1.3.3「全部+1」：點一下＝全部+1；連點兩下＝反向選取（已點的去掉、沒點的 +1），可重複 =====
         // 只有已點的都是灰色 +1 時才反向；有人 +2 以上就不反向
-        let pickAllTimer = null;
+        // v1.3.5 還沒點座號（或選了群組）時：連點幾下就 +幾（兩下 +2、三下 +3…）
+        let pickAllTimer = null, pickAllTaps = 0;
         function pickAllTap() {
-            if (pickAllTimer) {
-                clearTimeout(pickAllTimer);
+            pickAllTaps++;
+            clearTimeout(pickAllTimer);
+            pickAllTimer = setTimeout(() => {
+                const n = pickAllTaps;
+                pickAllTaps = 0;
                 pickAllTimer = null;
-                invertPicks();
-                return;
-            }
-            pickAllTimer = setTimeout(() => { pickAllTimer = null; pickAll(); }, 300);
+                const noPick = Object.keys(pickCounts).length === 0 || !!currentGroup();
+                if (n === 1 || noPick) { for (let i = 0; i < n; i++) pickAll(); }
+                else invertPicks(); // 已點座號時連點：反向選取
+            }, 300);
         }
         function invertPicks() {
             if (quickMode || redeemMode) return;
