@@ -204,7 +204,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.3.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.3.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -858,7 +858,9 @@
             reasonAsk = { zone, type };
             const minus = type === 'bad' || type === 'deduct';
             const opts = ['黑板'].concat(minus ? ['提醒'] : [], groupOpts);
-            const btn = (it) => `<button onclick="chooseActionReason('${escapeHtml(it)}')" class="btn-bounce py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">${escapeHtml(it)}</button>`;
+            // v1.3.6 用長按選了群組：理由預先選好該群組（按「確定」即可）
+            const preset = hasPick && pendingGroupReason && opts.includes(pendingGroupReason) ? pendingGroupReason : null;
+            const btn = (it) => `<button onclick="chooseActionReason('${escapeHtml(it)}')" class="btn-bounce py-3 rounded-2xl ${it === preset ? 'bg-amber-200 border-amber-500 text-choco ring-2 ring-amber-400' : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'} border-2 text-base font-black shadow-cute-sm">${it === preset ? '✔ ' : ''}${escapeHtml(it)}</button>`;
             openModal(
                 REASON_ASK_TITLES[type] || '📝 理由？',
                 `
@@ -871,10 +873,12 @@
                 </div>
                 <p class="text-[11px] font-bold text-amber-700/80 mt-2">${hasPick ? '' : '還沒點座號：選群組會套用到該群組的同學。'}${minus ? '「提醒」只記在明細，不扣讚／金幣（框框可寫提醒內容）。' : ''}在框框輸入後按「其他」或 Enter；沒輸入就記成「其他」。</p>
                 `,
-                `<button onclick="reasonAsk = null; closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>`
+                `<button onclick="reasonAsk = null; closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>` +
+                (preset ? `<button onclick="chooseActionReason('${escapeHtml(preset)}')" class="btn-bounce px-5 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定：${escapeHtml(preset)}</button>` : '')
             );
         }
         function chooseActionReason(reason) {
+            pendingGroupReason = null; // 預選理由只用這一次
             const ask = reasonAsk;
             reasonAsk = null;
             if (!ask) return;
@@ -2499,6 +2503,7 @@
             const btn = document.getElementById('quick-clear-btn');
             if (!btn) return;
             const hasPick = Object.keys(pickCounts).length > 0;
+            if (!hasPick && typeof pendingGroupReason !== 'undefined') pendingGroupReason = null; // 清除點選後，預選理由也取消
             const show = hasPick || !!lastBatch;
             btn.classList.toggle('hidden', !show && DEVICE_TYPE !== 'phone'); // v1.3.3 手機：清除鈕常駐
             btn.innerHTML = hasPick || !lastBatch ? '🧹 清除' : '↩️ 復原';
@@ -4338,6 +4343,71 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             showToast(`🔁 反向選取：${Object.keys(next).length} 位 +1`, 'success');
         }
 
+        // ===== v1.3.6 長按「按讚區／金幣區」：切到該區並跳出群組選單，點一次群組 = 該群組座號 +1（可重複、可疊加）=====
+        let groupTapCounts = {};       // 這次選單中各群組點了幾次
+        var pendingGroupReason = null; // 最後點的群組：按加減時理由預先選好
+        let groupMenuZone = 'likes';
+        const groupMemberIds = g => (groups[g] || []).filter(id => { const s = getStudent(id); return s && getStatus(s) === 'active' && !s.beyond; });
+        function openGroupPickMenu(zone) {
+            groupMenuZone = zone;
+            groupTapCounts = {};
+            const opts = GROUP_NAMES.filter(g => !isUnnamedGroup(g) && groupMemberIds(g).length);
+            if (!opts.length) { showToast('還沒有設定群組名單，請到「設定 → 群組標記」設定', 'warn'); return; }
+            const btn = (g, i) => `<button id="gpick-${i}" onclick="tapGroupPick(${i})" class="btn-bounce py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">${escapeHtml(g)}</button>`;
+            window._groupMenuOpts = opts;
+            openModal(
+                zone === 'likes' ? '👍 按讚：選群組' : '🪙 金幣：選群組',
+                `
+                <div class="grid grid-cols-3 gap-2">${opts.map(btn).join('')}</div>
+                <p class="text-[11px] font-bold text-amber-700/80 mt-2">點一次＝該群組座號 +1；再點同一個繼續 +1，點不同群組會疊加。選好後按「完成」，再按${zone === 'likes' ? '按讚或扣讚' : '加金幣或扣金幣'}。</p>
+                `,
+                `<button onclick="closeModal()" class="btn-bounce px-5 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">完成</button>`
+            );
+        }
+        function tapGroupPick(i) {
+            const g = (window._groupMenuOpts || [])[i];
+            if (!g) return;
+            const ids = groupMemberIds(g);
+            ids.forEach(id => { pickCounts[id] = (pickCounts[id] || 0) + 1; });
+            groupTapCounts[g] = (groupTapCounts[g] || 0) + 1;
+            pendingGroupReason = g;
+            groupPicked = null;
+            flyCounts = null;
+            playTone('like');
+            if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) {} }
+            renderAll();
+            const b = document.getElementById('gpick-' + i);
+            if (b) {
+                b.textContent = `${g} ×${groupTapCounts[g]}`;
+                b.className = 'btn-bounce py-3 rounded-2xl bg-amber-200 border-2 border-amber-500 text-choco text-base font-black shadow-cute-sm';
+            }
+        }
+        // 長按偵測：按住 0.5 秒（手指沒有滑動）才算；長按後不觸發原本的「切換分頁」點擊
+        function setupZoneLongPress(id, zone) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.style.webkitTouchCallout = 'none';
+            el.style.webkitUserSelect = 'none';
+            el.style.userSelect = 'none';
+            el.addEventListener('contextmenu', e => e.preventDefault());
+            let t = null, sx = 0, sy = 0, fired = false;
+            el.addEventListener('pointerdown', e => {
+                fired = false; sx = e.clientX; sy = e.clientY;
+                clearTimeout(t);
+                t = setTimeout(() => {
+                    if (appLocked) return;
+                    fired = true;
+                    if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) {} }
+                    switchMobileZone(zone);
+                    openGroupPickMenu(zone);
+                }, 500);
+            });
+            el.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) clearTimeout(t); });
+            ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, () => clearTimeout(t)));
+            el.addEventListener('click', e => { if (fired) { fired = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+        }
+        setTimeout(() => { setupZoneLongPress('tab-likes-zone', 'likes'); setupZoneLongPress('tab-coins-zone', 'coins'); }, 0);
+
         // 沒有已選座號、也沒有可復原的加減時，不開啟視窗
         const _openQuickClearPickAll = openQuickClearModal;
         openQuickClearModal = function () {
@@ -4491,6 +4561,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         pickUndo = pickOnly(pickUndo);
         pickAll = pickOnly(pickAll);
         invertPicks = pickOnly(invertPicks); // v1.3.3 反向選取也只是點選，不上傳
+        tapGroupPick = pickOnly(tapGroupPick); // v1.3.6 長按選群組也只是點選，不上傳
         applyGroupPicks = pickOnly(applyGroupPicks);
         pickGroupAgain = pickOnly(pickGroupAgain);
         const _openQuickClearPickOnly = openQuickClearModal;
