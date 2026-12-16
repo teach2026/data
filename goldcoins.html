@@ -204,7 +204,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.3.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.3.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4836,6 +4836,16 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function applyHeavyData(d) {
             const h = heavyOf(d || {});
             if (!synced) initSyncedFromLocal();
+            // v1.3.7 一次性補救：舊版會把雲端明細清掉；這台本機還留著、雲端卻沒有的明細／兌換記錄，視為還沒送出，補傳回雲端
+            let repaired = 0;
+            try {
+                if (!localStorage.getItem(REPAIR_KEY)) {
+                    const cr = new Set(h.rewardLog.map(e => e.id)), cx = new Set(h.redeemLog.map(e => e.id));
+                    rewardLog.forEach(e => { if (!cr.has(e.id) && synced.r.delete(e.id)) repaired++; });
+                    redeemLog.forEach(e => { if (!cx.has(e.id) && synced.x.delete(e.id)) repaired++; });
+                    localStorage.setItem(REPAIR_KEY, '1');
+                }
+            } catch (e) {}
             const merge = (cloud, local, map) => {
                 const localIds = new Set(local.map(e => e.id));
                 const removed = new Set([...map.keys()].filter(id => !localIds.has(id)));
@@ -4850,7 +4860,12 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (jsonOf(manualSave) === synced.m) manualSave = h.manualSave;
             synced = { r: new Map(h.rewardLog.map(e => [e.id, e])), x: new Map(h.redeemLog.map(e => [e.id, e])), b: jsonOf(h.backups), m: jsonOf(h.manualSave) };
             window.heavyLoaded = true;
+            if (repaired) {
+                showToast(`🩹 已從這台補回 ${repaired} 筆明細到雲端`, 'success');
+                setTimeout(() => { userActed = true; saveData(); }, 0);
+            }
         }
+        const REPAIR_KEY = 'starRewardHeavyRepair137';
         // 只送有變動的部分：新增的用 arrayUnion、刪除的用 arrayRemove，備份與手動儲存有改才整欄更新
         async function syncHeavy(heavyRef) {
             if (!heavyRef) return;
@@ -4875,11 +4890,17 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             // 全部刪除（例如清空明細）：直接整欄改成空的
             if (!rewardLog.length && r.del.length) { upd.rewardLog = []; r.del = []; }
             if (!redeemLog.length && x.del.length) { upd.redeemLog = []; x.del = []; }
-            if (Object.keys(upd).length) await setDoc(heavyRef, upd, { mergeFields: Object.keys(upd) });
+            // v1.3.7 修正：arrayUnion／arrayRemove 不能配 mergeFields（會先把整欄刪掉，只剩這次新增的幾筆）
+            // 改成：整欄更新的用 mergeFields；新增、刪除的用 merge:true（只加上或移除那幾筆，其他保留）
+            const isTransform = k => (k === 'rewardLog' || k === 'redeemLog') && !Array.isArray(upd[k]);
+            const plain = {}, trans = {};
+            Object.keys(upd).forEach(k => { (isTransform(k) ? trans : plain)[k] = upd[k]; });
+            if (Object.keys(plain).length) await setDoc(heavyRef, plain, { mergeFields: Object.keys(plain) });
+            if (Object.keys(trans).length) await setDoc(heavyRef, trans, { merge: true });
             const del = {};
             if (r.del.length) del.rewardLog = arrayRemove(...r.del);
             if (x.del.length) del.redeemLog = arrayRemove(...x.del);
-            if (Object.keys(del).length) await setDoc(heavyRef, del, { mergeFields: Object.keys(del) });
+            if (Object.keys(del).length) await setDoc(heavyRef, del, { merge: true });
             // 記下雲端現在有的
             r.add.forEach(e => synced.r.set(e.id, e)); r.del.forEach(e => synced.r.delete(e.id));
             x.add.forEach(e => synced.x.set(e.id, e)); x.del.forEach(e => synced.x.delete(e.id));
@@ -4949,7 +4970,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 const upd = {};
                 if (extraR.length) upd.rewardLog = arrayUnion(...extraR);
                 if (extraX.length) upd.redeemLog = arrayUnion(...extraX);
-                if (Object.keys(upd).length) await setDoc(heavyRef, upd, { mergeFields: Object.keys(upd) });
+                if (Object.keys(upd).length) await setDoc(heavyRef, upd, { merge: true }); // v1.3.7 同上修正
                 h = { ...h, rewardLog: h.rewardLog.concat(extraR), redeemLog: h.redeemLog.concat(extraX) };
             }
             synced = null;
