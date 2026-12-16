@@ -204,7 +204,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.3.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.3.4</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4536,6 +4536,34 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             e.preventDefault(); e.stopPropagation();
             window.waitCloudReady().then(ok => { if (ok && window.cloudReady) el.click(); });
         }, true);
+
+        // ===== v1.3.4 手機：打開後 10 秒還沒連上雲端（或之後斷線），畫面上方顯示紅色警示，點一下做連線檢查 =====
+        const CLOUD_WARN_DELAY = 10000;
+        const cloudWarnStart = Date.now();
+        function updateCloudWarn() {
+            if (typeof DEVICE_TYPE === 'undefined' || DEVICE_TYPE !== 'phone') return;
+            let bar = document.getElementById('cloud-warn-bar');
+            const st = window.cloudStatusNow || '';
+            const ok = window.cloudReady && (st === 'online' || st === 'syncing');
+            const waiting = Date.now() - cloudWarnStart < CLOUD_WARN_DELAY && st !== 'error' && st !== 'local';
+            const show = !ok && !waiting;
+            if (!show) { if (bar) bar.classList.add('hidden'); return; }
+            if (!bar) {
+                bar = document.createElement('div');
+                bar.id = 'cloud-warn-bar';
+                bar.setAttribute('data-lock-ok', '');
+                bar.className = 'fixed top-0 inset-x-0 z-[85] px-3 py-2 bg-rose-600 text-white text-sm font-black text-center shadow-lg cursor-pointer';
+                bar.onclick = () => { if (typeof window.openCloudDiag === 'function') window.openCloudDiag(); };
+                document.body.appendChild(bar);
+            }
+            const why = st === 'local' ? '這支手機目前是「僅本機儲存」'
+                : st === 'error' ? '雲端連線失敗'
+                : st === 'offline' ? '網路中斷，目前沒連上雲端'
+                : '雲端一直連不上';
+            bar.textContent = `⚠️ ${why}：現在輸入的資料不會同步到其他裝置！請檢查網路，或點這裡做連線檢查`;
+            bar.classList.remove('hidden');
+        }
+        setInterval(updateCloudWarn, 1000);
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
