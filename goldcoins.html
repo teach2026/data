@@ -246,7 +246,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -323,7 +323,7 @@
                     <div id="pull-cloud" class="mt-1.5 flex" onclick="openCloudDiag()"></div>
                 </div>
             </div>
-            <button id="pull-undo-btn" onclick="openUndoPicker(currentMobileZone)" disabled
+            <button id="pull-undo-btn" onclick="tapUndoBtn()" disabled
                 class="mt-3 w-full btn-bounce py-3.5 px-4 rounded-2xl bg-white border-2 border-amber-300 disabled:opacity-45 disabled:pointer-events-none text-amber-900 font-extrabold text-sm shadow-cute-sm flex items-center justify-center gap-2">
                 <span class="text-lg">↩️</span>
                 <span id="pull-undo-text">回復按讚區上一步</span>
@@ -2275,6 +2275,22 @@
                 `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">✕ 取消</button>`
             );
         }
+        // v1.6.3 回復鈕：點一下＝回復最近一次操作；按住 0.5 秒＝開明細選單
+        let undoLongFired = false;
+        function tapUndoBtn() {
+            if (undoLongFired) { undoLongFired = false; return; }
+            const zone = currentMobileZone;
+            const groups = undoGroupsOf(zone === 'coins' ? historyCoins : historyLikes);
+            if (groups.length) undoToGroup(zone, groups.length - 1);
+        }
+        setTimeout(() => {
+            const b = document.getElementById('pull-undo-btn');
+            if (!b) return;
+            let t = null;
+            b.addEventListener('pointerdown', () => { undoLongFired = false; clearTimeout(t); t = setTimeout(() => { undoLongFired = true; openUndoPicker(currentMobileZone); }, 500); });
+            ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, () => clearTimeout(t)));
+            b.addEventListener('contextmenu', e => e.preventDefault());
+        }, 0);
         function undoToGroup(zone, gi) {
             const list = zone === 'coins' ? historyCoins : historyLikes;
             const groups = undoGroupsOf(list);
@@ -3524,6 +3540,14 @@
                 `,
                 ''
             );
+            // v1.6.3 手機：設定按鈕只顯示標題，說明文字省略
+            if (DEVICE_TYPE === 'phone') {
+                document.querySelectorAll('#modal-content button > span > br').forEach(br => {
+                    const d = br.nextElementSibling;
+                    if (d && d.classList.contains('text-xs')) d.remove();
+                    br.remove();
+                });
+            }
         }
 
         // ==========================================
