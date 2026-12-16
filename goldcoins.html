@@ -257,7 +257,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.9.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1239,13 +1239,17 @@
             const g = (window._logGroups || [])[gi];
             if (!g) return;
             const ids = new Set(g.ids);
+            const off = window._logRowOff; // v1.9.0 修改後讓這一列停在原本畫面上的位置
+            let anchorId = null;
             rewardLog = rewardLog.map(e => {
                 if (!ids.has(e.id)) return e;
                 const ne = Object.assign({}, e);
                 fn(ne);
                 ne.id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+                if (!anchorId) anchorId = ne.id;
                 return ne;
             }).sort((a, b) => (a.t || 0) - (b.t || 0));
+            window._logAnchor = (anchorId && off != null) ? { id: anchorId, off, t: Date.now() } : null;
             userActed = true;
             saveData();
             openRewardLogModal();
@@ -1396,7 +1400,7 @@
             const rows = list.length === 0
                 ? `<tr><td colspan="6" class="py-6 text-center text-amber-700/70 font-bold">目前沒有獎勵紀錄</td></tr>`
                 : grouped.map((e, gi) => `
-                    <tr ${e.pin ? `data-pin-gi="${gi}"` : ''} class="border-b border-amber-100 ${e.pin ? 'bg-rose-50' : ''}">
+                    <tr data-gi="${gi}" ${e.pin ? `data-pin-gi="${gi}"` : ''} class="border-b border-amber-100 ${e.pin ? 'bg-rose-50' : ''}">
                         <td onclick="editLogDate(${gi})" title="點一下修改日期" class="py-1.5 px-2 font-num text-xs whitespace-nowrap cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400"><span class="hidden sm:inline">${e.day.slice(0, 5)}</span>${e.day.slice(5)}</td>
                         <td onclick="editLogReason(${gi})" title="點一下修改理由" class="py-1.5 px-2 text-xs font-bold cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400 ${e.r.length <= 4 ? 'whitespace-nowrap' : 'min-w-[4rem] sm:min-w-[9rem]'} ${e.pin ? 'text-rose-600' : e.r === '黑板' ? 'text-gray-500' : 'text-choco'}">${escapeHtml(e.r)}</td>
                         <td class="py-1.5 px-1 text-center whitespace-nowrap">${e.pin ? `<span data-lock-ok onpointerdown="startPinDrag(event, ${gi})" title="按住上下拖曳，調整置頂順序" class="inline-flex items-center justify-center w-6 h-7 mr-0.5 rounded-lg bg-rose-100 text-rose-500 text-sm font-black cursor-grab select-none align-middle" style="touch-action:none">☰</span>` : ""}<button data-lock-ok onclick="toggleLogPin(${gi})" title="${e.pin ? '取消置頂' : '置頂，提醒處理'}" class="w-7 h-7 rounded-full text-sm leading-none ${e.pin ? 'bg-rose-200' : 'bg-gray-100 opacity-40 hover:opacity-100'}">📌</button></td>
@@ -1433,6 +1437,17 @@
             // 修改理由、日期、置頂或刪除後重新顯示時，停在原本捲動的位置（從主畫面或換座號開啟才回到最上面）
             const sc = document.getElementById('reward-log-scroll');
             if (sc) sc.scrollTop = rewardLogScrollTop;
+            // v1.9.0 修改理由／日期／置頂後：讓剛改的那一列停在原本畫面上的位置（理由相同會合併、日期改了會移動）
+            const anc = window._logAnchor;
+            if (sc && anc && Date.now() - anc.t < 3000) {
+                const gi = (window._logGroups || []).findIndex(g => g.ids.includes(anc.id));
+                const keep = () => {
+                    const tr = sc.querySelector(`tr[data-gi="${gi}"]`);
+                    if (tr) { sc.scrollTop = Math.max(0, tr.offsetTop - anc.off); rewardLogScrollTop = sc.scrollTop; }
+                };
+                if (gi >= 0) { keep(); requestAnimationFrame(keep); setTimeout(keep, 120); }
+            }
+            if (sc) sc.onpointerdown = ev => { const tr = ev.target.closest('tr[data-gi]'); if (tr) window._logRowOff = tr.offsetTop - sc.scrollTop; };
         }
 
         // ===== 明細搜尋：依關鍵字統計座號，或依座號統計問題 =====
