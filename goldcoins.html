@@ -153,6 +153,12 @@
         /* 手機：在畫面頂端往下拉，才從上方滑出標題、雲端狀態與「回復上一步」；平時不顯示回復鍵 */
         #pull-panel { display: none; }
         .phone-mode #pull-panel { display: block; }
+        /* v1.5.1 手機：標題常駐顯示（不用往下拉）；標題下的雲端文字拿掉，標題放大；「● 雲端」放在標題右邊 */
+        .phone-mode #pull-panel { max-height: none !important; overflow: visible; }
+        .phone-mode #pull-cloud { display: none !important; }
+        .phone-mode #pull-title { font-size: 1.9rem; }
+        .phone-mode #pull-panel .min-w-0 { flex: 1 1 auto; }
+        .phone-mode #pull-undo-btn { margin-top: 0.6rem; }
         .phone-mode #btn-undo-likes, .phone-mode #btn-undo-coins { display: none; }
         .phone-mode { overscroll-behavior-y: contain; }
         #phone-tools { display: none; }
@@ -224,7 +230,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.5.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.5.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -294,8 +300,9 @@
                 <div class="w-10 h-10 shrink-0 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-400 flex items-center justify-center text-2xl shadow-cute-sm">🌟</div>
                 <div class="min-w-0">
                     <div class="flex items-baseline gap-2">
-                        <span class="text-2xl font-black tracking-tight text-choco leading-none">星光獎勵屋</span>
+                        <span id="pull-title" class="text-2xl font-black tracking-tight text-choco leading-none">星光獎勵屋</span>
                         <span id="pull-version" class="font-num text-sm font-bold text-amber-500"></span>
+                        <span id="pull-cloud-slot" class="self-center ml-auto"></span>
                     </div>
                     <div id="pull-cloud" class="mt-1.5 flex" onclick="openCloudDiag()"></div>
                 </div>
@@ -2648,6 +2655,7 @@
         }
         let pullCloudTimer = null;
         function setPullPanel(open) {
+            if (DEVICE_TYPE === 'phone') return; // v1.5.1 手機：標題常駐，不再往下拉／收起
             if (open === pullOpen || DEVICE_TYPE !== 'phone') return;
             pullOpen = open;
             const panel = document.getElementById('pull-panel');
@@ -4736,6 +4744,26 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             bar.classList.remove('hidden');
         }
         setInterval(updateCloudWarn, 1000);
+        // v1.5.1 手機：標題常駐；「● 雲端」移到標題右邊；回復鈕移到按讚／金幣三顆按鈕下方
+        function placePhoneHeader() {
+            if (typeof DEVICE_TYPE === 'undefined' || DEVICE_TYPE !== 'phone') return;
+            pullOpen = true;
+            const v = document.getElementById('pull-version');
+            if (v) v.textContent = document.getElementById('appVersionLabel').textContent;
+            const slot = document.getElementById('pull-cloud-slot'), mini = document.getElementById('cloud-mini');
+            if (slot && mini && mini.parentElement !== slot) { mini.style.marginRight = '0'; slot.appendChild(mini); }
+            placeUndoBtn();
+        }
+        function placeUndoBtn() {
+            if (typeof DEVICE_TYPE === 'undefined' || DEVICE_TYPE !== 'phone') return;
+            const btn = document.getElementById('pull-undo-btn');
+            const row = document.getElementById(currentMobileZone === 'coins' ? 'coins-action-buttons' : 'likes-action-buttons');
+            if (btn && row && row.nextElementSibling !== btn) row.after(btn);
+        }
+        const _switchZoneUndo = switchMobileZone;
+        switchMobileZone = function (zone) { _switchZoneUndo(zone); placeUndoBtn(); };
+        setTimeout(placePhoneHeader, 0);
+        window.addEventListener('load', placePhoneHeader);
         // v1.4.7 手機小燈：連上雲端＝綠點，沒連上＝灰點
         setInterval(() => {
             const el = document.getElementById('cloud-mini');
