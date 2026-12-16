@@ -260,7 +260,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.0.7</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.0.8</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5509,6 +5509,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200">
                     <span class="shrink-0 font-num text-xs font-bold text-gray-500">${fmtLogDay(e.t)}</span>
                     <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${escapeHtml(String(e.r || '提醒').replace(/^提醒：/, ''))}</span>
+                    <button type="button" onclick="remindToDeduct('${id}', '${e.id}', 'l')" title="改成實際扣 1 個讚" class="shrink-0 px-2 h-7 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-black whitespace-nowrap">扣讚</button>
+                    <button type="button" onclick="remindToDeduct('${id}', '${e.id}', 'c')" title="改成實際扣 1 枚金幣" class="shrink-0 px-2 h-7 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-black whitespace-nowrap">扣金幣</button>
                     <button type="button" onclick="deleteRemind('${id}', '${e.id}')" title="刪除這筆提醒（輸入錯誤時用）" class="shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button>
                 </div>`).join('');
             openModal(`📋 ${escapeHtml(s.no)}號 提醒列表`,
@@ -5533,6 +5535,33 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const box = document.getElementById('remind-list-box');
             if (box) box.scrollTop = top;
             showToast('已刪除這筆提醒', 'success');
+        }
+
+        // v2.0.8 提醒列表：把這筆提醒改成實際扣 1 個讚／1 枚金幣（列入統計，明細同一列補上扣讚／扣金幣，提醒列表移除）
+        function remindToDeduct(id, logId, kind) {
+            const e = rewardLog.find(x => x.id === logId);
+            const s = getStudent(id);
+            if (!e || !s || Number(e.a) || e.o) return;
+            const reason = String(e.r || '提醒').replace(/^提醒：/, '') || '提醒';
+            const keep = reasonState.value;
+            const n0 = rewardLog.length;
+            const top = document.getElementById('remind-list-box')?.scrollTop || 0;
+            reasonState.value = reason;
+            const _rt = recordTime; recordTime = () => e.t || Date.now(); // 新紀錄直接用提醒當時的時間
+            try {
+                if (kind === 'l') handleLikeAction('bad', id); else handleCoinAction('deduct', id);
+            } finally { reasonState.value = keep; recordTime = _rt; }
+            // 原本的提醒移除
+            rewardLog = rewardLog.filter(x => x.id !== logId).sort((a, b) => (a.t || 0) - (b.t || 0));
+            historyLikes = historyLikes.filter(h => h.logId !== logId);
+            historyCoins = historyCoins.filter(h => h.logId !== logId);
+            userActed = true;
+            saveData();
+            renderAll();
+            openRemindList(id);
+            const box = document.getElementById('remind-list-box');
+            if (box) box.scrollTop = top;
+            showToast(`${s.no}號「${reason}」已改成${kind === 'l' ? '扣 1 讚' : '扣 1 枚金幣'}`, 'success');
         }
 
         // 初始化日期顯示與預設畫面
