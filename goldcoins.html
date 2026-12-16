@@ -257,7 +257,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4153,7 +4153,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const wasLocked = appLocked;
             appLocked = (lockDisabled || DEVICE_TYPE === 'phone') ? false : DEVICE_TYPE === 'tablet' ? true : (localLockState ? localLockState === 'locked' : desktopLocked);
             if (wasLocked && !appLocked) lastActivityAt = Date.now(); // 剛解鎖（含手機解鎖）：重新計算閒置時間
-            if (appLocked && !lockPrompting && !window.cloudDiagOpen) closeModal(); // 連線檢查視窗上鎖時也可查看
+            if (appLocked && !wasLocked && !lockPrompting && !window.cloudDiagOpen) closeModal(); // 連線檢查視窗上鎖時也可查看；v1.8.5 只在「剛上鎖」時關閉，上鎖中查看明細、置頂排序後同步不會被關掉
             renderLockState();
         }
 
