@@ -189,7 +189,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4421,6 +4421,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             // （批次兌換時原本每 1 枚都整份上傳一次，排隊很久才同步完）
             if (cloudWriting) { queuedPayload = payload; return; }
             cloudWriting = true;
+            lastWriteAt = Date.now();
             const ref = conn.ref;
             try {
                 await setDoc(ref, { ...payload, updatedAt: Date.now() });
@@ -4457,11 +4458,27 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             }, 0);
         };
 
+        // v1.2.6 上傳通道閒置約 1 分鐘就會自動關閉，下次上傳要重新建立（手機要好幾秒）
+        // 所以：閒置超過 50 秒後，只要手機一碰螢幕或切回這個網頁，就先送一筆很小的資料把通道重新建好
+        let lastWriteAt = 0;
+        function warmUpWrite(force = false) {
+            if (!conn || !isInitialSnapshotHandled) return;
+            if (!force && Date.now() - lastWriteAt < 50000) return;
+            lastWriteAt = Date.now();
+            const ref = doc(conn.ref.firestore, ...conn.ref.path.replace(/mainState$/, 'warmup').split('/'));
+            setDoc(ref, { t: Date.now() }).catch(() => {});
+        }
+        ['pointerdown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => {
+            if (typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone') warmUpWrite();
+        }, { capture: true, passive: true }));
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') warmUpWrite(); });
+
         // 只更新上鎖相關欄位，不覆蓋學生資料
         window.cloudSaveLock = function (fields) {
             if (!conn || !isInitialSnapshotHandled) return;
             // v1.2.5 上鎖／解鎖指令在背景送出，不跳「同步中」擋住畫面
             window.lockOnlySync = (window.lockOnlySync || 0) + 1;
+            lastWriteAt = Date.now();
             setDoc(conn.ref, fields, { merge: true })
                 .catch(() => showToast('⚠️ 上鎖狀態同步失敗，請檢查網路連線', 'warn'))
                 .finally(() => { window.lockOnlySync = Math.max(0, (window.lockOnlySync || 1) - 1); });
@@ -4501,7 +4518,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     window.cloudReady = true;
                     // v1.2.5 一連上就先送一筆很小的資料，把上傳通道先建好；
                     // 不然第一次上傳（例如手機幫電腦解鎖）要等好幾秒建立連線
-                    if (isFirst) setDoc(doc(s.db, 'artifacts', s.root, 'public', 'data', s.coll, 'warmup'), { t: Date.now() }).catch(() => {});
+                    if (isFirst) warmUpWrite(true);
                     if (isFirst && writeLocalFirst) {
                         // 老師選擇「用這台的資料」：把這台目前的資料寫上去
                         writeLocalFirst = false;
