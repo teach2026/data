@@ -259,7 +259,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.9.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.9.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5386,7 +5386,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 </div>
                 <p class="text-[11px] font-bold text-amber-700/80 mt-2">「提醒」只記在明細，不扣讚／金幣。</p>
                 `,
-                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>`
+                (ids.length === 1 ? `<button onclick="openRemindList('${ids[0]}')" class="btn-bounce mr-auto px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 border-2 border-gray-300 font-black text-gray-600">📋 提醒列表</button>` : '') + `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>`
             );
         }
         function chooseRemind(reason) {
@@ -5489,6 +5489,23 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const box = document.getElementById('offset-reason-list');
             if (box) box.scrollTop = top;
         }
+
+        // v1.9.7 只點 1 位時：「提醒列表」列出該生被提醒過的紀錄（不扣讚、不扣金幣的），新的在上
+        function openRemindList(id) {
+            const s = getStudent(id);
+            if (!s) return;
+            const list = rewardLog.filter(e => e.s === id && !Number(e.a) && !e.o).slice().sort((a, b) => (b.t || 0) - (a.t || 0));
+            const rows = list.map(e => `
+                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200">
+                    <span class="shrink-0 font-num text-xs font-bold text-gray-500">${fmtLogDay(e.t)}</span>
+                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${escapeHtml(String(e.r || '提醒').replace(/^提醒：/, ''))}</span>
+                </div>`).join('');
+            openModal(`📋 ${escapeHtml(s.no)}號 提醒列表`,
+                `<p class="text-xs font-bold text-amber-700/80 mb-2">共 ${list.length} 次（只列沒扣讚、沒扣金幣的提醒；新的在上面）</p>
+                <div class="max-h-72 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-4 text-center text-xs font-bold text-amber-700/70">還沒有提醒紀錄</p>'}</div>`,
+                `<button onclick="remindTap()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">返回</button>`);
+        }
+        function fmtLogDay(t) { const d = new Date(t || 0); return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`; }
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
