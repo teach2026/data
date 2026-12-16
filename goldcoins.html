@@ -246,7 +246,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4774,8 +4774,17 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
         // ===== 紀錄日期：可選之前的日期補登（只影響明細上的日期；不存檔，重新開啟回到今天） =====
         let recordDate = ''; // 'YYYY-MM-DD'；空白＝今天
+        let recordResetTimer = null;
         function recordTime() {
             if (!recordDate) return Date.now();
+            // v1.6.2 手機：補登只用在這一次的紀錄，記完就自動回到今天
+            if (DEVICE_TYPE === 'phone' && !recordResetTimer) {
+                recordResetTimer = setTimeout(() => {
+                    recordResetTimer = null;
+                    recordDate = '';
+                    updateRecordDateInput();
+                }, 0);
+            }
             const [y, m, d] = recordDate.split('-').map(Number);
             const now = new Date();
             const t = new Date(y, m - 1, d, now.getHours(), now.getMinutes(), now.getSeconds()).getTime();
@@ -4803,7 +4812,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             // v1.3.3 手機：平常顯示「日期」；補登時改顯示補登的日期（紅底提醒）
             const t = document.getElementById('record-date-text');
             if (t) {
-                t.textContent = recordDate ? recordDate.slice(5).replace('-', '/') : '日期';
+                // v1.6.2 補登時：日期後面加紅色「補登」
+                t.innerHTML = recordDate ? `${recordDate.slice(5).replace('-', '/')}<span style="margin-left:0.3rem;color:#e11d48;font-weight:900;">補登</span>` : '日期';
                 t.classList.toggle('backdated', !!recordDate);
             }
         }
