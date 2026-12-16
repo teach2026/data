@@ -259,7 +259,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.9.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.9.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4927,10 +4927,10 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function openOffsetMenu(id) {
             const s = getStudent(id);
             if (!s || !((s.borrowedCoins || 0) > 0)) return;
-            const btn = it => `<button onclick="applyOffset('${id}', '${it}')" class="btn-bounce py-3 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-200 text-rose-700 text-base font-black shadow-cute-sm">${it}</button>`;
+            const btn = it => `<button onclick="applyOffset('${id}', '${it}')" class="btn-bounce py-2 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-200 text-rose-700 text-base font-black shadow-cute-sm">${it}</button>`;
             openModal(`抵銷負債：${escapeHtml(s.no)}號`,
                 `<p class="text-xs font-bold text-amber-700/80 mb-2">目前負債 ${s.borrowedCoins} 枚。選一項，負債減少 1 枚，並記入獎勵明細。</p>
-                <div class="grid grid-cols-3 gap-2">${OFFSET_ITEMS.map(btn).join('')}</div>`,
+                <div class="grid grid-cols-3 gap-2">${OFFSET_ITEMS.map(btn).join('')}</div>${offsetReasonsHtml(s)}`,
                 `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">✕ 取消</button>`);
         }
         function applyOffset(id, item) {
@@ -5450,6 +5450,45 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             openRewardLogModal();
         }
         confirmCancelLogRow = trackPendingCoins(confirmCancelLogRow);
+
+        // ===== v1.9.6 抵銷負債視窗：列出該生被扣讚／扣金幣的理由（次數多的在上），X 只在這裡隱藏，明細不動 =====
+        const AUTO_DEDUCT_REASONS = ['扣讚不夠，1金幣換5讚'];
+        function offsetReasonList(s) {
+            const hid = s.offsetHidden || {};
+            const map = new Map();
+            rewardLog.forEach(e => {
+                if (e.s !== s.id || !(Number(e.a) < 0) || e.o || AUTO_DEDUCT_REASONS.includes(e.r)) return;
+                const r = String(e.r || '黑板');
+                if (hid[r] && (e.t || 0) <= hid[r]) return; // 已處理過的那幾次不再計入
+                if (!map.has(r)) map.set(r, { r, l: 0, c: 0, last: 0 });
+                const g = map.get(r);
+                if (e.k === 'l') g.l -= e.a; else g.c -= e.a;
+                g.last = Math.max(g.last, e.t || 0);
+            });
+            return [...map.values()].sort((a, b) => (b.l + b.c) - (a.l + a.c) || b.last - a.last);
+        }
+        function offsetReasonsHtml(s) {
+            const list = offsetReasonList(s);
+            const rows = list.map((g, i) => `
+                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-rose-50">
+                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${escapeHtml(g.r)}</span>
+                    <span class="shrink-0 text-xs font-black text-rose-600 whitespace-nowrap">${g.l ? `扣讚 -${fmtNum(g.l)}` : ''}${g.l && g.c ? '、' : ''}${g.c ? `扣金幣 -${fmtNum(g.c)}` : ''}</span>
+                    <button type="button" onclick="hideOffsetReason('${s.id}', ${i})" title="已處理，只從這裡移除（明細保留）" class="shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button>
+                </div>`).join('');
+            window._offsetReasons = list;
+            return `<p class="text-xs font-extrabold text-amber-800 mt-3 mb-1">被扣讚／扣金幣的理由（次數多的在上；✕ 只從這裡移除，明細保留）</p>
+                <div id="offset-reason-list" class="max-h-48 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-3 text-center text-xs font-bold text-amber-700/70">沒有待處理的理由</p>'}</div>`;
+        }
+        function hideOffsetReason(id, i) {
+            const s = getStudent(id), g = (window._offsetReasons || [])[i];
+            if (!s || !g) return;
+            s.offsetHidden = Object.assign({}, s.offsetHidden, { [g.r]: g.last }); // 之後又因同理由被扣，會再出現
+            const top = document.getElementById('offset-reason-list')?.scrollTop || 0;
+            saveData();
+            openOffsetMenu(id);
+            const box = document.getElementById('offset-reason-list');
+            if (box) box.scrollTop = top;
+        }
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
