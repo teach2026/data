@@ -257,7 +257,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.7.7</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.7.8</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3223,7 +3223,7 @@
 
         // ===== 手動儲存：只記全班的讚與金幣，保留最新一次（存檔、雲端同步、匯出到「手動儲存」工作表）=====
         let manualSave = null; // { t: 時間戳, rows: [{ id, no, ...MANUAL_FIELDS, pending }] }
-        const MANUAL_FIELDS = ['goodLikes', 'convertedLikes', 'badLikes', 'earnedCoins', 'deductedCoins', 'redeemedCoins', 'borrowedCoins'];
+        const MANUAL_FIELDS = ['goodLikes', 'convertedLikes', 'badLikes', 'earnedCoins', 'deductedCoins', 'redeemedCoins', 'borrowedCoins', 'repayLikes']; // v1.7.8 加抵債存讚
         const manualSaveTime = () => manualSave && manualSave.t ? fmtDateTime(manualSave.t) : '時間不明';
 
         // v1.5.5 保留之前的儲存（最多 20 次），老師可以選要回復到哪一次
@@ -3702,7 +3702,7 @@
             ['座號', 'no'], ['姓名', 'name'], ['頭像', 'avatar'],
             ['按讚', 'goodLikes', ['好表現讚']], ['累計已換讚', 'convertedLikes', ['累計已換成幣的讚數', '已換成幣的讚數']], ['被扣讚', 'badLikes'],
             ['累計金幣', 'earnedCoins', ['累計獲得金幣']], ['被扣金幣', 'deductedCoins'], ['已兌換金幣', 'redeemedCoins'],
-            ['可用金幣', null, ['目前可用金幣']], ['信用借金幣', 'borrowedCoins', ['信用卡借用金幣']], ['金幣未給', 'pendingIn', ['金幣未給(正數=要給,負數=要收回)']],
+            ['可用金幣', null, ['目前可用金幣']], ['信用借金幣', 'borrowedCoins', ['信用卡借用金幣']], ['抵債存讚', 'repayLikes'], ['恭喜還債', 'repaidMsg'], ['金幣未給', 'pendingIn', ['金幣未給(正數=要給,負數=要收回)']],
             ['信用指數', 'credit'], ['信用指數計算日期', 'creditDate'], ['卡片', 'card', ['卡片(凍結卡/鼓勵卡/信用卡)']], ['凍結處理', 'freezeAction'], ['凍結說明', 'freezeNote'],
             ['狀態', 'status', ['狀態(正常/已轉學/隱藏)']], ['系統編號(請勿修改)', 'id', ['系統編號']]
         ];
@@ -3736,7 +3736,7 @@
         const MANUAL_COLUMNS = [
             ['座號', 'no'], ['按讚', 'goodLikes'], ['累計已換讚', 'convertedLikes'], ['被扣讚', 'badLikes'],
             ['累計金幣', 'earnedCoins'], ['被扣金幣', 'deductedCoins'], ['已兌換金幣', 'redeemedCoins'], ['可用金幣', null],
-            ['信用借金幣', 'borrowedCoins'], ['金幣未給', 'pending'], ['系統編號(請勿修改)', 'id'], ['儲存時間', 't']
+            ['信用借金幣', 'borrowedCoins'], ['抵債存讚', 'repayLikes'], ['金幣未給', 'pending'], ['系統編號(請勿修改)', 'id'], ['儲存時間', 't']
         ];
         function manualSheetRows() {
             return [MANUAL_COLUMNS.map(c => c[0])].concat((manualSave ? manualSave.rows : []).map(r =>
@@ -3820,7 +3820,7 @@
             }
             const rows = [EXCEL_COLUMNS.map(c => c[0])];
             students.forEach(s => {
-                rows.push(EXCEL_COLUMNS.map(([label, key]) => key === 'status' ? STATUS_LABELS[getStatus(s)] : key === 'card' ? CARD_PLAIN[getCard(s)] : key === 'borrowedCoins' ? (s.borrowedCoins || 0) : key === 'pendingIn' ? (pendingCoins[s.id] || 0) : key ? (s[key] ?? '') : getCurrentCoins(s)));
+                rows.push(EXCEL_COLUMNS.map(([label, key]) => key === 'status' ? STATUS_LABELS[getStatus(s)] : key === 'card' ? CARD_PLAIN[getCard(s)] : key === 'borrowedCoins' ? (s.borrowedCoins || 0) : key === 'repayLikes' ? (s.repayLikes || 0) : key === 'repaidMsg' ? (s.repaidMsg ? '是' : '') : key === 'pendingIn' ? (pendingCoins[s.id] || 0) : key ? (s[key] ?? '') : getCurrentCoins(s)));
             });
             const ws = XLSX.utils.aoa_to_sheet(rows);
             ws['!cols'] = EXCEL_COLUMNS.map(([label]) => ({ wch: Math.max(8, label.length * 2 + 2) }));
@@ -3925,7 +3925,7 @@
                     const headers = (XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' })[0] || []).map(h => String(h)).filter(h => h.trim());
                     unknown = headers.filter(h => !EXCEL_HEADER_MAP[normHeader(h)]);
                     const found = new Set(headers.map(h => EXCEL_HEADER_MAP[normHeader(h)]?.label).filter(Boolean));
-                    missing = EXCEL_COLUMNS.filter(([label, key]) => key && key !== 'pendingIn' && key !== 'creditDate' && !found.has(label)).map(c => c[0]);
+                    missing = EXCEL_COLUMNS.filter(([label, key]) => key && key !== 'pendingIn' && key !== 'creditDate' && key !== 'repayLikes' && key !== 'repaidMsg' && !found.has(label)).map(c => c[0]);
                     const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
                     rows.forEach((r, idx) => {
                         const s = { avatar: '🐻' };
@@ -4022,6 +4022,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 freezeAction: FREEZE_ACTIONS.includes(String(s.freezeAction ?? '').trim()) ? String(s.freezeAction).trim() : FREEZE_ACTIONS[0],
                 freezeNote: String(s.freezeNote ?? '').slice(0, 100),
                 borrowedCoins: num(s.borrowedCoins),
+                repayLikes: Math.max(0, Math.round((parseFloat(s.repayLikes) || 0) * 2) / 2), // v1.7.8 抵債存讚
+                ...(/^(是|true|1|y)/i.test(String(s.repaidMsg ?? '').trim()) ? { repaidMsg: true } : {}), // v1.7.8 恭喜還債
                 credit: (s.credit === '' || s.credit == null || isNaN(parseInt(s.credit))) ? CREDIT_DEFAULT : Math.max(0, Math.min(100, parseInt(s.credit))),
                 creditDate: parseExcelDate(s.creditDate) || data.fallbackCreditDate || getTodayStr()
             }));
