@@ -159,6 +159,7 @@
         .phone-mode #pull-title { font-size: 1.6rem; white-space: nowrap; } /* v1.5.2 小一點、不換行 */
         /* v1.5.2 回復鈕排在三顆按鈕（order-first）正後方，而不是整區最下面 */
         .phone-mode #pull-undo-btn { order: -9998; margin-top: 0; }
+        .phone-mode #phone-undo-row { order: -9998; } /* v1.5.5 儲存＋回復這一列 */
         .phone-mode #pull-panel .min-w-0 { flex: 1 1 auto; }
         /* v1.5.3 手機：雲端、日期、清除、全部+1 這一列移到座號上方 */
         .phone-mode #seat-grid-section > div:first-child,
@@ -235,7 +236,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.5.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.5.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3056,8 +3057,17 @@
         const MANUAL_FIELDS = ['goodLikes', 'convertedLikes', 'badLikes', 'earnedCoins', 'deductedCoins', 'redeemedCoins', 'borrowedCoins'];
         const manualSaveTime = () => manualSave && manualSave.t ? fmtDateTime(manualSave.t) : '時間不明';
 
+        // v1.5.5 保留之前的儲存（最多 20 次），老師可以選要回復到哪一次
+        const MANUAL_KEEP = 20;
+        function manualSaveList() {
+            if (!manualSave) return [];
+            const prev = Array.isArray(manualSave.history) ? manualSave.history : [];
+            return [{ t: manualSave.t, rows: manualSave.rows }].concat(prev); // 最新的在前
+        }
         function saveManualPoint() {
+            const history = manualSaveList().slice(0, MANUAL_KEEP - 1);
             manualSave = {
+                history,
                 t: Date.now(),
                 rows: students.map(s => {
                     const row = { id: s.id, no: s.no, pending: pendingCoins[s.id] || 0 };
@@ -3084,10 +3094,12 @@
             );
         }
 
-        function doManualRestore() {
+        function doManualRestore(idx = 0) {
             if (!manualSave) return;
+            const pick = manualSaveList()[idx];
+            if (!pick) return;
             let count = 0;
-            manualSave.rows.forEach(row => {
+            pick.rows.forEach(row => {
                 // 先用系統編號對應，找不到再用座號
                 const s = getStudent(row.id) || students.find(x => (parseInt(x.no) || 0) === (parseInt(row.no) || -1));
                 if (!s) return;
@@ -3106,7 +3118,34 @@
             closeModal();
             renderAll(); // 一併寫入本機與雲端
             playTone('undo');
-            showToast(`已回復 ${count} 位學生到手動儲存（${manualSaveTime()}）！`, 'success');
+            showToast(`已回復 ${count} 位學生到手動儲存（${fmtDateTime(pick.t)}）！`, 'success');
+        }
+
+        // ===== v1.5.5 手機：「儲存」鈕（點一下＝儲存；按住＝選要回復到哪一次儲存）=====
+        async function phoneManualSave() {
+            if (typeof window.ensureHeavy === 'function' && !(await window.ensureHeavy())) return; // 先拿到雲端的儲存紀錄，才不會蓋掉
+            saveManualPoint();
+        }
+        async function openManualPicker() {
+            if (typeof window.ensureHeavy === 'function' && !(await window.ensureHeavy())) return;
+            const list = manualSaveList();
+            if (!list.length) { showToast('還沒有儲存過，請先按「儲存」', 'warn'); return; }
+            const rows = list.map((m, i) => `<button onclick="confirmManualPick(${i})" class="w-full text-left px-3 py-2.5 rounded-2xl bg-white hover:bg-purple-50 border-2 border-purple-200 shadow-cute-sm">
+                <span class="font-num font-black text-choco text-sm">${fmtDateTime(m.t)}</span>${i === 0 ? '<span class="ml-2 text-[11px] font-bold text-purple-600">最新</span>' : ''}
+                <div class="text-xs font-bold text-amber-800/80 mt-0.5">${(m.rows || []).length} 位學生的讚與金幣</div></button>`).join('');
+            openModal('💾 回復到哪一次儲存？',
+                `<p class="text-xs font-bold text-amber-700/80 mb-2">點一筆，全班的讚與金幣回到那時候的數字（最上面是最新的一次）。</p>
+                <div class="flex flex-col gap-2 max-h-[55vh] overflow-y-auto pr-1">${rows}</div>`,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">✕ 取消</button>`);
+        }
+        function confirmManualPick(i) {
+            const m = manualSaveList()[i];
+            if (!m) return;
+            openModal('💾 確定回復？',
+                `<p class="leading-relaxed">全班的讚與金幣回復到 <strong>${fmtDateTime(m.t)}</strong> 儲存的數字。</p>
+                 <p class="leading-relaxed mt-2 text-rose-600 font-bold">之後的讚與金幣加減會被取代，而且無法用回復鍵復原。</p>`,
+                `<button onclick="openManualPicker()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">返回</button>
+                 <button onclick="doManualRestore(${i})" class="btn-bounce px-4 py-2 rounded-xl bg-purple-600 text-white font-extrabold shadow-cute-sm">確定回復</button>`);
         }
 
         function openRestoreModal() {
@@ -4816,7 +4855,35 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (typeof DEVICE_TYPE === 'undefined' || DEVICE_TYPE !== 'phone') return;
             const btn = document.getElementById('pull-undo-btn');
             const row = document.getElementById(currentMobileZone === 'coins' ? 'coins-action-buttons' : 'likes-action-buttons');
-            if (btn && row && row.nextElementSibling !== btn) row.after(btn);
+            if (!btn || !row) return;
+            // v1.5.5 回復鈕左邊加「儲存」鈕，兩顆放同一列
+            let wrap = document.getElementById('phone-undo-row');
+            if (!wrap) {
+                wrap = document.createElement('div');
+                wrap.id = 'phone-undo-row';
+                wrap.className = 'flex items-stretch gap-2';
+                const sv = document.createElement('button');
+                sv.id = 'phone-save-btn';
+                sv.type = 'button';
+                sv.title = '點一下：儲存全班的讚與金幣；按住：選要回復到哪一次儲存';
+                sv.className = 'btn-bounce shrink-0 px-4 rounded-2xl bg-purple-100 border-2 border-purple-300 text-purple-800 font-extrabold text-sm shadow-cute-sm flex items-center gap-1 whitespace-nowrap';
+                sv.innerHTML = '<span class="text-lg">💾</span>儲存';
+                sv.style.webkitTouchCallout = 'none'; sv.style.userSelect = 'none'; sv.style.webkitUserSelect = 'none';
+                sv.addEventListener('contextmenu', e => e.preventDefault());
+                let t = null, sx = 0, sy = 0, fired = false;
+                sv.addEventListener('pointerdown', e => {
+                    fired = false; sx = e.clientX; sy = e.clientY; clearTimeout(t);
+                    t = setTimeout(() => { fired = true; if (navigator.vibrate) { try { navigator.vibrate(30); } catch (er) {} } openManualPicker(); }, 500);
+                });
+                sv.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) clearTimeout(t); });
+                ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => sv.addEventListener(ev, () => clearTimeout(t)));
+                sv.addEventListener('click', () => { if (fired) { fired = false; return; } phoneManualSave(); });
+                wrap.appendChild(sv);
+                btn.classList.remove('w-full', 'mt-3');
+                btn.classList.add('flex-1');
+                wrap.appendChild(btn);
+            }
+            if (row.nextElementSibling !== wrap) row.after(wrap);
         }
         const _switchZoneUndo = switchMobileZone;
         switchMobileZone = function (zone) { _switchZoneUndo(zone); placeUndoBtn(); };
