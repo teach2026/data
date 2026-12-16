@@ -257,7 +257,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.7</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.8</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2539,6 +2539,7 @@
                     } else if (lastAction.type === 'offset') { // v1.7.6 抵銷負債：負債加回 1 枚
                         student.borrowedCoins = (student.borrowedCoins || 0) + 1;
                         removeRewardLog(lastAction.logId);
+                        if (lastAction.pendAdj) { pendingCoins[student.id] = (pendingCoins[student.id] || 0) - 1; if (!pendingCoins[student.id]) delete pendingCoins[student.id]; updatePendingBadge(); } // v1.8.8 少收的 1 枚加回來
                     } else if (lastAction.type === 'redeem') {
                         student.redeemedCoins = Math.max(0, student.redeemedCoins - lastAction.coinsDelta);
                         removeRedeemLog(lastAction.rid); // v1.1.9
@@ -4916,7 +4917,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const logId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
             rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `抵銷負債：${item}`, k: 'c', a: 0, o: 1, g: histGroup() });
             if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
-            historyCoins.push({ type: 'offset', studentId: s.id, logId, t: Date.now(), g: histGroup(), desc: `${s.no}號 抵銷負債 1 枚（${item}）` });
+            historyCoins.push({ type: 'offset', studentId: s.id, logId, t: Date.now(), g: histGroup(), pendAdj: (pendingCoins[s.id] || 0) < 0 ? 1 : 0, desc: `${s.no}號 抵銷負債 1 枚（${item}）` });
+            if ((pendingCoins[s.id] || 0) < 0) { pendingCoins[s.id] += 1; if (!pendingCoins[s.id]) { delete pendingCoins[s.id]; delete pendingLocks[s.id]; } updatePendingBadge(); } // v1.8.8 抵銷負債＝金幣未給少收 1 枚
             closeModal();
             userActed = true;
             saveData();
