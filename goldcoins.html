@@ -148,6 +148,10 @@
         .phone-mode #app-lock-btn { font-size: 1.6rem; }
         /* v1.5.7 儲存（左、小）＋回復（右、大），固定高度、文字不換行；右側留給鎖頭 */
         .phone-mode #phone-undo-row { height: 3rem; }
+        /* v1.7.2 座號框：金幣歸零＝紅框；信用卡負債＝紅框閃爍 */
+        #mobile-student-grid .seat-zero, #mobile-student-grid .seat-debt { border-color: #ef4444 !important; }
+        #mobile-student-grid .seat-debt { animation: seatDebtBlink 1s ease-in-out infinite; }
+        @keyframes seatDebtBlink { 0%, 100% { border-color: #ef4444; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.55); } 50% { border-color: #fecaca; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
         /* v1.5.9 手機：按讚區、金幣區右上角「組」小字，提示按住可選群組 */
         .zone-group-tip { display: none; }
         .phone-mode #tab-likes-zone, .phone-mode #tab-coins-zone { position: relative; }
@@ -246,7 +250,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.7.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.7.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2749,11 +2753,13 @@
                 }
                 const isSelected = s.id === selectedStudentId;
                 const canConvert = getAvailableLikes(s) >= 5;
+                // v1.7.2 信用卡負債：紅框閃爍；金幣歸零：紅框
+                const coinWarn = (s.borrowedCoins || 0) > 0 ? 'seat-debt' : getCurrentCoins(s) === 0 ? 'seat-zero' : '';
                 return `
                     <div id="seat-wrap-${s.id}" class="relative">
                     <button onclick="selectStudent('${s.id}')"
                         title="${s.no}號"
-                        class="w-full btn-bounce relative flex items-center justify-center py-1.5 rounded-xl border-2 transition-all ${
+                        class="${coinWarn} w-full btn-bounce relative flex items-center justify-center py-1.5 rounded-xl border-2 transition-all ${
                             isSelected
                                 ? 'bg-amber-300/90 border-choco shadow-cute-sm'
                                 : (!quickMode && pickCounts[s.id] > 0) ? 'bg-amber-100 border-amber-300' : 'bg-white border-amber-200/80' /* 還沒按：一律白底，滑鼠移過也不變色，避免誤認為已選 */
