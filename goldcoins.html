@@ -205,7 +205,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.4.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.4.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4392,7 +4392,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             groupTapCounts = {};
             const opts = GROUP_NAMES.filter(g => !isUnnamedGroup(g) && groupMemberIds(g).length);
             if (!opts.length) { showToast('還沒有設定群組名單，請到「設定 → 群組標記」設定', 'warn'); return; }
-            const btn = (g, i) => `<button id="gpick-${i}" onclick="tapGroupPick(${i})">${groupPickBtnInner(g)}</button>`;
+            // v1.4.3 灰色數字放在按鈕外層（不放在按鈕裡），按數字時按鈕不會被一起按下而卡住
+            const btn = (g, i) => `<div class="relative grid"><button id="gpick-${i}" onclick="tapGroupPick(${i}); this.blur()">${escapeHtml(g)}</button><span id="gbadge-${i}"></span></div>`;
             window._groupMenuOpts = opts;
             setTimeout(() => opts.forEach((g, i) => paintGroupPickBtn(i)), 0);
             openModal(
@@ -4419,20 +4420,23 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             paintGroupPickBtn(i);
         }
         // v1.4.2 群組按鈕：比照座號，左上角灰色 +N，點灰色數字減 1
-        function groupPickBtnInner(g) {
-            const n = groupTapCounts[g] || 0;
-            const i = (window._groupMenuOpts || []).indexOf(g);
-            return escapeHtml(g) + (n > 0 ? `<span onclick="event.stopPropagation(); untapGroupPick(${i})" title="點這裡減 1"
-                class="absolute -top-1 -left-1 min-w-[22px] h-[18px] px-1 rounded-full bg-gray-400 text-white font-num text-[11px] font-black leading-[18px] text-center shadow cursor-pointer z-10 select-none">+${n}</span>` : '');
-        }
         function paintGroupPickBtn(i) {
             const g = (window._groupMenuOpts || [])[i];
-            const b = document.getElementById('gpick-' + i);
-            if (!g || !b) return;
-            const on = (groupTapCounts[g] || 0) > 0;
-            b.className = 'relative btn-bounce py-3 rounded-2xl border-2 text-base font-black shadow-cute-sm ' +
-                (on ? 'bg-amber-100 border-amber-300 text-choco' : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800');
-            b.innerHTML = groupPickBtnInner(g);
+            const b = document.getElementById('gpick-' + i), badge = document.getElementById('gbadge-' + i);
+            if (!g || !b || !badge) return;
+            const n = groupTapCounts[g] || 0;
+            b.className = 'btn-bounce py-3 rounded-2xl border-2 text-base font-black shadow-cute-sm ' +
+                (n > 0 ? 'bg-amber-100 border-amber-300 text-choco' : 'bg-emerald-50 border-emerald-200 text-emerald-800');
+            if (n > 0) {
+                badge.className = 'absolute -top-1 -left-1 min-w-[22px] h-[18px] px-1 rounded-full bg-gray-400 text-white font-num text-[11px] font-black leading-[18px] text-center shadow cursor-pointer z-10 select-none';
+                badge.textContent = '+' + n;
+                badge.title = '點這裡減 1';
+                badge.onclick = e => { e.stopPropagation(); untapGroupPick(i); };
+            } else {
+                badge.className = 'hidden';
+                badge.textContent = '';
+                badge.onclick = null;
+            }
         }
         function untapGroupPick(i) {
             const g = (window._groupMenuOpts || [])[i];
