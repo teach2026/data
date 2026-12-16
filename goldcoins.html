@@ -71,6 +71,11 @@
             flex-shrink: 0;
         }
 
+        /* v1.7.3 扣金幣圖：原本金幣＋粗紅叉 */
+        .gold-coin.coin-x { position: relative; }
+        .gold-coin.coin-x::before, .gold-coin.coin-x::after { content: ''; position: absolute; left: 22%; right: 22%; top: 50%; height: 0.15em; margin-top: -0.075em; background: #e11d48; border-radius: 99px; transform: rotate(45deg); }
+        .gold-coin.coin-x::after { transform: rotate(-45deg); }
+
         /* 快速模式：座號區外框閃爍提醒 */
         @keyframes quickFlashLike {
             0%, 100% { border-color: #3B82F6; box-shadow: 0 0 0 3px rgba(59,130,246,0.35), 0 6px 0 rgba(74,59,50,0.12); }
@@ -250,7 +255,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.7.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.7.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -527,7 +532,7 @@
 
                 <button onclick="askReasonThen('coins', 'deduct')"
                     class="btn-bounce bg-gradient-to-b from-rose-400 to-rose-500 hover:from-rose-500 hover:to-rose-600 text-white rounded-2xl py-2.5 px-3 shadow-cute-sm border-b-4 border-rose-700 flex flex-col items-center justify-center gap-0.5">
-                    <span class="text-2xl drop-shadow">💸</span>
+                    <span class="text-2xl drop-shadow"><span class="gold-coin coin-x"></span></span>
                     <span class="text-base font-black tracking-wide whitespace-nowrap">扣金幣 -1</span>
                     <span class="text-xs font-bold text-rose-100">違規扣除</span>
                 </button>
@@ -641,7 +646,7 @@
                             <th class="py-3.5 px-3 text-center text-sky-700">👍 好表現讚<br><span class="text-[10px] font-bold">(目前 / 可換)</span></th>
                             <th class="py-3.5 px-3 text-center text-rose-600">👎 被扣讚<br><span class="text-[10px] font-bold">(獨立統計)</span></th>
                             <th class="py-3.5 px-3 text-center text-amber-700">🏆 最高累積金幣<br><span class="text-[10px] font-bold">(總獲得)</span></th>
-                            <th class="py-3.5 px-3 text-center text-rose-600">💸 被扣金幣<br><span class="text-[10px] font-bold">(獨立統計)</span></th>
+                            <th class="py-3.5 px-3 text-center text-rose-600"><span class="gold-coin coin-x"></span> 被扣金幣<br><span class="text-[10px] font-bold">(獨立統計)</span></th>
                             <th class="py-3.5 px-3 text-center text-emerald-700">🎁 已兌換金幣<br><span class="text-[10px] font-bold">(已換獎品)</span></th>
                             <th class="py-3.5 px-3 text-center bg-amber-200/60 text-amber-950">💰 目前可用金幣</th>
                             <th class="py-3.5 px-4 text-center">快速微調 / 管理</th>
@@ -897,7 +902,7 @@
 
         // ===== v1.2.8 按加減鈕時才彈出「理由」視窗（介面比照兌換）：黑板、群組、提醒，或在「其他」旁自行輸入 =====
         let reasonAsk = null; // { zone, type }
-        const REASON_ASK_TITLES = { good: '👍 按讚的理由？', bad: '👎 扣讚的理由？', earn: '🪙 加金幣的理由？', deduct: '💸 扣金幣的理由？' };
+        const REASON_ASK_TITLES = { good: '👍 按讚的理由？', bad: '👎 扣讚的理由？', earn: '🪙 加金幣的理由？', deduct: '<span class="gold-coin coin-x"></span> 扣金幣的理由？' };
         function askReasonThen(zone, type) {
             const hasPick = Object.keys(pickCounts).length > 0 || !!getStudent(selectedStudentId);
             const groupOpts = GROUP_NAMES.filter(g => !isUnnamedGroup(g));
@@ -1313,7 +1318,7 @@
             const n = Math.abs(e.a || 0);
             const more = n > 1 ? `<span class="font-num text-xs font-black text-amber-600">×${n}</span>` : '';
             if (e.k === 'l') return `<span class="text-lg" title="${e.a < 0 ? '扣讚' : '按讚'}">${e.a < 0 ? '👎' : '👍'}</span>${more}`;
-            return e.a < 0 ? `<span class="text-lg" title="扣金幣">💸</span>${more}` : `<span class="gold-coin inline-block align-middle" title="加金幣"></span>${more}`;
+            return e.a < 0 ? `<span class="gold-coin coin-x inline-block align-middle" title="扣金幣"></span>${more}` : `<span class="gold-coin inline-block align-middle" title="加金幣"></span>${more}`;
         }
         let rewardLogFilter = '';
         function openRewardLogModal(filter = rewardLogFilter) {
@@ -2277,7 +2282,7 @@
                 if (borrow) showToast(`💳 ${student.no}號 金幣不夠扣，已改為信用卡，預借 1 枚金幣來扣（之後獲得金幣會自動歸還）`, 'info');
                 playTone('bad');
                 if (targetId === selectedStudentId) {
-                    triggerFloatingBadge('扣金幣 +1 💸', 'text-rose-500 border-rose-300');
+                    triggerFloatingBadge('扣金幣 +1 <span class="gold-coin coin-x"></span>', 'text-rose-500 border-rose-300');
                 }
             } else if (type === 'redeem') {
                 if (getCard(student) === 'freeze') {
@@ -2646,7 +2651,7 @@
                             <input id="edit-earned-coins" type="number" min="0" value="${s.earnedCoins}" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-num">
                         </div>
                         <div>
-                            <label class="block text-rose-600 mb-1">💸 被扣金幣 (獨立)</label>
+                            <label class="block text-rose-600 mb-1"><span class="gold-coin coin-x"></span> 被扣金幣 (獨立)</label>
                             <input id="edit-deducted-coins" type="number" min="0" value="${s.deductedCoins}" class="w-full px-3 py-2 rounded-xl border-2 border-rose-200 font-num">
                         </div>
                         <div>
