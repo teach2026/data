@@ -155,6 +155,8 @@
         .phone-mode #phone-undo-row { height: 3rem; }
         /* v1.7.2 座號框：金幣歸零＝紅框；信用卡負債＝紅框閃爍 */
         #mobile-student-grid .seat-zero, #mobile-student-grid .seat-debt { border-color: #ef4444 !important; }
+        .repaid-blink { animation: repaidBlink 1s ease-in-out infinite; color: #059669 !important; border-color: #34d399 !important; background: #ecfdf5 !important; }
+        @keyframes repaidBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
         #mobile-student-grid .seat-debt { animation: seatDebtBlink 1s ease-in-out infinite; }
         @keyframes seatDebtBlink { 0%, 100% { border-color: #ef4444; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.55); } 50% { border-color: #fecaca; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
         /* v1.5.9 手機：按讚區、金幣區右上角「組」小字，提示按住可選群組 */
@@ -255,7 +257,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.7.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.7.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1733,11 +1735,17 @@
         // 鼓勵卡：每按一次讚 = 1.5 個
         function likeValue(s) { return getCard(s) === 'encourage' ? 1.5 : 1; }
 
+        // v1.7.7 保底規則（系統內定）：扣到剩 2 枚金幣或 10 個讚後再扣，一律改向信用卡借 1 枚金幣、記為負債
+        const FLOOR_COINS = 2, FLOOR_LIKES = 10;
+        // v1.7.7 還債時，電腦端卡片處顯示閃爍「恭喜還債」，老師改卡片後消失
+        function markRepaid(s) { s.repaidMsg = true; }
+
         // 新增金幣時，先自動歸還信用卡借用的金幣；回傳這次歸還了幾枚
         function addEarnedCoins(s, n) {
             s.earnedCoins += n;
             const repaid = Math.min(s.borrowedCoins || 0, n);
             s.borrowedCoins = (s.borrowedCoins || 0) - repaid;
+            if (repaid) markRepaid(s);
             return repaid;
         }
 
@@ -1750,7 +1758,7 @@
         // v1.3.0 扣讚不夠時：1 枚金幣換回 5 個讚（記為被扣 1 枚金幣）；沒有金幣就改為信用卡、預借 1 枚
         function coinToLikes(s) {
             const exch = { borrowed: false, prevCard: s.card || '', logId: '' };
-            if (getCurrentCoins(s) < 1) {
+            if (getCurrentCoins(s) <= FLOOR_COINS) { // v1.7.7 保底：金幣只剩 2 枚就改向信用卡借
                 exch.borrowed = true;
                 s.card = 'credit';
                 s.borrowedCoins = (s.borrowedCoins || 0) + 1;
@@ -1877,6 +1885,7 @@
             const s = getStudent(id);
             if (!s) return;
             s.card = CARD_LABELS[card] ? card : '';
+            delete s.repaidMsg; // v1.7.7 老師改卡片後，「恭喜還債」消失
             if (s.card === 'freeze') {
                 if (!s.freezeAction) s.freezeAction = FREEZE_ACTIONS[0];
                 if (s.freezeNote === undefined) s.freezeNote = '';
@@ -2202,22 +2211,35 @@
 
             if (type === 'good') {
                 const delta = likeValue(student); // 鼓勵卡 1.5 個
-                student.goodLikes += delta;
+                // v1.7.7 有信用卡負債時：讚先存起來抵債，滿 5 讚還 1 枚
+                let repay = null;
+                if ((student.borrowedCoins || 0) > 0) {
+                    repay = { prev: { goodLikes: student.goodLikes, repayLikes: student.repayLikes || 0, borrowedCoins: student.borrowedCoins, repaidMsg: !!student.repaidMsg }, n: 0 };
+                    student.repayLikes = (student.repayLikes || 0) + delta;
+                    while (student.repayLikes >= 5 && student.borrowedCoins > 0) { student.repayLikes -= 5; student.borrowedCoins -= 1; repay.n++; }
+                    if (student.borrowedCoins === 0 && student.repayLikes > 0) { student.goodLikes += student.repayLikes; student.repayLikes = 0; } // 還清：多的讚還給學生
+                    if (repay.n) markRepaid(student);
+                } else {
+                    student.goodLikes += delta;
+                }
                 const logId = addRewardLog(student, 'l', delta);
                 historyLikes.push({ g: histGroup(), t: Date.now(),
                     studentId: student.id,
                     type: 'good',
                     delta: delta,
+                    repay,
                     logId: logId,
-                    desc: `${student.no}號 好表現讚 +${fmtNum(delta)}`
+                    desc: `${student.no}號 好表現讚 +${fmtNum(delta)}${repay ? (repay.n ? '（滿 5 讚抵債 1 枚）' : '（存起來抵債）') : ''}`
                 });
+                if (repay) showToast(repay.n ? `🎉 ${student.no}號 滿 5 讚抵債 1 枚，尚欠 ${student.borrowedCoins} 枚` : `💳 ${student.no}號 抵債中：已存 ${fmtNum(student.repayLikes)}／5 讚`, repay.n ? 'success' : 'info');
                 playTone('like');
                 if (targetId === selectedStudentId) {
                     triggerFloatingBadge(`+${fmtNum(delta)} 👍`, 'text-sky-600 border-sky-300');
                 }
             } else if (type === 'bad') {
                 // v1.3.0 手機：讚不夠扣時，自動用 1 枚金幣換回 5 個讚再扣；沒有金幣就改用信用卡預借 1 枚
-                const exch = DEVICE_TYPE === 'phone' && getAvailableLikes(student) < 1 ? coinToLikes(student) : null;
+                // v1.7.7 保底：讚只剩 10 個就先換（金幣也只剩 2 枚時改向信用卡借 1 枚），讓學生保有讚
+                const exch = getAvailableLikes(student) <= FLOOR_LIKES ? coinToLikes(student) : null;
                 student.badLikes += 1;
                 historyLikes.push({ g: histGroup(), t: Date.now(),
                     studentId: student.id,
@@ -2263,13 +2285,10 @@
                 const avail = getCurrentCoins(student);
                 // v1.3.0 手機：金幣不夠扣時，自動改為信用卡，預借 1 枚來扣
                 let borrow = null;
-                if (avail <= 0 && DEVICE_TYPE === 'phone') {
+                if (avail <= FLOOR_COINS) { // v1.7.7 保底：只剩 2 枚就改向信用卡借 1 枚來扣
                     borrow = { prevCard: student.card || '' };
                     student.card = 'credit';
                     student.borrowedCoins = (student.borrowedCoins || 0) + 1;
-                } else if (avail <= 0) {
-                    showToast(`${student.no}號 目前沒有可用金幣可扣囉！`, 'warn');
-                    return;
                 }
                 student.deductedCoins += 1;
                 historyCoins.push({ g: histGroup(), t: Date.now(),
@@ -2280,7 +2299,7 @@
                     logId: addRewardLog(student, 'c', -1),
                     desc: `${student.no}號 被扣金幣 +1${borrow ? '（金幣不夠：信用卡預借 1 枚）' : ''}`
                 });
-                if (borrow) showToast(`💳 ${student.no}號 金幣不夠扣，已改為信用卡，預借 1 枚金幣來扣（之後獲得金幣會自動歸還）`, 'info');
+                if (borrow) showToast(`💳 ${student.no}號 保底 ${FLOOR_COINS} 枚金幣，改向信用卡借 1 枚來扣（尚欠 ${student.borrowedCoins} 枚）`, 'info');
                 playTone('bad');
                 if (targetId === selectedStudentId) {
                     triggerFloatingBadge('扣金幣 +1 <span class="gold-coin coin-x"></span>', 'text-rose-500 border-rose-300');
@@ -2423,7 +2442,11 @@
                 const lastAction = historyLikes.pop();
                 const student = getStudent(lastAction.studentId);
                 if (student) {
-                    if (lastAction.type === 'good') {
+                    if (lastAction.type === 'good' && lastAction.repay) { // v1.7.7 抵債的讚：還原當時狀態
+                        Object.assign(student, lastAction.repay.prev);
+                        if (!lastAction.repay.prev.repaidMsg) delete student.repaidMsg;
+                        removeRewardLog(lastAction.logId);
+                    } else if (lastAction.type === 'good') {
                         student.goodLikes = Math.max(0, student.goodLikes - lastAction.delta);
                         removeRewardLog(lastAction.logId);
                     } else if (lastAction.type === 'bad') {
@@ -2942,8 +2965,8 @@
                                     ${isTransferred ? `<button onclick="hideTransferred('${s.id}', 'table')" title="點一下從總表隱藏（座號區不受影響）" class="font-num text-base font-black text-choco hover:underline cursor-pointer">${s.no}號</button>` : `<button onclick="openStudentInfo('${s.id}')" title="點選查看個人資訊" class="font-num text-base font-black text-choco hover:underline cursor-pointer">${s.no}號</button>`}${isTransferred
                                         ? '<span class="ml-1.5 inline-flex items-center justify-center w-[112px] px-1.5 py-0.5 rounded-lg border-2 border-gray-300 bg-gray-100 text-gray-500 text-base font-black align-middle">已轉學</span>'
                                         : `<select onchange="setStudentCard('${s.id}', this.value)" title="設定卡片"
-                                            class="ml-1.5 w-[112px] px-1.5 py-0.5 rounded-lg border-2 text-base font-black cursor-pointer focus:outline-none ${card === 'freeze' ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : card === 'encourage' ? 'bg-yellow-50 border-yellow-300 text-yellow-700' : card === 'credit' ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-white border-amber-200 text-gray-400'}">
-                                            ${Object.entries(CARD_LABELS).filter(([k]) => k !== 'encourage' || card === 'encourage' || encourageIds.has(s.id)).map(([k, label]) => `<option value="${k}" ${k === card ? 'selected' : ''}>${k === '' ? cardBlank() : label}</option>`).join('')}
+                                            class="${s.repaidMsg ? 'repaid-blink ' : ''}ml-1.5 w-[112px] px-1.5 py-0.5 rounded-lg border-2 text-base font-black cursor-pointer focus:outline-none ${card === 'freeze' ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : card === 'encourage' ? 'bg-yellow-50 border-yellow-300 text-yellow-700' : card === 'credit' ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-white border-amber-200 text-gray-400'}">
+                                            ${s.repaidMsg ? '<option value="__repaid" selected hidden>恭喜還債</option>' : ''}${Object.entries(CARD_LABELS).filter(([k]) => k !== 'encourage' || card === 'encourage' || encourageIds.has(s.id)).map(([k, label]) => `<option value="${k}" ${k === card && !s.repaidMsg ? 'selected' : ''}>${k === '' ? cardBlank() : label}</option>`).join('')}
                                         </select>`}
                                 </div>
                             </div>
@@ -4821,6 +4844,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const s = getStudent(id);
             if (!s || !((s.borrowedCoins || 0) > 0)) { closeModal(); return; }
             s.borrowedCoins -= 1;
+            markRepaid(s);
             const logId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
             rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `抵銷負債：${item}`, k: 'c', a: 0, o: 1, g: histGroup() });
             if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
