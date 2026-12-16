@@ -189,7 +189,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -287,7 +287,7 @@
                 <span id="seat-grid-hint-wrap" class="text-xs font-extrabold text-amber-700 flex items-center gap-1">
                     <span>🧸</span> <span id="seat-grid-hint">點選要紀錄的小朋友：</span>
                 </span>
-                <input id="record-date" type="date" title="紀錄日期：可改成之前的日期補登獎勵或處罰" onchange="onRecordDateChange(this)" class="mx-1 min-w-0 flex-1 max-w-[150px] px-2 py-0.5 rounded-xl border-2 border-amber-200 bg-white text-xs font-extrabold text-amber-800 focus:outline-none">
+                <input id="record-date" type="date" title="紀錄日期：可改成之前的日期補登獎勵或處罰" onchange="onRecordDateChange(this)" class="mx-1 min-w-[112px] flex-1 max-w-[150px] px-1.5 py-0.5 rounded-xl border-2 border-amber-200 bg-white text-xs font-extrabold text-amber-800 focus:outline-none">
                 <span id="mobile-student-count" class="hidden text-xs font-bold text-amber-500">共 8 位</span>
                 <div class="flex items-center gap-1.5">
                 <button id="quick-clear-btn" onclick="openQuickClearModal()" title="把這次快速模式的加減全部取消" class="hidden btn-bounce px-3 py-1 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 border-2 border-rose-200 text-xs font-black">🧹 清除</button>
@@ -2380,7 +2380,8 @@
             const hasPick = Object.keys(pickCounts).length > 0;
             const show = hasPick || !!lastBatch;
             btn.classList.toggle('hidden', !show);
-            btn.innerHTML = hasPick ? '🧹 清除' : '↩️ 整批復原';
+            btn.innerHTML = hasPick ? '🧹 清除' : '↩️ 復原';
+            btn.classList.toggle('px-3', hasPick); btn.classList.toggle('px-2', !hasPick); // 復原鈕縮小一點
             btn.title = hasPick ? '清除目前已選的座號（還沒加減，不影響讚與金幣）' : '取消剛才套用的整批加減';
             document.getElementById('seat-grid-section')?.classList.toggle('has-quick', show);
         }
@@ -4459,7 +4460,11 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         // 只更新上鎖相關欄位，不覆蓋學生資料
         window.cloudSaveLock = function (fields) {
             if (!conn || !isInitialSnapshotHandled) return;
-            setDoc(conn.ref, fields, { merge: true }).catch(() => showToast('⚠️ 上鎖狀態同步失敗，請檢查網路連線', 'warn'));
+            // v1.2.5 上鎖／解鎖指令在背景送出，不跳「同步中」擋住畫面
+            window.lockOnlySync = (window.lockOnlySync || 0) + 1;
+            setDoc(conn.ref, fields, { merge: true })
+                .catch(() => showToast('⚠️ 上鎖狀態同步失敗，請檢查網路連線', 'warn'))
+                .finally(() => { window.lockOnlySync = Math.max(0, (window.lockOnlySync || 1) - 1); });
         };
 
         // ---- 連線到指定的資料庫；useLocal = 不讀雲端，改把這台的資料寫上去 ----
@@ -4494,6 +4499,9 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     const isFirst = !isInitialSnapshotHandled;
                     isInitialSnapshotHandled = true;
                     window.cloudReady = true;
+                    // v1.2.5 一連上就先送一筆很小的資料，把上傳通道先建好；
+                    // 不然第一次上傳（例如手機幫電腦解鎖）要等好幾秒建立連線
+                    if (isFirst) setDoc(doc(s.db, 'artifacts', s.root, 'public', 'data', s.coll, 'warmup'), { t: Date.now() }).catch(() => {});
                     if (isFirst && writeLocalFirst) {
                         // 老師選擇「用這台的資料」：把這台目前的資料寫上去
                         writeLocalFirst = false;
@@ -4839,7 +4847,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             // 手機端（標題區隱藏）：未連上雲端時於畫面中間顯示「同步中…」
             const syncFloat = document.getElementById('cloud-sync-float');
             if (syncFloat) {
-                const show = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone' && state !== 'online' && state !== 'local' && state !== 'error';
+                const show = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone' && state !== 'online' && state !== 'local' && state !== 'error'
+                    && !(state === 'syncing' && window.lockOnlySync > 0 && !cloudWriting); // 只送上鎖指令時不擋畫面
                 const setShow = v => { syncFloat.classList.toggle('hidden', !v); syncFloat.classList.toggle('flex', v); };
                 clearTimeout(window.syncFloatTimer);
                 if (show && state === 'syncing' && prev === 'online') {
