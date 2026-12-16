@@ -257,7 +257,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4342,11 +4342,15 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         }
 
         // 上鎖時攔截所有點擊、按鍵（只放行鎖頭），畫面仍可捲動瀏覽
+        let lockBypass = false; // v1.8.2 上鎖時允許的功能（匯出）執行期間暫時放行
+        const _exportRewardLogLock = exportRewardLog;
+        exportRewardLog = function (...args) { lockBypass = true; try { return _exportRewardLogLock.apply(this, args); } finally { setTimeout(() => { lockBypass = false; }, 500); } };
         function lockGuard(e) {
             if (!appLocked) return;
             const t = e.target;
             if (t && t.closest && t.closest('#app-lock-btn')) return;
             if ((lockPrompting || window.cloudDiagOpen) && t && t.closest && t.closest('#custom-modal-backdrop')) return; // 輸入解鎖密碼、連線檢查的視窗可操作
+            if (lockBypass || (t && t.closest && t.closest('a[download]'))) return; // v1.8.2 匯出時程式自己觸發的下載連結要放行
             if (t && t.closest && t.closest('[data-lock-ok]')) return; // 雲端狀態標籤、金幣未給／獎勵明細／兌換記錄（只能看）、明細的搜尋與匯出
             if (t && t.closest && t.closest('#custom-modal-backdrop [onclick^="closeModal()"]')) return; // v1.8.1 上鎖時打開的視窗可以關閉
             e.preventDefault();
