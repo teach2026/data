@@ -257,7 +257,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3028,7 +3028,7 @@
                                         ? '<span class="ml-1.5 inline-flex items-center justify-center w-[112px] px-1.5 py-0.5 rounded-lg border-2 border-gray-300 bg-gray-100 text-gray-500 text-base font-black align-middle">已轉學</span>'
                                         : `<select onchange="setStudentCard('${s.id}', this.value)" title="設定卡片"
                                             class="${s.repaidMsg ? 'repaid-blink ' : ''}ml-1.5 w-[112px] px-1.5 py-0.5 rounded-lg border-2 text-base font-black cursor-pointer focus:outline-none ${card === 'freeze' ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : card === 'encourage' ? 'bg-yellow-50 border-yellow-300 text-yellow-700' : card === 'credit' ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-white border-amber-200 text-gray-400'}">
-                                            ${s.repaidMsg ? '<option value="__repaid" selected hidden>恭喜還債</option>' : ''}${Object.entries(CARD_LABELS).filter(([k]) => k !== 'encourage' || card === 'encourage' || encourageIds.has(s.id)).map(([k, label]) => `<option value="${k}" ${k === card && !s.repaidMsg ? 'selected' : ''}>${k === '' ? cardBlank() : label}</option>`).join('')}
+                                            ${s.repaidMsg ? '<option value="__repaid" selected hidden>恭喜還債！</option>' : ''}${Object.entries(CARD_LABELS).filter(([k]) => k !== 'encourage' || card === 'encourage' || encourageIds.has(s.id)).map(([k, label]) => `<option value="${k}" ${k === card && !s.repaidMsg ? 'selected' : ''}>${k === '' ? cardBlank() : label}</option>`).join('')}
                                         </select>`}
                                 </div>
                             </div>
@@ -5265,6 +5265,84 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const st = window.cloudStatusNow || '';
             el.classList.toggle('on', !!window.cloudReady && (st === 'online' || st === 'syncing'));
         }, 500);
+
+        // ===== v1.8.9 有信用卡負債又有 5 個以上可用的讚：自動 5 讚抵債 1 枚 =====
+        let autoRepayOff = 0, autoRepayTimer = 0;
+        function autoRepayCandidates() { return students.filter(s => (s.borrowedCoins || 0) > 0 && getAvailableLikes(s) >= 5); }
+        function runAutoRepay() {
+            autoRepayTimer = 0;
+            if (autoRepayOff || !localLoaded) return;
+            const list = autoRepayCandidates();
+            if (!list.length) return;
+            const msgs = [];
+            list.forEach(s => {
+                const n = Math.min(s.borrowedCoins, Math.floor(getAvailableLikes(s) / 5));
+                const prevMsg = !!s.repaidMsg;
+                s.goodLikes -= n * 5;
+                s.convertedLikes = (s.convertedLikes || 0) + n * 5;
+                s.earnedCoins += n;          // 5 讚換 1 枚金幣
+                s.borrowedCoins -= n;        // 這枚金幣直接拿去還信用卡
+                markRepaid(s);
+                const p = pendingCoins[s.id] || 0;
+                const pendAdj = p < 0 ? Math.min(n, -p) : 0; // 金幣未給：要收回的少收
+                if (pendAdj) { pendingCoins[s.id] = p + pendAdj; if (!pendingCoins[s.id]) { delete pendingCoins[s.id]; delete pendingLocks[s.id]; } }
+                const logId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+                rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `${n * 5}讚抵債${n}枚`, k: 'c', a: 0, o: 1, g: histGroup() });
+                historyCoins.push({ type: 'autorepay', studentId: s.id, n, pendAdj, prevMsg, logId, t: Date.now(), g: histGroup(), desc: `${s.no}號 ${n * 5}讚自動抵債 ${n} 枚` });
+                msgs.push(`${s.no}號 ${n * 5}讚抵債 ${n} 枚，尚欠 ${s.borrowedCoins} 枚`);
+            });
+            if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
+            saveData();
+            updatePendingBadge();
+            renderAll();
+            showToast('🎉 ' + msgs.join('；'), 'success');
+        }
+        function revertAutoRepay(h) {
+            const s = getStudent(h.studentId);
+            if (!s) return;
+            s.goodLikes += h.n * 5;
+            s.convertedLikes = Math.max(0, (s.convertedLikes || 0) - h.n * 5);
+            s.earnedCoins = Math.max(0, s.earnedCoins - h.n);
+            s.borrowedCoins = (s.borrowedCoins || 0) + h.n;
+            if (!h.prevMsg) delete s.repaidMsg;
+            if (h.pendAdj) { pendingCoins[s.id] = (pendingCoins[s.id] || 0) - h.pendAdj; if (!pendingCoins[s.id]) delete pendingCoins[s.id]; updatePendingBadge(); }
+            removeRewardLog(h.logId);
+        }
+        // 復原時：連同之後自動抵債的部分一起還原（t 不早於 since 的自動抵債）
+        function revertAutoRepaysSince(since) {
+            for (let i = historyCoins.length - 1; i >= 0; i--) {
+                const h = historyCoins[i];
+                if (h.type === 'autorepay' && (h.t || 0) >= since) { revertAutoRepay(h); historyCoins.splice(i, 1); }
+            }
+        }
+        function withAutoRepayOff(fn) {
+            return function (...args) {
+                autoRepayOff++;
+                try { return fn.apply(this, args); } finally { setTimeout(() => { autoRepayOff--; }, 0); }
+            };
+        }
+        const _arSave = saveData;
+        saveData = function (...args) {
+            if (!autoRepayOff && !autoRepayTimer && localLoaded && autoRepayCandidates().length) autoRepayTimer = setTimeout(runAutoRepay, 0);
+            return _arSave.apply(this, args);
+        };
+        const _arUndo = undoZoneAction;
+        undoZoneAction = withAutoRepayOff(function (zone) {
+            const h = zone === 'likes' ? historyLikes : historyCoins;
+            const last = [...h].reverse().find(x => x.type !== 'autorepay');
+            revertAutoRepaysSince(last ? (last.t || 0) : 0);
+            return _arUndo.call(this, zone);
+        });
+        const _arBatch = undoLastBatch;
+        undoLastBatch = withAutoRepayOff(function () {
+            if (lastBatch) {
+                const ts = [...historyLikes, ...historyCoins].filter(x => x.bid === lastBatch.bid).map(x => x.t || 0);
+                if (ts.length) revertAutoRepaysSince(Math.min(...ts));
+            }
+            return _arBatch.apply(this, arguments);
+        });
+        quickUndo = withAutoRepayOff(quickUndo);
+        setTimeout(() => { if (autoRepayCandidates().length) runAutoRepay(); }, 1500); // 開啟時把現有的也抵掉
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
