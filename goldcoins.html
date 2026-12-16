@@ -246,7 +246,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3136,13 +3136,25 @@
             if (typeof window.ensureHeavy === 'function' && !(await window.ensureHeavy())) return; // 先拿到雲端的儲存紀錄，才不會蓋掉
             saveManualPoint();
         }
+        // v1.6.1 列出回復後數字會改變的座號（跟現在比）
+        function manualDiffText(m) {
+            const nos = [];
+            (m.rows || []).forEach(row => {
+                const s = getStudent(row.id) || students.find(x => (parseInt(x.no) || 0) === (parseInt(row.no) || -1));
+                if (!s) return;
+                const diff = MANUAL_FIELDS.some(f => (s[f] || 0) !== (row[f] || 0)) || (pendingCoins[s.id] || 0) !== (row.pending || 0);
+                if (diff) nos.push(s.no);
+            });
+            nos.sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
+            return nos.length ? `與現在不同：${escapeHtml(nos.join('、'))} 號` : '與現在相同（回復後不會改變）';
+        }
         async function openManualPicker() {
             if (typeof window.ensureHeavy === 'function' && !(await window.ensureHeavy())) return;
             const list = manualSaveList();
             if (!list.length) { showToast('還沒有儲存過，請先按「儲存」', 'warn'); return; }
             const rows = list.map((m, i) => `<button onclick="confirmManualPick(${i})" class="w-full text-left px-3 py-2.5 rounded-2xl bg-white hover:bg-purple-50 border-2 border-purple-200 shadow-cute-sm">
                 <span class="font-num font-black text-choco text-sm">${fmtDateTime(m.t)}</span>${i === 0 ? '<span class="ml-2 text-[11px] font-bold text-purple-600">最新</span>' : ''}
-                <div class="text-xs font-bold text-amber-800/80 mt-0.5">${(m.rows || []).length} 位學生的讚與金幣</div></button>`).join('');
+                <div class="text-xs font-bold text-amber-800/80 mt-0.5 break-all">${manualDiffText(m)}</div></button>`).join('');
             openModal('💾 回復到哪一次儲存？',
                 `<p class="text-xs font-bold text-amber-700/80 mb-2">點一筆，全班的讚與金幣回到那時候的數字（最上面是最新的一次）。</p>
                 <div class="flex flex-col gap-2 max-h-[55vh] overflow-y-auto pr-1">${rows}</div>`,
