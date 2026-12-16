@@ -255,7 +255,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.7.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.7.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1317,6 +1317,7 @@
         function logKindIcon(e) {
             const n = Math.abs(e.a || 0);
             const more = n > 1 ? `<span class="font-num text-xs font-black text-amber-600">×${n}</span>` : '';
+            if (e.o) return `<span class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 text-sm font-black" title="抵銷負債">抵</span>`; // v1.7.6
             if (e.k === 'l') return `${e.a < 0 ? '<span class="text-lg inline-flex items-center justify-center w-8 h-8 rounded-lg border-[3px] border-rose-600" title="扣讚">👎</span>' : '<span class="text-lg" title="按讚">👍</span>'}${more}`;
             return e.a < 0 ? `<span class="gold-coin coin-x inline-block align-middle" title="扣金幣"></span>${more}` : `<span class="gold-coin inline-block align-middle" title="加金幣"></span>${more}`;
         }
@@ -2451,6 +2452,9 @@
                             student.borrowedCoins = Math.max(0, (student.borrowedCoins || 0) - 1);
                             student.card = lastAction.borrow.prevCard;
                         }
+                    } else if (lastAction.type === 'offset') { // v1.7.6 抵銷負債：負債加回 1 枚
+                        student.borrowedCoins = (student.borrowedCoins || 0) + 1;
+                        removeRewardLog(lastAction.logId);
                     } else if (lastAction.type === 'redeem') {
                         student.redeemedCoins = Math.max(0, student.redeemedCoins - lastAction.coinsDelta);
                         removeRedeemLog(lastAction.rid); // v1.1.9
@@ -2771,7 +2775,7 @@
                         }">
                         ${quickMode ? '' : (flyBadge(s) || quickBadge(s, canConvert))}
                         <span class="font-num text-base font-black text-choco leading-none">${s.no}</span>
-                        ${(s.borrowedCoins || 0) > 0 ? `<span class="absolute right-1 bottom-0.5 font-num text-[11px] font-black text-rose-600 leading-none">-${s.borrowedCoins}</span>` : ''}
+                        ${(s.borrowedCoins || 0) > 0 ? `<span class="absolute right-1 bottom-0.5 font-num text-[11px] font-black text-rose-600 leading-none">-${s.borrowedCoins}</span><span class="absolute right-1 top-0.5 text-[10px] font-black text-rose-600 leading-none" title="按住可抵銷負債">抵</span>` : ''}
                     </button>
                     ${quickMode ? quickBadge(s, canConvert) : pickBadge(s)}
                     </div>
@@ -4784,6 +4788,49 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             flyCounts = null;
             renderAll();
             paintGroupPickBtn(i);
+        }
+        // ===== v1.7.6 抵銷信用卡負債：負債座號按住 0.5 秒 → 選抵銷方式，負債少 1 枚並記入明細 =====
+        const OFFSET_ITEMS = ['反省改進', '道歉補救', '提醒單', '勞動服務', '抄課文'];
+        setTimeout(() => {
+            const grid = document.getElementById('mobile-student-grid');
+            if (!grid) return;
+            let t = null, sx = 0, sy = 0, fired = false;
+            grid.addEventListener('contextmenu', e => { if (e.target.closest('.seat-debt')) e.preventDefault(); });
+            grid.addEventListener('pointerdown', e => {
+                const b = e.target.closest('.seat-debt');
+                fired = false; clearTimeout(t);
+                if (!b) return;
+                sx = e.clientX; sy = e.clientY;
+                const id = (b.parentElement.id || '').replace('seat-wrap-', '');
+                t = setTimeout(() => { fired = true; openOffsetMenu(id); }, 500);
+            });
+            grid.addEventListener('pointermove', e => { if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) clearTimeout(t); });
+            ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => grid.addEventListener(ev, () => clearTimeout(t)));
+            grid.addEventListener('click', e => { if (fired) { fired = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+        }, 0);
+        function openOffsetMenu(id) {
+            const s = getStudent(id);
+            if (!s || !((s.borrowedCoins || 0) > 0)) return;
+            const btn = it => `<button onclick="applyOffset('${id}', '${it}')" class="btn-bounce py-3 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-200 text-rose-700 text-base font-black shadow-cute-sm">${it}</button>`;
+            openModal(`抵銷負債：${escapeHtml(s.no)}號`,
+                `<p class="text-xs font-bold text-amber-700/80 mb-2">目前負債 ${s.borrowedCoins} 枚。選一項，負債減少 1 枚，並記入獎勵明細。</p>
+                <div class="grid grid-cols-3 gap-2">${OFFSET_ITEMS.map(btn).join('')}</div>`,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">✕ 取消</button>`);
+        }
+        function applyOffset(id, item) {
+            const s = getStudent(id);
+            if (!s || !((s.borrowedCoins || 0) > 0)) { closeModal(); return; }
+            s.borrowedCoins -= 1;
+            const logId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+            rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `抵銷負債：${item}`, k: 'c', a: 0, o: 1, g: histGroup() });
+            if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
+            historyCoins.push({ type: 'offset', studentId: s.id, logId, t: Date.now(), g: histGroup(), desc: `${s.no}號 抵銷負債 1 枚（${item}）` });
+            closeModal();
+            userActed = true;
+            saveData();
+            renderAll();
+            playTone('like');
+            showToast(`✅ ${s.no}號 ${item}，負債 -1（尚欠 ${s.borrowedCoins} 枚）`, 'success');
         }
         // 長按偵測：按住 0.5 秒（手指沒有滑動）才算；長按後不觸發原本的「切換分頁」點擊
         function setupZoneLongPress(id, zone) {
