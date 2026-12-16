@@ -246,7 +246,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1183,7 +1183,7 @@
         // 新增一筆明細，回傳編號（給回復鍵使用）
         function addRewardLog(s, kind, amount) {
             const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-            rewardLog.push({ id, t: recordTime(), s: s.id, n: s.no, r: kind === 'l' ? reasonState.likes : reasonState.coins, k: kind, a: amount });
+            rewardLog.push({ id, t: recordTime(), s: s.id, n: s.no, r: kind === 'l' ? reasonState.likes : reasonState.coins, k: kind, a: amount, g: histGroup() }); // v1.6.7 g＝同一次操作
             if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
             return id;
         }
@@ -1204,7 +1204,8 @@
             const map = new Map();
             list.forEach(e => {
                 const day = fmtDateTime(e.t).slice(0, 10);
-                const key = JSON.stringify([day, e.r, e.k, e.a]);
+                // v1.6.7 只合併「同一次操作」；舊紀錄沒有 g，用同一秒內當作同一次
+                const key = JSON.stringify([e.g != null ? 'g' + e.g : 's' + Math.floor((e.t || 0) / 1000), e.r, e.k, e.a]);
                 if (!map.has(key)) map.set(key, { day, r: e.r, k: e.k, a: e.a, last: 0, seats: new Map(), ids: [] });
                 const g = map.get(key);
                 g.ids.push(e.id);
@@ -1270,6 +1271,27 @@
             editLogEntries(gi, e => { e.r = v; });
             showToast(`理由已改成「${v}」`, 'success');
         }
+        // v1.6.7 刪除明細的一筆（只刪紀錄，學生的讚與金幣不變）
+        function deleteLogRow(gi) {
+            const g = (window._logGroups || [])[gi];
+            if (!g) return;
+            const seats = sortedSeats(g.seats).map(([no, n]) => n > 1 ? `${no}×${n}` : no).join('、');
+            openModal('🗑️ 刪除這筆明細？',
+                `<p class="text-sm font-bold text-choco">${escapeHtml(g.day)}｜${escapeHtml(seats)}｜${escapeHtml(g.r)}</p>
+                <p class="text-xs font-bold text-rose-600 mt-2">只刪除明細紀錄，學生目前的讚與金幣不會改變；刪除後無法復原。</p>`,
+                `<button onclick="openRewardLogModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                <button onclick="confirmDeleteLogRow(${gi})" class="btn-bounce px-4 py-2 rounded-xl bg-rose-500 text-white font-extrabold shadow-cute-sm">刪除</button>`);
+        }
+        function confirmDeleteLogRow(gi) {
+            const g = (window._logGroups || [])[gi];
+            if (!g) return;
+            const ids = new Set(g.ids);
+            rewardLog = rewardLog.filter(e => !ids.has(e.id));
+            userActed = true;
+            saveData();
+            showToast('已刪除這筆明細', 'success');
+            openRewardLogModal();
+        }
         let rewardLogFilter = '';
         function openRewardLogModal(filter = rewardLogFilter) {
             rewardLogFilter = filter;
@@ -1283,7 +1305,7 @@
             const grouped = groupRewardLog(list);
             window._logGroups = grouped; // v1.6.5 點日期／理由可修改
             const rows = list.length === 0
-                ? `<tr><td colspan="5" class="py-6 text-center text-amber-700/70 font-bold">目前沒有獎勵紀錄</td></tr>`
+                ? `<tr><td colspan="6" class="py-6 text-center text-amber-700/70 font-bold">目前沒有獎勵紀錄</td></tr>`
                 : grouped.map((e, gi) => `
                     <tr class="border-b border-amber-100">
                         <td onclick="editLogDate(${gi})" title="點一下修改日期" class="py-1.5 px-2 font-num text-xs whitespace-nowrap cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400"><span class="hidden sm:inline">${e.day.slice(0, 5)}</span>${e.day.slice(5)}</td>
@@ -1291,6 +1313,7 @@
                         <td onclick="editLogReason(${gi})" title="點一下修改理由" class="py-1.5 px-2 text-xs font-bold cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400 ${e.r.length <= 4 ? 'whitespace-nowrap' : 'min-w-[4rem] sm:min-w-[9rem]'} ${e.r === '黑板' ? 'text-gray-500' : 'text-choco'}">${escapeHtml(e.r)}</td>
                         <td class="py-1.5 px-2 text-center font-num font-black ${e.a === 0 ? 'text-gray-400' : e.a < 0 ? 'text-rose-600' : 'text-blue-600'}">${e.k === 'l' ? (e.a <= 0 ? fmtNum(e.a) : '+' + fmtNum(e.a)) : ''}</td>
                         <td class="py-1.5 px-2 text-center font-num font-black ${e.a === 0 ? 'text-gray-400' : e.a < 0 ? 'text-rose-600' : 'text-amber-600'}">${e.k === 'c' ? (e.a <= 0 ? fmtNum(e.a) : '+' + fmtNum(e.a)) : ''}</td>
+                        <td class="py-1.5 pl-1 pr-2 text-center"><button onclick="deleteLogRow(${gi})" title="刪除這一筆" class="w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button></td>
                     </tr>`).join('');
             openModal(
                 '📜 獎勵、提醒與處罰明細',
@@ -1302,7 +1325,7 @@
                 <div class="max-h-80 overflow-y-auto rounded-2xl border border-amber-100">
                     <table class="w-full text-left text-sm">
                         <thead class="sticky top-0 bg-amber-100 text-choco text-xs font-black">
-                            <tr class="whitespace-nowrap"><th class="py-2 px-2">日期</th><th class="py-2 px-1 sm:px-2">座號</th><th class="py-2 px-2">理由</th><th class="py-2 px-2 text-center">讚</th><th class="py-2 px-2 text-center">金幣</th></tr>
+                            <tr class="whitespace-nowrap"><th class="py-2 px-2">日期</th><th class="py-2 px-1 sm:px-2">座號</th><th class="py-2 px-2">理由</th><th class="py-2 px-2 text-center">讚</th><th class="py-2 px-2 text-center">金幣</th><th class="py-2 pl-1 pr-2 text-center">刪除</th></tr>
                         </thead>
                         <tbody>${rows}</tbody>
                     </table>
