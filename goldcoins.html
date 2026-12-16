@@ -189,7 +189,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3822,13 +3822,18 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 renderLockState();
                 saveData(true);
                 // 只送上鎖指令，快速模式中也會立刻送出
-                if (typeof window.cloudSaveLock === 'function') window.cloudSaveLock({ lockDisabled, desktopLocked, lockCmd });
-                playTone(desktopLocked ? 'undo' : 'like');
-                // 註明送到哪個資料庫：電腦要連同一個資料庫才收得到
-                const dbName = typeof window.getCloudModeInfo === 'function' ? `（${window.getCloudModeInfo().name}）` : '';
-                showToast((desktopLocked
-                    ? (wasDisabled ? '🔒 電腦網頁端已上鎖，「設定」的上鎖開關也已開啟' : '🔒 電腦網頁端已上鎖')
-                    : '🔓 已幫電腦解鎖一次，之後會照規則自動上鎖') + dbName, desktopLocked ? undefined : 'success');
+                // v1.2.7 等雲端確認收到指令，才播放音效並顯示「已解鎖／已上鎖」
+                const locking = desktopLocked;
+                const sent = typeof window.cloudSaveLock === 'function' ? window.cloudSaveLock({ lockDisabled, desktopLocked, lockCmd }) : Promise.resolve(false);
+                Promise.resolve(sent).then(ok => {
+                    if (!ok) return;
+                    playTone(locking ? 'undo' : 'like');
+                    // 註明送到哪個資料庫：電腦要連同一個資料庫才收得到
+                    const dbName = typeof window.getCloudModeInfo === 'function' ? `（${window.getCloudModeInfo().name}）` : '';
+                    showToast((locking
+                        ? (wasDisabled ? '🔒 電腦網頁端已上鎖，「設定」的上鎖開關也已開啟' : '🔒 電腦網頁端已上鎖')
+                        : '🔓 已幫電腦解鎖一次，之後會照規則自動上鎖') + dbName, locking ? undefined : 'success');
+                });
             } else {
                 lockTapTime = now;
             }
@@ -4475,13 +4480,27 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
         // 只更新上鎖相關欄位，不覆蓋學生資料
         window.cloudSaveLock = function (fields) {
-            if (!conn || !isInitialSnapshotHandled) return;
-            // v1.2.5 上鎖／解鎖指令在背景送出，不跳「同步中」擋住畫面
+            if (!conn || !isInitialSnapshotHandled) return Promise.resolve(false);
+            // v1.2.7 上鎖／解鎖指令：手機畫面顯示「解鎖中…／上鎖中…」，等雲端確認收到才消失
             window.lockOnlySync = (window.lockOnlySync || 0) + 1;
             lastWriteAt = Date.now();
-            setDoc(conn.ref, fields, { merge: true })
-                .catch(() => showToast('⚠️ 上鎖狀態同步失敗，請檢查網路連線', 'warn'))
-                .finally(() => { window.lockOnlySync = Math.max(0, (window.lockOnlySync || 1) - 1); });
+            const float = document.getElementById('cloud-sync-float');
+            const label = float && float.querySelector('div');
+            const isPhone = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone';
+            if (isPhone && float && label) {
+                label.textContent = fields.desktopLocked ? '🔒 上鎖中…' : '🔓 解鎖中…';
+                float.classList.remove('hidden'); float.classList.add('flex');
+            }
+            return setDoc(conn.ref, fields, { merge: true })   // 雲端確認收到才算完成
+                .then(() => true)
+                .catch(() => { showToast('⚠️ 上鎖／解鎖指令沒有送出，請檢查網路連線後再試一次', 'warn'); return false; })
+                .finally(() => {
+                    window.lockOnlySync = Math.max(0, (window.lockOnlySync || 1) - 1);
+                    if (window.lockOnlySync === 0 && label) {
+                        label.textContent = '☁️ 同步中…';
+                        setCloudStatus(cloudStatus === 'syncing' ? 'online' : cloudStatus); // 收回提示，依目前連線狀態顯示
+                    }
+                });
         };
 
         // ---- 連線到指定的資料庫；useLocal = 不讀雲端，改把這台的資料寫上去 ----
@@ -4863,9 +4882,11 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             document.getElementById('cloud-status-text').textContent = cfg.text + (cloudMode === 'personal' && (state === 'online' || state === 'syncing') ? '・個人' : '');
             // 手機端（標題區隱藏）：未連上雲端時於畫面中間顯示「同步中…」
             const syncFloat = document.getElementById('cloud-sync-float');
-            if (syncFloat) {
+            if (syncFloat && window.lockOnlySync > 0) {
+                // 上鎖／解鎖指令送出中：維持「解鎖中…」提示，送達後才收回
+            } else if (syncFloat) {
                 const show = typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone' && state !== 'online' && state !== 'local' && state !== 'error'
-                    && !(state === 'syncing' && window.lockOnlySync > 0 && !cloudWriting); // 只送上鎖指令時不擋畫面
+;
                 const setShow = v => { syncFloat.classList.toggle('hidden', !v); syncFloat.classList.toggle('flex', v); };
                 clearTimeout(window.syncFloatTimer);
                 if (show && state === 'syncing' && prev === 'online') {
