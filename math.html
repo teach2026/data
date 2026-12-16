@@ -718,7 +718,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3266,6 +3266,17 @@
       cap3aCalcOn = !!on;
       try { localStorage.setItem('math_badge_cap3a_calc_v1', cap3aCalcOn ? '1' : '0'); } catch (e) {}
     }
+    // v4.6.3：三上分數除了選擇題，也可以出「填充題」（康軒 9-2 幾分之幾（二）：一盒、一袋裡的幾個是幾分之幾盒），學生自己填分母、分子
+    //   內部沿用量的作答區（measure），題型記成 calc，畫面上一律叫「填充題」
+    var frac3aFillOn = false;
+    try { frac3aFillOn = localStorage.getItem('math_badge_frac3a_fill_v1') === '1'; } catch (e) {}
+    function isFrac3aFillUnit(op, grade) { return op === 'frac' && grade === '3a'; }
+    function isFrac3aFillNow(op, grade) { return isFrac3aFillUnit(op, grade) && frac3aFillOn; }
+    function setFrac3aFill(on) {
+      frac3aFillOn = !!on;
+      try { localStorage.setItem('math_badge_frac3a_fill_v1', frac3aFillOn ? '1' : '0'); } catch (e) {}
+    }
+    function getStyleLabel(op, style) { return (op === 'frac' && style === 'calc') ? '填充題' : (LOCK_STYLE_LABELS[style] || ''); } // v4.6.3
     // v3.0.2：舊紀錄（v2.7.1 前）沒記年段／題型，題庫題目可從 bankScope（如 cap|3a）補回年段，
     // 「三上容量」這類只有選擇題的單元就判為選擇題，不再誤判成「應用題」
     // ===== v3.4.2：減法分年段 =====
@@ -3607,6 +3618,7 @@
       if (!q) return 'div';
       if (isAiModeRecord(q)) return 'ai';
       if (q.operation === TIMES_OP || q.nineTable) return 'mul'; // v2.7.8：九九乘法用乘法直式作答
+      if (q.operation === 'frac' && q.measure) return 'frac'; // v4.6.3：分數填充題
       return ALL_OPS.includes(q.operation) ? q.operation : 'div';
     }
 
@@ -3623,7 +3635,7 @@
 
     function isMeasureQuestion(q = activeQuestion) {
       if (!q || isAiModeRecord(q)) return false;
-      return MEASURE_OPS.includes(q.operation);
+      return MEASURE_OPS.includes(q.operation) || (q.operation === 'frac' && !!q.measure); // v4.6.3：分數填充題沿用量的作答區
     }
 
     function getMeasureAnswerParts(q = activeQuestion) {
@@ -3883,6 +3895,7 @@
       if (recOrQuestion.nineTable || recOrQuestion.operation === TIMES_OP) return TIMES_OP; // v2.7.8
       const op = recOrQuestion.operation;
       if (ALL_OPS.includes(op)) return op;
+      if (op === 'frac') return 'frac'; // v4.6.3：分數填充題的紀錄
       return 'div';
     }
 
@@ -3918,7 +3931,7 @@
       const d = DIFFICULTY_LABELS[diff] || diff || '';
       if (cat === 'ai') return `AI類題・${d}`;
       if (cat === TIMES_OP) return `${getNineTableLabel(table && table !== 'mix' ? Number(table) : 'mix')}・${d}`;
-      const st = style && style !== 'calc' ? (LOCK_STYLE_LABELS[style] || '') : '';
+      const st = style && (style !== 'calc' || cat === 'frac') ? getStyleLabel(cat, style) : ''; // v4.6.3：分數填充題
       return `${WORD_BANK_GRADE_LABEL[grade] || ''}${OPERATION_LABELS[cat] || cat || ''}${st}・${d}`;
     }
     window.openMedalCollectionModal = function() {
@@ -6230,7 +6243,7 @@
     }
 
     function buildMeasureDisplayText(segments) {
-      return segments.map((s) => (s.t === 'ans' ? '(　)' : s.v)).join(' ').replace(/\s+/g, ' ').trim();
+      return segments.map((s) => ((s.t === 'ans' || s.t === 'frac') ? '(　)' : s.v)).join(' ').replace(/\s+/g, ' ').trim();
     }
 
     // ==========================================
@@ -6382,11 +6395,56 @@
       };
     }
 
+    // ---------- v4.6.3：三上分數填充題（康軒 9-2 幾分之幾（二）：把一盒、一袋看成 1 個整體，裡面的幾個是幾分之幾盒） ----------
+    //   答案格：分數＝{ t: 'frac' }，a＝分母、b＝分子（先填分母再填分子，跟「幾分之幾」的唸法一樣）；整數＝{ t: 'ans', p: 'a' }
+    //   分母 12 以內、不約分（三上還沒學約分），題目不會出現「平分給幾個人、每人分到好幾個」這種有兩種寫法的情形
+    function genFracFillCandidate(level) {
+      const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+      const P = (arr) => arr[Math.floor(Math.random() * arr.length)];
+      const T = (v) => ({ t: 'text', v: String(v) });
+      const FR = { t: 'frac' };
+      const F = (d, n) => `${d} 分之 ${n}`;
+      // [容器, 東西, 量詞, 動作]
+      const BOX = [['盒', '雞蛋', '顆', '用了'], ['袋', '彈珠', '顆', '拿了'], ['罐', '餅乾', '片', '吃了'], ['袋', '蘋果', '個', '吃了'], ['盒', '布丁', '個', '吃了'], ['盒', '鉛筆', '枝', '用了'], ['袋', '糖果', '顆', '吃了'], ['盒', '巧克力', '顆', '吃了'], ['籃', '橘子', '個', '吃了'], ['包', '貼紙', '張', '用了']];
+      const WHO = ['爸爸', '媽媽', '哥哥', '姐姐', '弟弟', '妹妹', '小明', '小華'];
+      const two = () => { const a = P(WHO); let b = P(WHO); while (b === a) b = P(WHO); return [a, b]; };
+      const fracAns = (unit, d, n) => ({ kind: 'calc', segments: [FR, T(unit)], answers: { a: d, b: n } });
+      const numAns = (unit, n) => ({ kind: 'calc', segments: [{ t: 'ans', p: 'a' }, T(unit)], answers: { a: n } });
+      const [box, thing, mw, verb] = P(BOX);
+      const kind = r(0, 4);
+      if (level === 'easy') { // 1 個是幾分之 1 盒
+        const d = r(3, 10);
+        if (kind === 0) return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，平分給 ${d} 個人，一個人分到 1 ${mw}，是幾${box}${thing}？`, answers: { a: d, b: 1 } };
+        if (kind === 1) return { ...fracAns(box), lead: `一${box}${thing}有 ${d} ${mw}，1 ${mw}${thing}是幾${box}？`, answers: { a: d, b: 1 } };
+        if (kind === 2) { const w = P(WHO); return { ...fracAns(`${box}${thing}`), lead: `一${box}有 ${d} ${mw}${thing}，${w}${verb} 1 ${mw}。${w}${verb}幾${box}${thing}？`, answers: { a: d, b: 1 } }; }
+        if (kind === 3) { const n = r(2, d - 1); return { ...fracAns(`${box}`), lead: `一${box}${thing}有 ${d} ${mw}，${n} ${mw}${thing}是幾${box}？`, answers: { a: d, b: n } }; }
+        return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，把這一${box}平分給 ${d} 個人，每個人分到幾${box}${thing}？`, answers: { a: d, b: 1 } };
+      }
+      if (level === 'medium') { // 幾個是幾分之幾盒、剩下幾分之幾盒、幾分之幾盒是幾個
+        const d = r(5, 12), n = r(2, d - 2);
+        if (kind === 0) { const w = P(WHO); return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，${w}${verb} ${n} ${mw}，是${verb}幾${box}${thing}？`, answers: { a: d, b: n } }; }
+        if (kind === 1) { const w = P(WHO); return { ...fracAns(`${box}`), lead: `一${box}${thing}有 ${d} ${mw}，${w}${verb} ${n} ${mw}，還剩下幾${box}？`, answers: { a: d, b: d - n } }; }
+        if (kind === 2) return { ...numAns(mw, n), lead: `一${box}${thing}有 ${d} ${mw}，「${F(d, n)}」${box}是幾${mw}？` };
+        if (kind === 3) { const w = P(WHO); return { ...numAns(mw, d - n), lead: `一${box}${thing}有 ${d} ${mw}，${w}${verb}「${F(d, n)}」${box}，還剩下幾${mw}？` }; }
+        return { ...fracAns(`${box}`), lead: `一${box}${thing}有 ${d} ${mw}，「${F(d, 1)}」${box}是 1 ${mw}，${n} ${mw}是幾${box}？`, answers: { a: d, b: n } };
+      }
+      // hard：兩個人合起來、剩下、分數和個數混在一起
+      const d = r(6, 12);
+      const a = r(1, d - 3), b = r(1, d - 2 - a);
+      const [w1, w2] = two();
+      if (kind === 0) return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb} ${a} ${mw}，${w2}${verb} ${b} ${mw}，兩人一共${verb}幾${box}${thing}？`, answers: { a: d, b: a + b } };
+      if (kind === 1) return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb} ${a} ${mw}，${w2}${verb} ${b} ${mw}，還剩下幾${box}${thing}？`, answers: { a: d, b: d - a - b } };
+      if (kind === 2) return { ...numAns(mw, a + b), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb}「${F(d, a)}」${box}，${w2}${verb} ${b} ${mw}，兩人一共${verb}幾${mw}？` };
+      if (kind === 3) return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb}「${F(d, a)}」${box}，${w2}${verb} ${b} ${mw}，兩人一共${verb}幾${box}${thing}？`, answers: { a: d, b: a + b } };
+      return { ...numAns(mw, d - a - b), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb}「${F(d, a)}」${box}，${w2}${verb}「${F(d, b)}」${box}，還剩下幾${mw}？` };
+    }
+
     function generateMeasureCandidate(op, difficulty) {
       const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
       const T = (v) => ({ t: 'text', v: String(v) });
       const A = (p) => ({ t: 'ans', p });
       const level = (difficulty === 'medium' || difficulty === 'hard') ? difficulty : 'easy';
+      if (op === 'frac') return genFracFillCandidate(level); // v4.6.3
 
       if (op === 'len') {
         if (level === 'easy') {
@@ -6537,7 +6595,7 @@
       return {
         id: `${idPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         operation: op,
-        gradeTrack: 'measure',
+        gradeTrack: op === 'frac' ? '3a' : 'measure', // v4.6.3：分數填充題是三上
         index,
         difficulty,
         adaptiveProfile: options.adaptiveProfile || difficulty,
@@ -7481,6 +7539,7 @@
       return { dividend: pick.A, divisor: pick.b, quotient: pick.ans, mul3Type: pick.subtype };
     }
     function generateQuestion(difficulty = 'easy', index = 1, options = {}) {
+      if (options.operation === 'frac') return generateMeasureQuestion('frac', difficulty, index, options); // v4.6.3：分數填充題
       if (options.operation === TIMES_OP) return generateTimesQuestion(difficulty, index, options); // v2.7.8
       const operation = ALL_OPS.includes(options.operation)
         ? options.operation
@@ -8208,6 +8267,7 @@
           return { copyError: false, quotientError: kind === 'count' && wrong, multError: kind === 'half' && wrong, subError: false };
         }
         if (getQuestionOperation(q) === 'area' && isCalc) return { copyError: false, quotientError: false, multError: false, subError: aWrong || bWrong };
+        if (getQuestionOperation(q) === 'frac') return { copyError: false, quotientError: aWrong, multError: bWrong, subError: false }; // v4.6.3：分數填充題：分母錯→quotientError、分子錯→multError
         if (getMeasureVert(q)) { // v4.5.5：公升毫升直式：單位放錯→卡 2；抄錯數字→卡 1；答案的公升錯→卡 3；毫升錯→卡 4
           const bad = (k) => !isCellAnswerCorrect(q, k, ans[k] || '', correct);
           const rowBad = (r, part) => getMeasureVertRowKeys(q, r).filter((k) => (part === 'L' ? /L\d$/ : /M\d$/).test(k)).some(bad);
@@ -9947,7 +10007,8 @@
         numEl.className = `shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 flex items-center justify-center text-base sm:text-lg font-bold ${q.isExtra ? 'border-rose-500 text-rose-500' : 'border-[#7c9a46] text-[#7c9a46]'}`;
       }
       if (leadEl) {
-        leadEl.textContent = m.lead || '';
+        if (/\d\s*分之\s*\d/.test(m.lead || '')) leadEl.innerHTML = fracHtml(escChoiceText(m.lead)); // v4.6.3：題目裡的分數用上下排的寫法
+        else leadEl.textContent = m.lead || '';
         leadEl.classList.toggle('hidden', !m.lead);
       }
       if (figEl) {
@@ -9970,22 +10031,27 @@
           }
           return `<span class="inline-flex items-center"><span class="font-normal text-slate-700">(</span><span class="inline-flex items-center gap-0.5 mx-0.5">${cells}</span><span class="font-normal text-slate-700">)</span></span>`;
         };
+        const fracAnsHtml = () => { // v4.6.3：分數答案格：上面分子（b）、下面分母（a），中間一條線
+          const row = (p) => { let c = ''; for (let i = 0; i < (answers[p] || '').length && i < MEASURE_PART_MAX_DIGITS; i++) { const key = `ms_${p}${i}`; c += `<button type="button" id="cell-${key}" data-cell="${key}" onclick="selectCell('${key}')" class="${cellCls}"><span class="cell-val"></span><span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span></button>`; } return `<span class="inline-flex items-center justify-center gap-0.5">${c}</span>`; };
+          return `<span class="inline-flex items-center"><span class="font-normal text-slate-700 text-4xl sm:text-5xl">(</span><span class="inline-flex flex-col items-center gap-1 mx-1"><span>${row('b')}</span><span class="block w-full min-w-[3rem] border-t-[3px] border-slate-700 rounded"></span><span>${row('a')}</span></span><span class="font-normal text-slate-700 text-4xl sm:text-5xl">)</span></span>`;
+        };
+        const isAnsSeg = (s) => !!s && (s.t === 'ans' || s.t === 'frac');
         const out = [];
         let eqPending = false;
         let tail = null;
         for (let i = 0; i < segs.length; i++) {
           const seg = segs[i];
-          if (seg.t !== 'ans') {
+          if (!isAnsSeg(seg)) {
             let v = String(seg.v);
-            const nextIsAns = segs[i + 1] && segs[i + 1].t === 'ans';
+            const nextIsAns = isAnsSeg(segs[i + 1]);
             if (nextIsAns && /＝\s*$/.test(v)) { v = v.replace(/\s*＝\s*$/, ''); eqPending = true; } // 「＝」移到答案格那一組
             if (v.trim()) (tail || out).push(`<span class="whitespace-nowrap">${escSeg(v)}</span>`);
             continue;
           }
           let unit = '';
           const nx = segs[i + 1];
-          if (nx && nx.t !== 'ans' && !/＝\s*$/.test(String(nx.v))) { unit = String(nx.v); i += 1; } // ( ) 和後面的單位放在一起
-          const grp = `<span class="inline-flex items-center gap-x-1.5 whitespace-nowrap">${eqPending ? '<span>＝</span>' : ''}${ansHtml(seg)}${unit ? `<span>${escSeg(unit)}</span>` : ''}</span>`;
+          if (nx && !isAnsSeg(nx) && !/＝\s*$/.test(String(nx.v))) { unit = String(nx.v); i += 1; } // ( ) 和後面的單位放在一起
+          const grp = `<span class="inline-flex items-center gap-x-1.5 whitespace-nowrap">${eqPending ? '<span>＝</span>' : ''}${seg.t === 'frac' ? fracAnsHtml() : ansHtml(seg)}${unit ? `<span>${escSeg(unit)}</span>` : ''}</span>`;
           if (eqPending) tail = []; // v4.6.1：「＝」右邊整段（所有答案格）綁在一起，放不下就整段一起換行
           if (tail) tail.push(grp); else out.push(grp);
           eqPending = false;
@@ -10000,6 +10066,8 @@
           ? '💡 1 公分 = 10 毫米'
           : op === 'cap'
             ? '💡 1 公升 = 1000 毫升'
+            : op === 'frac'
+            ? '💡 把一整盒（一整袋）看成 1 個整體：裡面一共有幾個，分母就是幾；拿了幾個，分子就是幾' // v4.6.3
             : '💡 每一小格是 1 平方公分；2 個半格（三角形）合起來是 1 平方公分'; // v4.5.2：三上不教長 × 寬
       }
     }
@@ -12424,7 +12492,13 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         if (isMeasureQ) {
           const mOp = getQuestionOperation(activeQuestion);
           const tip = mOp === 'len' ? '記得 1 公分 = 10 毫米喔！' : (mOp === 'cap' ? '記得 1 公升 = 1000 毫升喔！' : '每一小格是 1 平方公分喔！');
-          if (mOp === 'area') { // v4.5.2：三上面積（方格圖）
+          if (mOp === 'frac') { // v4.6.3：分數填充題
+            const isFracAns = ((activeQuestion.measure && activeQuestion.measure.segments) || []).some((s) => s && s.t === 'frac');
+            if (isFracAns) {
+              if (errors.quotientError) diagLines.push('分母不對：一整盒（一整袋）一共有幾個，就是平分成幾份，分母就是幾。');
+              if (errors.multError) diagLines.push('分子不對：拿了（吃了、用了）幾個，分子就是幾；問「還剩下」的，要先算剩下幾個喔！');
+            } else if (errors.quotientError) diagLines.push('「幾分之幾盒」的分子是幾，就是幾個。先把每個人的個數算出來，再加起來或從全部減掉喔！');
+          } else if (mOp === 'area') { // v4.5.2：三上面積（方格圖）
             if (errors.quotientError) diagLines.push('數方格的結果不正確。可以一排一排數，數過的格子做個記號，就不會漏數或重複數喔！');
             if (errors.multError) diagLines.push('有半格（三角形）的地方，要 2 個半格合成 1 平方公分。先數整格，再數半格有幾個喔！');
             if (errors.subError) diagLines.push('先分別數出每個部分的面積，再比較或相減（相加）喔！');
@@ -13236,7 +13310,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       if (styleSel) styleSel.value = getStyleSelValue(t.op); // v3.4.7
       renderTeacherDashboard();
       if (showMsg) {
-        const label = `${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[getStyleSelValue(t.op)] || ''}・${DIFFICULTY_LABELS[t.diff] || ''}`;
+        const label = `${OPERATION_LABELS[t.op] || t.op}・${getStyleLabel(t.op, getStyleSelValue(t.op))}・${DIFFICULTY_LABELS[t.diff] || ''}`;
         showToast(`📉 已選到全班平均最低：${label}（平均 ${t.avg} 分，${t.n} 題）`);
       }
     }
@@ -13356,12 +13430,13 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         opt.className = enabled ? 'bg-white text-slate-800 font-bold' : 'bg-white text-slate-400';
       };
       const capCalcUnit = isCap3aCalcUnit(opValue, teacherGradeTrack); // v4.5.3：三上容量也可以選「計算題」
+      const fracFillUnit = isFrac3aFillUnit(opValue, teacherGradeTrack); // v4.6.3：三上分數也可以選「填充題」
       setOptState(choiceOpt, isMix);
       setOptState(calcOpt, !isMix || capCalcUnit);
       setOptState(wordOpt, !isMix);
       if (isMix) {
         if (styleBeforeChoiceUnit === null) styleBeforeChoiceUnit = currentQuestionStyle;
-        currentQuestionStyle = (capCalcUnit && cap3aCalcOn) ? 'calc' : 'word'; // 程式內部選擇題沿用應用題的出題流程；v4.5.3：三上容量計算題＝calc
+        currentQuestionStyle = ((capCalcUnit && cap3aCalcOn) || (fracFillUnit && frac3aFillOn)) ? 'calc' : 'word'; // 程式內部選擇題沿用應用題的出題流程；v4.5.3：三上容量計算題＝calc
       } else if (styleBeforeChoiceUnit !== null) {
         // v2.4.0：離開選擇題單元時，恢復老師原本選的計算題／應用題
         currentQuestionStyle = styleBeforeChoiceUnit === 'word' ? 'word' : 'calc';
@@ -13378,7 +13453,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         });
       }
       const isTimes = opValue === TIMES_OP;
-      setOptState(fillOpt, isTimes); // v3.4.7：只有九九乘法可選填充題
+      setOptState(fillOpt, isTimes || fracFillUnit); // v4.6.3：三上分數也可選填充題 // v3.4.7：只有九九乘法可選填充題
       if (isTimes) {
         setOptState(wordOpt, false);
         setOptState(calcOpt, false); // v3.4.7：九九乘法＝填充題，計算題變灰
@@ -13394,7 +13469,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       if (nineSel && nineSel.value !== String(teacherNineTable)) nineSel.value = String(teacherNineTable);
       const styleSel = document.getElementById('teacher-style-select');
       if (styleSel) {
-        const shown = (isMix && !(capCalcUnit && cap3aCalcOn)) ? 'choice' : isTimes ? 'fill' : currentQuestionStyle; // v3.4.7
+        const shown = (fracFillUnit && frac3aFillOn) ? 'fill' : (isMix && !(capCalcUnit && cap3aCalcOn)) ? 'choice' : isTimes ? 'fill' : currentQuestionStyle; // v3.4.7
         if (styleSel.value !== shown) styleSel.value = shown;
       }
       renderAssignTaskButton(); // v3.7.7
@@ -13451,7 +13526,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       renderTeacherDashboard();
       showToast(op === MIX_OP
         ? '已切換為「四則」：選擇題，學生判斷要用加、減、乘、除哪一種，請按「指派任務」派出'
-        : (isBuiltinChoiceOp(op) ? `已切換為「三上${OPERATION_LABELS[op]}」：選擇題（題目已內建），學生選出正確答案，請按「指派任務」派出` : isCap3aCalcNow(op, teacherGradeTrack) ? '已切換為「三上容量」：計算題（公升和毫升的換算、加減），請按「指派任務」派出；也可以在題型改選「選擇題」' : isChoiceOnlyUnit(op, teacherGradeTrack) ? '已切換為「三上容量」：選擇題，從題庫出題，學生選出正確答案，請按「指派任務」派出' : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派任務」派出`)); // v2.3.9
+        : (isFrac3aFillNow(op, teacherGradeTrack) ? "已切換為「三上分數」：填充題，學生自己填分母和分子，請按「指派任務」派出" : isBuiltinChoiceOp(op) ? `已切換為「三上${OPERATION_LABELS[op]}」：選擇題（題目已內建），學生選出正確答案，請按「指派任務」派出` : isCap3aCalcNow(op, teacherGradeTrack) ? '已切換為「三上容量」：計算題（公升和毫升的換算、加減），請按「指派任務」派出；也可以在題型改選「選擇題」' : isChoiceOnlyUnit(op, teacherGradeTrack) ? '已切換為「三上容量」：選擇題，從題庫出題，學生選出正確答案，請按「指派任務」派出' : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派任務」派出`)); // v2.3.9
     };
 
     window.setTeacherBoardOperation = function(op) {
@@ -14859,12 +14934,24 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
 
     // v3.4.7：題型選單要顯示的值（三上四則／容量＝選擇題；九九乘法＝填充題；其他＝老師選的計算題／應用題）
     function getStyleSelValue(op) {
+      if (isFrac3aFillNow(op, teacherGradeTrack)) return 'fill'; // v4.6.3
       if (isCap3aCalcNow(op, teacherGradeTrack)) return 'calc'; // v4.5.3
       if (isChoiceOnlyUnit(op, teacherGradeTrack)) return 'choice';
       if (op === TIMES_OP) return 'fill';
       return currentQuestionStyle;
     }
     window.setQuestionStyle = function(style) {
+      if (isFrac3aFillUnit(currentOperation, teacherGradeTrack) && (style === 'fill' || style === 'choice')) { // v4.6.3：三上分數可選選擇題或填充題
+        setFrac3aFill(style === 'fill');
+        currentQuestionStyle = style === 'fill' ? 'calc' : 'word';
+        const selF = document.getElementById('teacher-style-select');
+        if (selF) selF.value = style;
+        updateDifficultyButtonsUI();
+        showToast(style === 'fill'
+          ? '已切換為「填充題」：一盒、一袋裡的幾個是幾分之幾盒，學生自己填分母和分子，請按「指派任務」派出'
+          : '已切換為「選擇題」：分數選擇題（題目已內建），請按「指派任務」派出');
+        return;
+      }
       // v3.4.7：「填充題」＝九九乘法專用（內部沿用計算題流程，舊紀錄、鎖定任務都不受影響）
       if (currentOperation === TIMES_OP || style === 'fill') {
         const sel1 = document.getElementById('teacher-style-select');
@@ -17122,7 +17209,7 @@ ${ruleText}
     function getLockTaskLabel(t) {
       if (!t) return '';
       if (t.op === TIMES_OP) return `${WORD_BANK_GRADE_LABEL[t.grade] || t.grade}・${getNineTableLabel(t.table)}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`; // v2.7.8
-      return `${WORD_BANK_GRADE_LABEL[t.grade] || t.grade}・${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`;
+      return `${WORD_BANK_GRADE_LABEL[t.grade] || t.grade}・${OPERATION_LABELS[t.op] || t.op}・${getStyleLabel(t.op, t.style)}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`;
     }
     function copyLockTag(fromQ, toQ) {
       if (fromQ && toQ && fromQ.lockId) {
@@ -17401,7 +17488,7 @@ ${ruleText}
       const difficulty = (diffSel && DIFFICULTY_LABELS[diffSel.value]) ? diffSel.value : currentDifficulty;
       const op = (opSel && BANK_OPS.includes(opSel.value)) ? opSel.value : currentOperation;
       const grade = teacherGradeTrack;
-      const style = isCap3aCalcNow(op, grade) ? 'calc' : isChoiceOnlyUnit(op, grade) ? 'choice' : (currentQuestionStyle === 'word' ? 'word' : 'calc'); // v4.5.3
+      const style = (isCap3aCalcNow(op, grade) || isFrac3aFillNow(op, grade)) ? 'calc' : isChoiceOnlyUnit(op, grade) ? 'choice' : (currentQuestionStyle === 'word' ? 'word' : 'calc'); // v4.5.3
       if (op === TIMES_OP) return { op, grade, style: 'calc', difficulty, table: teacherNineTable }; // v2.7.8：九九乘法記下幾的乘法
       if (op === 'sub') return { op, grade, style, difficulty, subV: 2 }; // v3.4.2：新的減法任務（之後不再當成舊的三上減法轉換）
       if (op === 'add') return { op, grade, style, difficulty, addV: 2 }; // v4.2.9：新的加法任務（不再當成舊的三上二位數加法轉換）
@@ -17738,7 +17825,7 @@ ${ruleText}
             const chipList = lock.tasks.map((t, i) => {
               const tp = prog.tasks[i];
               const gradePre = WORD_BANK_GRADE_LABEL[t.grade] ? `${WORD_BANK_GRADE_LABEL[t.grade]}・` : ''; // v4.4.4：單元前加年段（三上、二上…），看得出學生是不是下修
-              const shortLabel = fullLabel ? getLockTaskLabel(t) : gradePre + (t.op === TIMES_OP ? `${getNineTableLabel(t.table)}・${DIFFICULTY_LABELS[t.difficulty] || ''}` : `${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || ''}`);
+              const shortLabel = fullLabel ? getLockTaskLabel(t) : gradePre + (t.op === TIMES_OP ? `${getNineTableLabel(t.table)}・${DIFFICULTY_LABELS[t.difficulty] || ''}` : `${OPERATION_LABELS[t.op] || t.op}・${getStyleLabel(t.op, t.style)}・${DIFFICULTY_LABELS[t.difficulty] || ''}`);
               if (tp.passed) {
                 return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-black">${seqNo(i)}✅ ${t.charge ? '⚡ ' : ''}${shortLabel}${xBtn(i)}</span>`;
               }
@@ -19087,7 +19174,7 @@ ${ruleText}
       if (!t) return '';
       const d = DIFFICULTY_LABELS[t.difficulty] || t.difficulty;
       if (t.op === TIMES_OP) return `${getNineTableLabel(t.table)}・${d}`;
-      return `${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}・${d}`;
+      return `${OPERATION_LABELS[t.op] || t.op}・${getStyleLabel(t.op, t.style)}・${d}`;
     }
     function getStudentCardLabel(t) { return t && t.charge ? `⚡ 基礎充能卡：${getChargeStudentLabel(t)}` : getLockTaskLabel(t); }
     // v3.6.6：一般作答（老師派的題目、可一直「挑戰下一題」）：同一單元分段判斷
@@ -19930,7 +20017,7 @@ ${ruleText}
       if (diffSel && DIFFICULTY_LABELS[diffSel.value]) currentDifficulty = diffSel.value;
       const opSel = document.getElementById('teacher-operation-select');
       if (opSel && BANK_OPS.includes(opSel.value)) currentOperation = opSel.value;
-      if (currentQuestionStyle === 'word' || (isChoiceOnlyUnit(currentOperation, teacherGradeTrack) && !isCap3aCalcNow(currentOperation, teacherGradeTrack))) { // v2.3.9；v4.5.3：三上容量計算題走計算題流程
+      if (currentQuestionStyle === 'word' || (isChoiceOnlyUnit(currentOperation, teacherGradeTrack) && !isCap3aCalcNow(currentOperation, teacherGradeTrack) && !isFrac3aFillNow(currentOperation, teacherGradeTrack))) { // v4.6.3 // v2.3.9；v4.5.3：三上容量計算題走計算題流程
         return dispatchWordProblemQuestion();
       }
       // v19.4：改派計算題時，取消還在等待的 AI 應用題，避免 AI 稍後回來把計算題蓋掉
@@ -19978,7 +20065,7 @@ ${ruleText}
       if (!t) return '';
       const g = WORD_BANK_GRADE_LABEL[t.grade] || t.grade;
       const d = DIFFICULTY_LABELS[t.difficulty] || t.difficulty;
-      return t.op === TIMES_OP ? `${g}・${getNineTableLabel(t.table)}・填充題（${d}）` : `${g}・${OPERATION_LABELS[t.op] || t.op}・${LOCK_STYLE_LABELS[t.style] || ''}（${d}）`;
+      return t.op === TIMES_OP ? `${g}・${getNineTableLabel(t.table)}・填充題（${d}）` : `${g}・${OPERATION_LABELS[t.op] || t.op}・${getStyleLabel(t.op, t.style)}（${d}）`;
     }
     function isMenuSameAsClassTask() {
       const t = getClassTaskInfo();
@@ -21344,7 +21431,7 @@ ${ruleText}
       let label;
       if (cat === 'ai') label = `AI類題・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`;
       else if (cat === TIMES_OP) label = getLockTaskLabel(t);
-      else label = `${hasGrade ? WORD_BANK_GRADE_LABEL[t.grade] + '・' : ''}${OPERATION_LABELS[cat] || cat}・${LOCK_STYLE_LABELS[style] || ''}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`;
+      else label = `${hasGrade ? WORD_BANK_GRADE_LABEL[t.grade] + '・' : ''}${OPERATION_LABELS[cat] || cat}・${getStyleLabel(cat, style)}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`;
       return { key: [cat, hasGrade ? t.grade : '', style, t.difficulty, t.table || ''].join('|'), label, cat };
     }
     function renderSingleStudentBoard(grid, opFilter) { // v3.0.4：opFilter＝''（全部）或單元
@@ -22820,6 +22907,10 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
         const parts = getMeasureAnswerParts(q);
         out.correct = parts.map((p) => p.value).join('、');
         out.mine = parts.map((p) => blank(dig(Array.from({ length: Math.min(p.value.length, MEASURE_PART_MAX_DIGITS) }, (_, i) => `ms_${p.part}${i}`)))).join('、');
+        if (((q.measure && q.measure.segments) || []).some((s) => s && s.t === 'frac') && parts.length === 2) { // v4.6.3：分數填充題寫成「幾分之幾」
+          out.correct = `${parts[0].value} 分之 ${parts[1].value}`;
+          out.mine = out.mine.replace('、', ' 分之 ');
+        }
         return out;
       }
       const a = Number(q.dividend) || 0, b = Number(q.divisor) || 0;
