@@ -257,7 +257,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.8.4</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1221,11 +1221,11 @@
                 if (!map.has(key)) map.set(key, { day, r: e.r, k: e.k, a: e.a, last: 0, seats: new Map(), ids: [] });
                 const g = map.get(key);
                 g.ids.push(e.id);
-                if (e.p) g.pin = true; // v1.6.8 置頂
+                if (e.p) { g.pin = true; g.pinOrder = Math.min(g.pinOrder ?? Infinity, Number(e.p) || 1); } // v1.6.8 置頂（v1.8.4 p＝置頂順序）
                 g.last = Math.max(g.last, e.t);
                 g.seats.set(e.n, (g.seats.get(e.n) || 0) + 1);
             });
-            return [...map.values()].sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || b.last - a.last); // 置頂的在最上面，其餘最近的在上面
+            return [...map.values()].sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (a.pin ? (a.pinOrder - b.pinOrder) : 0) || b.last - a.last); // 置頂的在最上面，其餘最近的在上面
         }
         // 座號依序排列；同一人多次時標示 ×次數
         const sortedSeats = seats => [...seats].sort((a, b) => (parseInt(a[0]) || 0) - (parseInt(b[0]) || 0));
@@ -1289,9 +1289,66 @@
             const g = (window._logGroups || [])[gi];
             if (!g) return;
             const on = !g.pin;
-            editLogEntries(gi, e => { if (on) e.p = 1; else delete e.p; });
+            const top = Math.min(0, ...rewardLog.filter(e => e.p).map(e => Number(e.p) || 1)); // 新置頂的排在最上面
+            editLogEntries(gi, e => { if (on) e.p = top - 1; else delete e.p; });
             showToast(on ? '📌 已置頂' : '已取消置頂', 'success');
             updatePendingBadge();
+        }
+        // v1.8.4 置頂項目按住 ☰ 上下拖曳排列順序（上鎖時也可以）
+        function startPinDrag(ev, gi) {
+            ev.preventDefault();
+            const handle = ev.currentTarget;
+            const srcRow = handle.closest('tr');
+            if (!srcRow) return;
+            const rows = () => [...document.querySelectorAll('tr[data-pin-gi]')];
+            let target = srcRow;
+            srcRow.style.opacity = '0.5';
+            try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
+            const scroller = document.getElementById('reward-log-scroll');
+            const move = e => {
+                // 靠近上下邊緣時自動捲動
+                if (scroller) {
+                    const r = scroller.getBoundingClientRect();
+                    if (e.clientY < r.top + 30) scroller.scrollTop -= 12;
+                    else if (e.clientY > r.bottom - 30) scroller.scrollTop += 12;
+                }
+                const over = rows().find(tr => { const r = tr.getBoundingClientRect(); return e.clientY >= r.top && e.clientY <= r.bottom; });
+                if (over && over !== target) {
+                    rows().forEach(tr => { tr.style.boxShadow = ''; });
+                    target = over;
+                    if (target !== srcRow) {
+                        const below = rows().indexOf(target) > rows().indexOf(srcRow);
+                        target.style.boxShadow = below ? 'inset 0 -3px 0 #f43f5e' : 'inset 0 3px 0 #f43f5e';
+                    }
+                }
+            };
+            const up = () => {
+                handle.removeEventListener('pointermove', move);
+                handle.removeEventListener('pointerup', up);
+                handle.removeEventListener('pointercancel', up);
+                rows().forEach(tr => { tr.style.boxShadow = ''; });
+                srcRow.style.opacity = '';
+                const order = rows().map(tr => Number(tr.dataset.pinGi));
+                const from = order.indexOf(gi), to = order.indexOf(Number(target.dataset.pinGi));
+                if (from < 0 || to < 0 || from === to) return;
+                order.splice(to, 0, order.splice(from, 1)[0]);
+                const groups = window._logGroups || [];
+                const rank = new Map();
+                order.forEach((g, i) => (groups[g]?.ids || []).forEach(id => rank.set(id, i + 1)));
+                rewardLog = rewardLog.map(e => {
+                    if (!rank.has(e.id) || Number(e.p) === rank.get(e.id)) return e;
+                    const ne = Object.assign({}, e, { p: rank.get(e.id) });
+                    ne.id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // 換新編號，雲端才會同步這次變更
+                    return ne;
+                });
+                userActed = true;
+                saveData();
+                openRewardLogModal();
+                playTone('like');
+            };
+            handle.addEventListener('pointermove', move);
+            handle.addEventListener('pointerup', up);
+            handle.addEventListener('pointercancel', up);
         }
         // v1.6.7 刪除明細的一筆（只刪紀錄，學生的讚與金幣不變）
         function deleteLogRow(gi) {
@@ -1339,12 +1396,12 @@
             const rows = list.length === 0
                 ? `<tr><td colspan="6" class="py-6 text-center text-amber-700/70 font-bold">目前沒有獎勵紀錄</td></tr>`
                 : grouped.map((e, gi) => `
-                    <tr class="border-b border-amber-100 ${e.pin ? 'bg-rose-50' : ''}">
+                    <tr ${e.pin ? `data-pin-gi="${gi}"` : ''} class="border-b border-amber-100 ${e.pin ? 'bg-rose-50' : ''}">
                         <td onclick="editLogDate(${gi})" title="點一下修改日期" class="py-1.5 px-2 font-num text-xs whitespace-nowrap cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400"><span class="hidden sm:inline">${e.day.slice(0, 5)}</span>${e.day.slice(5)}</td>
                         <td onclick="editLogReason(${gi})" title="點一下修改理由" class="py-1.5 px-2 text-xs font-bold cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400 ${e.r.length <= 4 ? 'whitespace-nowrap' : 'min-w-[4rem] sm:min-w-[9rem]'} ${e.pin ? 'text-rose-600' : e.r === '黑板' ? 'text-gray-500' : 'text-choco'}">${escapeHtml(e.r)}</td>
                         <td class="py-1.5 px-1 text-center whitespace-nowrap">${logKindIcon(e)}</td>
                         <td class="py-1.5 px-1 sm:px-2 w-full font-num font-black text-choco leading-relaxed">${groupSeatText(e.seats)}</td>
-                        <td class="py-1.5 px-1 text-center"><button data-lock-ok onclick="toggleLogPin(${gi})" title="${e.pin ? '取消置頂' : '置頂，提醒處理'}" class="w-7 h-7 rounded-full text-sm leading-none ${e.pin ? 'bg-rose-200' : 'bg-gray-100 opacity-40 hover:opacity-100'}">📌</button></td>
+                        <td class="py-1.5 px-1 text-center whitespace-nowrap">${e.pin ? `<span data-lock-ok onpointerdown="startPinDrag(event, ${gi})" title="按住上下拖曳，調整置頂順序" class="inline-flex items-center justify-center w-6 h-7 mr-0.5 rounded-lg bg-rose-100 text-rose-500 text-sm font-black cursor-grab select-none align-middle" style="touch-action:none">☰</span>` : ""}<button data-lock-ok onclick="toggleLogPin(${gi})" title="${e.pin ? '取消置頂' : '置頂，提醒處理'}" class="w-7 h-7 rounded-full text-sm leading-none ${e.pin ? 'bg-rose-200' : 'bg-gray-100 opacity-40 hover:opacity-100'}">📌</button></td>
                         <td class="py-1.5 pl-1 pr-2 text-center"><button onclick="deleteLogRow(${gi})" title="刪除這一筆" class="w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button></td>
                     </tr>`).join('');
             openModal(
