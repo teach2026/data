@@ -246,7 +246,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.6.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -605,8 +605,9 @@
                     <span class="pending-badge hidden absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 rounded-full bg-white text-rose-600 border-2 border-rose-500 font-num text-xs font-black leading-[18px] text-center"></span>
                 </button>
                 <button onclick="openRewardLogModal()"
-                    class="btn-bounce px-4 py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
+                    class="btn-bounce relative px-4 py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white font-extrabold text-sm shadow-cute-sm flex items-center gap-1.5">
                     <span>📜</span><span>獎勵明細</span>
+                    <span class="pin-badge hidden absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 rounded-full bg-white text-rose-600 border-2 border-rose-500 font-num text-xs font-black leading-[18px] text-center"></span>
                 </button>
                 <!-- v1.1.9：兌換記錄（日期、座號、兌換物品） -->
                 <button onclick="openRedeemLogModal()"
@@ -1279,6 +1280,7 @@
             const on = !g.pin;
             editLogEntries(gi, e => { if (on) e.p = 1; else delete e.p; });
             showToast(on ? '📌 已置頂' : '已取消置頂', 'success');
+            updatePendingBadge();
         }
         // v1.6.7 刪除明細的一筆（只刪紀錄，學生的讚與金幣不變）
         function deleteLogRow(gi) {
@@ -1299,6 +1301,7 @@
             userActed = true;
             saveData();
             showToast('已刪除這筆明細', 'success');
+            updatePendingBadge();
             openRewardLogModal();
         }
         let rewardLogFilter = '';
@@ -4385,6 +4388,9 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         }
 
         function updatePendingBadge() {
+            // v1.6.9 獎勵明細：置頂的筆數
+            const pins = rewardLog.some(e => e.p) ? groupRewardLog(rewardLog.filter(e => e.p)).length : 0;
+            document.querySelectorAll('.pin-badge').forEach(b => { b.textContent = pins; b.classList.toggle('hidden', pins === 0); });
             const count = pendingList().length;
             document.querySelectorAll('.pending-badge').forEach(badge => { // 總表與手機最下方各一個
                 badge.textContent = count;
