@@ -93,6 +93,7 @@
         /* 兌換模式：手機也顯示座號區提示文字 */
         .phone-mode #seat-grid-section.redeem-mode > div:first-child { display: flex; }
         /* 手機：有已選座號或可復原時才顯示按鈕列，放在座號下方，座號位置不會跳動、避免按錯（說明文字仍隱藏） */
+        .phone-mode #mobile-active-card { display: none !important; } /* v1.3.0 手機不顯示學生即時狀態卡 */
         .phone-mode #seat-grid-section.has-quick { display: flex; flex-direction: column; }
         .phone-mode #seat-grid-section.has-quick > div:first-child { display: flex; order: 2; margin: 0.5rem 0 0; justify-content: flex-end; }
         .phone-mode #seat-grid-section.has-quick:not(.redeem-mode) #seat-grid-hint-wrap { display: none; }
@@ -189,7 +190,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.2.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.3.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1577,6 +1578,32 @@
             s.borrowedCoins = (s.borrowedCoins || 0) + (repaid || 0);
         }
 
+        // v1.3.0 扣讚不夠時：1 枚金幣換回 5 個讚（記為被扣 1 枚金幣）；沒有金幣就改為信用卡、預借 1 枚
+        function coinToLikes(s) {
+            const exch = { borrowed: false, prevCard: s.card || '', logId: '' };
+            if (getCurrentCoins(s) < 1) {
+                exch.borrowed = true;
+                s.card = 'credit';
+                s.borrowedCoins = (s.borrowedCoins || 0) + 1;
+            }
+            s.deductedCoins += 1;
+            s.goodLikes += 5;
+            const keep = reasonState.value;
+            reasonState.value = '扣讚不夠，1金幣換5讚';
+            exch.logId = addRewardLog(s, 'c', -1);
+            reasonState.value = keep;
+            return exch;
+        }
+        function undoCoinToLikes(s, exch) {
+            s.goodLikes = Math.max(0, s.goodLikes - 5);
+            s.deductedCoins = Math.max(0, s.deductedCoins - 1);
+            removeRewardLog(exch.logId);
+            if (exch.borrowed) {
+                s.borrowedCoins = Math.max(0, (s.borrowedCoins || 0) - 1);
+                s.card = exch.prevCard;
+            }
+        }
+
         // 信用卡：預借 1 枚金幣
         // ==========================================
         // 信用指數：開局 80；一般每天 +1（最高 100）；凍結卡每天 -2（六日也算）
@@ -2010,14 +2037,18 @@
                     triggerFloatingBadge(`+${fmtNum(delta)} 👍`, 'text-sky-600 border-sky-300');
                 }
             } else if (type === 'bad') {
+                // v1.3.0 手機：讚不夠扣時，自動用 1 枚金幣換回 5 個讚再扣；沒有金幣就改用信用卡預借 1 枚
+                const exch = DEVICE_TYPE === 'phone' && getAvailableLikes(student) < 1 ? coinToLikes(student) : null;
                 student.badLikes += 1;
                 historyLikes.push({
                     studentId: student.id,
                     type: 'bad',
                     delta: 1,
+                    exch,
                     logId: addRewardLog(student, 'l', -1),
-                    desc: `${student.no}號 被扣讚 +1`
+                    desc: `${student.no}號 被扣讚 +1${exch ? (exch.borrowed ? '（讚不夠：信用卡預借 1 枚金幣換 5 讚）' : '（讚不夠：用 1 枚金幣換 5 讚）') : ''}`
                 });
+                if (exch) showToast(exch.borrowed ? `💳 ${student.no}號 讚和金幣都不夠，已改為信用卡，預借 1 枚金幣換成 5 個讚再扣` : `🔄 ${student.no}號 讚不夠，已用 1 枚金幣換成 5 個讚再扣`, 'info');
                 playTone('bad');
                 if (targetId === selectedStudentId) {
                     triggerFloatingBadge('扣讚 +1 💦', 'text-rose-500 border-rose-300');
@@ -2051,7 +2082,13 @@
                 }
             } else if (type === 'deduct') {
                 const avail = getCurrentCoins(student);
-                if (avail <= 0) {
+                // v1.3.0 手機：金幣不夠扣時，自動改為信用卡，預借 1 枚來扣
+                let borrow = null;
+                if (avail <= 0 && DEVICE_TYPE === 'phone') {
+                    borrow = { prevCard: student.card || '' };
+                    student.card = 'credit';
+                    student.borrowedCoins = (student.borrowedCoins || 0) + 1;
+                } else if (avail <= 0) {
                     showToast(`${student.no}號 目前沒有可用金幣可扣囉！`, 'warn');
                     return;
                 }
@@ -2060,9 +2097,11 @@
                     studentId: student.id,
                     type: 'deduct',
                     coinsDelta: 1,
+                    borrow,
                     logId: addRewardLog(student, 'c', -1),
-                    desc: `${student.no}號 被扣金幣 +1`
+                    desc: `${student.no}號 被扣金幣 +1${borrow ? '（金幣不夠：信用卡預借 1 枚）' : ''}`
                 });
+                if (borrow) showToast(`💳 ${student.no}號 金幣不夠扣，已改為信用卡，預借 1 枚金幣來扣（之後獲得金幣會自動歸還）`, 'info');
                 playTone('bad');
                 if (targetId === selectedStudentId) {
                     triggerFloatingBadge('扣金幣 +1 💸', 'text-rose-500 border-rose-300');
@@ -2142,6 +2181,7 @@
                     } else if (lastAction.type === 'bad') {
                         student.badLikes = Math.max(0, student.badLikes - lastAction.delta);
                         removeRewardLog(lastAction.logId);
+                        if (lastAction.exch) undoCoinToLikes(student, lastAction.exch); // v1.3.0 一併還原金幣換讚
                     }
                     selectedStudentId = student.id;
                 }
@@ -2160,6 +2200,10 @@
                     } else if (lastAction.type === 'deduct') {
                         student.deductedCoins = Math.max(0, student.deductedCoins - lastAction.coinsDelta);
                         removeRewardLog(lastAction.logId);
+                        if (lastAction.borrow) { // v1.3.0 一併還原信用卡預借
+                            student.borrowedCoins = Math.max(0, (student.borrowedCoins || 0) - 1);
+                            student.card = lastAction.borrow.prevCard;
+                        }
                     } else if (lastAction.type === 'redeem') {
                         student.redeemedCoins = Math.max(0, student.redeemedCoins - lastAction.coinsDelta);
                         removeRedeemLog(lastAction.rid); // v1.1.9
@@ -3874,13 +3918,15 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 lockTapTime = 0;
                 // 手機沒連上雲端時，指令送不到電腦：直接說明，不要假裝成功
                 // v1.2.9 雲端還在連線：顯示「連線中…」，連上後自動送出（不用再點一次）
-                if (!window.cloudReady && window.cloudExpected !== false && typeof window.waitCloudReady === 'function') {
+                // v1.3.0 只要座號清單（含上鎖狀態）載入好就能解鎖，不必等全班讚數、金幣
+                const lockReady = () => window.cloudReady || window.seatReady;
+                if (!lockReady() && window.cloudExpected !== false && typeof window.waitCloudReady === 'function') {
                     // 等連線期間就顯示「解鎖中…／上鎖中…」（背景模糊）
                     const willLock = lockDisabled ? true : !desktopLocked;
-                    window.waitCloudReady(willLock ? '🔒 上鎖中…' : '🔓 解鎖中…').then(ok => { if (ok && window.cloudReady) { lockTapTime = Date.now(); onLockButtonClick(); } });
+                    window.waitCloudReady(willLock ? '🔒 上鎖中…' : '🔓 解鎖中…', lockReady).then(ok => { if (ok && lockReady()) { lockTapTime = Date.now(); onLockButtonClick(); } });
                     return;
                 }
-                if (!window.cloudReady) {
+                if (!lockReady()) {
                     playTone('undo');
                     showToast('⚠️ 這支手機沒有連上雲端，無法幫電腦上鎖或解鎖。請按下方「設定」→「🩺 連線檢查」（電腦用個人資料庫時，手機也要輸入連線代碼）', 'warn');
                     return;
@@ -4395,6 +4441,26 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             return (onlyPick ? pickOnly(_openQuickClearPickOnly) : _openQuickClearPickOnly).apply(this, args);
         };
 
+        // ===== v1.3.0 手機先套用座號清單（座號、狀態、群組、上鎖），讚數、金幣沿用本機，等全班資料在背景載入後更新 =====
+        window.applySeatData = function (d) {
+            if (!d) return;
+            if (Array.isArray(d.seats) && d.seats.length && !window.cloudReady) {
+                const byId = new Map(students.map(s => [s.id, s]));
+                const SEAT_FIELDS = ['no', 'status', 'hideInGrid', 'hideInTable', 'beyond'];
+                students = d.seats.map((x, i) => {
+                    const s = byId.get(x.id) || { id: x.id, name: '', avatar: AVATARS[i % AVATARS.length], goodLikes: 0, convertedLikes: 0, badLikes: 0, earnedCoins: 0, deductedCoins: 0, redeemedCoins: 0, lv2: true };
+                    SEAT_FIELDS.forEach(k => { if (x[k] !== undefined) s[k] = x[k]; else delete s[k]; });
+                    return s;
+                });
+            }
+            if (d.groups && typeof d.groups === 'object' && !window.cloudReady) groups = d.groups;
+            if (Array.isArray(d.groupNames) && d.groupNames.length && !window.cloudReady) {
+                setGroupNames(d.groupNames.concat(DEFAULT_GROUP_NAMES.slice(d.groupNames.length)));
+            }
+            applyLockData(d, true); // 上鎖狀態
+            renderAll(true);
+        };
+
         // ===== v1.2.9 大型資料（明細、兌換記錄、備份、手動儲存）：手機用到時才下載 =====
         const needHeavy = fn => async function (...args) {
             if (typeof window.ensureHeavy === 'function' && !(await window.ensureHeavy())) return;
@@ -4525,6 +4591,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 const { rewardLog: _r, redeemLog: _x, backups: _b, manualSave: _m, ...light } = payload;
                 await setDoc(ref, { ...light, updatedAt: Date.now() });
                 await syncHeavy(heavyRef);
+                await writeSeatIfChanged();
                 saveWarned = false;
             } catch (err) {
                 if (!saveWarned) {
@@ -4572,6 +4639,29 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         let synced = null; // 雲端已有的：{ r: Map(id→明細), x: Map(id→兌換), b: 備份字串, m: 手動儲存字串 }
         window.heavyLoaded = false;
         const heavyRefOf = mainRef => doc(mainRef.firestore, ...mainRef.path.replace(/mainState$/, 'heavyState').split('/'));
+        // ===== v1.3.0 座號清單（seatList）：只有座號、狀態、群組、上鎖狀態，手機打開時先載入這份 =====
+        const seatRefOf = mainRef => doc(mainRef.firestore, ...mainRef.path.replace(/mainState$/, 'seatList').split('/'));
+        const SEAT_KEYS = ['id', 'no', 'status', 'hideInGrid', 'hideInTable', 'beyond'];
+        let lastSeatJson = '';
+        window.seatReady = false;
+        function seatDocNow() {
+            return {
+                seats: students.map(s => { const o = {}; SEAT_KEYS.forEach(k => { if (s[k] !== undefined) o[k] = s[k]; }); return o; }),
+                groups: groups || {},
+                groupNames: GROUP_NAMES,
+                desktopLocked: !!desktopLocked,
+                lockDisabled: !!lockDisabled,
+                lockCmd: lockCmd || null
+            };
+        }
+        // 座號、群組、上鎖狀態有變才更新座號清單（老師設定座號時會跟著變）
+        async function writeSeatIfChanged() {
+            if (!conn || !conn.seatRef || !isInitialSnapshotHandled) return;
+            const d = seatDocNow(), j = JSON.stringify(d);
+            if (j === lastSeatJson) return;
+            lastSeatJson = j;
+            try { await setDoc(conn.seatRef, { ...d, updatedAt: Date.now() }); } catch (e) { lastSeatJson = ''; }
+        }
         const jsonOf = v => JSON.stringify(v ?? null);
         function initSyncedFromLocal() {
             synced = { r: new Map(rewardLog.map(e => [e.id, e])), x: new Map(redeemLog.map(e => [e.id, e])), b: jsonOf(backups || {}), m: jsonOf(manualSave) };
@@ -4640,8 +4730,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             synced.b = b; synced.m = m;
         }
         // v1.2.9 手機按加減、解鎖時若雲端還沒連上：在這一刻顯示「連線中…」等連上（最多 20 秒）
-        window.waitCloudReady = function (text = '☁️ 連線中…') {
-            if (window.cloudReady || window.cloudExpected === false || cloudMode === 'local') return Promise.resolve(true);
+        window.waitCloudReady = function (text = '☁️ 連線中…', cond = () => window.cloudReady) {
+            if (cond() || window.cloudExpected === false || cloudMode === 'local') return Promise.resolve(true);
             const float = document.getElementById('cloud-sync-float');
             const label = float && float.querySelector('div');
             window.lockOnlySync = (window.lockOnlySync || 0) + 1;
@@ -4649,7 +4739,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             return new Promise(resolve => {
                 const start = Date.now();
                 const tick = () => {
-                    if (window.cloudReady) return done(true);
+                    if (cond()) return done(true);
                     if (Date.now() - start > 20000 || cloudStatus === 'error') return done(false);
                     setTimeout(tick, 150);
                 };
@@ -4715,7 +4805,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         // 所以：閒置超過 50 秒後，只要手機一碰螢幕或切回這個網頁，就先送一筆很小的資料把通道重新建好
         let lastWriteAt = 0;
         function warmUpWrite(force = false) {
-            if (!conn || !isInitialSnapshotHandled) return;
+            if (!conn || !(isInitialSnapshotHandled || conn.seatReady)) return;
             if (!force && Date.now() - lastWriteAt < 50000) return;
             lastWriteAt = Date.now();
             const ref = doc(conn.ref.firestore, ...conn.ref.path.replace(/mainState$/, 'warmup').split('/'));
@@ -4728,7 +4818,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
         // 只更新上鎖相關欄位，不覆蓋學生資料
         window.cloudSaveLock = function (fields) {
-            if (!conn || !isInitialSnapshotHandled) return Promise.resolve(false);
+            // v1.3.0 手機只要座號清單載入好就能送（不必等全班讚數、金幣）
+            if (!conn || !(isInitialSnapshotHandled || conn.seatReady)) return Promise.resolve(false);
             // v1.2.7 上鎖／解鎖指令：手機畫面顯示「解鎖中…／上鎖中…」，等雲端確認收到才消失
             window.lockOnlySync = (window.lockOnlySync || 0) + 1;
             lastWriteAt = Date.now();
@@ -4739,8 +4830,9 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 label.textContent = fields.desktopLocked ? '🔒 上鎖中…' : '🔓 解鎖中…';
                 float.classList.remove('hidden'); float.classList.add('flex');
             }
-            return setDoc(conn.ref, fields, { merge: true })   // 雲端確認收到才算完成
-                .then(() => true)
+            // 電腦看主檔、手機看座號清單：兩份都寫，雲端確認收到才算完成
+            return Promise.all([setDoc(conn.ref, fields, { merge: true }), conn.seatRef ? setDoc(conn.seatRef, fields, { merge: true }) : null])
+                .then(() => { lastSeatJson = ''; return true; })
                 .catch(() => { showToast('⚠️ 上鎖／解鎖指令沒有送出，請檢查網路連線後再試一次', 'warn'); return false; })
                 .finally(() => {
                     window.lockOnlySync = Math.max(0, (window.lockOnlySync || 1) - 1);
@@ -4753,8 +4845,10 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
         // ---- 連線到指定的資料庫；useLocal = 不讀雲端，改把這台的資料寫上去 ----
         function disconnect() {
-            if (conn) { try { conn.unsub(); } catch (e) {} try { conn.heavyUnsub && conn.heavyUnsub(); } catch (e) {} }
+            if (conn) { try { conn.unsub(); } catch (e) {} try { conn.heavyUnsub && conn.heavyUnsub(); } catch (e) {} try { conn.seatUnsub && conn.seatUnsub(); } catch (e) {} }
             conn = null;
+            window.seatReady = false;
+            lastSeatJson = '';
             synced = null;
             window.heavyLoaded = false;
             isInitialSnapshotHandled = false;
@@ -4777,7 +4871,33 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 const heavyRef = heavyRefOf(ref);
                 let writeLocalFirst = useLocal;
                 let migrating = false;
-                const unsub = onSnapshot(ref, { includeMetadataChanges: true }, (snapshot) => {
+                const seatRef = seatRefOf(ref);
+                conn = { mode, ref, heavyRef, seatRef, unsub: () => {} };
+                // 全班資料（讚數、金幣）：電腦、平板馬上接收；手機等座號清單載好後才在背景載入
+                const startMain = () => {
+                    if (conn.mainStarted || seq !== connectSeq) return;
+                    conn.mainStarted = true;
+                    conn.unsub = onSnapshot(ref, { includeMetadataChanges: true }, onMainSnap, onMainErr);
+                };
+                if (isPhoneDev()) {
+                    conn.seatUnsub = onSnapshot(seatRef, { includeMetadataChanges: true }, (ss) => {
+                        if (seq !== connectSeq || ss.metadata.fromCache) return;
+                        if (ss.exists() && !ss.metadata.hasPendingWrites) {
+                            lastSeatJson = '';
+                            if (typeof window.applySeatData === 'function') window.applySeatData(ss.data());
+                        }
+                        if (!conn.seatReady) {
+                            conn.seatReady = true;
+                            window.seatReady = true;
+                            warmUpWrite(true); // 先把上傳通道建好，解鎖時就不用等
+                            setTimeout(startMain, 300); // 讓座號、解鎖先完成，再到背景載入全班資料
+                        }
+                    }, () => startMain());
+                    setTimeout(startMain, 8000); // 座號清單太久沒回應時，也照樣載入全班資料
+                } else {
+                    startMain();
+                }
+                function onMainSnap(snapshot) {
                     if (seq !== connectSeq) return;
                     // 資料來自本機快取＝沒連上雲端；有未送出的變更＝同步中
                     snapState = snapshot.metadata.fromCache ? 'offline' : snapshot.metadata.hasPendingWrites ? 'syncing' : 'online';
@@ -4794,13 +4914,13 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     }
                     if (migrating) return;
                     handleSnap(snapshot);
-                }, (error) => {
+                }
+                function onMainErr(error) {
                     if (seq !== connectSeq) return;
                     lastLogin = { ok: true, code: error.code || error.message || '' };
                     setCloudStatus('error');
                     showToast('⚠️ 讀取雲端資料失敗，目前只存在這台裝置', 'warn');
-                });
-                conn = { mode, ref, heavyRef, unsub };
+                }
                 function handleSnap(snapshot) {
                     const isFirst = !isInitialSnapshotHandled;
                     isInitialSnapshotHandled = true;
@@ -4818,7 +4938,9 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     }
                     // v1.2.5 一連上就先送一筆很小的資料，把上傳通道先建好；
                     // 不然第一次上傳（例如手機幫電腦解鎖）要等好幾秒建立連線
-                    if (isFirst) warmUpWrite(true);
+                    if (isFirst && !isPhoneDev()) warmUpWrite(true);
+                    // v1.3.0 電腦、平板：建立或更新座號清單（給手機快速載入）
+                    if (isFirst && !isPhoneDev()) setTimeout(writeSeatIfChanged, 1500);
                     if (isFirst && writeLocalFirst) {
                         // 老師選擇「用這台的資料」：把這台目前的資料寫上去
                         writeLocalFirst = false;
