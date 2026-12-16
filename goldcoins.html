@@ -257,7 +257,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.9.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.9.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -363,6 +363,7 @@
                 <input id="record-date" type="date" title="紀錄日期：可改成之前的日期補登獎勵或處罰" onchange="onRecordDateChange(this)" class="mx-1 min-w-[112px] flex-1 max-w-[150px] px-1.5 py-0.5 rounded-xl border-2 border-amber-200 bg-white text-xs font-extrabold text-amber-800 focus:outline-none">
                 <span id="mobile-student-count" class="hidden text-xs font-bold text-amber-500">共 8 位</span>
                 <div class="flex items-center gap-1.5">
+                <button id="remind-btn" onclick="remindTap()" title="點座號後按這裡：只記錄提醒，不扣讚、不扣金幣" class="btn-bounce px-3 py-1 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 border-2 border-gray-300 text-xs font-black whitespace-nowrap">📝 提醒</button>
                 <button id="quick-clear-btn" onclick="openQuickClearModal()" title="把這次快速模式的加減全部取消" class="hidden btn-bounce px-3 py-1 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 border-2 border-rose-200 text-xs font-black">🧹 清除</button>
                 <button id="pick-all-btn" onclick="pickAllTap()" title="全班座號都 +1" class="btn-bounce px-3 py-1 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 border-2 border-amber-300 text-xs font-black whitespace-nowrap">全部+1</button>
                 </div>
@@ -1386,10 +1387,14 @@
         }
         let rewardLogFilter = '';
         let rewardLogScrollTop = 0;
+        // v1.9.1 依項目篩選：全部／提醒／按讚／扣讚／加金幣／扣金幣／抵銷
+        let rewardLogKind = '';
+        const LOG_FILTER_KINDS = [['', '全部項目'], ['rm', '提醒'], ['gl', '按讚'], ['bl', '扣讚'], ['gc', '加金幣'], ['bc', '扣金幣'], ['of', '抵銷']];
+        const logKindOk = (e, k) => !k || (k === 'of' ? !!e.o : e.o ? false : k === 'rm' ? !e.a : k === 'gl' ? e.k === 'l' && e.a > 0 : k === 'bl' ? e.k === 'l' && e.a < 0 : k === 'gc' ? e.k !== 'l' && e.a > 0 : e.k !== 'l' && e.a < 0);
         function openRewardLogModal(filter = rewardLogFilter) {
             rewardLogFilter = filter;
             sortStudentsByNo();
-            const list = rewardLog.filter(e => !filter || e.s === filter).slice().reverse();
+            const list = rewardLog.filter(e => (!filter || e.s === filter) && logKindOk(e, rewardLogKind)).slice().reverse();
             let sumL = 0, sumC = 0, sumBL = 0, sumBC = 0;
             list.forEach(e => { if (e.k === 'l') { if (e.a < 0) sumBL -= e.a; else sumL += e.a; } else { if (e.a < 0) sumBC -= e.a; else sumC += e.a; } });
             const options = [`<option value="">全部座號</option>`].concat(
@@ -1414,6 +1419,7 @@
                 <div class="flex flex-wrap items-center gap-2 mb-2">
                     <select data-lock-ok onchange="rewardLogScrollTop = 0; openRewardLogModal(this.value)" class="px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">${options}</select>
                     <span class="text-xs font-extrabold text-amber-800">共 ${list.length} 筆｜讚 <span class="text-blue-600">+${fmtNum(sumL)}</span>｜扣讚 <span class="text-rose-600">-${fmtNum(sumBL)}</span>｜金幣 <span class="text-amber-600">+${fmtNum(sumC)}</span>｜扣金幣 <span class="text-rose-600">-${fmtNum(sumBC)}</span></span>
+                    <select data-lock-ok onchange="rewardLogScrollTop = 0; rewardLogKind = this.value; openRewardLogModal()" title="依項目篩選" class="ml-auto px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">${LOG_FILTER_KINDS.map(([v, t]) => `<option value="${v}" ${v === rewardLogKind ? 'selected' : ''}>${t}</option>`).join('')}</select>
                 </div>
                 <div id="reward-log-scroll" onscroll="rewardLogScrollTop = this.scrollTop" class="max-h-80 overflow-y-auto rounded-2xl border border-amber-100">
                     <table class="w-full text-left text-sm">
@@ -5358,6 +5364,36 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         });
         quickUndo = withAutoRepayOff(quickUndo);
         setTimeout(() => { if (autoRepayCandidates().length) runAutoRepay(); }, 1500); // 開啟時把現有的也抵掉
+
+        // ===== v1.9.1 座號區「📝 提醒」鈕：點座號後按，只記入明細，不扣讚、不扣金幣 =====
+        function remindTap() {
+            const ids = Object.keys(pickCounts).length ? Object.keys(pickCounts) : (selectedStudentId ? [selectedStudentId] : []);
+            if (!ids.length) { showToast('請先點選要提醒的座號喔！', 'warn'); return; }
+            const opts = ['黑板'].concat(GROUP_NAMES.filter(g => !isUnnamedGroup(g)));
+            const btn = it => `<button onclick="chooseRemind('${escapeHtml(it)}')" class="btn-bounce py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">${escapeHtml(it)}</button>`;
+            openModal(
+                '📝 提醒的理由？',
+                `
+                <div class="grid grid-cols-3 gap-2">${opts.map(btn).join('')}</div>
+                <div class="flex items-center gap-2 mt-2">
+                    <button onclick="chooseRemind('其他')" class="btn-bounce shrink-0 px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">其他</button>
+                    <input id="reason-other-input" type="text" maxlength="28" autocomplete="off" placeholder="點這裡自己輸入提醒內容"
+                        onkeydown="if (event.key === 'Enter') chooseRemind('其他')"
+                        class="flex-1 min-w-0 px-3 py-3 rounded-2xl border-2 border-amber-200 bg-white text-base font-bold text-choco focus:outline-none focus:border-emerald-400" />
+                </div>
+                <p class="text-[11px] font-bold text-amber-700/80 mt-2">「提醒」只記在明細，不扣讚／金幣。</p>
+                `,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>`
+            );
+        }
+        function chooseRemind(reason) {
+            const typed = String(document.getElementById('reason-other-input')?.value || '').trim().slice(0, 28);
+            if (reason === '其他' && !typed) { showToast('請在框框輸入提醒內容喔！', 'warn'); return; }
+            reasonAsk = { zone: 'likes', type: 'bad' };
+            const inp = document.getElementById('reason-other-input');
+            if (inp) inp.value = reason === '其他' ? typed : (reason === '黑板' ? '' : reason);
+            chooseActionReason('提醒'); // 沿用理由視窗的「提醒」記錄方式
+        }
 
         // 初始化日期顯示與預設畫面
         window.onload = function () {
