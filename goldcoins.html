@@ -127,6 +127,7 @@
         .phone-mode #record-date-text.backdated { background: #ffe4e6; border-color: #fb7185; color: #be123c; }
         .phone-mode #record-date { position: absolute; left: 0; top: 0; width: 4.5rem; min-width: 0; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
         .phone-mode #quick-clear-btn { white-space: nowrap; }
+        .low-earn-dot { display: none; } .phone-mode .low-earn-dot { display: block; } /* v1.9.9 只在手機顯示 */
         /* v1.9.4 手機：日期／提醒／清除／全+1 四顆統一高度，寬度依內容 */
         .phone-mode #record-date-text, .phone-mode #remind-btn:not(.hidden), .phone-mode #quick-clear-btn:not(.hidden), .phone-mode #pick-all-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.15rem; height: 2rem; padding: 0 0.5rem !important; margin-top: 0; margin-bottom: 0; border-width: 2px; border-radius: 0.75rem; font-size: 0.8rem; line-height: 1; white-space: nowrap; box-sizing: border-box; }
         /* v1.3.1 手機：按讚區、金幣區按鈕不顯示下方小字說明 */
@@ -259,7 +260,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.9.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v1.9.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2860,6 +2861,9 @@
             const shown = students.filter(s => getStatus(s) !== 'hidden' && !(getStatus(s) === 'transferred' && s.hideInGrid));
             const activeCount = shown.filter(s => getStatus(s) === 'active').length;
             document.getElementById('mobile-student-count').textContent = `共 ${activeCount} 位`;
+            // v1.9.9 手機：累計獲得金幣在全班最低 20% 的學生，座號左下角顯示紅點（提醒老師多鼓勵）
+            const earnAct = shown.filter(s => getStatus(s) === 'active').map(s => s.earnedCoins || 0).sort((a, b) => a - b);
+            const lowCut = earnAct.length ? earnAct[Math.max(0, Math.ceil(earnAct.length * 0.2) - 1)] : -1;
 
             grid.innerHTML = shown.map(s => {
                 if (getStatus(s) === 'transferred') {
@@ -2885,6 +2889,7 @@
                         }">
                         ${quickMode ? '' : (flyBadge(s) || quickBadge(s, canConvert))}
                         <span class="font-num text-base font-black text-choco leading-none">${s.no}</span>
+                        ${(s.earnedCoins || 0) <= lowCut ? `<span class="low-earn-dot absolute left-1.5 bottom-1.5 w-2.5 h-2.5 rounded-full bg-rose-500" title="累計獲得金幣在全班最低 20%，多鼓勵喔！"></span>` : ''}
                         ${(s.borrowedCoins || 0) > 0 ? `<span class="absolute right-1 bottom-0.5 font-num text-[11px] font-black text-rose-600 leading-none">-${s.borrowedCoins}</span><span class="absolute right-1 top-0.5 text-[10px] font-black text-rose-600 leading-none" title="按住可抵銷負債">抵</span>` : ''}
                     </button>
                     ${quickMode ? quickBadge(s, canConvert) : pickBadge(s)}
