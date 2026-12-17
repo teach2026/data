@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.3.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.3.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5982,12 +5982,14 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (!s || !g) return;
             const amt = [g.lb ? `${fmtNum(g.lb)} 讚` : '', g.cb ? `${fmtNum(g.cb)} 枚金幣` : ''].filter(Boolean).join('、');
             window._revertR = g.r;
+            window._revertTop = document.getElementById('offset-reason-list')?.scrollTop || 0; // v2.3.1 回到抵銷視窗時停在原本位置
             openModal('↺ 復原抵銷？',
                 `<p class="leading-relaxed">${escapeHtml(s.no)}號「<strong>${escapeHtml(g.r)}</strong>」已抵銷退回的 <strong class="text-emerald-600">${amt}</strong> 會全部復原：</p>
                  <p class="leading-relaxed mt-2 text-sm">被扣讚／被扣金幣加回去、當時還掉的負債與金幣未給也恢復，明細中的抵銷紀錄一併刪除；退回的讚若已被自動「5讚抵債」用掉，也會一起退回。</p>`,
-                `<button onclick="openOffsetMenu('${s.id}', true)" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                `<button onclick="backToOffsetMenu('${s.id}')" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
                  <button onclick="revertOffsetEvent('${s.id}')" class="btn-bounce px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold shadow-cute-sm">確定復原</button>`);
         }
+        function backToOffsetMenu(id) { openOffsetMenu(id, true); const box = document.getElementById('offset-reason-list'); if (box) box.scrollTop = window._revertTop || 0; }
         function revertOffsetEvent(id) {
             const s = getStudent(id), r = window._revertR;
             if (!s || !r) return;
@@ -6047,7 +6049,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             userActed = true;
             saveData();
             renderAll();
-            openOffsetMenu(id, true);
+            backToOffsetMenu(id);
             playTone('undo');
             showToast(`↺ ${s.no}號「${r}」的抵銷已復原（${[lb ? `扣讚 ${fmtNum(lb)}` : '', cb ? `扣金幣 ${cb}` : ''].filter(Boolean).join('、')} 加回${arBack ? `；自動抵債退回 ${arBack} 枚（讚 +${arBack * 5}、負債 +${arBack}）` : ""}）`, "success");
         }
