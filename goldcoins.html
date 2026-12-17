@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5104,17 +5104,22 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function offsetCoinOnly(s) { return !((s.borrowedCoins || 0) > 0); }
         function canOffset(s) {
             if (!s) return false;
-            if ((s.borrowedCoins || 0) > 0) return true;
-            if (getCurrentCoins(s) > FLOOR_COINS) return false;
+            if ((s.borrowedCoins || 0) > 0) return true; // 有負債：一律可抵
+            // v2.2.2 單一事件（同一次操作、同一個理由）原本扣 2 枚金幣以上、還沒抵完 → 顯示「抵」
+            //   黑板不算（平時累積）；老師按「忽略」的事件不算；已抵掉一部分的，看「原本」扣幾枚（分階段抵銷）
             const hid = s.offsetHidden || {};
-            // v2.1.6 「單次」＝同一次操作（每扣 1 枚是一筆紀錄，同一次按的合計）
-            const sum = {};
-            return rewardLog.some(e => {
+            const ev = {};
+            rewardLog.forEach(e => {
                 const r = String(e.r || '黑板');
-                if (e.s !== s.id || e.k !== 'c' || !(Number(e.a) < 0) || e.o || AUTO_DEDUCT_REASONS.includes(e.r) || (hid[r] && (e.t || 0) <= hid[r])) return false;
+                if (e.s !== s.id || e.k !== 'c' || e.o || r === '黑板' || AUTO_DEDUCT_REASONS.includes(e.r) || (hid[r] && (e.t || 0) <= hid[r])) return;
+                const orig = e.f ? -(Number(e.fa) || 0) : -(Number(e.a) || 0);
+                if (!(orig > 0)) return;
                 const k = (e.g || Math.floor((e.t || 0) / 1000)) + '|' + r;
-                return (sum[k] = (sum[k] || 0) - Number(e.a)) >= 2 && -Number(e.a) - (Number(e.b) || 0) > 0;
+                const g = ev[k] || (ev[k] = { orig: 0, left: 0 });
+                g.orig += orig;
+                g.left += e.f ? 0 : Math.max(0, orig - (Number(e.b) || 0));
             });
+            return Object.values(ev).some(g => g.orig >= 2 && g.left > 0);
         }
         function selectOffsetEvent(id, i) {
             const g = (window._offsetReasons || [])[i];
@@ -5143,7 +5148,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const now = Date.now();
             let n = Math.min(olds.length, ev.c), done = 0;
             const hid = (s.offsetHidden || {})[ev.r] || 0;
-            const ents = rewardLog.filter(e => e.s === s.id && e.k === 'c' && Number(e.a) < 0 && !e.o && String(e.r || '黑板') === ev.r && !(hid && (e.t || 0) <= hid)).sort((a, b) => (b.t || 0) - (a.t || 0));
+            const ents = rewardLog.filter(e => e.s === s.id && e.k === 'c' && Number(e.a) < 0 && !e.o && String(e.r || '黑板') === ev.r).sort((a, b) => (b.t || 0) - (a.t || 0));
             for (const e of ents) {
                 if (n <= 0) break;
                 const take = Math.min(n, -Number(e.a) - (Number(e.b) || 0));
@@ -5165,7 +5170,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const ev = offsetSelEvent(s);
             let n = Math.min(list.reduce((a, [, k]) => a + k, 0), ev.l + ev.c);
             const hid = (s.offsetHidden || {})[ev.r] || 0;
-            const ents = rewardLog.filter(e => e.s === s.id && Number(e.a) < 0 && !e.o && !AUTO_DEDUCT_REASONS.includes(e.r) && String(e.r || '黑板') === ev.r && !(hid && (e.t || 0) <= hid))
+            const ents = rewardLog.filter(e => e.s === s.id && Number(e.a) < 0 && !e.o && !AUTO_DEDUCT_REASONS.includes(e.r) && String(e.r || '黑板') === ev.r)
                 .filter(e => !offsetCoinOnly(s) || e.k === 'c')
                 .sort((a, b) => (a.k === 'c' ? 0 : 1) - (b.k === 'c' ? 0 : 1) || (b.t || 0) - (a.t || 0)); // 先退金幣，再退讚；新的先退
             const snap = { bad: s.badLikes, ded: s.deductedCoins, bor: s.borrowedCoins || 0, pend: pendingCoins[s.id], rep: !!s.repaidMsg };
@@ -5204,7 +5209,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         }
         function openOffsetMenu(id, keep) {
             const s = getStudent(id);
-            if (!canOffset(s)) return;
+            if (!s || (!keep && !canOffset(s))) return; // v2.2.2 在視窗裡按忽略後仍留在原畫面（可再取消忽略）
             if (!keep || offsetPickId !== id) { offsetPicks = {}; offsetSelR = ''; }
             offsetPickId = id;
             openModal(`抵銷負債：${escapeHtml(s.no)}號`,
@@ -5745,14 +5750,14 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 const e = e0.f && Number(e0.fa) < 0 ? Object.assign({}, e0, { a: e0.fa, b: -e0.fa }) : e0; // 已抵銷完的那幾枚也算進「-原本（+退回）」
                 if (e.s !== s.id || !(Number(e.a) < 0) || e.o || AUTO_DEDUCT_REASONS.includes(e.r) || (coinOnly && e.k !== 'c')) return;
                 const r = String(e.r || '黑板');
-                if (hid[r] && (e.t || 0) <= hid[r]) return; // 已處理過的那幾次不再計入
                 if (!map.has(r)) map.set(r, { r, l: 0, c: 0, ol: 0, oc: 0, lb: 0, cb: 0, last: 0 });
                 const g = map.get(r), b = Number(e.b) || 0; // v2.1.7 b＝已抵銷退回的數量（保留原本被扣的數字）
                 if (e.k === 'l') { g.ol -= e.a; g.lb += b; g.l -= e.a; g.l -= b; } else { g.oc -= e.a; g.cb += b; g.c -= e.a; g.c -= b; }
                 g.last = Math.max(g.last, e.t || 0);
             });
             const day = x => fmtLogDay(x.last); // v2.1.3 最新日期在上；同一天扣得多的在上
-            return [...map.values()].filter(g => g.l + g.c > 0).sort((a, b) => (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0) || (b.l + b.c) - (a.l + a.c) || b.last - a.last);
+            map.forEach(g => { g.ign = !!(hid[g.r] && g.last <= hid[g.r]); }); // v2.2.2 已忽略：仍列出（灰色），可再抵銷或取消忽略
+            return [...map.values()].filter(g => g.l + g.c > 0).sort((a, b) => (a.ign ? 1 : 0) - (b.ign ? 1 : 0) || (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0) || (b.l + b.c) - (a.l + a.c) || b.last - a.last);
         }
         function fmtOffAmt(g) {
             const one = (name, o, b) => o ? `${name} -${fmtNum(o)}${b ? `<span class="text-emerald-600">（+${fmtNum(b)}）</span>` : ''}` : '';
@@ -5761,13 +5766,13 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function offsetReasonsHtml(s) {
             const list = offsetReasonList(s, offsetCoinOnly(s));
             const rows = list.map((g, i) => `
-                <div onclick="selectOffsetEvent('${s.id}', ${i})" class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl cursor-pointer ${g.r === offsetSelR && offsetPickId === s.id ? 'bg-rose-200 ring-2 ring-rose-500' : 'bg-rose-50 hover:bg-rose-100'}">
-                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${g.r === offsetSelR && offsetPickId === s.id ? '👉 ' : ''}${escapeHtml(g.r)}</span>
+                <div onclick="selectOffsetEvent('${s.id}', ${i})" class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl cursor-pointer ${g.r === offsetSelR && offsetPickId === s.id ? 'bg-rose-200 ring-2 ring-rose-500' : g.ign ? 'bg-gray-100 opacity-70 hover:bg-gray-200' : 'bg-rose-50 hover:bg-rose-100'}">
+                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${g.r === offsetSelR && offsetPickId === s.id ? '👉 ' : ''}${escapeHtml(g.r)}${g.ign ? '<span class="ml-1 text-[11px] font-black text-gray-500">（已忽略）</span>' : ''}</span>
                     <span class="shrink-0 text-xs font-black text-rose-600 whitespace-nowrap">${fmtOffAmt(g)}</span>
-                    <button type="button" onclick="event.stopPropagation(); hideOffsetReason('${s.id}', ${i})" title="已處理，只從這裡移除（明細保留）" class="shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button>
+                    <button type="button" onclick="event.stopPropagation(); hideOffsetReason('${s.id}', ${i})" title="${g.ign ? '取消忽略：重新列入「抵」字判斷' : '忽略：這件事永遠不需要抵銷，不列入「抵」字判斷（明細保留，仍可抵銷）'}" class="shrink-0 px-2 h-6 rounded-lg ${g.ign ? 'bg-gray-200 hover:bg-gray-300 text-gray-600' : 'bg-rose-100 hover:bg-rose-200 text-rose-600'} text-xs font-black whitespace-nowrap">${g.ign ? '取消忽略' : '忽略'}</button>
                 </div>`).join('');
             window._offsetReasons = list;
-            return `<p class="text-xs font-extrabold text-amber-800 mt-3 mb-1">被扣讚／扣金幣的理由（次數多的在上；✕ 只從這裡移除，明細保留）</p>
+            return `<p class="text-xs font-extrabold text-amber-800 mt-3 mb-1">被扣讚／扣金幣的理由（點一列可抵銷；「忽略」＝永遠不需要抵銷，不列入「抵」字判斷）</p>
                 <div id="offset-reason-list" class="max-h-48 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-3 text-center text-xs font-bold text-amber-700/70">沒有待處理的理由</p>'}</div>`;
         }
         // v2.1.3 只能看的列表（老師或學生查看理由，方便改進）
@@ -5803,7 +5808,9 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function hideOffsetReason(id, i) {
             const s = getStudent(id), g = (window._offsetReasons || [])[i];
             if (!s || !g) return;
-            s.offsetHidden = Object.assign({}, s.offsetHidden, { [g.r]: g.last }); // 之後又因同理由被扣，會再出現
+            const hid = Object.assign({}, s.offsetHidden); // v2.2.2 忽略／取消忽略（依事件時間；之後同理由再被扣會重新列入）
+            if (g.ign) delete hid[g.r]; else hid[g.r] = g.last;
+            s.offsetHidden = hid;
             const top = document.getElementById('offset-reason-list')?.scrollTop || 0;
             saveData();
             openOffsetMenu(id, true);
