@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.3.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.3.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -6059,6 +6059,15 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             window._logAnchor = (g && off != null) ? { id: g.ids[0], off, t: Date.now() } : null;
             openRewardLogModal();
         }
+        // v2.3.2 手機：這些視窗打開前先拿最新明細（抵銷視窗內部重新整理時不再下載）
+        ['openOffsetMenu', 'openRemindList', 'openDeductView', 'openRemindView', 'openRemindAll'].forEach(fn => {
+            const orig = window[fn];
+            if (typeof orig !== 'function') return;
+            window[fn] = function (...a) {
+                if ((fn === 'openOffsetMenu' && a[1]) || typeof window.heavyFresh !== 'function' || window.heavyFresh()) return orig.apply(this, a); // 不用下載：照原本同步開啟
+                return window.refreshHeavy().then(ok => ok ? orig.apply(this, a) : undefined);
+            };
+        });
         // 初始化日期顯示與預設畫面
         window.onload = function () {
             updateReasonSelect(); // 理由下拉選單選項
@@ -6398,6 +6407,17 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 window.lockOnlySync = Math.max(0, (window.lockOnlySync || 1) - 1);
                 if (window.lockOnlySync === 0 && label) { label.textContent = '☁️ 同步中…'; setCloudStatus(cloudStatus === 'syncing' ? 'online' : cloudStatus); }
             }
+        };
+        // v2.3.2 手機不即時接收明細：打開抵銷、提醒等會用到明細的視窗前，先下載一次最新明細（15 秒內不重複下載）
+        window.heavyFresh = () => !conn || !isPhoneDev() || (window.heavyLoaded && Date.now() - (window._heavyAt || 0) < 15000);
+        window.refreshHeavy = async function () {
+            if (!conn || !isPhoneDev()) return true;
+            if (window.heavyLoaded && Date.now() - (window._heavyAt || 0) < 15000) return true;
+            const prev = window.heavyLoaded;
+            window.heavyLoaded = false;
+            const ok = await window.ensureHeavy();
+            if (ok) window._heavyAt = Date.now(); else window.heavyLoaded = prev;
+            return ok;
         };
         // 舊版資料（大型資料還放在主檔）：搬到 heavyState，再把主檔瘦身
         const hasLegacy = d => d && HEAVY_KEYS.some(k => d[k] !== undefined);
