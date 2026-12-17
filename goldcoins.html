@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.1.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.1.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5592,7 +5592,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function openRemindAll() {
             const map = new Map();
             rewardLog.forEach(e => {
-                if (Number(e.a) || e.o) return;
+                if (Number(e.a) || e.o || e.x) return;
                 const k = (e.g || e.t) + '|' + e.r;
                 if (!map.has(k)) map.set(k, { t: e.t || 0, r: e.r, nos: [] });
                 const g = map.get(k);
@@ -5629,18 +5629,21 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function openRemindList(id) {
             const s = getStudent(id);
             if (!s) return;
-            const list = rewardLog.filter(e => e.s === id && !Number(e.a) && !e.o).slice().sort((a, b) => (b.t || 0) - (a.t || 0));
+            const list = rewardLog.filter(e => e.s === id && !Number(e.a) && !e.o && !e.x).slice().sort((a, b) => (b.t || 0) - (a.t || 0));
+            const arch = rewardLog.filter(e => e.s === id && !Number(e.a) && !e.o && e.x).slice().sort((a, b) => (b.x || 0) - (a.x || 0)); // v2.1.1 已封存
+            const archRows = arch.map(e => `<div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-dashed border-gray-300"><span class="shrink-0 font-num text-xs font-bold text-gray-400">${fmtLogDay(e.t)}</span><span class="flex-1 min-w-0 text-sm font-bold text-gray-500 break-all">${escapeHtml(String(e.r || '提醒').replace(/^提醒：/, ''))}</span><button type="button" onclick="restoreRemind('${id}', '${e.id}')" title="回復到提醒列表" class="shrink-0 px-2 h-7 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black whitespace-nowrap">↩️ 回復</button></div>`).join('');
             const rows = list.map(e => `
                 <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200">
                     <span class="shrink-0 font-num text-xs font-bold text-gray-500">${fmtLogDay(e.t)}</span>
                     <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${escapeHtml(String(e.r || '提醒').replace(/^提醒：/, ''))}</span>
                     <button type="button" onclick="remindToDeduct('${id}', '${e.id}', 'l')" title="改成實際扣 1 個讚" class="shrink-0 px-2 h-7 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-black whitespace-nowrap">扣讚</button>
                     <button type="button" onclick="remindToDeduct('${id}', '${e.id}', 'c')" title="改成實際扣 1 枚金幣" class="shrink-0 px-2 h-7 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-black whitespace-nowrap">扣金幣</button>
-                    <button type="button" onclick="deleteRemind('${id}', '${e.id}')" title="刪除這筆提醒（輸入錯誤時用）" class="shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button>
+                    <button type="button" onclick="deleteRemind('${id}', '${e.id}')" title="封存這筆提醒（處理完畢；可在下方「已封存」回復）" class="shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button>
                 </div>`).join('');
             openModal(`📋 ${escapeHtml(s.no)}號 提醒列表`,
                 `<p class="text-xs font-bold text-amber-700/80 mb-2">共 ${list.length} 次（只列沒扣讚、沒扣金幣的提醒；新的在上面）</p>
-                <div id="remind-list-box" class="max-h-72 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-4 text-center text-xs font-bold text-amber-700/70">還沒有提醒紀錄</p>'}</div>`,
+                <div id="remind-list-box" class="max-h-72 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-4 text-center text-xs font-bold text-amber-700/70">還沒有提醒紀錄</p>'}
+                ${arch.length ? `<button type="button" onclick="window._remindArchOpen = !window._remindArchOpen; document.getElementById('remind-arch-box').classList.toggle('hidden'); this.querySelector('b').textContent = window._remindArchOpen ? '▲' : '▼';" class="w-full mt-2 px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 border-2 border-gray-200 text-gray-600 text-sm font-black flex items-center justify-between"><span>🗄️ 已封存（${arch.length}）</span><b>${window._remindArchOpen ? '▲' : '▼'}</b></button><div id="remind-arch-box" class="${window._remindArchOpen ? '' : 'hidden '}space-y-1.5 mt-1.5">${archRows}</div>` : ''}</div>`,
                 `<button onclick="remindTap()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">返回</button>`);
         }
         function fmtLogDay(t) { const d = new Date(t || 0); return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`; }
@@ -5648,8 +5651,10 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         // v2.0.3 提醒列表：✕ 直接刪除這筆提醒（明細一起刪除；提醒不影響讚與金幣）
         function deleteRemind(id, logId) {
             const e = rewardLog.find(x => x.id === logId);
-            if (!e || Number(e.a) || e.o) return;
-            rewardLog = rewardLog.filter(x => x.id !== logId);
+            if (!e || Number(e.a) || e.o || e.x) return;
+            // v2.1.1 ✕ 改成封存：換新 id 讓雲端同步，提醒仍留在明細，可在「已封存」回復
+            const ne = Object.assign({}, e, { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), x: Date.now() });
+            rewardLog = rewardLog.map(x => x.id === logId ? ne : x);
             historyLikes = historyLikes.filter(h => h.logId !== logId);
             historyCoins = historyCoins.filter(h => h.logId !== logId);
             userActed = true;
@@ -5659,14 +5664,29 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             openRemindList(id);
             const box = document.getElementById('remind-list-box');
             if (box) box.scrollTop = top;
-            showToast('已刪除這筆提醒', 'success');
+            showToast('已封存這筆提醒（可在下方「已封存」回復）', 'success');
+        }
+        function restoreRemind(id, logId) {
+            const e = rewardLog.find(x => x.id === logId);
+            if (!e || !e.x) return;
+            const ne = Object.assign({}, e, { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) });
+            delete ne.x;
+            rewardLog = rewardLog.map(x => x.id === logId ? ne : x);
+            userActed = true;
+            window.quietSync = true; clearTimeout(window.quietSyncT); window.quietSyncT = setTimeout(() => { window.quietSync = false; }, 30000);
+            const top = document.getElementById('remind-list-box')?.scrollTop || 0;
+            saveData();
+            openRemindList(id);
+            const box = document.getElementById('remind-list-box');
+            if (box) box.scrollTop = top;
+            showToast('已回復到提醒列表', 'success');
         }
 
         // v2.0.8 提醒列表：把這筆提醒改成實際扣 1 個讚／1 枚金幣（列入統計，明細同一列補上扣讚／扣金幣，提醒列表移除）
         function remindToDeduct(id, logId, kind) {
             const e = rewardLog.find(x => x.id === logId);
             const s = getStudent(id);
-            if (!e || !s || Number(e.a) || e.o) return;
+            if (!e || !s || Number(e.a) || e.o || e.x) return;
             const reason = String(e.r || '提醒').replace(/^提醒：/, '') || '提醒';
             const keep = reasonState.value;
             const n0 = rewardLog.length;
