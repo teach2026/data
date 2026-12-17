@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3625,8 +3625,8 @@
                 `
                 <div class="bg-rose-50 border-2 border-rose-200 rounded-2xl p-3 mb-3">
                     <p class="leading-relaxed font-bold text-rose-700">這會把<strong>全班所有學生</strong>的以下記錄全部歸零：</p>
-                    <p class="leading-relaxed text-rose-600 text-xs font-bold mt-1">好表現讚、已換幣讚數、被扣讚、累計獲得金幣、被扣金幣、已兌換金幣，以及今天的「回復上一步」紀錄。</p>
-                    <p class="leading-relaxed text-rose-700 text-xs font-extrabold mt-2">座號、已轉學／隱藏設定與自動備份會保留。清空後無法用回復鍵復原。</p>
+                    <p class="leading-relaxed text-rose-600 text-xs font-bold mt-1">好表現讚、已換幣讚數、被扣讚、累計獲得金幣、被扣金幣、已兌換金幣、信用卡負債、抵債存讚、卡片、金幣未給、獎勵明細、兌換記錄，以及「回復上一步」紀錄。</p>
+                    <p class="leading-relaxed text-rose-700 text-xs font-extrabold mt-2">座號、已轉學／隱藏設定、群組、手動儲存與自動備份會保留。清空後無法用回復鍵復原。</p>
                 </div>
                 <p class="text-xs font-bold text-amber-700/90 mb-2">建議先到「設定」按「匯出 Excel」備份現在的資料。</p>
                 <label class="block text-xs font-extrabold text-amber-800 mb-1">請輸入「清空」兩個字以確認：</label>
@@ -3657,12 +3657,15 @@
                 s.borrowedCoins = 0;
                 s.credit = CREDIT_DEFAULT;
                 s.creditDate = getTodayStr();
+                s.repayLikes = 0; s.repaidMsg = false; s.card = ''; s.freezeAction = FREEZE_ACTIONS[0]; s.freezeNote = ''; delete s.offsetHidden; // v2.2.6 抵債存讚、恭喜還債、卡片、忽略標記也清空
             });
             historyLikes = [];
             historyCoins = [];
             quickCounts = {};
             rewardLog = []; // 清空所有記錄時一併清空獎勵明細
             redeemLog = []; // v1.1.9：兌換記錄也一併清空
+            pendingCoins = {}; pendingLocks = {}; // v2.2.6 金幣未給與鎖定保留也清空（手動儲存、自動備份保留）
+            if (typeof updatePendingBadge === 'function') updatePendingBadge();
             closeModal();
             renderAll(); // 一併寫入本機與雲端
             playTone('undo');
