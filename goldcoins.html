@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.0.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.1.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -663,7 +663,7 @@
                 <table class="w-full text-left border-collapse">
                     <thead>
                         <tr class="bg-amber-100/90 text-choco text-xs sm:text-sm font-black border-b-2 border-amber-200">
-                            <th class="py-3.5 px-4"><div class="flex items-center gap-2.5 whitespace-nowrap"><span class="w-9 shrink-0 text-center">座號</span><span>學生</span></div></th>
+                            <th class="py-3.5 px-4"><div class="flex items-center gap-2.5 whitespace-nowrap"><span class="w-9 shrink-0 text-center">座號</span><span>學生</span><select id="teacher-sort" onchange="setTeacherSort(this.value)" title="排序方式" class="ml-2 px-2 py-1 rounded-xl border-2 border-amber-200 bg-white text-xs font-extrabold text-amber-800 focus:outline-none cursor-pointer"><option value="no">排序：座號</option><option value="remind">排序：提醒</option><option value="credit">排序：信用</option><option value="debt">排序：負債</option><option value="avail">排序：可用金幣</option><option value="earned">排序：累積金幣</option></select></div></th>
                             <th class="py-3.5 px-3 text-center text-sky-700">👍 好表現讚<br><span class="text-[10px] font-bold">(目前 / 可換)</span></th>
                             <th class="py-3.5 px-3 text-center text-rose-600">👎 被扣讚<br><span class="text-[10px] font-bold">(獨立統計)</span></th>
                             <th class="py-3.5 px-3 text-center text-amber-700">🏆 最高累積金幣<br><span class="text-[10px] font-bold">(總獲得)</span></th>
@@ -3036,6 +3036,25 @@
             window.addEventListener('touchend', () => { startY = null; }, { passive: true });
         })();
 
+        // v2.1.0 教師總表排序：預設「負債」（負債多的在上，提醒學生先抵銷）
+        let teacherSort = 'debt';
+        try { teacherSort = localStorage.getItem('starTeacherSort') || 'debt'; } catch (e) {}
+        function setTeacherSort(v) { teacherSort = v; try { localStorage.setItem('starTeacherSort', v); } catch (e) {} renderTeacherView(); }
+        function sortTeacherRows(list) {
+            const remind = {};
+            if (teacherSort === 'remind') rewardLog.forEach(e => { if (!Number(e.a) && !e.o) remind[e.s] = (remind[e.s] || 0) + 1; });
+            const key = {
+                remind: s => -(remind[s.id] || 0),
+                credit: s => getCredit(s),
+                debt: s => -(s.borrowedCoins || 0),
+                avail: s => -getCurrentCoins(s),
+                earned: s => -(s.earnedCoins || 0),
+            }[teacherSort];
+            const sel = document.getElementById('teacher-sort');
+            if (sel && sel.value !== teacherSort) sel.value = teacherSort;
+            const tr = s => getStatus(s) === 'transferred' ? 1 : 0, no = s => parseInt(s.no, 10) || 0;
+            return list.slice().sort((a, b) => tr(a) - tr(b) || (key ? key(a) - key(b) : 0) || no(a) - no(b));
+        }
         function renderTeacherView() {
             // 計算全班加總指標
             let sumGood = 0, sumBad = 0, sumEarned = 0, sumRedeemed = 0;
@@ -3056,7 +3075,7 @@
             const encourageIds = getEncourageEligibleIds(); // 鼓勵卡只開放給全班累計最低的 20%
             const priorityIds = getPriorityIds(); // 累積金幣最少的前 5 位，可換幣時顯示「優先」
             const tbody = document.getElementById('teacher-table-body');
-            tbody.innerHTML = students.filter(s => getStatus(s) !== 'hidden' && !(getStatus(s) === 'transferred' && s.hideInTable)).map(s => {
+            tbody.innerHTML = sortTeacherRows(students.filter(s => getStatus(s) !== 'hidden' && !(getStatus(s) === 'transferred' && s.hideInTable))).map(s => {
                 const isTransferred = getStatus(s) === 'transferred';
                 const availLikes = getAvailableLikes(s);
                 const canConvert = isTransferred ? 0 : Math.floor(availLikes / 5);
@@ -5569,6 +5588,44 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         }
 
         // v1.9.7 只點 1 位時：「提醒列表」列出該生被提醒過的紀錄（不扣讚、不扣金幣的），新的在上
+        // v2.1.0 沒選座號時按住「提醒」：列出全班被提醒的事件（沒扣讚、沒扣金幣），同一次的座號合併，新的在上
+        function openRemindAll() {
+            const map = new Map();
+            rewardLog.forEach(e => {
+                if (Number(e.a) || e.o) return;
+                const k = (e.g || e.t) + '|' + e.r;
+                if (!map.has(k)) map.set(k, { t: e.t || 0, r: e.r, nos: [] });
+                const g = map.get(k);
+                g.t = Math.max(g.t, e.t || 0);
+                if (!g.nos.includes(e.n)) g.nos.push(e.n);
+            });
+            const list = [...map.values()].sort((a, b) => b.t - a.t);
+            const rows = list.map(g => `
+                <div class="flex items-start gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200">
+                    <span class="shrink-0 font-num text-xs font-bold text-gray-500 pt-0.5">${fmtLogDay(g.t)}</span>
+                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${escapeHtml(String(g.r || '提醒').replace(/^提醒：/, ''))}</span>
+                    <span class="shrink-0 max-w-[40%] text-right font-num text-xs font-black text-emerald-700 break-all">${g.nos.slice().sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0)).map(n => escapeHtml(n)).join('、')}號</span>
+                </div>`).join('');
+            openModal('📋 全班提醒事件',
+                `<p class="text-xs font-bold text-amber-700/80 mb-2">共 ${list.length} 件（只列沒扣讚、沒扣金幣的提醒；新的在上面）</p>
+                <div class="max-h-80 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-4 text-center text-xs font-bold text-amber-700/70">還沒有提醒紀錄</p>'}</div>`,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>`);
+        }
+        setTimeout(() => {
+            const b = document.getElementById('remind-btn');
+            if (!b) return;
+            b.style.webkitTouchCallout = 'none'; b.style.userSelect = 'none'; b.style.webkitUserSelect = 'none';
+            b.addEventListener('contextmenu', e => e.preventDefault());
+            let tm = null, sx = 0, sy = 0, fired = false;
+            b.addEventListener('pointerdown', e => {
+                fired = false; sx = e.clientX; sy = e.clientY; clearTimeout(tm);
+                if (Object.keys(pickCounts).length || selectedStudentId) return; // 有選座號：照原本點一下記提醒
+                tm = setTimeout(() => { fired = true; if (navigator.vibrate) { try { navigator.vibrate(30); } catch (er) {} } openRemindAll(); }, 500);
+            });
+            b.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) clearTimeout(tm); });
+            ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, () => clearTimeout(tm)));
+            b.addEventListener('click', e => { if (fired) { fired = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+        }, 0);
         function openRemindList(id) {
             const s = getStudent(id);
             if (!s) return;
