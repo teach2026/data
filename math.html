@@ -718,7 +718,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2697,6 +2697,21 @@
         <button type="button" onclick="closeLockResume('')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
         <button type="button" onclick="closeLockResume('restart')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">重頭開始</button>
         <button type="button" onclick="closeLockResume('continue')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">接續作答</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- v4.6.6：勾選的學生已經有鎖定任務 → 問老師這項任務要插隊先做，還是排在後面 -->
+  <div id="lock-queue-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 text-center">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-3xl mb-3">🔒</div>
+      <h3 class="text-xl font-black text-slate-800">學生已經有指派任務，這項任務要怎麼安排？</h3>
+      <p id="lock-queue-task" class="text-sm font-bold text-amber-700 mt-2"></p>
+      <p id="lock-queue-desc" class="text-sm text-slate-500 mt-2 whitespace-pre-line text-left max-h-[45vh] overflow-y-auto"></p>
+      <div class="mt-6 grid grid-cols-3 gap-3">
+        <button type="button" onclick="closeLockQueue('')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+        <button type="button" onclick="closeLockQueue('queue')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">依序排隊任務</button>
+        <button type="button" onclick="closeLockQueue('first')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">優先作答任務</button>
       </div>
     </div>
   </div>
@@ -17993,11 +18008,27 @@ ${ruleText}
       }
       // v2.5.4：先看勾選的學生以前有沒有做過這項任務；有還沒過關的進度，就問老師要重頭開始或接續作答
       const seats = Array.from(lockAssignSelectedSeats).sort((a, b) => Number(a) - Number(b));
+      // v4.6.6：勾選的學生已經有還沒做完的鎖定任務 → 先問老師：優先作答（插隊到第 1 個）或依序排隊（排在原本任務之後）
+      let priority = lockPriorityOn;
+      const busy = seats.filter((s) => { const cur = getSeatLock(s); return cur && !computeLockProgress(s, cur).allDone; });
+      if (busy.length) {
+        const busyLines = busy.map((s) => {
+          const cur = getSeatLock(s);
+          const prog = computeLockProgress(s, cur);
+          const left = prog.tasks.filter((tp) => !tp.passed).length;
+          const now = cur.tasks[prog.currentIdx];
+          return `${getSeatDisplayLabel(s)}：正在做「${now ? getLockTaskLabel(now) : '—'}」（還有 ${left} 項沒過關）`;
+        });
+        const freeN = seats.length - busy.length;
+        const qChoice = await askLockQueue(getLockTaskLabel(sel), `${busyLines.join('\n')}${freeN ? `\n（另外 ${freeN} 位沒有鎖定任務，直接開始做這一項）` : ''}\n\n優先作答任務：排到第 1 個，學生先做這一項；原本任務的進度保留，做完再回去。\n依序排隊任務：排在原本任務之後，做完原本的再做這一項。`);
+        if (!qChoice) return;
+        priority = qChoice === 'first';
+      }
       const priors = {};
       seats.forEach((s) => { priors[s] = getPriorLockProgress(s, sel); });
       const resumable = seats.filter((s) => priors[s] && !priors[s].passed && (priors[s].scores.length || priors[s].priorSets));
       if (!resumable.length) {
-        applyLockTaskToSeats(sel, res.seed, seats, priors, false, { priority: lockPriorityOn });
+        applyLockTaskToSeats(sel, res.seed, seats, priors, false, { priority });
         return;
       }
       const fmtTime = (ts) => {
@@ -18016,7 +18047,27 @@ ${ruleText}
       });
       const choice = await askLockResume(getLockTaskLabel(sel), `${lines.join('\n')}\n\n接續作答：接著上次的組別和題數繼續算。\n重頭開始：從第 1 組第 1 題重新算。`);
       if (!choice) return;
-      applyLockTaskToSeats(sel, res.seed, seats, priors, choice === 'continue', { priority: lockPriorityOn });
+      applyLockTaskToSeats(sel, res.seed, seats, priors, choice === 'continue', { priority });
+    };
+
+    let lockQueueResolve = null; // v4.6.6
+    function askLockQueue(taskLabel, desc) {
+      const modal = document.getElementById('lock-queue-modal');
+      if (!modal) return Promise.resolve(lockPriorityOn ? 'first' : 'queue');
+      if (lockQueueResolve) { const old = lockQueueResolve; lockQueueResolve = null; old(''); }
+      const t = document.getElementById('lock-queue-task');
+      if (t) t.textContent = `任務：${taskLabel}`;
+      const d = document.getElementById('lock-queue-desc');
+      if (d) d.textContent = desc || '';
+      modal.classList.remove('hidden');
+      return new Promise((resolve) => { lockQueueResolve = resolve; });
+    }
+    window.closeLockQueue = function(choice) {
+      const modal = document.getElementById('lock-queue-modal');
+      if (modal) modal.classList.add('hidden');
+      const resolve = lockQueueResolve;
+      lockQueueResolve = null;
+      if (resolve) resolve(choice || '');
     };
 
     // v3.6.2：「待加強」卡片座號旁的小鎖：一鍵把這張卡片的單元（年段・單元・題型・難度）鎖定指派給這位學生
