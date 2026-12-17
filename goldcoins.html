@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1280,7 +1280,7 @@
             openModal('📅 修改日期',
                 `<p class="text-xs font-bold text-amber-700/80 mb-2">這一列共 ${g.ids.length} 筆，會一起改到新的日期。</p>
                 <input id="log-edit-date" type="date" value="${cur}" max="${toInputDate(new Date())}" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-bold">`,
-                `<button onclick="openRewardLogModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                `<button onclick="backToLogRow(${gi})" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
                 <button onclick="saveLogDate(${gi})" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定</button>`);
         }
         function saveLogDate(gi) {
@@ -1297,7 +1297,7 @@
             openModal('📝 修改理由',
                 `<p class="text-xs font-bold text-amber-700/80 mb-2">這一列共 ${g.ids.length} 筆，會一起改成新的理由。</p>
                 <input id="log-edit-reason" type="text" maxlength="28" value="${escapeHtml(g.r)}" onkeydown="if (event.key === 'Enter') saveLogReason(${gi})" class="w-full px-3 py-2 rounded-xl border-2 border-amber-200 font-bold">`,
-                `<button onclick="openRewardLogModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                `<button onclick="backToLogRow(${gi})" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
                 <button onclick="saveLogReason(${gi})" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定</button>`);
             setTimeout(() => { const i = document.getElementById('log-edit-reason'); if (i) { i.focus(); i.select(); } }, 50);
         }
@@ -5717,7 +5717,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             openModal('↺ 取消這件事？',
                 `<p class="text-sm font-bold text-choco">${escapeHtml(g.day)}｜${escapeHtml(seats)}｜${escapeHtml(g.r)}</p>
                 <p class="text-xs font-bold text-amber-700 mt-2 leading-relaxed">當作沒有發生：加的讚／金幣會扣回來，扣的讚／金幣會還給學生（有信用卡負債時先抵債），抵銷的負債會加回去，並刪除這筆明細。「金幣未給」也會跟著調整。</p>`,
-                `<button onclick="openRewardLogModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">不要</button>
+                `<button onclick="backToLogRow(${gi})" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">不要</button>
                 <button onclick="confirmCancelLogRow(${gi})" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定取消</button>`);
         }
         function revertLogEntry(e) {
@@ -6024,6 +6024,12 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             openOffsetMenu(id, true);
             playTone('undo');
             showToast(`↺ ${s.no}號「${r}」的抵銷已復原（${[lb ? `扣讚 ${fmtNum(lb)}` : '', cb ? `扣金幣 ${cb}` : ''].filter(Boolean).join('、')} 加回）`, 'success');
+        }
+        // v2.2.9 修改理由／日期、取消這件事：按「取消／不要」回到明細時，那一列停在原本畫面上的位置
+        function backToLogRow(gi) {
+            const g = (window._logGroups || [])[gi], off = window._logRowOff;
+            window._logAnchor = (g && off != null) ? { id: g.ids[0], off, t: Date.now() } : null;
+            openRewardLogModal();
         }
         // 初始化日期顯示與預設畫面
         window.onload = function () {
