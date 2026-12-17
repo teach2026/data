@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.1.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3975,10 +3975,7 @@
             const wsSet = XLSX.utils.aoa_to_sheet([['設定項目', '設定值', '說明']].concat(SETTING_ROWS.map(r => [r.name, r.get(), r.note])));
             wsSet['!cols'] = [{ wch: 30 }, { wch: 24 }, { wch: 46 }];
             XLSX.utils.book_append_sheet(wb, wsSet, '設定');
-            // 第四個工作表：手動儲存（最新一次；還沒儲存過時只有標題列）
-            const wsManual = XLSX.utils.aoa_to_sheet(manualSheetRows());
-            wsManual['!cols'] = MANUAL_COLUMNS.map(([label]) => ({ wch: label === '儲存時間' ? 18 : Math.max(8, label.length * 2 + 2) }));
-            XLSX.utils.book_append_sheet(wb, wsManual, '手動儲存');
+            // v2.2.0 手動儲存、自動備份不匯出（避免檔案太大）；匯入時維持這台目前的
             // 第五個工作表：生日（v1.2.4）
             const wsBirth = XLSX.utils.aoa_to_sheet([['座號', '生日']].concat(students.filter(s => s.birthday).map(s => [parseInt(s.no) || s.no, s.birthday.replace('-', '/').replace(/^0/, '').replace(/\/0/, '/')])));
             wsBirth['!cols'] = [{ wch: 8 }, { wch: 10 }];
@@ -3994,8 +3991,8 @@
             // v2.1.9 full＝程式所有會儲存的資料（含學生所有欄位：抵銷、封存、提醒、卡片…，回復紀錄、教師排序），匯入後一模一樣
             let sortPref = ''; try { sortPref = localStorage.getItem('starTeacherSort') || ''; } catch (e) {}
             const full = { students, historyLikes, historyCoins, date: getTodayStr(), soundEnabled, groups, groupNames: GROUP_NAMES, pendingCoins, pendingLocks, desktopLocked, lockDisabled, teacherSort: sortPref };
-            const sysJson = JSON.stringify({ v: 2, backups: backups || {}, manualSave: manualSave || null, rewardLog, redeemLog, full });
-            const sysRows = [['系統資料（匯入時用來完整還原明細、兌換記錄、自動備份與所有手動儲存，請勿修改）']];
+            const sysJson = JSON.stringify({ v: 2, rewardLog, redeemLog, full });
+            const sysRows = [['系統資料（匯入時用來完整還原所有資料與明細、兌換記錄，請勿修改）']];
             for (let i = 0; i < sysJson.length; i += 30000) sysRows.push([sysJson.slice(i, i + 30000)]);
             XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sysRows), SYS_SHEET);
             // 座號清單設為文字格式，避免在 Excel 修改時「02,11」被當成數字
