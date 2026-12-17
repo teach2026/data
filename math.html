@@ -718,7 +718,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -22380,6 +22380,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
             else if (t.charge) { o.status = `⚡ 充能中・${getChargeLayerLabel(t)}`; o.note = tp.segN ? `這一段第 ${tp.segN} 題，答對 ${tp.segScores.filter((x) => x === 100).length} 題${tp.inExt ? '（延長賽）' : ''}` : '還沒開始作答'; }
             else if (!tp.segN) { o.kind = 'todo'; o.status = i === prog.currentIdx ? (tp.retried ? '重新挑戰' : '尚未作答') : '排隊中'; o.note = tp.retried ? (tp.retried === 'teacher' ? '老師按了重新挑戰（從第 1 題算）' : '充能完成，回來重新挑戰（從第 1 題算）') : o.note; notStarted.push(o); return; }
             else { o.status = tp.inExt ? '🔥 延長賽' : '作答中'; o.note = `這一段第 ${tp.segN} 題，答對 ${tp.segScores.filter((x) => x === 100).length} 題${tp.inExt ? `，最近 6 題答對 ${tp.curCorrect}` : ''}`; }
+            if (tp.blocked && tp.lastFail && Array.isArray(tp.lastFail.items)) o.recs = tp.lastFail.items.map((x) => x && x.rec).filter(Boolean); // v4.6.5：準備補底／待續戰：點這一行看沒過的那一段題目與作答
             if (t.charge || (tp.blocked && tp.blocked.kind !== 'charging')) o.charge = true;
             doing.push(o);
             return;
