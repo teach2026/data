@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.3.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5622,7 +5622,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 const pendAdj = p < 0 ? Math.min(n, -p) : 0; // 金幣未給：要收回的少收
                 if (pendAdj) { pendingCoins[s.id] = p + pendAdj; if (!pendingCoins[s.id]) { delete pendingCoins[s.id]; delete pendingLocks[s.id]; } }
                 const logId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-                rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `${n * 5}讚抵債${n}枚`, k: 'c', a: 0, o: 1, g: histGroup() });
+                rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `${n * 5}讚抵債${n}枚`, k: 'c', a: 0, o: 1, pa: pendAdj, g: histGroup() }); // v2.3.0 pa＝金幣未給少收幾枚（復原抵銷時用）
                 historyCoins.push({ type: 'autorepay', studentId: s.id, n, pendAdj, prevMsg, logId, t: Date.now(), g: histGroup(), desc: `${s.no}號 ${n * 5}讚自動抵債 ${n} 枚` });
                 msgs.push(`${s.no}號 ${n * 5}讚抵債 ${n} 枚，尚欠 ${s.borrowedCoins} 枚`);
             });
@@ -5984,7 +5984,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             window._revertR = g.r;
             openModal('↺ 復原抵銷？',
                 `<p class="leading-relaxed">${escapeHtml(s.no)}號「<strong>${escapeHtml(g.r)}</strong>」已抵銷退回的 <strong class="text-emerald-600">${amt}</strong> 會全部復原：</p>
-                 <p class="leading-relaxed mt-2 text-sm">被扣讚／被扣金幣加回去、當時還掉的負債與金幣未給也恢復，明細中的抵銷紀錄一併刪除。</p>`,
+                 <p class="leading-relaxed mt-2 text-sm">被扣讚／被扣金幣加回去、當時還掉的負債與金幣未給也恢復，明細中的抵銷紀錄一併刪除；退回的讚若已被自動「5讚抵債」用掉，也會一起退回。</p>`,
                 `<button onclick="openOffsetMenu('${s.id}', true)" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
                  <button onclick="revertOffsetEvent('${s.id}')" class="btn-bounce px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold shadow-cute-sm">確定復原</button>`);
         }
@@ -6013,6 +6013,32 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 if (getCurrentCoins(s) <= FLOOR_COINS) s.borrowedCoins = (s.borrowedCoins || 0) + 1;
                 s.deductedCoins += 1;
             }
+            // v2.3.0 抵銷退回的讚若已被「自動 5 讚抵債」用掉：復原後讚不夠（好表現讚 < 被扣讚），就從最新的自動抵債往回退，直到不再不足
+            let need = (s.badLikes || 0) - (s.goodLikes || 0), arBack = 0;
+            if (need > 0 && recs.length) {
+                const since = Math.min(...recs.map(e => e.t || 0));
+                const ars = rewardLog.filter(e => e.s === s.id && e.o && (e.t || 0) >= since && /^\d+讚抵債\d+枚$/.test(e.r || '')).sort((a, b) => (b.t || 0) - (a.t || 0));
+                for (const e of ars) {
+                    if (need <= 0) break;
+                    const n = parseInt(String(e.r).split('讚抵債')[1]) || 0;
+                    if (!n) continue;
+                    const k = Math.min(n, Math.ceil(need / 5));
+                    const h = historyCoins.find(x => x.type === 'autorepay' && x.logId === e.id);
+                    const pa = e.pa != null ? e.pa : (h ? h.pendAdj || 0 : 0);
+                    const paBack = Math.max(0, pa - (n - k)); // 少收的是前面幾枚；從後面退回
+                    s.goodLikes = (s.goodLikes || 0) + 5 * k;
+                    s.convertedLikes = Math.max(0, (s.convertedLikes || 0) - 5 * k);
+                    s.earnedCoins = Math.max(0, (s.earnedCoins || 0) - k);
+                    s.borrowedCoins = (s.borrowedCoins || 0) + k;
+                    if (paBack) { pendingCoins[s.id] = (pendingCoins[s.id] || 0) - paBack; if (!pendingCoins[s.id]) delete pendingCoins[s.id]; }
+                    rewardLog = rewardLog.filter(x => x.id !== e.id);
+                    if (k < n) rewardLog.push(Object.assign({}, e, { id: 'r' + now.toString(36) + Math.random().toString(36).slice(2, 6), r: `${(n - k) * 5}讚抵債${n - k}枚`, pa: pa - paBack }));
+                    historyCoins = historyCoins.filter(x => !(x.type === 'autorepay' && x.logId === e.id));
+                    need -= 5 * k; arBack += k;
+                }
+                rewardLog.sort((a, b) => (a.t || 0) - (b.t || 0));
+                updatePendingBadge();
+            }
             if ((s.borrowedCoins || 0) > 0) { s.card = 'credit'; delete s.repaidMsg; }
             if (dp) { pendingCoins[s.id] = (pendingCoins[s.id] || 0) - dp; if (!pendingCoins[s.id]) delete pendingCoins[s.id]; updatePendingBadge(); }
             const ids = recs.map(e => e.id);
@@ -6023,7 +6049,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             renderAll();
             openOffsetMenu(id, true);
             playTone('undo');
-            showToast(`↺ ${s.no}號「${r}」的抵銷已復原（${[lb ? `扣讚 ${fmtNum(lb)}` : '', cb ? `扣金幣 ${cb}` : ''].filter(Boolean).join('、')} 加回）`, 'success');
+            showToast(`↺ ${s.no}號「${r}」的抵銷已復原（${[lb ? `扣讚 ${fmtNum(lb)}` : '', cb ? `扣金幣 ${cb}` : ''].filter(Boolean).join('、')} 加回${arBack ? `；自動抵債退回 ${arBack} 枚（讚 +${arBack * 5}、負債 +${arBack}）` : ""}）`, "success");
         }
         // v2.2.9 修改理由／日期、取消這件事：按「取消／不要」回到明細時，那一列停在原本畫面上的位置
         function backToLogRow(gi) {
