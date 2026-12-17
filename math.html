@@ -718,7 +718,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.7.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3236,6 +3236,7 @@
       cap: '容量',
       num: '10000以內的數', // v4.2.5：三上新單元（內建選擇題）
       frac: '分數',
+      fracfill: '分數', // v4.7.0：分數填充題題庫（只用在題庫分類）
       ang: '角'
     };
 
@@ -3498,6 +3499,8 @@
     ['a', 'b', 'c'].forEach((r) => { ['L0', 'L1', 'M0', 'M1', 'M2'].forEach((c) => CELL_KEYS_MEASURE.push(`mv_${r}${c}`)); });
     CELL_KEYS_MEASURE.push('mv_u0', 'mv_u1');
     CELL_KEYS_MEASURE.push('ms_kind'); // v4.6.7：分數填充題選的作答格子種類
+    ['c', 'd'].forEach((p) => { for (let i = 0; i < MEASURE_PART_MAX_DIGITS; i++) CELL_KEYS_MEASURE.push(`ms_${p}${i}`); }); // v4.7.0：題庫填充題的第 2 個（　）（c＝分母或整數、d＝分子）
+    CELL_KEYS_MEASURE.push('ms_kind2');
 
     // 各題型（加減乘除）專屬錯題類型即時診斷設定（中間三項依題型分別顯示）
     const DIAGNOSIS_CONFIG_BY_OP = {
@@ -3659,7 +3662,7 @@
     function getMeasureAnswerParts(q = activeQuestion) {
       const parts = [];
       if (!q || !q.measure || !q.measure.answers) return parts;
-      ['a', 'b'].forEach((p) => {
+      ['a', 'b', 'c', 'd'].forEach((p) => { // v4.7.0：c、d＝題庫填充題的第 2 個（　）
         const v = q.measure.answers[p];
         if (v === null || v === undefined || v === '') return;
         parts.push({ part: p, value: String(Math.max(0, Math.floor(Number(v) || 0))) });
@@ -3673,50 +3676,77 @@
       f11: { frac: true, a: 1, b: 1, name: '分數' },
       f12: { frac: true, a: 2, b: 1, name: '分數・分母 2 位' },
       f21: { frac: true, a: 1, b: 2, name: '分數・分子 2 位' },
+      f22: { frac: true, a: 2, b: 2, name: '分數・都 2 位' }, // v4.7.0：題庫有「13 分之 10」這種分子、分母都是兩位數的答案
       i1: { frac: false, a: 1, b: 0, name: '整數 1 位' },
       i2: { frac: false, a: 2, b: 0, name: '整數 2 位' }
     };
-    const FRAC_BOX_ORDER = ['f11', 'f12', 'f21', 'i1', 'i2'];
+    const FRAC_BOX_ORDER = ['f11', 'f12', 'f21', 'f22', 'i1', 'i2'];
     const FRAC_BOX_WRONG = '✕'; // 格子種類選錯時，這幾格的「正確答案」（永遠不會對）
+    // v4.7.0：題庫填充題一題最多 2 個（　）：第 1 個用 a／b、ms_kind；第 2 個用 c／d、ms_kind2
+    const FRAC_BLANKS = [{ kindKey: 'ms_kind', den: 'a', num: 'b' }, { kindKey: 'ms_kind2', den: 'c', num: 'd' }];
     function isFracFillQ(q) { return !!(q && q.operation === 'frac' && q.measure); }
-    function getFracBoxKind(q, ans) {
+    function getFracBlankCount(q) {
+      if (!isFracFillQ(q)) return 0;
+      const ans = (q.measure && q.measure.answers) || {};
+      return (ans.c !== null && ans.c !== undefined && ans.c !== '') ? 2 : 1;
+    }
+    function getFracBoxKind(q, ans, bi = 0) {
       if (!isFracFillQ(q)) return '';
       const src = ans || (q === activeQuestion ? studentAnswers : null);
-      const k = src && src.ms_kind;
+      const k = src && src[(FRAC_BLANKS[bi] || FRAC_BLANKS[0]).kindKey];
       return FRAC_BOX_KINDS[k] ? k : '';
     }
-    function getFracBoxKeys(kind) {
+    function getFracBoxKindsSig(q, ans) { // 每個（　）放的格子，例如「f11|i1」
+      const n = getFracBlankCount(q);
+      return Array.from({ length: n }, (_, bi) => getFracBoxKind(q, ans, bi)).join('|');
+    }
+    function areFracBoxesPlaced(q, ans) {
+      const n = getFracBlankCount(q);
+      for (let bi = 0; bi < n; bi++) if (!getFracBoxKind(q, ans, bi)) return false;
+      return n > 0;
+    }
+    function getFracBoxKeys(kind, bi = 0) {
       const d = FRAC_BOX_KINDS[kind];
+      const b = FRAC_BLANKS[bi] || FRAC_BLANKS[0];
       if (!d) return [];
       const keys = [];
-      for (let i = 0; i < d.a; i++) keys.push(`ms_a${i}`);
-      for (let i = 0; i < d.b; i++) keys.push(`ms_b${i}`);
+      for (let i = 0; i < d.a; i++) keys.push(`ms_${b.den}${i}`);
+      for (let i = 0; i < d.b; i++) keys.push(`ms_${b.num}${i}`);
       return keys;
     }
-    function getFracCorrectBoxKind(q) {
+    function getFracCorrectBoxKind(q, bi = 0) {
       const parts = {};
       getMeasureAnswerParts(q).forEach(({ part, value }) => { parts[part] = value; });
-      if (parts.b === undefined) return (parts.a || '').length >= 2 ? 'i2' : 'i1';
-      return FRAC_BOX_ORDER.find((k) => FRAC_BOX_KINDS[k].frac && FRAC_BOX_KINDS[k].a === (parts.a || '').length && FRAC_BOX_KINDS[k].b === parts.b.length) || '';
+      const b = FRAC_BLANKS[bi] || FRAC_BLANKS[0];
+      const den = parts[b.den] || '', num = parts[b.num];
+      if (num === undefined) return den.length >= 2 ? 'i2' : 'i1';
+      return FRAC_BOX_ORDER.find((k) => FRAC_BOX_KINDS[k].frac && FRAC_BOX_KINDS[k].a === den.length && FRAC_BOX_KINDS[k].b === num.length) || '';
     }
     function getFracBoxCorrectMap(q, ans) {
       const map = {};
-      const kind = getFracBoxKind(q, ans);
-      if (!kind) { map.ms_kind = getFracCorrectBoxKind(q); return map; }
       const parts = {};
       getMeasureAnswerParts(q).forEach(({ part, value }) => { parts[part] = value; });
-      const d = FRAC_BOX_KINDS[kind];
-      const sameCat = d.frac === (parts.b !== undefined);
-      ['a', 'b'].forEach((p) => {
-        const v = parts[p] || '';
-        const ok = sameCat && v.length === d[p];
-        for (let i = 0; i < d[p]; i++) map[`ms_${p}${i}`] = ok ? v[i] : FRAC_BOX_WRONG;
-      });
+      for (let bi = 0; bi < getFracBlankCount(q); bi++) {
+        const b = FRAC_BLANKS[bi];
+        const kind = getFracBoxKind(q, ans, bi);
+        if (!kind) { map[b.kindKey] = getFracCorrectBoxKind(q, bi); continue; }
+        const d = FRAC_BOX_KINDS[kind];
+        const sameCat = d.frac === (parts[b.num] !== undefined);
+        [['a', b.den], ['b', b.num]].forEach(([dk, p]) => {
+          const v = parts[p] || '';
+          const ok = sameCat && v.length === d[dk];
+          for (let i = 0; i < d[dk]; i++) map[`ms_${p}${i}`] = ok ? v[i] : FRAC_BOX_WRONG;
+        });
+      }
       return map;
     }
 
     function getMeasureCellKeys(q = activeQuestion, ans) {
-      if (isFracFillQ(q)) { const k = getFracBoxKind(q, ans); return k ? getFracBoxKeys(k) : ['ms_kind']; } // v4.6.7：還沒拖格子＝只有「放格子」這一步
+      if (isFracFillQ(q)) { // v4.6.7：還沒拖格子＝只有「放格子」這一步；v4.7.0：每個（　）分開算
+        const keys = [];
+        for (let bi = 0; bi < getFracBlankCount(q); bi++) { const k = getFracBoxKind(q, ans, bi); if (k) keys.push(...getFracBoxKeys(k, bi)); else keys.push(FRAC_BLANKS[bi].kindKey); }
+        return keys;
+      }
       const keys = [];
       getMeasureAnswerParts(q).forEach(({ part, value }) => {
         for (let i = 0; i < value.length && i < MEASURE_PART_MAX_DIGITS; i++) keys.push(`ms_${part}${i}`);
@@ -6463,6 +6493,58 @@
       };
     }
 
+    // ---------- v4.7.0：三上分數填充題題庫（Excel 匯入；欄位：題號、題目、答案1、答案2、難易度） ----------
+    //   題目裡的（　）最多 2 個；答案寫「9 分之 1」（分數）或「2」（整數）。匯入後歸在 op＝'fracfill'（不跟分數選擇題混在一起）。
+    //   題庫會存到雲端頻道，學生平板也收得到，所以學生「挑戰下一題」也從題庫出題；沒有這個難度的題目時用內建題目。
+    const FRAC_FILL_BANK_OP = 'fracfill';
+    const FRAC_FILL_DONE_STORAGE = 'math_badge_fracfill_done_v1';
+    function parseFracFillAnswer(v) {
+      const s = String(v === undefined || v === null ? '' : v).replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/／/g, '/').replace(/\s+/g, '');
+      if (!s) return null;
+      let m = s.match(/^(\d{1,2})分之(\d{1,2})$/);
+      if (m) return { den: Number(m[1]), num: Number(m[2]) };
+      m = s.match(/^(\d{1,2})\/(\d{1,2})$/);
+      if (m) return { den: Number(m[2]), num: Number(m[1]) };
+      if (/^\d{1,2}$/.test(s)) return { den: Number(s) };
+      return null;
+    }
+    function countFracFillBlanks(text) { return (String(text || '').match(/[（(]\s*[)）]/g) || []).length; }
+    function getFracFillBankItems(diff) {
+      let list = [];
+      try { list = loadWordBank(); } catch (e) { list = []; }
+      return list.filter((it) => it && it.op === FRAC_FILL_BANK_OP && it.grade === '3a' && (!diff || it.difficulty === diff) && parseFracFillAnswer(it.answer));
+    }
+    function fracFillBankToCandidate(it) {
+      const a1 = parseFracFillAnswer(it.answer);
+      const a2 = parseFracFillAnswer(it.answer2);
+      if (!a1) return null;
+      const two = !!a2;
+      let n = 0;
+      const lead = String(it.question || '').replace(/[（(]\s*[)）]/g, (s) => { n += 1; return two ? `（${n === 1 ? '①' : '②'}）` : '（　）'; });
+      const seg = (a, bi) => (a.num !== undefined
+        ? { t: 'frac', bi, ...(two ? { lab: bi ? '②' : '①' } : {}) }
+        : { t: 'ans', p: bi ? 'c' : 'a', bi, ...(two ? { lab: bi ? '②' : '①' } : {}) });
+      const answers = { a: a1.den, b: a1.num };
+      if (two) { answers.c = a2.den; answers.d = a2.num; }
+      return { kind: 'calc', lead, segments: two ? [seg(a1, 0), seg(a2, 1)] : [seg(a1, 0)], answers, bankUid: it.uid || '', bankNo: Number(it.no) || 0 };
+    }
+    function pickFracFillBankCandidate(level) {
+      const items = getFracFillBankItems(level);
+      if (!items.length) return null;
+      let seat = '';
+      try { seat = currentMode === 'student' ? String(getStudentSeat() || '') : 'teacher'; } catch (e) {}
+      const key = `${roomCode || ''}|${seat}|${level}`;
+      let store = {};
+      try { store = JSON.parse(localStorage.getItem(FRAC_FILL_DONE_STORAGE) || '{}') || {}; } catch (e) { store = {}; }
+      let done = new Set(Array.isArray(store[key]) ? store[key] : []);
+      let fresh = items.filter((it) => !done.has(it.uid));
+      if (!fresh.length) { done = new Set(); fresh = items; } // 全部做過＝從頭再輪
+      const it = fresh[Math.floor(Math.random() * fresh.length)];
+      done.add(it.uid);
+      store[key] = Array.from(done);
+      try { localStorage.setItem(FRAC_FILL_DONE_STORAGE, JSON.stringify(store)); } catch (e) {}
+      return fracFillBankToCandidate(it);
+    }
     // ---------- v4.6.3：三上分數填充題（康軒 9-2 幾分之幾（二）：把一盒、一袋看成 1 個整體，裡面的幾個是幾分之幾盒） ----------
     //   答案格：分數＝{ t: 'frac' }，a＝分母、b＝分子（先填分母再填分子，跟「幾分之幾」的唸法一樣）；整數＝{ t: 'ans', p: 'a' }
     //   分母 12 以內、不約分（三上還沒學約分），題目不會出現「平分給幾個人、每人分到好幾個」這種有兩種寫法的情形
@@ -6522,7 +6604,7 @@
       const T = (v) => ({ t: 'text', v: String(v) });
       const A = (p) => ({ t: 'ans', p });
       const level = (difficulty === 'medium' || difficulty === 'hard') ? difficulty : 'easy';
-      if (op === 'frac') return genFracFillCandidate(level); // v4.6.3
+      if (op === 'frac') return pickFracFillBankCandidate(level) || genFracFillCandidate(level); // v4.6.3；v4.7.0：有匯入填充題題庫時從題庫出題
 
       if (op === 'len') {
         if (level === 'easy') {
@@ -6666,7 +6748,7 @@
       let displayText = '';
       for (let i = 0; i < 12; i++) {
         cand = generateMeasureCandidate(op, difficulty);
-        displayText = (cand.lead ? `${cand.lead} ` : '') + buildMeasureDisplayText(cand.segments);
+        displayText = cand.bankUid ? cand.lead : (cand.lead ? `${cand.lead} ` : '') + buildMeasureDisplayText(cand.segments); // v4.7.0：題庫題目的（　）就在題目裡
         if (displayText !== avoidText) break;
       }
       const idPrefix = isExtra ? `extra_${op}` : `class_${op}`;
@@ -6687,7 +6769,8 @@
           lead: cand.lead || '',
           figure: cand.figure || null,
           segments: cand.segments,
-          answers: { a: cand.answers.a, b: (cand.answers.b === undefined ? null : cand.answers.b) },
+          answers: { a: cand.answers.a, b: (cand.answers.b === undefined ? null : cand.answers.b), ...(cand.answers.c !== undefined ? { c: cand.answers.c, d: (cand.answers.d === undefined ? null : cand.answers.d) } : {}) }, // v4.7.0：第 2 個（　）
+          ...(cand.bankUid ? { bankUid: cand.bankUid, bankNo: cand.bankNo } : {}), // v4.7.0：題庫題目
           ...(cand.vert ? { vert: cand.vert } : {}) // v4.5.5
         },
         isExtra,
@@ -8346,10 +8429,16 @@
         }
         if (getQuestionOperation(q) === 'area' && isCalc) return { copyError: false, quotientError: false, multError: false, subError: aWrong || bWrong };
         if (getQuestionOperation(q) === 'frac') { // v4.6.3：分數填充題：分母錯→quotientError、分子錯→multError
-          const bk = getFracBoxKind(q, ans), good = getFracCorrectBoxKind(q);
-          const goodFrac = good ? FRAC_BOX_KINDS[good].frac : true;
-          const boxError = (bk && bk !== good) ? (FRAC_BOX_KINDS[bk].frac !== goodFrac ? 'cat' : 'size') : ''; // v4.6.7：格子種類（分數／整數）或位數選錯
-          return { copyError: false, quotientError: aWrong || boxError === 'cat', multError: bWrong || (boxError === 'cat' && goodFrac), subError: false, boxError };
+          // v4.7.0：題庫填充題有 2 個（　）時，每個（　）分開看；分母（a、c）錯→quotientError、分子（b、d）錯→multError
+          let boxError = '', boxGoodFrac = true, qErr = aWrong || partWrong('c'), mErr = bWrong || partWrong('d');
+          for (let bi = 0; bi < getFracBlankCount(q); bi++) {
+            const bk = getFracBoxKind(q, ans, bi), good = getFracCorrectBoxKind(q, bi);
+            const goodFrac = good ? FRAC_BOX_KINDS[good].frac : true;
+            const be = (bk && bk !== good) ? (FRAC_BOX_KINDS[bk].frac !== goodFrac ? 'cat' : 'size') : ''; // v4.6.7：格子種類（分數／整數）或位數選錯
+            if (be === 'cat') { qErr = true; if (goodFrac) mErr = true; }
+            if (be && boxError !== 'cat') { boxError = be; boxGoodFrac = goodFrac; }
+          }
+          return { copyError: false, quotientError: qErr, multError: mErr, subError: false, boxError, boxGoodFrac };
         }
         if (getMeasureVert(q)) { // v4.5.5：公升毫升直式：單位放錯→卡 2；抄錯數字→卡 1；答案的公升錯→卡 3；毫升錯→卡 4
           const bad = (k) => !isCellAnswerCorrect(q, k, ans[k] || '', correct);
@@ -9174,10 +9263,10 @@
             canvas.style.pointerEvents = prevPointer;
             const cellBtn = underEl && underEl.closest ? underEl.closest('.answer-cell') : null;
             const boxSlot = underEl && underEl.closest ? underEl.closest('[data-box-slot]') : null; // v4.6.7
-            if (boxSlot && (msPickedBox || !getFracBoxKind(activeQuestion))) {
+            if (boxSlot && (msPickedBox || !getFracBoxKind(activeQuestion, null, Number(boxSlot.getAttribute('data-box-slot')) || 0))) {
               doodleStrokes.pop();
               redrawStudentDoodle();
-              window.tapFracBoxSlot();
+              window.tapFracBoxSlot(Number(boxSlot.getAttribute('data-box-slot')) || 0);
             } else if (cellBtn && cellBtn.dataset && cellBtn.dataset.cell) {
               doodleStrokes.pop();
               redrawStudentDoodle();
@@ -10135,18 +10224,19 @@
         };
         const isAnsSeg = (s) => !!s && (s.t === 'ans' || s.t === 'frac');
         const fracFill = isFracFillQ(q); // v4.6.7：分數填充題：（　）裡是空的，學生把下方的格子拖進來
-        const boxKind = fracFill ? getFracBoxKind(q) : '';
-        const boxSlotHtml = () => {
-          const d = FRAC_BOX_KINDS[boxKind];
+        const boxKind = fracFill ? getFracBoxKindsSig(q) : ''; // v4.7.0：每個（　）各自的格子
+        const boxSlotHtml = (bi = 0) => {
+          const fb = FRAC_BLANKS[bi] || FRAC_BLANKS[0];
+          const d = FRAC_BOX_KINDS[getFracBoxKind(q, null, bi)];
           const cellOf = (key) => `<button type="button" id="cell-${key}" data-cell="${key}" onclick="selectCell('${key}')" class="${cellCls}"><span class="cell-val"></span><span class="cell-hint hidden absolute -top-2 -right-2 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span></button>`;
           const rowOf = (p, n) => { let c = ''; for (let i = 0; i < n; i++) c += cellOf(`ms_${p}${i}`); return `<span class="inline-flex items-center justify-center gap-0.5">${c}</span>`; };
           const paren = (ch) => `<span class="font-normal text-slate-700 text-4xl sm:text-5xl">${ch}</span>`;
           const inner = !d
-            ? `<span id="cell-ms_kind" data-cell="ms_kind" class="answer-cell inline-flex items-center justify-center min-w-[6.5rem] h-14 sm:h-16 px-2 rounded-2xl border-2 border-dashed border-sky-400 bg-sky-50/70 text-sky-600 text-sm sm:text-base font-black transition-all">把格子拉進來</span>`
+            ? `<span id="cell-${fb.kindKey}" data-cell="${fb.kindKey}" class="answer-cell inline-flex items-center justify-center min-w-[6.5rem] h-14 sm:h-16 px-2 rounded-2xl border-2 border-dashed border-sky-400 bg-sky-50/70 text-sky-600 text-sm sm:text-base font-black transition-all">把格子拉進來</span>`
             : d.frac
-              ? `<span class="inline-flex flex-col items-center gap-1">${rowOf('b', d.b)}<span class="block w-full min-w-[3rem] border-t-[3px] border-slate-700 rounded"></span>${rowOf('a', d.a)}</span>`
-              : rowOf('a', d.a);
-          return `<span class="inline-flex items-center">${paren('(')}<span data-box-slot="1" onclick="tapFracBoxSlot()" class="inline-flex items-center mx-1 rounded-2xl p-0.5 cursor-pointer">${inner}</span>${paren(')')}</span>`;
+              ? `<span class="inline-flex flex-col items-center gap-1">${rowOf(fb.num, d.b)}<span class="block w-full min-w-[3rem] border-t-[3px] border-slate-700 rounded"></span>${rowOf(fb.den, d.a)}</span>`
+              : rowOf(fb.den, d.a);
+          return `<span class="inline-flex items-center">${paren('(')}<span data-box-slot="${bi}" onclick="tapFracBoxSlot(${bi})" class="inline-flex items-center mx-1 rounded-2xl p-0.5 cursor-pointer">${inner}</span>${paren(')')}</span>`;
         };
         rowEl.setAttribute('data-box-kind', boxKind);
         rowEl.setAttribute('data-qid', String(q.id || ''));
@@ -10165,7 +10255,7 @@
           let unit = '';
           const nx = segs[i + 1];
           if (nx && !isAnsSeg(nx) && !/＝\s*$/.test(String(nx.v))) { unit = String(nx.v); i += 1; } // ( ) 和後面的單位放在一起
-          const grp = `<span class="inline-flex items-center gap-x-1.5 whitespace-nowrap">${eqPending ? '<span>＝</span>' : ''}${fracFill ? boxSlotHtml() : seg.t === 'frac' ? fracAnsHtml() : ansHtml(seg)}${unit ? `<span>${escSeg(unit)}</span>` : ''}</span>`;
+          const grp = `<span class="inline-flex items-center gap-x-1.5 whitespace-nowrap">${eqPending ? '<span>＝</span>' : ''}${seg.lab ? `<span class="text-slate-500 font-black">${escSeg(seg.lab)}</span>` : ''}${fracFill ? boxSlotHtml(Number(seg.bi) || 0) : seg.t === 'frac' ? fracAnsHtml() : ansHtml(seg)}${unit ? `<span>${escSeg(unit)}</span>` : ''}</span>`;
           if (eqPending) tail = []; // v4.6.1：「＝」右邊整段（所有答案格）綁在一起，放不下就整段一起換行
           if (tail) tail.push(grp); else out.push(grp);
           eqPending = false;
@@ -10314,8 +10404,9 @@
       const on = isFracFillQ(q);
       box.classList.toggle('hidden', !on);
       if (!on) { box.innerHTML = ''; msPickedBox = ''; return; }
-      const cur = getFracBoxKind(q);
-      const chip = (k) => `<button type="button" data-box-chip="${k}" onpointerdown="msBoxPointerDown(event, '${k}')" class="px-2.5 py-1.5 rounded-xl bg-white border-2 ${k === cur ? 'border-blue-500 bg-blue-50' : 'border-sky-300'} shadow-sm select-none active:scale-95 transition-all" style="touch-action:none">${fracBoxMiniHtml(k)}</button>`;
+      const placed = getFracBoxKindsSig(q).split('|').filter(Boolean); // v4.7.0：有 2 個（　）時，兩個放的格子都標出來
+      const cur = areFracBoxesPlaced(q);
+      const chip = (k) => `<button type="button" data-box-chip="${k}" onpointerdown="msBoxPointerDown(event, '${k}')" class="px-2.5 py-1.5 rounded-xl bg-white border-2 ${placed.includes(k) ? 'border-blue-500 bg-blue-50' : 'border-sky-300'} shadow-sm select-none active:scale-95 transition-all" style="touch-action:none">${fracBoxMiniHtml(k)}</button>`;
       box.innerHTML = `
         <span class="text-xs sm:text-sm font-bold text-slate-500">${cur ? '要換格子，再拉一個進去就可以 👆' : '想一想答案是分數還是整數、有幾位數，把格子拉到（　）裡 👆'}</span>
         <div class="flex flex-wrap items-stretch justify-center gap-2">${FRAC_BOX_ORDER.map(chip).join('')}</div>`;
@@ -10328,19 +10419,22 @@
         b.classList.toggle('ring-sky-300', on);
       });
     }
-    function setFracBoxKind(kind) {
+    function setFracBoxKind(kind, bi = 0) {
       if (!FRAC_BOX_KINDS[kind] || !isFracFillQ(activeQuestion) || !canEditMeasureUnits()) return;
       if (!isTeacherSession && !isTeacherLocked) { isTeacherLocked = true; try { updateNavButtonsUI(); } catch (e) {} }
-      CELL_KEYS_MEASURE.forEach((k) => { if (/^ms_[ab]\d$/.test(k)) studentAnswers[k] = ''; }); // 換格子＝重新填
-      studentAnswers.ms_kind = kind;
+      const fb = FRAC_BLANKS[bi] || FRAC_BLANKS[0]; // v4.7.0：放進第幾個（　）
+      const partRe = new RegExp(`^ms_[${fb.den}${fb.num}]\\d$`);
+      CELL_KEYS_MEASURE.forEach((k) => { if (partRe.test(k)) studentAnswers[k] = ''; }); // 換格子＝重新填（只清這個（　））
+      studentAnswers[fb.kindKey] = kind;
       msPickedBox = '';
       renderMeasureWorkspace(activeQuestion);
-      window.selectCell(getFracBoxKeys(kind)[0]); // 游標自動跳進第一格，直接用數字鍵盤輸入
+      window.selectCell(getFracBoxKeys(kind, bi)[0]); // 游標自動跳進第一格，直接用數字鍵盤輸入
     }
-    window.tapFracBoxSlot = function() {
+    window.tapFracBoxSlot = function(bi = 0) {
+      bi = Number(bi) || 0;
       if (Date.now() - msBoxDropAt < 400) return; // 剛拖曳放下時瀏覽器會再送一次點擊
-      if (msPickedBox) { setFracBoxKind(msPickedBox); return; }
-      if (!getFracBoxKind(activeQuestion) && canEditMeasureUnits()) showToast('把下面的格子拉到（　）裡（或先點格子，再點括號）');
+      if (msPickedBox) { setFracBoxKind(msPickedBox, bi); return; }
+      if (!getFracBoxKind(activeQuestion, null, bi) && canEditMeasureUnits()) showToast('把下面的格子拉到（　）裡（或先點格子，再點括號）');
     };
     window.msBoxPointerDown = function(ev, kind) {
       if (!canEditMeasureUnits()) return;
@@ -10364,7 +10458,7 @@
           ghost.remove();
           const el = document.elementFromPoint(e.clientX, e.clientY);
           const slotEl = (document.elementsFromPoint(e.clientX, e.clientY) || []).map((x) => x.closest && x.closest('[data-box-slot]')).find(Boolean) || null; // 手寫筆的畫布蓋在上面時，也找得到下面的括號
-          if (slotEl) { msBoxDropAt = Date.now(); setFracBoxKind(kind); }
+          if (slotEl) { msBoxDropAt = Date.now(); setFracBoxKind(kind, Number(slotEl.getAttribute('data-box-slot')) || 0); } // v4.7.0：放進拖到的那個（　）
           return;
         }
         msPickedBox = msPickedBox === kind ? '' : kind; // 沒有拖曳＝點一下選取，再點（　）放進去
@@ -10933,7 +11027,7 @@
       }
       if (isFracFillQ(activeQuestion)) { // v4.6.7：格子種類換了（拖曳、重新作答、換題）→ 重畫（　）裡的格子
         const rowEl = document.getElementById('ms-equation-row');
-        if (rowEl && (rowEl.getAttribute('data-box-kind') !== getFracBoxKind(activeQuestion) || rowEl.getAttribute('data-qid') !== String(activeQuestion.id || ''))) renderMeasureWorkspace(activeQuestion);
+        if (rowEl && (rowEl.getAttribute('data-box-kind') !== getFracBoxKindsSig(activeQuestion) || rowEl.getAttribute('data-qid') !== String(activeQuestion.id || ''))) renderMeasureWorkspace(activeQuestion);
       }
       const correct = activeQuestion ? getCorrectAnswerMap(activeQuestion) : null;
       const activeKeys = getActiveCellKeys();
@@ -11062,7 +11156,8 @@
         renderStudentCells();
         return;
       }
-      if (isFracFillQ(activeQuestion) && !getFracBoxKind(activeQuestion)) { // v4.6.7：還沒放格子
+      if (isFracFillQ(activeQuestion) && /^ms_kind/.test(activeCellKey || '') && areFracBoxesPlaced(activeQuestion)) activeCellKey = null; // v4.7.0
+      if (isFracFillQ(activeQuestion) && (!getFracBoxKindsSig(activeQuestion).replace(/\|/g, '') || /^ms_kind/.test(activeCellKey || ''))) { // v4.6.7：還沒放格子；v4.7.0：游標停在還沒放格子的（　）
         activeCellKey = null;
         showToast('先把下面的格子拉到（　）裡，再輸入數字喔！');
         renderStudentCells();
@@ -11071,7 +11166,13 @@
       const flowOrder = getActiveFlowOrder();
       const reqKeys = getRequiredCellKeys();
       if (!activeCellKey) {
-        activeCellKey = flowOrder.find((k) => reqKeys.includes(k) && studentAnswers[k] === '') || getActiveFirstCellKey();
+        activeCellKey = flowOrder.find((k) => reqKeys.includes(k) && studentAnswers[k] === '' && !/^ms_kind/.test(k)) || getActiveFirstCellKey();
+      }
+      if (isFracFillQ(activeQuestion) && /^ms_kind/.test(activeCellKey || '')) { // v4.7.0：放格子的位置不能打數字
+        activeCellKey = null;
+        showToast('先把下面的格子拉到（　）裡，再輸入數字喔！');
+        renderStudentCells();
+        return;
       }
       if (isArithmeticQuestion(activeQuestion) && isArithEqKey(activeCellKey)) { // v2.3.1
         pushArithEqDigit(digit);
@@ -12264,7 +12365,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         }
       }
 
-      if (isFracFillQ(activeQuestion) && !getFracBoxKind(activeQuestion)) { // v4.6.7：還沒把格子拉進（　）
+      if (isFracFillQ(activeQuestion) && !areFracBoxesPlaced(activeQuestion)) { // v4.6.7：還沒把格子拉進（　）；v4.7.0：每個（　）都要放
         showToast('✏️ 先把下面的格子拉到（　）裡，填好答案再送出喔！');
         return;
       }
@@ -12719,7 +12820,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
           const tip = mOp === 'len' ? '記得 1 公分 = 10 毫米喔！' : (mOp === 'cap' ? '記得 1 公升 = 1000 毫升喔！' : '每一小格是 1 平方公分喔！');
           if (mOp === 'frac') { // v4.6.3：分數填充題
             const isFracAns = ((activeQuestion.measure && activeQuestion.measure.segments) || []).some((s) => s && s.t === 'frac');
-            if (errors.boxError === 'cat') diagLines.push(isFracAns ? '格子選錯了：問「幾盒、幾袋」，答案是分數，要拉分數的格子喔！' : '格子選錯了：問「幾個、幾顆」，答案是整數，要拉整數的格子喔！'); // v4.6.7
+            if (errors.boxError === 'cat') diagLines.push((errors.boxGoodFrac !== undefined ? errors.boxGoodFrac : isFracAns) ?'格子選錯了：問「幾盒、幾袋」，答案是分數，要拉分數的格子喔！' : '格子選錯了：問「幾個、幾顆」，答案是整數，要拉整數的格子喔！'); // v4.6.7
             else if (errors.boxError === 'size') diagLines.push('格子的位數不對：先想好答案是一位數還是兩位數，再拉對的格子喔！'); // v4.6.7
             if (errors.boxError === 'cat') { /* 種類選錯：上面已說明 */ } else if (isFracAns) {
               if (errors.quotientError) diagLines.push('分母不對：一整盒（一整袋）一共有幾個，就是平分成幾份，分母就是幾。');
@@ -15944,7 +16045,7 @@ ${ruleText}
     // v2.4.9：欄位名稱的常見寫法
     const BANK_COL_ALIASES = {
       題目: ['題目', '題幹', '問題', '題目內容'],
-      答案: ['答案', '正確答案', '解答', '標準答案'],
+      答案: ['答案', '正確答案', '解答', '標準答案', '答案1', '答案１', '答案一'], // v4.7.0：填充題題庫的「答案1」
       題號: ['題號', '編號', '序號'],
       難度: ['難度', '難易度', '困難度', '難易', '程度'], // v2.5.0：加「困難度」
       題型: ['題型', '類型'],
@@ -16434,12 +16535,12 @@ ${ruleText}
     }
 
     // v4.6.8：題庫題目的題型（有選項＝選擇題；沒有選項＝應用題），摘要和刪除按鈕上都標出來
-    function getBankItemTypeLabel(it) { return (it && Array.isArray(it.options) && it.options.length >= 2) ? '選擇題' : '應用題'; }
+    function getBankItemTypeLabel(it) { return (it && Array.isArray(it.options) && it.options.length >= 2) ? '選擇題' : (it && it.op === 'fracfill') ? '填充題' : '應用題'; } // v4.7.0：分數填充題
     function summarizeWordBank(list) {
       const groups = {};
       list.forEach((it) => {
         // v20.5：單元不明（例如舊版誤歸到「ai」）的題目派題時抽不到，標出來提醒老師重新匯入
-        const badScope = !WORD_BANK_GRADE_LABEL[it.grade] || !BANK_OPS.includes(it.op);
+        const badScope = !WORD_BANK_GRADE_LABEL[it.grade] || !(BANK_OPS.includes(it.op) || it.op === 'fracfill'); // v4.7.0
         const type = getBankItemTypeLabel(it);
         const g = `${WORD_BANK_GRADE_LABEL[it.grade] || it.grade}${OPERATION_LABELS[it.op] || it.op}・${type}${badScope ? '（⚠️ 單元不明，派題抽不到，請重新匯入）' : ''}`;
         if (!groups[g]) groups[g] = { easy: 0, medium: 0, hard: 0, sent: { easy: 0, medium: 0, hard: 0 }, op: it.op, grade: it.grade, type };
@@ -16590,6 +16691,8 @@ ${ruleText}
           const header = rows[headerIdx].map((c) => String(c).trim());
           const cNo = findBankCol(header, '題號'); const cQ = findBankCol(header, '題目'); const cA = findBankCol(header, '答案');
           const cD = findBankCol(header, '難度'); // v2.3.9：「難易度」欄也可以
+          const cA2 = header.findIndex((h) => /^答案\s*[2２二]$/.test(h)); // v4.7.0：填充題第 2 個（　）的答案
+          const fillHint = /填充/.test(`${file.name}|${sheetName}`); // v4.7.0：檔名或工作表名稱有「填充」
           const cT = findBankCol(header, '題型'); const cG = findBankCol(header, '年段'); const cU = findBankCol(header, '單元');
           // v2.3.9：選擇題的「選項1」「選項2」…欄（三上容量選擇題用）
           const optCols = header.map((h, idx) => ({ idx, m: h.match(/^選項\s*([0-9０-９]+|[A-Da-dＡ-Ｄ])$/) }))
@@ -16631,6 +16734,11 @@ ${ruleText}
               item.options = options;
               item.answer = String(idx);
             }
+            if (!item.options) { // v4.7.0：分數填充題：第 2 個答案、（　）記號
+              const ans2 = cA2 >= 0 ? String(r[cA2] ?? '').trim() : '';
+              if (ans2) item.answer2 = ans2;
+              if (fillHint || ans2 || countFracFillBlanks(question)) item.fillHint = 1;
+            }
             items.push(item);
           });
         });
@@ -16654,6 +16762,17 @@ ${ruleText}
             it.id = `${it.grade}_${it.op}_${it.no || idx + 1}_${idx}`;
           });
           guessNote = `（年段／單元依你選的：${[needGrade ? WORD_BANK_GRADE_LABEL[picked.grade] : '', needOp ? OPERATION_LABELS[picked.op] : ''].filter(Boolean).join('、')}）`;
+        }
+        // v4.7.0：三上分數、沒有選項、有（　）的題目＝填充題，另外歸一類（不會蓋掉分數選擇題題庫）；答案看不懂的略過
+        for (let i = items.length - 1; i >= 0; i--) {
+          const it = items[i];
+          const isFill = it.op === 'frac' && it.grade === '3a' && !it.options && it.fillHint;
+          delete it.fillHint;
+          if (!isFill) { delete it.answer2; continue; }
+          const a1 = parseFracFillAnswer(it.answer), a2 = it.answer2 ? parseFracFillAnswer(it.answer2) : null;
+          if (!a1 || (it.answer2 && !a2)) { items.splice(i, 1); skipped += 1; continue; }
+          it.op = FRAC_FILL_BANK_OP;
+          it.id = `${it.grade}_${it.op}_${it.no || i + 1}_${i}`;
         }
         const groupsInFile = new Set(items.map((it) => `${it.grade}|${it.op}`));
         // v2.1.8：「四則」題庫的答案要是加法／減法／乘法／除法（或 ＋ − × ÷），看不懂的列略過
@@ -16762,7 +16881,7 @@ ${ruleText}
       const scopes = Array.from(new Set(items.map((it) => `${it.grade}|${it.op}`)));
       const scopeLabels = scopes.map((s) => {
         const [g, o] = s.split('|');
-        return `${WORD_BANK_GRADE_LABEL[g] || g}${OPERATION_LABELS[o] || o}`;
+        return `${WORD_BANK_GRADE_LABEL[g] || g}${OPERATION_LABELS[o] || o}${o === 'fracfill' ? '填充題' : ''}`; // v4.7.0
       }).join('、');
       const sameCount = existing.filter((it) => scopes.includes(`${it.grade}|${it.op}`)).length;
       const d = document.getElementById('bank-import-mode-desc');
@@ -16903,7 +17022,7 @@ ${ruleText}
       const items = groups[key] || [];
       if (!items.length) return;
       const [grade, op] = key.split('|');
-      const name = `${WORD_BANK_GRADE_LABEL[grade] || grade}${OPERATION_LABELS[op] || op}`;
+      const name = `${WORD_BANK_GRADE_LABEL[grade] || grade}${OPERATION_LABELS[op] || op}${op === 'fracfill' ? '填充題' : ''}`; // v4.7.0
       const ok = await askSeatConfirm(`刪除「${name}」題庫？`,
         `共 ${items.length} 題，這台電腦和雲端都會刪除，其他電腦也會跟著刪除。<br>其他單元的題庫、學生已作答的紀錄都會保留。`, '刪除');
       if (!ok) return;
@@ -23371,12 +23490,21 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
           out.correct = `${parts[0].value} 分之 ${parts[1].value}`;
           out.mine = out.mine.replace('、', ' 分之 ');
         }
+        if (isFracFillQ(q) && getFracBlankCount(q) === 2) { // v4.7.0：題庫填充題 2 個（　）：①、② 分開寫
+          const pv = {}; parts.forEach((x) => { pv[x.part] = x.value; });
+          out.correct = FRAC_BLANKS.map((b, bi) => `${'①②'[bi]} ${pv[b.num] !== undefined ? `${pv[b.den]} 分之 ${pv[b.num]}` : (pv[b.den] || '')}`).join('　');
+        }
         if (isFracFillQ(q) && ans && Object.prototype.hasOwnProperty.call(ans, 'ms_kind')) { // v4.6.7：照學生拉的格子寫出作答
-          const bk = getFracBoxKind(q, ans);
-          const d = FRAC_BOX_KINDS[bk];
           const part = (p, n) => blank(dig(Array.from({ length: n }, (_, i) => `ms_${p}${i}`)));
-          out.mine = !d ? '（沒有放格子）' : d.frac ? `${part('a', d.a)} 分之 ${part('b', d.b)}` : part('a', d.a);
-          if (d && bk !== getFracCorrectBoxKind(q)) out.mine += `（格子選「${d.name}」）`;
+          const n = getFracBlankCount(q);
+          out.mine = Array.from({ length: n }, (_, bi) => { // v4.7.0：每個（　）分開寫
+            const fb = FRAC_BLANKS[bi];
+            const bk = getFracBoxKind(q, ans, bi);
+            const d = FRAC_BOX_KINDS[bk];
+            let s = !d ? '（沒有放格子）' : d.frac ? `${part(fb.den, d.a)} 分之 ${part(fb.num, d.b)}` : part(fb.den, d.a);
+            if (d && bk !== getFracCorrectBoxKind(q, bi)) s += `（格子選「${d.name}」）`;
+            return n > 1 ? `${'①②'[bi]} ${s}` : s;
+          }).join('　');
         }
         return out;
       }
@@ -24418,7 +24546,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(starRows.length ? starRows : [{ '說明': '還沒有學生得到補強之星' }]), '補強之星紀錄');
       { // v3.3.5：題庫（老師看得懂的清單；還原用的完整資料在「系統完整備份資料」）
         const bankRows = loadWordBank().slice().sort((a, b) => String(a.grade).localeCompare(String(b.grade)) || String(a.op).localeCompare(String(b.op)) || BANK_DIFF_ORDER.indexOf(a.difficulty) - BANK_DIFF_ORDER.indexOf(b.difficulty) || a.no - b.no)
-          .map((it) => ({ '年段': WORD_BANK_GRADE_LABEL[it.grade] || it.grade, '單元': OPERATION_LABELS[it.op] || it.op, '難度': DIFFICULTY_LABELS[it.difficulty] || it.difficulty, '題號': it.no, '題目': it.question, '答案': it.answer, '選項': Array.isArray(it.options) ? it.options.join(' ／ ') : '' }));
+          .map((it) => ({ '年段': WORD_BANK_GRADE_LABEL[it.grade] || it.grade, '單元': OPERATION_LABELS[it.op] || it.op, '難度': DIFFICULTY_LABELS[it.difficulty] || it.difficulty, '題號': it.no, '題目': it.question, '答案': it.answer2 ? `${it.answer}；${it.answer2}` : it.answer, '選項': Array.isArray(it.options) ? it.options.join(' ／ ') : '' }));
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bankRows.length ? bankRows : [{ '說明': '目前沒有匯入題庫' }]), '題庫');
       }
       { // v3.3.7：班級設定（老師看得懂的清單；還原用的完整資料在「系統完整備份資料」，匯入時會一併還原）
