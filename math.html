@@ -718,7 +718,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -9464,7 +9464,7 @@
       }
       if (!aiFallbackModeActive) {
         initStudentDoodleCanvas();
-        isDoodleModeActive = true;
+        isDoodleModeActive = !isFracFillQ(activeQuestion); // v4.6.9：分數填充題預設關閉手寫筆，學生才能順利拖曳作答格子（要算可以自己打開）
       } else {
         isDoodleModeActive = false;
       }
@@ -10778,7 +10778,7 @@
         const dCtx = dCanvas.getContext('2d');
         dCtx.clearRect(0, 0, dCanvas.width, dCanvas.height);
       }
-      isDoodleModeActive = autoStart;
+      isDoodleModeActive = autoStart && !isFracFillQ(activeQuestion); // v4.6.9：分數填充題預設關閉手寫筆，學生才能順利拖曳作答格子
       isDoodleEraserActive = false; // v17.6：換題時回到手寫筆
       syncDoodleEraserUI();
       isDoodleDrawing = false;
@@ -11388,7 +11388,7 @@
         feedbackBox.innerHTML = '';
       }
       if (!aiFallbackModeActive) {
-        isDoodleModeActive = !!getStudentSeat();
+        isDoodleModeActive = !!getStudentSeat() && !isFracFillQ(activeQuestion); // v4.6.9：分數填充題重新作答也預設關閉手寫筆
       } else {
         isDoodleModeActive = false;
       }
