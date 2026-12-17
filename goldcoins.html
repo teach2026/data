@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5777,7 +5777,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             });
             const day = x => fmtLogDay(x.last); // v2.1.3 最新日期在上；同一天扣得多的在上
             map.forEach(g => { g.ign = !!(hid[g.r] && g.last <= hid[g.r]); }); // v2.2.2 已忽略：仍列出（灰色），可再抵銷或取消忽略
-            return [...map.values()].filter(g => g.l + g.c > 0).sort((a, b) => (a.ign ? 1 : 0) - (b.ign ? 1 : 0) || (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0) || (b.l + b.c) - (a.l + a.c) || b.last - a.last);
+            return [...map.values()].filter(g => g.l + g.c > 0 || g.lb + g.cb > 0).sort((a, b) => (a.ign ? 1 : 0) - (b.ign ? 1 : 0) || (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0) || (b.l + b.c) - (a.l + a.c) || b.last - a.last);
         }
         function fmtOffAmt(g) {
             const one = (name, o, b) => o ? `${name} -${fmtNum(o)}${b ? `<span class="text-emerald-600">（+${fmtNum(b)}）</span>` : ''}` : '';
@@ -5789,7 +5789,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 <div onclick="selectOffsetEvent('${s.id}', ${i})" class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl cursor-pointer ${g.r === offsetSelR && offsetPickId === s.id ? 'bg-rose-200 ring-2 ring-rose-500' : g.ign ? 'bg-gray-100 opacity-70 hover:bg-gray-200' : 'bg-rose-50 hover:bg-rose-100'}">
                     <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${g.r === offsetSelR && offsetPickId === s.id ? '👉 ' : ''}${escapeHtml(g.r)}${g.ign ? '<span class="ml-1 text-[11px] font-black text-gray-500">（已忽略）</span>' : ''}</span>
                     <span class="shrink-0 text-xs font-black text-rose-600 whitespace-nowrap">${fmtOffAmt(g)}</span>
-                    <button type="button" onclick="event.stopPropagation(); hideOffsetReason('${s.id}', ${i})" title="${g.ign ? '取消忽略：重新列入「抵」字判斷' : '忽略：這件事永遠不需要抵銷，不列入「抵」字判斷（明細保留，仍可抵銷）'}" class="shrink-0 px-2 h-6 rounded-lg ${g.ign ? 'bg-gray-200 hover:bg-gray-300 text-gray-600' : 'bg-rose-100 hover:bg-rose-200 text-rose-600'} text-xs font-black whitespace-nowrap">${g.ign ? '取消忽略' : '忽略'}</button>
+                    <span class="shrink-0 flex flex-col items-stretch gap-1">${(g.lb + g.cb) > 0 ? `<button type="button" onclick="event.stopPropagation(); askRevertOffset('${s.id}', ${i})" title="抵銷按錯時：把綠色的抵銷數字全部復原" class="shrink-0 px-2 h-6 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black whitespace-nowrap">復原</button>` : ''}<button type="button" onclick="event.stopPropagation(); hideOffsetReason('${s.id}', ${i})" title="${g.ign ? '取消忽略：重新列入「抵」字判斷' : '忽略：這件事永遠不需要抵銷，不列入「抵」字判斷（明細保留，仍可抵銷）'}" class="shrink-0 px-2 h-6 rounded-lg ${g.ign ? 'bg-gray-200 hover:bg-gray-300 text-gray-600' : 'bg-rose-100 hover:bg-rose-200 text-rose-600'} text-xs font-black whitespace-nowrap">${g.ign ? '取消忽略' : '忽略'}</button></span>
                 </div>`).join('');
             window._offsetReasons = list;
             return `<p class="text-xs font-extrabold text-amber-800 mt-3 mb-1">被扣讚／扣金幣的理由（點一列可抵銷；「忽略」＝永遠不需要抵銷，不列入「抵」字判斷）</p>
@@ -5960,6 +5960,70 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             showToast(`${s.no}號「${reason}」已改成${kind === 'l' ? '扣 1 讚' : '扣 1 枚金幣'}`, 'success');
         }
 
+        // v2.2.7 抵銷紀錄多記：退回幾枚金幣（dc）、還了幾枚負債（dd）、金幣未給少收幾枚（dp），方便之後「復原」
+        (function () {
+            const orig = confirmOffsetEvent;
+            confirmOffsetEvent = function (s, list) {
+                const n0 = historyCoins.length, ded0 = s.deductedCoins || 0;
+                orig(s, list);
+                const h = historyCoins[historyCoins.length - 1];
+                if (historyCoins.length <= n0 || !h || h.type !== 'offsetEv') return;
+                const rec = rewardLog.find(e => e.id === h.logId);
+                if (!rec) return;
+                rec.dc = ded0 - (s.deductedCoins || 0);
+                rec.dd = (h.snap.bor || 0) - (s.borrowedCoins || 0);
+                rec.dp = (pendingCoins[s.id] || 0) - (h.snap.pend || 0);
+                saveData();
+            };
+        })();
+        function askRevertOffset(id, i) {
+            const s = getStudent(id), g = (window._offsetReasons || [])[i];
+            if (!s || !g) return;
+            const amt = [g.lb ? `${fmtNum(g.lb)} 讚` : '', g.cb ? `${fmtNum(g.cb)} 枚金幣` : ''].filter(Boolean).join('、');
+            window._revertR = g.r;
+            openModal('↺ 復原抵銷？',
+                `<p class="leading-relaxed">${escapeHtml(s.no)}號「<strong>${escapeHtml(g.r)}</strong>」已抵銷退回的 <strong class="text-emerald-600">${amt}</strong> 會全部復原：</p>
+                 <p class="leading-relaxed mt-2 text-sm">被扣讚／被扣金幣加回去、當時還掉的負債與金幣未給也恢復，明細中的抵銷紀錄一併刪除。</p>`,
+                `<button onclick="openOffsetMenu('${s.id}', true)" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                 <button onclick="revertOffsetEvent('${s.id}')" class="btn-bounce px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold shadow-cute-sm">確定復原</button>`);
+        }
+        function revertOffsetEvent(id) {
+            const s = getStudent(id), r = window._revertR;
+            if (!s || !r) return;
+            const now = Date.now();
+            let lb = 0, cb = 0;
+            rewardLog = rewardLog.map(e => {
+                if (e.s !== s.id || e.o || String(e.r || '黑板') !== r) return e;
+                const back = e.f && Number(e.fa) < 0 ? -Number(e.fa) : (Number(e.b) || 0);
+                if (!(back > 0)) return e;
+                if (e.k === 'l') lb += back; else cb += back;
+                const ne = Object.assign({}, e, { id: 'r' + now.toString(36) + Math.random().toString(36).slice(2, 6) });
+                if (e.f) { ne.a = Number(e.fa); delete ne.fa; delete ne.f; delete ne.x; }
+                delete ne.b;
+                return ne;
+            });
+            const recs = rewardLog.filter(e => e.s === s.id && e.o && e.ev === r);
+            let dc = 0, dd = 0, dp = 0;
+            recs.forEach(e => { if (e.dc != null) { dc += e.dc; dd += e.dd || 0; dp += e.dp || 0; } });
+            s.badLikes = (s.badLikes || 0) + lb;
+            s.deductedCoins = (s.deductedCoins || 0) + Math.min(dc, cb);
+            s.borrowedCoins = (s.borrowedCoins || 0) + dd;
+            for (let k = Math.max(0, cb - dc); k > 0; k--) { // 舊的抵銷沒有記細節：照扣金幣的保底規則重扣
+                if (getCurrentCoins(s) <= FLOOR_COINS) s.borrowedCoins = (s.borrowedCoins || 0) + 1;
+                s.deductedCoins += 1;
+            }
+            if ((s.borrowedCoins || 0) > 0) { s.card = 'credit'; delete s.repaidMsg; }
+            if (dp) { pendingCoins[s.id] = (pendingCoins[s.id] || 0) - dp; if (!pendingCoins[s.id]) delete pendingCoins[s.id]; updatePendingBadge(); }
+            const ids = recs.map(e => e.id);
+            rewardLog = rewardLog.filter(e => !ids.includes(e.id));
+            historyCoins = historyCoins.filter(h => !(h.type === 'offsetEv' && ids.includes(h.logId))); // 已復原，回復上一步不能再退一次
+            userActed = true;
+            saveData();
+            renderAll();
+            openOffsetMenu(id, true);
+            playTone('undo');
+            showToast(`↺ ${s.no}號「${r}」的抵銷已復原（${[lb ? `扣讚 ${fmtNum(lb)}` : '', cb ? `扣金幣 ${cb}` : ''].filter(Boolean).join('、')} 加回）`, 'success');
+        }
         // 初始化日期顯示與預設畫面
         window.onload = function () {
             updateReasonSelect(); // 理由下拉選單選項
