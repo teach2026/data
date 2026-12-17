@@ -718,7 +718,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -16433,13 +16433,16 @@ ${ruleText}
       } catch (e) {}
     }
 
+    // v4.6.8：題庫題目的題型（有選項＝選擇題；沒有選項＝應用題），摘要和刪除按鈕上都標出來
+    function getBankItemTypeLabel(it) { return (it && Array.isArray(it.options) && it.options.length >= 2) ? '選擇題' : '應用題'; }
     function summarizeWordBank(list) {
       const groups = {};
       list.forEach((it) => {
         // v20.5：單元不明（例如舊版誤歸到「ai」）的題目派題時抽不到，標出來提醒老師重新匯入
         const badScope = !WORD_BANK_GRADE_LABEL[it.grade] || !BANK_OPS.includes(it.op);
-        const g = `${WORD_BANK_GRADE_LABEL[it.grade] || it.grade}${OPERATION_LABELS[it.op] || it.op}${badScope ? '（⚠️ 單元不明，派題抽不到，請重新匯入）' : ''}`;
-        if (!groups[g]) groups[g] = { easy: 0, medium: 0, hard: 0, sent: { easy: 0, medium: 0, hard: 0 }, op: it.op, grade: it.grade };
+        const type = getBankItemTypeLabel(it);
+        const g = `${WORD_BANK_GRADE_LABEL[it.grade] || it.grade}${OPERATION_LABELS[it.op] || it.op}・${type}${badScope ? '（⚠️ 單元不明，派題抽不到，請重新匯入）' : ''}`;
+        if (!groups[g]) groups[g] = { easy: 0, medium: 0, hard: 0, sent: { easy: 0, medium: 0, hard: 0 }, op: it.op, grade: it.grade, type };
         groups[g][it.difficulty] = (groups[g][it.difficulty] || 0) + 1;
       });
       // v2.0.9：一併顯示每個難度已經派過幾題
@@ -16447,7 +16450,7 @@ ${ruleText}
       Object.values(groups).forEach((c) => {
         BANK_DIFF_ORDER.forEach((d) => {
           const p = prog[wordBankGroupKey(c.op, c.grade, d)];
-          const uids = new Set(list.filter((it) => it.op === c.op && it.grade === c.grade && it.difficulty === d).map((it) => it.uid));
+          const uids = new Set(list.filter((it) => it.op === c.op && it.grade === c.grade && it.difficulty === d && getBankItemTypeLabel(it) === c.type).map((it) => it.uid));
           c.sent[d] = p && Array.isArray(p.done) ? p.done.filter((u) => uids.has(u)).length : 0;
         });
       });
@@ -16484,7 +16487,11 @@ ${ruleText}
         });
         groupsEl.innerHTML = keys.map((k) => {
           const [grade, op] = k.split('|');
-          return `<button type="button" onclick="deleteWordBankGroup('${k}')" title="只刪除這個單元的題庫" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-rose-100 hover:text-rose-700 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">🗑️ ${escapeLockHtml(`${WORD_BANK_GRADE_LABEL[grade] || grade}${OPERATION_LABELS[op] || op}`)}（${g[k].length} 題）</button>`;
+          const types = {}; // v4.6.8：按鈕上標出題型
+          g[k].forEach((it) => { const t = getBankItemTypeLabel(it); types[t] = (types[t] || 0) + 1; });
+          const tKeys = Object.keys(types);
+          const cnt = tKeys.length === 1 ? `${tKeys[0]}・${g[k].length} 題` : tKeys.map((t) => `${t} ${types[t]}`).join('・');
+          return `<button type="button" onclick="deleteWordBankGroup('${k}')" title="只刪除這個單元的題庫" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-rose-100 hover:text-rose-700 active:scale-95 text-slate-700 text-xs sm:text-sm font-bold transition-all">🗑️ ${escapeLockHtml(`${WORD_BANK_GRADE_LABEL[grade] || grade}${OPERATION_LABELS[op] || op}`)}（${cnt}）</button>`;
         }).join('');
         groupsEl.classList.toggle('hidden', !keys.length);
       }
