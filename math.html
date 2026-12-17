@@ -718,7 +718,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.6.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10374,7 +10374,7 @@
     function clearStudentResume() { studentResumeMap = {}; studentResumeTriedKey = ''; saveStudentResume(); }
     function rememberStudentQuestion(q) {
       try {
-        if (currentMode !== 'student' || !q || !q.id || q.lockId || !classQuestion || !classQuestion.id || q.id === classQuestion.id) return;
+        if (currentMode !== 'student' || !q || !q.id || q.lockId || q.freePick || !classQuestion || !classQuestion.id || q.id === classQuestion.id) return; // v4.6.4：自由挑戰的題目不當成老師派的題目進度
         const seat = getStudentSeat();
         if (!seat) return;
         const map = loadStudentResume();
@@ -10430,6 +10430,11 @@
 
     var questionShownAt = 0; // v3.6.6
     function loadQuestionForStudent(q, options = {}) {
+      try { // v4.6.4：自由挑戰中按「挑戰下一題」出的題目，接著標成自由挑戰；換到老師派的題目、鎖定任務或空白畫面就結束
+        const isTeacherQ = !!(q && ((classQuestion && q.id === classQuestion.id) || (pendingTeacherQuestion && q.id === pendingTeacherQuestion.id) || q.dispatchSeq || q.dispatchedAt));
+        if (!q || q.lockId || isTeacherQ) { freePickCtx = null; if (q) delete q.freePick; }
+        else if (freePickCtx && !q.freePick && activeQuestion && activeQuestion.freePick === freePickCtx.label) q.freePick = freePickCtx.label;
+      } catch (e) {}
       try { applyAdjToNewQuestion(q); } catch (e) {} // v4.1.0：自動降階／提示練習的下一題
       hideChoiceExplain(); // v3.8.5：換題時收起選擇題的結果面板
       if (pendingTeacherQuestion && (!q || q.lockId || q.id === pendingTeacherQuestion.id)) { pendingTeacherQuestion = null; clearTimeout(pendingSwitchTimer); } // v3.7.7
@@ -12363,6 +12368,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         if (Number(activeQuestion.lockMech) === 2) submissionPayload.lockMech = 2; // v3.6.6
       }
       if (activeQuestion.switchedFrom) submissionPayload.switchedFrom = String(activeQuestion.switchedFrom); // v3.6.6：換題換到的題目
+      if (activeQuestion.freePick && !activeQuestion.lockId) submissionPayload.freePick = String(activeQuestion.freePick); // v4.6.4：從「自由挑戰」進來的題目（不影響達標判斷）
       if (activeQuestion.practice && !activeQuestion.lockId) submissionPayload.practice = true; // v4.1.0：提示練習（不計分）
       if (activeQuestion.adjDown && !activeQuestion.lockId) submissionPayload.adjDown = String(activeQuestion.adjDown); // v4.1.0：被自動降階跳過的難度
       if (isFirstAttemptForThisQ) { const pg = getPaceGroup(seat, activeQuestion); if (pg) submissionPayload.paceGroup = pg; } else if (existingRec && existingRec.paceGroup) submissionPayload.paceGroup = existingRec.paceGroup; // v4.1.7：作答速度分組（送出當下判定、記在紀錄裡）
@@ -18628,6 +18634,7 @@ ${ruleText}
           if (!out.has(k)) out.set(k, { seat, info: g.info, events: [], seg: [], tail: [], lastTs: 0 });
           const x = out.get(k);
           x.lastTs = it.ts;
+          if (it.rec && it.rec.freePick) { freeKey.add(k); x.tail.push(it); return; } // v4.6.4：從「自由挑戰」進來的題目：一律算自由挑戰（不分段、不會沒過、不派充能卡）
           if (freeBase.has(base) || freeKey.has(k)) { x.tail.push(it); return; }
           x.seg.push(it);
           const j = judgeCardSeg(x.seg);
@@ -19100,6 +19107,7 @@ ${ruleText}
       // v2.7.7：這項任務過關了 → 回到任務卡片，在卡片上蓋「恭喜闖關成功！」章
       if (prevIdx >= 0 && prog.tasks[prevIdx] && prog.tasks[prevIdx].passed) {
         const tp = prog.tasks[prevIdx];
+        try { if (!lock.tasks[prevIdx].charge) saveFreeTemplate(seat, getLockTaskLabel(lock.tasks[prevIdx]), prevQ); } catch (e) {} // v4.6.4：存題目範本，之後可以自由挑戰
         const key = getLockStampKey(lock, prevIdx);
         if (!lockAckKeys.has(key)) {
           ackLockKey(key);
@@ -19200,6 +19208,7 @@ ${ruleText}
       const ev = fs.lastEvent;
       if (ev && ev.ts === fs.lastTs) {
         if (ev.type === 'passed') {
+          try { saveFreeTemplate(seat, fs.info.label, prevQ); } catch (e) {} // v4.6.4：存題目範本，之後可以自由挑戰
           const last = ev.seg.slice(-LOCK_SET_SIZE).map((x) => x.s);
           try { playSuccessSound(); triggerFireworks(2); } catch (e) {}
           showCenterAlert('🎉', '本單元達標！', `「${fs.info.label}」最近 ${last.length} 題答對 ${last.filter((x) => x === 100).length} 題，太棒了！接下來是「自由挑戰」，想做幾題就做幾題，多拿一些徽章吧！`);
@@ -19398,7 +19407,7 @@ ${ruleText}
     }
     // 按「挑戰下一題」時決定：下一題的難度、是否練習、要不要先跳提示
     function getAdjPlan(seat, q) {
-      if (!seat || !q || q.lockId || pendingTeacherQuestion) return null;
+      if (!seat || !q || q.lockId || q.freePick || pendingTeacherQuestion) return null; // v4.6.4：自由挑戰不自動調難度
       const lk = getSeatLock(seat);
       if (lk && !computeLockProgress(seat, lk).allDone) return null;
       const bankPath = (isWordGridQuestion(q) || q.isOpChoice) && Array.isArray(q.bankPool) && q.bankPool.length && q.bankScope;
@@ -19495,6 +19504,161 @@ ${ruleText}
       const q = activeQuestion;
       if (el && q && isGeneralAiQuestion(q)) { const no = String(getStudentQuestionNo(q)); if (el.textContent !== no) el.textContent = no; }
     }
+    // ---------- v4.6.4：自由挑戰（今天已達標的單元：一般指派達標＋鎖定指派過關），手上的任務做完後可以回去繼續練 ----------
+    //   開放條件：沒有還沒完成的鎖定任務，而且老師最新派的題目已經達標（老師沒派題目也可以）。
+    //   自由挑戰的題目照一般作答算徽章、平均；不分段、不會沒過、不派充能卡，也不影響鎖定任務的過關與補強之星。
+    //   計算題可以直接出題；應用題、選擇題要有題目範本（鎖定任務的題目、老師派的題目，或這台平板在過關時存下的範本）。
+    var freePickCtx = null; // { label }
+    var freePickCache = { k: '', at: 0, v: null };
+    function getFreeTplStoreKey() { return `math_badge_free_tpl_v1_${roomCode}`; }
+    function readFreeTpls() { try { const m = JSON.parse(localStorage.getItem(getFreeTplStoreKey()) || '{}'); return (m && typeof m === 'object') ? m : {}; } catch (e) { return {}; } }
+    function freeTplKey(seat, label) { return `${normLockSeat(seat)}|${label}`; }
+    function stripFreeTemplate(q) {
+      const lite = { ...q };
+      ['lockId', 'lockTaskIdx', 'lockTaskKey', 'lockCont', 'lockMech', 'switchedFrom', 'practice', 'practiceCut', 'adjDown', 'confirmCode', 'dispatchSeq', 'dispatchedAt', 'teacherOwnerId', 'freePick', 'rankPerfectRun'].forEach((k) => { delete lite[k]; });
+      return lite;
+    }
+    function needsFreeTemplate(q) { return !!(q && (q.isOpChoice || q.isWordProblem || isWordGridQuestion(q))); }
+    // 過關、達標的那一刻，把應用題／選擇題的題目存成範本（這台平板，留 7 天）
+    function saveFreeTemplate(seat, label, q) {
+      try {
+        if (!seat || !label || !q || !needsFreeTemplate(q) || q.isAiSimilar) return; // 題庫應用題／選擇題內部也是 isGeneralAi，只排除真正的 AI 類題
+        const lite = stripFreeTemplate(q);
+        let s = JSON.stringify(lite);
+        if (s.length > 200000) {
+          delete lite.extraPool;
+          if (Array.isArray(lite.bankPool)) lite.bankPool = lite.bankPool.filter((c) => c && c.d === lite.difficulty);
+          s = JSON.stringify(lite);
+          if (s.length > 200000) return;
+        }
+        const m = readFreeTpls();
+        const cut = Date.now() - 7 * 864e5;
+        Object.keys(m).forEach((k) => { if (!m[k] || (Number(m[k].ts) || 0) < cut) delete m[k]; });
+        m[freeTplKey(seat, label)] = { ts: Date.now(), q: lite };
+        localStorage.setItem(getFreeTplStoreKey(), JSON.stringify(m));
+      } catch (e) {}
+    }
+    function getClassUnitLabel() {
+      try { return classQuestion && classQuestion.id ? getSegUnitInfo(makeUnitProbeFromQuestion(classQuestion)).label : ''; } catch (e) { return ''; }
+    }
+    // 今天已達標的單元（最新達標的在前；老師目前派的單元不列，直接選「老師派的題目」就好）
+    function getFreePickEntries(seat) {
+      if (!seat) return [];
+      const ck = `${normLockSeat(seat)}|${Object.keys(allSubmissionsMap || {}).length}|${classQuestion ? classQuestion.id : ''}|${(getSeatLock(seat) || {}).lockId || ''}`;
+      if (freePickCache.k === ck && Date.now() - freePickCache.at < 3000) return freePickCache.v;
+      const out = [];
+      const seen = new Set([getClassUnitLabel()].filter(Boolean));
+      const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+      const tpls = readFreeTpls();
+      const lock = getSeatLock(seat);
+      const add = (e) => { if (!e.label || seen.has(e.label)) return; seen.add(e.label); out.push(e); };
+      const fromTpl = (label) => { const s = tpls[freeTplKey(seat, label)]; return s && s.q ? s.q : null; };
+      try { // 鎖定指派今天過關的任務
+        getLockPassEvents(seat).filter((ev) => ev.ts >= t0.getTime()).sort((a, b) => b.ts - a.ts).forEach((ev) => {
+          const p = String(ev.taskKey || '').split('|');
+          if (p.length < 4 || p[1] === 'ai') return;
+          const spec = { grade: p[0], op: p[1], style: p[2], difficulty: p[3] };
+          if (p[1] === TIMES_OP) spec.table = (!p[4] || p[4] === 'mix') ? 'mix' : Number(p[4]);
+          let tpl = null;
+          if (spec.style !== 'calc') {
+            const t = lock && lock.tasks.find((x) => x && x.seed && getLockTaskKey(x) === ev.taskKey);
+            tpl = t ? stripFreeTemplate(hydrateBuiltinPool({ ...t.seed })) : fromTpl(ev.label);
+            if (!tpl) return;
+          }
+          add({ src: 'lock', label: ev.label, spec, tpl, ts: ev.ts });
+        });
+      } catch (e) {}
+      try { // 一般指派今天達標的單元
+        const since = getChargeSince();
+        if (since) {
+          const run = runFreeSegs(getFreeSegGroups(seat, since, true));
+          const list = [];
+          run.out.forEach((x) => {
+            const ev = [...x.events].reverse().find((e) => e.type === 'passed');
+            if (!ev || ev.ts < t0.getTime() || x.info.cat === 'ai') return;
+            const r = ((ev.seg || [])[ev.seg.length - 1] || {}).rec;
+            if (!r) return;
+            const u = getRecordUnitInfo(r);
+            const p = u.key.split('|');
+            const spec = { op: p[0], grade: getRecordGradeTrack(r), style: p[2], difficulty: p[3] };
+            if (u.cat === TIMES_OP) spec.table = Number(r.nineTable) || 'mix';
+            let tpl = null;
+            if (x.info.isWord || spec.style !== 'calc') {
+              tpl = fromTpl(x.info.label);
+              if (!tpl && classQuestion && getClassUnitLabel() === x.info.label) tpl = stripFreeTemplate(classQuestion);
+              if (!tpl) return;
+            }
+            list.push({ src: 'class', label: x.info.label, spec, tpl, ts: ev.ts });
+          });
+          list.sort((a, b) => b.ts - a.ts).forEach(add);
+        }
+      } catch (e) {}
+      out.sort((a, b) => b.ts - a.ts);
+      freePickCache = { k: ck, at: Date.now(), v: out };
+      return out;
+    }
+    // 現在能不能自由挑戰（手上的任務要先做完）
+    var freeGateCache = { k: '', at: 0, v: null };
+    function getFreePickGate(seat) {
+      const ck = `${normLockSeat(seat)}|${Object.keys(allSubmissionsMap || {}).length}|${classQuestion ? classQuestion.id : ''}|${(getSeatLock(seat) || {}).lockId || ''}`;
+      if (freeGateCache.k === ck && Date.now() - freeGateCache.at < 3000) return freeGateCache.v;
+      const v = computeFreePickGate(seat);
+      freeGateCache = { k: ck, at: Date.now(), v };
+      return v;
+    }
+    function computeFreePickGate(seat) {
+      const lock = getSeatLock(seat);
+      if (lock && !computeLockProgress(seat, lock).allDone) return { open: false, why: '先完成指定任務' };
+      const cq = classQuestion;
+      if (cq && cq.id) {
+        const rec = allSubmissionsMap[`${seat}_${cq.id}`];
+        const since = getChargeSince();
+        let passed = false;
+        try { if (rec && since) passed = runFreeSegs(getFreeSegGroups(seat, since, true)).isFree(normLockSeat(seat), getSegUnitInfo(rec).key); } catch (e) {}
+        if (!passed) return { open: false, why: '先完成老師派的題目' };
+      }
+      return { open: true, why: '' };
+    }
+    function makeFreePickQuestion(seat, e) {
+      const s = e.spec;
+      const nowTs = Date.now();
+      let q = null;
+      if (!e.tpl) {
+        extraQuestionCounter += 1;
+        q = generateQuestion(s.difficulty, extraQuestionCounter, { operation: s.op, gradeTrack: s.grade, nineTable: s.table, isExtra: true });
+      } else {
+        const base = hydrateBuiltinPool(stripFreeTemplate(e.tpl));
+        if (Array.isArray(base.bankPool) && base.bankPool.length && base.bankScope) {
+          const picked = pickStudentBankEntry(seat, base, s.difficulty);
+          if (picked) q = buildStudentBankQuestion(base, picked.entry, s.difficulty);
+        }
+        if (!q) { extraQuestionCounter += 1; q = { ...base, id: `free_${nowTs}_${Math.random().toString(36).slice(2, 7)}`, index: extraQuestionCounter, createdAt: nowTs }; }
+      }
+      if (!q) return null;
+      q = stripFreeTemplate(q);
+      q.isExtra = true;
+      q.teacherDifficulty = s.difficulty;
+      q.freePick = e.label;
+      return q;
+    }
+    window.startFreePick = function(i) {
+      const seat = getStudentSeat();
+      if (!seat) return;
+      const list = getFreePickEntries(seat);
+      const e = list[i];
+      if (!e) return;
+      const gate = getFreePickGate(seat);
+      if (!gate.open) { showToast(`🔒 ${gate.why}，就可以回來自由挑戰喔！`); return; }
+      let q = null;
+      try { q = makeFreePickQuestion(seat, e); } catch (err) { q = null; }
+      if (!q) { showToast('⚠️ 這個單元暫時出不了題目，請告訴老師'); return; }
+      freePickCtx = { label: e.label };
+      loadQuestionForStudent(q, { autoStart: true });
+      try { renderStudentLockBoard(); } catch (err) {}
+      try { renderStudentLockBanner(); } catch (err) {}
+      showToast(`✅ 自由挑戰：${e.label}，想做幾題就做幾題！`);
+    };
+
     // ---------- v4.0.1：學生端「單元」選單（取代原本的年段選單） ----------
     //   鎖定指派：目前這一項＝橘黃色可選；排隊中＝淡橘色不能選；過關＝灰色蓋章不能選
     //   一般指派：自動跳到老師派的單元（白色、可選，沒有橘黃色底色）；都沒有＝灰色不能點
@@ -19522,8 +19686,10 @@ ${ruleText}
         });
       }
       if (classQuestion && classQuestion.id) {
-        st.classItem = { label: getStudentUnitLabelOfQuestion(classQuestion), canPick: !st.lockOpen, active: !!(q && !q.lockId) };
+        st.classItem = { label: getStudentUnitLabelOfQuestion(classQuestion), canPick: !st.lockOpen, active: !!(q && !q.lockId && !q.freePick) }; // v4.6.4
       }
+      st.freeItems = getFreePickEntries(seat); // v4.6.4：自由挑戰
+      if (st.freeItems.length) { const g = getFreePickGate(seat); st.freeOpen = g.open; st.freeWhy = g.why; }
       return st;
     }
     function renderStudentUnitPicker() {
@@ -19542,7 +19708,7 @@ ${ruleText}
       } else if (st.q && !st.q.lockId) {
         look = 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50 cursor-pointer';
         label = getStudentUnitLabelOfQuestion(st.q) || '單元'; enabled = true;
-      } else if (st.classItem || st.lockItems.length) {
+      } else if (st.classItem || st.lockItems.length || (st.freeItems && st.freeItems.length)) { // v4.6.4
         look = 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50 cursor-pointer';
         enabled = true;
       }
@@ -19577,14 +19743,30 @@ ${ruleText}
           parts.push(row(name(it.label) + tag('排隊中', 'bg-white text-amber-700 border border-amber-300'), 'bg-amber-50 text-amber-800 border-amber-200', ''));
         }
       });
+      const freeList = st.freeItems || [];
+      const freeIdxOf = (label) => freeList.findIndex((f) => f.label === label);
+      const linked = new Set(); // v4.6.4：已過關的鎖定任務直接在這裡開「自由挑戰」，下面就不重複列
       passed.forEach((it) => {
-        parts.push(row(name(it.label) + tag('✓ 已過關', 'bg-slate-500/80 text-white'), 'bg-slate-100 text-slate-400 border-slate-200', ''));
+        const fi = freeIdxOf(it.label);
+        if (fi >= 0) linked.add(fi);
+        const activeFree = fi >= 0 && st.q && !st.q.lockId && st.q.freePick === it.label;
+        if (fi >= 0 && st.freeOpen) parts.push(row(name(it.label) + tag(activeFree ? '自由挑戰中' : '✓ 已過關・▶ 自由挑戰', 'bg-emerald-100 text-emerald-700'), `bg-white text-slate-800 ${activeFree ? 'border-emerald-400' : 'border-slate-200 hover:bg-slate-50'}`, activeFree ? 'closeStudentUnitMenu()' : `pickStudentUnit('free', ${fi})`));
+        else parts.push(row(name(it.label) + tag('✓ 已過關', 'bg-slate-500/80 text-white'), 'bg-slate-100 text-slate-400 border-slate-200', ''));
       });
       if (st.classItem) {
         parts.push('<div class="px-1 pt-1 text-[11px] font-black text-slate-400">📢 老師派的題目</div>');
         const c = st.classItem;
         if (c.canPick) parts.push(row(name(c.label) + (c.active ? tag('作答中', 'bg-sky-100 text-sky-700') : ''), `bg-white text-slate-800 ${c.active ? 'border-sky-400' : 'border-slate-200 hover:bg-slate-50'}`, c.active ? 'closeStudentUnitMenu()' : "pickStudentUnit('class', -1)"));
         else parts.push(row(name(c.label) + tag('先完成指定任務', 'bg-white text-slate-400 border border-slate-200'), 'bg-slate-100 text-slate-400 border-slate-200', ''));
+      }
+      const freeRest = freeList.map((f, i) => ({ f, i })).filter((x) => !linked.has(x.i)); // v4.6.4：自由挑戰（今天已達標）
+      if (freeRest.length) {
+        parts.push('<div class="px-1 pt-1 text-[11px] font-black text-slate-400">✅ 自由挑戰（今天已達標）</div>');
+        freeRest.forEach(({ f, i }) => {
+          const active = !!(st.q && !st.q.lockId && st.q.freePick === f.label);
+          if (!st.freeOpen) parts.push(row(name(f.label) + tag(st.freeWhy || '先完成任務', 'bg-white text-slate-400 border border-slate-200'), 'bg-slate-100 text-slate-400 border-slate-200', ''));
+          else parts.push(row(name(f.label) + tag(active ? '自由挑戰中' : '▶ 自由挑戰', 'bg-emerald-100 text-emerald-700'), `bg-white text-slate-800 ${active ? 'border-emerald-400' : 'border-slate-200 hover:bg-slate-50'}`, active ? 'closeStudentUnitMenu()' : `pickStudentUnit('free', ${i})`));
+        });
       }
       if (!parts.length) parts.push('<div class="px-3 py-2 text-sm font-bold text-slate-400">老師還沒有指派單元</div>');
       const html = parts.join('');
@@ -19610,9 +19792,12 @@ ${ruleText}
       if (kind === 'lock') {
         if (q && q.lockId && (Number(q.lockTaskIdx) || 0) === idx) return;
         startLockTaskFromBoard(idx);
+      } else if (kind === 'free') { // v4.6.4：自由挑戰
+        startFreePick(idx);
       } else {
-        if (q && !q.lockId) return;
-        backToClassFromLockBoard();
+        if (q && !q.lockId && !q.freePick) return; // v4.6.4：自由挑戰中可以回到老師派的題目
+        if (q && q.freePick && classQuestion && classQuestion.id) { loadQuestionForStudent(classQuestion, { autoStart: true }); showToast('📢 回到老師派的題目！'); }
+        else backToClassFromLockBoard();
       }
       try { renderStudentUnitPicker(); } catch (e) {}
     };
@@ -19649,6 +19834,7 @@ ${ruleText}
         if (!rec) { const ag = getQuestionAddGrade(q); if (ag) { probe.addGrade = ag; probe.gradeTrack = ag; } } // v4.2.9
         try { fs = getStudentFreeSeg(seat, { ...probe, attempts: [{ score: 0, timestamp: 0 }] }, !rec && !q.isExtra); } catch (e) { fs = null; }
         if (!fs && getChargeSince() && getSegUnitInfo(probe).cat !== 'ai') fs = { info: getSegUnitInfo(probe), seg: [], judge: { state: 'open' } };
+        if (q.freePick) { if (!fs) fs = { info: getSegUnitInfo(probe), seg: [], judge: { state: 'open' } }; fs = { ...fs, isFree: true }; } // v4.6.4：自由挑戰
       }
       if (!fs) { el.classList.add('hidden'); return; }
       // v3.6.9：達標後收起進度圓點，只留「自由挑戰」小標籤
@@ -19750,6 +19936,15 @@ ${ruleText}
               <span class="text-xs font-bold text-slate-400">最近 ${tp.inSet} 題答對</span>
               <span class="text-lg font-black text-slate-600">${tp.curCorrect}</span>
             </div>
+            ${(() => { // v4.6.4：過關的卡片可以自由練習（指定任務全部完成後才開放）
+              if (t.charge) return '';
+              const seat = getStudentSeat();
+              const fi = getFreePickEntries(seat).findIndex((f) => f.label === getLockTaskLabel(t));
+              if (fi < 0) return '';
+              return prog.allDone && getFreePickGate(seat).open
+                ? `<button type="button" onclick="startFreePick(${fi})" class="relative z-10 w-full py-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white text-xs font-black shadow-sm transition active:scale-95">▶ 自由練習</button>`
+                : `<div class="w-full py-1.5 rounded-full border-2 border-dashed border-slate-300 text-slate-400 text-[11px] font-black text-center">${prog.allDone ? '先完成老師派的題目' : '任務全部完成後可自由練習'}</div>`;
+            })()}
           </div>
         </div>`;
       }
@@ -24390,6 +24585,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
       if (payload.practice && !payload.lockId) allSubmissionsMap[key].practice = true; // v4.1.0
       if (payload.adjDown && !allSubmissionsMap[key].adjDown) allSubmissionsMap[key].adjDown = String(payload.adjDown); // v4.1.0
       if (payload.paceGroup && !allSubmissionsMap[key].paceGroup) allSubmissionsMap[key].paceGroup = String(payload.paceGroup); // v4.1.7：作答速度分組
+      if (payload.freePick && !payload.lockId && !allSubmissionsMap[key].freePick) allSubmissionsMap[key].freePick = String(payload.freePick); // v4.6.4：自由挑戰
       if (payload.review && typeof payload.review === 'object' && !allSubmissionsMap[key].review) allSubmissionsMap[key].review = payload.review; // v4.5.1：題目與正確答案（作答回顧用）
       migrateSubRecord(allSubmissionsMap[key]); // v3.4.2：舊版送來的減法紀錄（沒記年段）＝二上
 
