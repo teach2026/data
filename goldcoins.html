@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.1.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.1.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3110,6 +3110,8 @@
                                 <input type="text" value="${escapeHtml(s.freezeNote)}" placeholder="請輸入說明" maxlength="100"
                                     onchange="setFreezeNote('${s.id}', this.value)"
                                     class="flex-1 min-w-[180px] px-3 py-1.5 rounded-xl border-2 border-cyan-200 bg-white text-sm font-bold focus:outline-none focus:border-cyan-400">
+                                <button type="button" data-lock-ok onclick="openRemindView('${s.id}')" class="btn-bounce px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 border-2 border-gray-300 text-gray-700 text-sm font-black whitespace-nowrap">📝 提醒</button>
+                                <button type="button" data-lock-ok onclick="openDeductView('${s.id}')" class="btn-bounce px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 border-2 border-rose-300 text-rose-700 text-sm font-black whitespace-nowrap">⚠️ 處置</button>
                             </div>
                         </td>` : `
                         <td class="py-3 px-3 text-center">
@@ -3131,7 +3133,7 @@
                         <td class="py-3 px-3 text-center bg-amber-50/80">
                             <span class="relative inline-block px-3 py-1 rounded-full bg-amber-300 text-choco font-num text-base font-black shadow-2xs">
                                 ${currentCoins} 枚
-                                ${borrowed > 0 ? `<span title="信用卡借用 ${borrowed} 枚，之後獲得金幣會自動歸還" class="absolute -top-2.5 -right-3 min-w-[22px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[11px] font-black leading-[18px] text-center shadow">-${borrowed}</span>` : ''}
+                                ${borrowed > 0 ? `<span data-lock-ok onclick="event.stopPropagation(); openDeductView('${s.id}')" title="信用卡借用 ${borrowed} 枚（點一下看被扣讚／扣金幣的理由）" class="cursor-pointer absolute -top-2.5 -right-3 min-w-[22px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[11px] font-black leading-[18px] text-center shadow">-${borrowed}</span>` : ''}
                             </span>
                         </td>`}
                         <td class="py-3 px-4 text-center whitespace-nowrap">
@@ -5562,7 +5564,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 if (e.k === 'l') g.l -= e.a; else g.c -= e.a;
                 g.last = Math.max(g.last, e.t || 0);
             });
-            return [...map.values()].sort((a, b) => (b.l + b.c) - (a.l + a.c) || b.last - a.last);
+            const day = x => fmtLogDay(x.last); // v2.1.3 最新日期在上；同一天扣得多的在上
+            return [...map.values()].sort((a, b) => (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0) || (b.l + b.c) - (a.l + a.c) || b.last - a.last);
         }
         function offsetReasonsHtml(s) {
             const list = offsetReasonList(s);
@@ -5575,6 +5578,36 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             window._offsetReasons = list;
             return `<p class="text-xs font-extrabold text-amber-800 mt-3 mb-1">被扣讚／扣金幣的理由（次數多的在上；✕ 只從這裡移除，明細保留）</p>
                 <div id="offset-reason-list" class="max-h-48 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-3 text-center text-xs font-bold text-amber-700/70">沒有待處理的理由</p>'}</div>`;
+        }
+        // v2.1.3 只能看的列表（老師或學生查看理由，方便改進）
+        function openDeductView(id) {
+            const s = getStudent(id);
+            if (!s) return;
+            const list = offsetReasonList(s);
+            const rows = list.map(g => `
+                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-rose-50">
+                    <span class="shrink-0 font-num text-xs font-bold text-gray-500">${fmtLogDay(g.last)}</span>
+                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${escapeHtml(g.r)}</span>
+                    <span class="shrink-0 text-xs font-black text-rose-600 whitespace-nowrap">${g.l ? `扣讚 -${fmtNum(g.l)}` : ''}${g.l && g.c ? '、' : ''}${g.c ? `扣金幣 -${fmtNum(g.c)}` : ''}</span>
+                </div>`).join('');
+            openModal(`⚠️ ${escapeHtml(s.no)}號 被處置的理由`,
+                `<p class="text-xs font-bold text-amber-700/80 mb-2">${(s.borrowedCoins || 0) > 0 ? `目前負債 ${s.borrowedCoins} 枚。` : ''}被扣讚／扣金幣的理由（新的日期在上；同一天扣得多的在上）</p>
+                <div class="max-h-80 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-4 text-center text-xs font-bold text-amber-700/70">沒有被處置的紀錄</p>'}</div>`,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>`);
+        }
+        function openRemindView(id) {
+            const s = getStudent(id);
+            if (!s) return;
+            const list = rewardLog.filter(e => e.s === id && !Number(e.a) && !e.o && !e.x).slice().sort((a, b) => (b.t || 0) - (a.t || 0));
+            const rows = list.map(e => `
+                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200">
+                    <span class="shrink-0 font-num text-xs font-bold text-gray-500">${fmtLogDay(e.t)}</span>
+                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${escapeHtml(String(e.r || '提醒').replace(/^提醒：/, ''))}</span>
+                </div>`).join('');
+            openModal(`📝 ${escapeHtml(s.no)}號 提醒理由`,
+                `<p class="text-xs font-bold text-amber-700/80 mb-2">共 ${list.length} 次（還沒處理的提醒；新的在上面）</p>
+                <div class="max-h-80 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-4 text-center text-xs font-bold text-amber-700/70">沒有待處理的提醒</p>'}</div>`,
+                `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>`);
         }
         function hideOffsetReason(id, i) {
             const s = getStudent(id), g = (window._offsetReasons || [])[i];
