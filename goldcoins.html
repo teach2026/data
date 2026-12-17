@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.1.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.1.4</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2577,6 +2577,14 @@
                             student.borrowedCoins = Math.max(0, (student.borrowedCoins || 0) - 1);
                             student.card = lastAction.borrow.prevCard;
                         }
+                    } else if (lastAction.type === 'offsetEv') { // v2.1.4 抵銷事件：數字與原本的扣分紀錄全部還原
+                        const sn = lastAction.snap;
+                        student.badLikes = sn.bad; student.deductedCoins = sn.ded; student.borrowedCoins = sn.bor;
+                        if (sn.rep) student.repaidMsg = true; else delete student.repaidMsg;
+                        if (sn.pend) pendingCoins[student.id] = sn.pend; else delete pendingCoins[student.id];
+                        updatePendingBadge();
+                        removeRewardLog(lastAction.logId);
+                        rewardLog = rewardLog.filter(e => !lastAction.newIds.includes(e.id)).concat((lastAction.oldEntries || []).map(e => Object.assign({}, e, { id: e.id + 'u' }))).sort((a, b) => (a.t || 0) - (b.t || 0));
                     } else if (lastAction.type === 'offset') { // v1.7.6 抵銷負債：負債加回 1 枚
                         student.borrowedCoins = (student.borrowedCoins || 0) + 1;
                         removeRewardLog(lastAction.logId);
@@ -4991,7 +4999,9 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function offsetPick(i) {
             const s = getStudent(offsetPickId), it = OFFSET_ITEMS[i];
             if (!s || !it) return;
-            if (offsetPickTotal() >= (s.borrowedCoins || 0)) { showToast(`最多只能抵 ${s.borrowedCoins} 枚（目前負債）`, 'warn'); return; }
+            const ev = offsetSelEvent(s);
+            const cap = ev ? ev.l + ev.c : (s.borrowedCoins || 0);
+            if (offsetPickTotal() >= cap) { showToast(ev ? `「${ev.r}」最多只能抵 ${fmtNum(cap)}（被扣多少就抵多少）` : `最多只能抵 ${s.borrowedCoins} 枚（目前負債）；選下方事件可以抵更多`, 'warn'); return; }
             offsetPicks[it] = (offsetPicks[it] || 0) + 1;
             playTone('like');
             paintOffsetPicks();
@@ -5006,6 +5016,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const s = getStudent(offsetPickId);
             const list = Object.entries(offsetPicks).filter(([, n]) => n > 0);
             if (!s || !list.length) return;
+            if (offsetSelEvent(s)) { confirmOffsetEvent(s, list); return; }
             let done = 0;
             list.forEach(([it, n]) => { for (let k = 0; k < n; k++) if (applyOffset(s.id, it, true)) done++; });
             offsetPicks = {};
@@ -5017,13 +5028,69 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             playTone('like');
             showToast(`✅ ${s.no}號 ${list.map(([it, n]) => n > 1 ? `${it}×${n}` : it).join('、')}，負債 -${done}（尚欠 ${s.borrowedCoins} 枚）`, 'success');
         }
+        // v2.1.4 抵銷指定事件：退還被扣的讚／金幣（金幣先還負債），完全抵銷就轉為已封存的提醒
+        let offsetSelR = '';
+        function offsetSelEvent(s) { return offsetSelR && s ? offsetReasonList(s).find(g => g.r === offsetSelR) || null : null; }
+        function selectOffsetEvent(id, i) {
+            const g = (window._offsetReasons || [])[i];
+            if (!g) return;
+            offsetSelR = offsetSelR === g.r ? '' : g.r;
+            const s = getStudent(id), ev = offsetSelEvent(s), cap = ev ? ev.l + ev.c : (s.borrowedCoins || 0);
+            let over = offsetPickTotal() - cap; // 換事件後超過上限的灰色數字自動減掉
+            for (const it of OFFSET_ITEMS.slice().reverse()) { while (over > 0 && offsetPicks[it] > 0) { if (!--offsetPicks[it]) delete offsetPicks[it]; over--; } }
+            const top = document.getElementById('offset-reason-list')?.scrollTop || 0;
+            openOffsetMenu(id, true);
+            const box = document.getElementById('offset-reason-list');
+            if (box) box.scrollTop = top;
+        }
+        function confirmOffsetEvent(s, list) {
+            const ev = offsetSelEvent(s);
+            let n = Math.min(list.reduce((a, [, k]) => a + k, 0), ev.l + ev.c);
+            const hid = (s.offsetHidden || {})[ev.r] || 0;
+            const ents = rewardLog.filter(e => e.s === s.id && Number(e.a) < 0 && !e.o && !AUTO_DEDUCT_REASONS.includes(e.r) && String(e.r || '黑板') === ev.r && !(hid && (e.t || 0) <= hid))
+                .sort((a, b) => (a.k === 'c' ? 0 : 1) - (b.k === 'c' ? 0 : 1) || (b.t || 0) - (a.t || 0)); // 先退金幣，再退讚；新的先退
+            const snap = { bad: s.badLikes, ded: s.deductedCoins, bor: s.borrowedCoins || 0, pend: pendingCoins[s.id], rep: !!s.repaidMsg };
+            const oldEntries = [], newIds = [], now = Date.now();
+            let coins = 0, likes = 0, debt = 0;
+            const gid = histGroup();
+            for (const e of ents) {
+                if (n <= 0) break;
+                const take = Math.min(n, -Number(e.a));
+                n -= take;
+                if (e.k === 'c') {
+                    for (let k = 0; k < take; k++) {
+                        s.deductedCoins = Math.max(0, (s.deductedCoins || 0) - 1); coins++;
+                        if ((s.borrowedCoins || 0) > 0) { s.borrowedCoins -= 1; debt++; markRepaid(s); }
+                        if ((pendingCoins[s.id] || 0) < 0) { pendingCoins[s.id] += 1; if (!pendingCoins[s.id]) { delete pendingCoins[s.id]; delete pendingLocks[s.id]; } }
+                    }
+                } else { s.badLikes = Math.max(0, (s.badLikes || 0) - take); likes += take; }
+                const left = Number(e.a) + take;
+                const ne = Object.assign({}, e, { id: 'r' + now.toString(36) + Math.random().toString(36).slice(2, 6), a: left });
+                if (!left) { ne.x = now; ne.f = 1; } // 完全抵銷：轉為已封存的提醒（保留紀錄）
+                oldEntries.push(e); newIds.push(ne.id);
+                rewardLog = rewardLog.map(x => x.id === e.id ? ne : x);
+            }
+            const how = list.map(([it, k]) => k > 1 ? `${it}×${k}` : it).join('、');
+            const logId = 'r' + now.toString(36) + Math.random().toString(36).slice(2, 6) + 'o';
+            rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `抵銷負債：${how}（${ev.r}）`, k: 'c', a: 0, o: 1, g: gid });
+            const parts = [coins ? `退還金幣 ${coins} 枚${debt ? `（還負債 ${debt} 枚）` : ''}` : '', likes ? `退還 ${fmtNum(likes)} 讚` : ''].filter(Boolean).join('、');
+            historyCoins.push({ type: 'offsetEv', studentId: s.id, logId, snap, oldEntries, newIds, t: Date.now(), g: gid, desc: `${s.no}號 抵銷「${ev.r}」：${parts}` });
+            offsetPicks = {}; offsetSelR = '';
+            closeModal();
+            updatePendingBadge();
+            userActed = true;
+            saveData();
+            renderAll();
+            playTone('like');
+            showToast(`✅ ${s.no}號「${ev.r}」${how}：${parts}${(s.borrowedCoins || 0) > 0 ? `（尚欠 ${s.borrowedCoins} 枚）` : ''}`, 'success');
+        }
         function openOffsetMenu(id, keep) {
             const s = getStudent(id);
             if (!s || !((s.borrowedCoins || 0) > 0)) return;
-            if (!keep || offsetPickId !== id) offsetPicks = {};
+            if (!keep || offsetPickId !== id) { offsetPicks = {}; offsetSelR = ''; }
             offsetPickId = id;
             openModal(`抵銷負債：${escapeHtml(s.no)}號`,
-                `<p class="text-xs font-bold text-amber-700/80 mb-2">目前負債 ${s.borrowedCoins} 枚。點項目＝抵 1 枚（可點多次，點左上角灰色數字減 1），按「確定」才送出並記入獎勵明細。</p>
+                `<p class="text-xs font-bold text-amber-700/80 mb-2">目前負債 ${s.borrowedCoins} 枚。先點下方要抵銷的事件，再點上方項目＝抵 1（可點多次，點左上角灰色數字減 1；最多抵到該事件被扣的數量），按「確定」才送出。抵銷會退還被扣的讚或金幣（退還的金幣先還負債）；完全抵銷的事件轉為已封存的提醒。沒選事件時，只抵負債。</p>
                 <div id="offset-btns" class="grid grid-cols-3 gap-2 pt-2 pl-2">${offsetBtnsHtml(id)}</div>${offsetReasonsHtml(s)}`,
                 `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">✕ 取消</button>
                 <button id="offset-ok-btn" onclick="confirmOffset()" disabled class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 text-white font-black">✓ 確定</button>`);
@@ -5570,10 +5637,10 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function offsetReasonsHtml(s) {
             const list = offsetReasonList(s);
             const rows = list.map((g, i) => `
-                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-rose-50">
-                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${escapeHtml(g.r)}</span>
+                <div onclick="selectOffsetEvent('${s.id}', ${i})" class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl cursor-pointer ${g.r === offsetSelR && offsetPickId === s.id ? 'bg-rose-200 ring-2 ring-rose-500' : 'bg-rose-50 hover:bg-rose-100'}">
+                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${g.r === offsetSelR && offsetPickId === s.id ? '👉 ' : ''}${escapeHtml(g.r)}</span>
                     <span class="shrink-0 text-xs font-black text-rose-600 whitespace-nowrap">${g.l ? `扣讚 -${fmtNum(g.l)}` : ''}${g.l && g.c ? '、' : ''}${g.c ? `扣金幣 -${fmtNum(g.c)}` : ''}</span>
-                    <button type="button" onclick="hideOffsetReason('${s.id}', ${i})" title="已處理，只從這裡移除（明細保留）" class="shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button>
+                    <button type="button" onclick="event.stopPropagation(); hideOffsetReason('${s.id}', ${i})" title="已處理，只從這裡移除（明細保留）" class="shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button>
                 </div>`).join('');
             window._offsetReasons = list;
             return `<p class="text-xs font-extrabold text-amber-800 mt-3 mb-1">被扣讚／扣金幣的理由（次數多的在上；✕ 只從這裡移除，明細保留）</p>
