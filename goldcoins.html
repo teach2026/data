@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3991,10 +3991,10 @@
             // v2.1.9 full＝程式所有會儲存的資料（含學生所有欄位：抵銷、封存、提醒、卡片…，回復紀錄、教師排序），匯入後一模一樣
             let sortPref = ''; try { sortPref = localStorage.getItem('starTeacherSort') || ''; } catch (e) {}
             const full = { students, historyLikes, historyCoins, date: getTodayStr(), soundEnabled, groups, groupNames: GROUP_NAMES, pendingCoins, pendingLocks, desktopLocked, lockDisabled, teacherSort: sortPref };
-            const sysJson = JSON.stringify({ v: 2, rewardLog, redeemLog, full });
-            const sysRows = [['系統資料（匯入時用來完整還原所有資料與明細、兌換記錄，請勿修改）']];
-            for (let i = 0; i < sysJson.length; i += 30000) sysRows.push([sysJson.slice(i, i + 30000)]);
-            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sysRows), SYS_SHEET);
+            packFullSheets({ rewardLog, redeemLog, full }, fmtDateTime).forEach(([name, aoa, cols]) => {
+                const w = XLSX.utils.aoa_to_sheet(aoa); w['!cols'] = cols.map(c => ({ wch: c }));
+                XLSX.utils.book_append_sheet(wb, w, name);
+            });
             // 座號清單設為文字格式，避免在 Excel 修改時「02,11」被當成數字
             [wsGroups, wsSet].forEach(w => Object.keys(w).forEach(a => { if (/^B\d+$/.test(a) && w[a].t === 's') w[a].z = '@'; }));
             XLSX.writeFile(wb, exportFileName('備份', new Date()));
@@ -4004,7 +4004,47 @@
         let pendingImport = null;
         const SYS_SHEET = '系統資料(請勿修改)';
         // v1.5.7 讀「系統資料」工作表（完整的明細、兌換記錄、自動備份、手動儲存）；沒有或讀不到時回傳 null
+        // v2.2.1 完整資料分類存成多張「完整_」工作表（一列一筆，避免全部擠在同一個工作表）
+        const FULL_SHEET_KEYS = [['資料日期', 'date'], ['音效', 'soundEnabled'], ['上鎖開關關閉', 'lockDisabled'], ['電腦端上鎖', 'desktopLocked'], ['教師總表排序', 'teacherSort'], ['明細以檔案為準取代', 'replaceLogs']];
+        function packFullSheets(sys, fmtTime) {
+            const J = v => JSON.stringify(v ?? null), full = sys.full || {}, st = full.students || [];
+            const noOf = id => (st.find(s => String(s.id) === String(id)) || {}).no || '';
+            const pc = full.pendingCoins || {}, pl = full.pendingLocks || {};
+            const pendIds = [...new Set(Object.keys(pc).concat(Object.keys(pl)))];
+            const names = full.groupNames || [], grp = full.groups || {};
+            return [
+                ['完整_學生資料', [['座號', '姓名', '完整資料(請勿修改)']].concat(st.map(s => [s.no, s.name, J(s)])), [6, 10, 80]],
+                ['完整_獎勵明細', [['日期', '座號', '理由', '完整資料(請勿修改)']].concat((sys.rewardLog || []).map(e => [fmtTime(e.t), e.n, e.r, J(e)])), [18, 6, 24, 80]],
+                ['完整_兌換記錄', [['日期', '座號', '兌換物品', '完整資料(請勿修改)']].concat((sys.redeemLog || []).map(e => [fmtTime(e.t), e.n, e.i, J(e)])), [18, 6, 12, 80]],
+                ['完整_金幣未給', [['座號', '系統編號(請勿修改)', '金幣未給', '鎖定保留']].concat(pendIds.map(id => [noOf(id), id, pc[id] ?? '', pl[id] ? '是' : ''])), [6, 24, 10, 10]],
+                ['完整_群組', [['群組名稱', '成員系統編號(請勿修改)']].concat(names.map(n => [n, grp[n] === undefined ? '' : J(grp[n])])), [12, 80]],
+                ['完整_回復紀錄', [['區域', '完整資料(請勿修改)']].concat((full.historyLikes || []).map(h => ['按讚區', J(h)]), (full.historyCoins || []).map(h => ['金幣區', J(h)])), [8, 80]],
+                ['完整_其他設定', [['項目', '值(請勿修改)', '程式代號(請勿修改)']].concat(FULL_SHEET_KEYS.map(([label, k]) => [label, J(k === 'replaceLogs' ? sys.replaceLogs : full[k]), k])), [18, 20, 16]]
+            ];
+        }
+        function unpackFullSheets(wb) {
+            if (!wb.Sheets['完整_其他設定'] || !wb.Sheets['完整_學生資料']) return null;
+            const rows = n => wb.Sheets[n] ? XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' }).slice(1) : [];
+            const P = v => { try { return JSON.parse(String(v)); } catch (e) { return undefined; } };
+            const lastJson = r => P(r[r.length - 1]);
+            const full = { students: [], historyLikes: [], historyCoins: [], pendingCoins: {}, pendingLocks: {}, groups: {}, groupNames: [] };
+            const sys = { v: 3, full };
+            rows('完整_學生資料').forEach(r => { const s = lastJson(r); if (s && s.id) full.students.push(s); });
+            sys.rewardLog = rows('完整_獎勵明細').map(lastJson).filter(e => e && e.id);
+            sys.redeemLog = rows('完整_兌換記錄').map(lastJson).filter(e => e && e.id);
+            rows('完整_金幣未給').forEach(r => {
+                const id = String(r[1] ?? '').trim(); if (!id) return;
+                if (String(r[2]).trim() !== '') full.pendingCoins[id] = Number(r[2]) || 0;
+                if (String(r[3]).trim() === '是') full.pendingLocks[id] = true;
+            });
+            rows('完整_群組').forEach(r => { const n = String(r[0] ?? '').trim(); if (!n) return; full.groupNames.push(n); const m = P(r[1]); if (Array.isArray(m)) full.groups[n] = m; });
+            rows('完整_回復紀錄').forEach(r => { const h = P(r[1]); if (h === undefined) return; (String(r[0]).trim() === '按讚區' ? full.historyLikes : full.historyCoins).push(h); });
+            rows('完整_其他設定').forEach(r => { const k = String(r[2] ?? '').trim(), v = P(r[1]); if (!k || v === undefined || v === null) return; if (k === 'replaceLogs') sys.replaceLogs = v; else full[k] = v; });
+            return sys;
+        }
         function readSysSheet(wb) {
+            const packed = unpackFullSheets(wb); // v2.2.1 新格式
+            if (packed) return packed;
             const ws = wb.Sheets[SYS_SHEET];
             if (!ws) return null;
             const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
