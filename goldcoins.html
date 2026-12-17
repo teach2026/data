@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.2.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5101,7 +5101,13 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         let offsetSelR = '';
         function offsetSelEvent(s) { return offsetSelR && s ? offsetReasonList(s, offsetCoinOnly(s)).find(g => g.r === offsetSelR) || null : null; }
         // v2.1.5 保抵：有負債 → 扣讚、扣金幣事件都能抵；沒負債但可用金幣 ≤ 保底枚數，且有「單次扣 2 枚以上」的扣金幣紀錄 → 只能抵扣金幣事件
-        function offsetCoinOnly(s) { return !((s.borrowedCoins || 0) > 0); }
+        function offsetCoinOnly(s) { return !((s.borrowedCoins || 0) > 0) && !isLowEarner(s); } // v2.2.3 累計金幣最後 30% 的學生，扣讚事件也能抵
+        const OFFSET_LOW_PCT = 0.3;
+        function isLowEarner(s) {
+            const act = students.filter(x => getStatus(x) === 'active').map(x => x.earnedCoins || 0).sort((a, b) => a - b);
+            if (!act.length || getStatus(s) !== 'active') return false;
+            return (s.earnedCoins || 0) <= act[Math.max(0, Math.ceil(act.length * OFFSET_LOW_PCT) - 1)];
+        }
         function canOffset(s) {
             if (!s) return false;
             if ((s.borrowedCoins || 0) > 0) return true; // 有負債：一律可抵
@@ -5115,6 +5121,17 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 const orig = e.f ? -(Number(e.fa) || 0) : -(Number(e.a) || 0);
                 if (!(orig > 0)) return;
                 const k = (e.g || Math.floor((e.t || 0) / 1000)) + '|' + r;
+                const g = ev[k] || (ev[k] = { orig: 0, left: 0 });
+                g.orig += orig;
+                g.left += e.f ? 0 : Math.max(0, orig - (Number(e.b) || 0));
+            });
+            // v2.2.3 累計金幣在全班最後 30%：扣讚事件也列入（同一天、同一個理由合計 2 讚以上，黑板也算）
+            if (isLowEarner(s)) rewardLog.forEach(e => {
+                const r = String(e.r || '黑板');
+                if (e.s !== s.id || e.k !== 'l' || e.o || AUTO_DEDUCT_REASONS.includes(e.r) || (hid[r] && (e.t || 0) <= hid[r])) return;
+                const orig = e.f ? -(Number(e.fa) || 0) : -(Number(e.a) || 0);
+                if (!(orig > 0)) return;
+                const k = 'L|' + fmtLogDay(e.t) + '|' + r;
                 const g = ev[k] || (ev[k] = { orig: 0, left: 0 });
                 g.orig += orig;
                 g.left += e.f ? 0 : Math.max(0, orig - (Number(e.b) || 0));
@@ -5212,8 +5229,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (!s || (!keep && !canOffset(s))) return; // v2.2.2 在視窗裡按忽略後仍留在原畫面（可再取消忽略）
             if (!keep || offsetPickId !== id) { offsetPicks = {}; offsetSelR = ''; }
             offsetPickId = id;
-            openModal(`抵銷負債：${escapeHtml(s.no)}號`,
-                `<p class="text-xs font-bold text-amber-700/80 mb-2">目前負債 ${s.borrowedCoins} 枚。先點下方要抵銷的事件，再點上方項目＝抵 1（可點多次，點左上角灰色數字減 1；最多抵到該事件被扣的數量），按「確定」才送出。抵銷會退還被扣的讚或金幣（退還的金幣先還負債）；完全抵銷的事件轉為已封存的提醒。</p>
+            openModal(`${(s.borrowedCoins || 0) > 0 ? '抵銷負債' : '抵銷'}：${escapeHtml(s.no)}號`,
+                `<p class="text-xs font-bold text-amber-700/80 mb-2">${(s.borrowedCoins || 0) > 0 ? `目前負債 ${s.borrowedCoins} 枚。` : ''}先點下方要抵銷的事件，再點上方項目＝抵 1（可點多次，點左上角灰色數字減 1；最多抵到該事件被扣的數量），按「確定」才送出。抵銷會退還被扣的讚或金幣（退還的金幣先還負債）；完全抵銷的事件轉為已封存的提醒。</p>
                 ${oldOffsetLogs(s).length ? `<div class="flex items-center gap-2 mb-2 px-2.5 py-2 rounded-xl bg-amber-50 border-2 border-amber-300"><span class="flex-1 text-xs font-bold text-amber-800">有 ${oldOffsetLogs(s).length} 枚舊抵銷沒指定事件：先點下方扣金幣事件，再按補記（只標記，不改數字）</span><button type="button" onclick="backfillOffset('${id}')" class="btn-bounce shrink-0 px-3 py-1.5 rounded-xl bg-amber-400 text-choco text-xs font-black">補記</button></div>` : ''}
                 <div id="offset-btns" class="grid grid-cols-3 gap-2 pt-2 pl-2">${offsetBtnsHtml(id)}</div>${offsetReasonsHtml(s)}`,
                 `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">✕ 取消</button>
