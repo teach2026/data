@@ -275,7 +275,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.1.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.1.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2907,7 +2907,7 @@
                     <div id="seat-wrap-${s.id}" class="relative">
                     <button onclick="selectStudent('${s.id}')"
                         title="${s.no}號"
-                        class="${coinWarn} w-full btn-bounce relative flex items-center justify-center py-1.5 rounded-xl border-2 transition-all ${
+                        class="${coinWarn}${canOffset(s) ? ' can-offset' : ''} w-full btn-bounce relative flex items-center justify-center py-1.5 rounded-xl border-2 transition-all ${
                             isSelected
                                 ? 'bg-amber-300/90 border-choco shadow-cute-sm'
                                 : (!quickMode && pickCounts[s.id] > 0) ? 'bg-amber-100 border-amber-300' : 'bg-white border-amber-200/80' /* 還沒按：一律白底，滑鼠移過也不變色，避免誤認為已選 */
@@ -2915,7 +2915,7 @@
                         ${quickMode ? '' : (flyBadge(s) || quickBadge(s, canConvert))}
                         <span class="font-num text-base font-black text-choco leading-none">${s.no}</span>
                         ${(s.earnedCoins || 0) >= highCut && highCut > lowCut ? `<span class="low-earn-dot absolute left-1 bottom-0.5 text-[11px] leading-none" title="累計獲得金幣在全班前 20%，很棒！">💎</span>` : (s.earnedCoins || 0) >= midCut && midCut > lowCut ? `<span class="low-earn-dot absolute left-1 bottom-0.5 text-[11px] leading-none" style="filter: grayscale(1) brightness(1.3)" title="累計獲得金幣在全班前 20%～40%，加油！">💎</span>` : (s.earnedCoins || 0) <= lowCut ? `<span class="low-earn-dot absolute left-1 bottom-0.5 w-2.5 h-2.5 rounded-full bg-rose-500" title="累計獲得金幣在全班最低 20%，多鼓勵喔！"></span>` : ''}
-                        ${(s.borrowedCoins || 0) > 0 ? `<span class="absolute right-1 bottom-0.5 font-num text-[11px] font-black text-rose-600 leading-none">-${s.borrowedCoins}</span><span class="absolute right-1 top-0.5 text-[10px] font-black text-rose-600 leading-none" title="按住可抵銷負債">抵</span>` : ''}
+                        ${(s.borrowedCoins || 0) > 0 ? `<span class="absolute right-1 bottom-0.5 font-num text-[11px] font-black text-rose-600 leading-none">-${s.borrowedCoins}</span>` : ''}${canOffset(s) ? `<span class="absolute right-1 top-0.5 text-[10px] font-black text-rose-600 leading-none" title="按住可抵銷">抵</span>` : ''}
                     </button>
                     ${quickMode ? quickBadge(s, canConvert) : pickBadge(s)}
                     </div>
@@ -3139,7 +3139,7 @@
                             <span class="font-num text-lg font-black text-emerald-600">${s.redeemedCoins}</span>
                         </td>
                         <td class="py-3 px-3 text-center bg-amber-50/80">
-                            <span class="relative inline-block px-3 py-1 rounded-full bg-amber-300 text-choco font-num text-base font-black shadow-2xs">
+                            <span data-lock-ok onclick="openDeductView('${s.id}')" title="點一下看被扣讚／扣金幣的理由" class="cursor-pointer relative inline-block px-3 py-1 rounded-full bg-amber-300 text-choco font-num text-base font-black shadow-2xs">
                                 ${currentCoins} 枚
                                 ${borrowed > 0 ? `<span data-lock-ok onclick="event.stopPropagation(); openDeductView('${s.id}')" title="信用卡借用 ${borrowed} 枚（點一下看被扣讚／扣金幣的理由）" class="cursor-pointer absolute -top-2.5 -right-3 min-w-[22px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[11px] font-black leading-[18px] text-center shadow">-${borrowed}</span>` : ''}
                             </span>
@@ -4965,9 +4965,9 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const grid = document.getElementById('mobile-student-grid');
             if (!grid) return;
             let t = null, sx = 0, sy = 0, fired = false;
-            grid.addEventListener('contextmenu', e => { if (e.target.closest('.seat-debt')) e.preventDefault(); });
+            grid.addEventListener('contextmenu', e => { if (e.target.closest('.can-offset')) e.preventDefault(); });
             grid.addEventListener('pointerdown', e => {
-                const b = e.target.closest('.seat-debt');
+                const b = e.target.closest('.can-offset');
                 fired = false; clearTimeout(t);
                 if (!b) return;
                 sx = e.clientX; sy = e.clientY;
@@ -5001,7 +5001,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (!s || !it) return;
             const ev = offsetSelEvent(s);
             const cap = ev ? ev.l + ev.c : (s.borrowedCoins || 0);
-            if (offsetPickTotal() >= cap) { showToast(ev ? `「${ev.r}」最多只能抵 ${fmtNum(cap)}（被扣多少就抵多少）` : `最多只能抵 ${s.borrowedCoins} 枚（目前負債）；選下方事件可以抵更多`, 'warn'); return; }
+            if (offsetPickTotal() >= cap) { showToast(ev ? `「${ev.r}」最多只能抵 ${fmtNum(cap)}（被扣多少就抵多少）` : cap ? `最多只能抵 ${s.borrowedCoins} 枚（目前負債）；選下方事件可以抵更多` : '請先點下方要抵銷的扣金幣事件', 'warn'); return; }
             offsetPicks[it] = (offsetPicks[it] || 0) + 1;
             playTone('like');
             paintOffsetPicks();
@@ -5030,7 +5030,16 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         }
         // v2.1.4 抵銷指定事件：退還被扣的讚／金幣（金幣先還負債），完全抵銷就轉為已封存的提醒
         let offsetSelR = '';
-        function offsetSelEvent(s) { return offsetSelR && s ? offsetReasonList(s).find(g => g.r === offsetSelR) || null : null; }
+        function offsetSelEvent(s) { return offsetSelR && s ? offsetReasonList(s, offsetCoinOnly(s)).find(g => g.r === offsetSelR) || null : null; }
+        // v2.1.5 保抵：有負債 → 扣讚、扣金幣事件都能抵；沒負債但可用金幣 ≤ 保底枚數，且有「單次扣 2 枚以上」的扣金幣紀錄 → 只能抵扣金幣事件
+        function offsetCoinOnly(s) { return !((s.borrowedCoins || 0) > 0); }
+        function canOffset(s) {
+            if (!s) return false;
+            if ((s.borrowedCoins || 0) > 0) return true;
+            if (getCurrentCoins(s) > FLOOR_COINS) return false;
+            const hid = s.offsetHidden || {};
+            return rewardLog.some(e => e.s === s.id && e.k === 'c' && Number(e.a) <= -2 && !e.o && !AUTO_DEDUCT_REASONS.includes(e.r) && !(hid[String(e.r || '黑板')] && (e.t || 0) <= hid[String(e.r || '黑板')]));
+        }
         function selectOffsetEvent(id, i) {
             const g = (window._offsetReasons || [])[i];
             if (!g) return;
@@ -5048,6 +5057,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             let n = Math.min(list.reduce((a, [, k]) => a + k, 0), ev.l + ev.c);
             const hid = (s.offsetHidden || {})[ev.r] || 0;
             const ents = rewardLog.filter(e => e.s === s.id && Number(e.a) < 0 && !e.o && !AUTO_DEDUCT_REASONS.includes(e.r) && String(e.r || '黑板') === ev.r && !(hid && (e.t || 0) <= hid))
+                .filter(e => !offsetCoinOnly(s) || e.k === 'c')
                 .sort((a, b) => (a.k === 'c' ? 0 : 1) - (b.k === 'c' ? 0 : 1) || (b.t || 0) - (a.t || 0)); // 先退金幣，再退讚；新的先退
             const snap = { bad: s.badLikes, ded: s.deductedCoins, bor: s.borrowedCoins || 0, pend: pendingCoins[s.id], rep: !!s.repaidMsg };
             const oldEntries = [], newIds = [], now = Date.now();
@@ -5086,7 +5096,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         }
         function openOffsetMenu(id, keep) {
             const s = getStudent(id);
-            if (!s || !((s.borrowedCoins || 0) > 0)) return;
+            if (!canOffset(s)) return;
             if (!keep || offsetPickId !== id) { offsetPicks = {}; offsetSelR = ''; }
             offsetPickId = id;
             openModal(`抵銷負債：${escapeHtml(s.no)}號`,
@@ -5619,11 +5629,11 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
         // ===== v1.9.6 抵銷負債視窗：列出該生被扣讚／扣金幣的理由（次數多的在上），X 只在這裡隱藏，明細不動 =====
         const AUTO_DEDUCT_REASONS = ['扣讚不夠，1金幣換5讚'];
-        function offsetReasonList(s) {
+        function offsetReasonList(s, coinOnly) {
             const hid = s.offsetHidden || {};
             const map = new Map();
             rewardLog.forEach(e => {
-                if (e.s !== s.id || !(Number(e.a) < 0) || e.o || AUTO_DEDUCT_REASONS.includes(e.r)) return;
+                if (e.s !== s.id || !(Number(e.a) < 0) || e.o || AUTO_DEDUCT_REASONS.includes(e.r) || (coinOnly && e.k !== 'c')) return;
                 const r = String(e.r || '黑板');
                 if (hid[r] && (e.t || 0) <= hid[r]) return; // 已處理過的那幾次不再計入
                 if (!map.has(r)) map.set(r, { r, l: 0, c: 0, last: 0 });
@@ -5635,7 +5645,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             return [...map.values()].sort((a, b) => (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0) || (b.l + b.c) - (a.l + a.c) || b.last - a.last);
         }
         function offsetReasonsHtml(s) {
-            const list = offsetReasonList(s);
+            const list = offsetReasonList(s, offsetCoinOnly(s));
             const rows = list.map((g, i) => `
                 <div onclick="selectOffsetEvent('${s.id}', ${i})" class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl cursor-pointer ${g.r === offsetSelR && offsetPickId === s.id ? 'bg-rose-200 ring-2 ring-rose-500' : 'bg-rose-50 hover:bg-rose-100'}">
                     <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${g.r === offsetSelR && offsetPickId === s.id ? '👉 ' : ''}${escapeHtml(g.r)}</span>
