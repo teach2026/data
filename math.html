@@ -718,7 +718,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.7.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.7.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10285,6 +10285,30 @@
         }
         if (tail) out.push(`<span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-2 max-w-full">${tail.join('')}</span>`);
         rowEl.innerHTML = `<div class="inline-flex flex-wrap items-center justify-start gap-x-1.5 gap-y-2 max-w-full">${out.join('')}</div>`;
+        // v4.7.3：分數填充題：作答的（　）直接放在題目句子裡（不再另外列 ①②），題目字放大到跟作答格子相配
+        if (fracFill && leadEl) {
+          const textHtml = (s) => { const v = String(s === undefined || s === null ? '' : s); if (!v.trim()) return ''; return `<span>${/\d\s*分之\s*\d/.test(v) ? fracHtml(escChoiceText(v)) : escSeg(v)}</span>`; };
+          const slotHtml = (bi) => `<span class="inline-flex align-middle mx-0.5 my-1">${boxSlotHtml(bi)}</span>`;
+          const parts = [];
+          if (m.bankUid) { // 題庫題目：題目裡的（①）（②）／（　）就是作答的位置
+            const src = String(m.lead || '');
+            const re = /[（(]\s*[①②　]?\s*[)）]/g;
+            let last = 0, n = 0, mt;
+            while ((mt = re.exec(src))) { parts.push(textHtml(src.slice(last, mt.index))); parts.push(slotHtml(Math.min(n, 1))); n += 1; last = mt.index + mt[0].length; }
+            parts.push(textHtml(src.slice(last)));
+          } else { // 內建題目：題目＋後面的算式接成一句
+            parts.push(textHtml(m.lead ? `${m.lead} ` : ''));
+            segs.forEach((s) => parts.push(isAnsSeg(s) ? slotHtml(Number(s.bi) || 0) : textHtml(s.v)));
+          }
+          leadEl.className = 'pt-0.5 text-2xl sm:text-3xl font-black text-slate-800 leading-[2.4]';
+          leadEl.dataset.inlineFill = '1';
+          leadEl.innerHTML = parts.join('');
+          rowEl.innerHTML = '';
+          rowEl.classList.add('hidden');
+        } else {
+          if (leadEl && leadEl.dataset.inlineFill) { leadEl.className = 'pt-0.5 text-lg sm:text-xl font-black text-slate-700 leading-relaxed'; leadEl.classList.toggle('hidden', !m.lead); delete leadEl.dataset.inlineFill; }
+          rowEl.classList.remove('hidden');
+        }
       }
       renderMeasureVertical(q); // v4.5.5
       renderFracBoxPalette(q); // v4.6.7
