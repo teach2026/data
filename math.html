@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.7.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.7.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1466,7 +1466,7 @@
           <!-- v4.5.5：公升毫升直式（拖曳單位＋填數字） -->
           <div id="ms-vertical" class="hidden flex flex-col items-center gap-2"></div>
           <!-- v4.6.7：分數填充題：五種作答格子，拖到（　）裡 -->
-          <div id="ms-box-palette" class="hidden flex flex-col items-center gap-2 mt-8 sm:mt-12"></div><!-- v4.7.6：跟題目拉開距離，作答時比較不干擾 -->
+          <div id="ms-box-palette" class="hidden flex flex-col items-center gap-2 mt-14 sm:mt-20"></div><!-- v4.7.6：跟題目拉開距離，作答時比較不干擾（v4.7.8 再加大） -->
           <p id="ms-unit-tip" class="text-center text-xs sm:text-sm font-bold text-slate-500"></p>
         </div>
 
@@ -10270,7 +10270,7 @@
           const rowOf = (p, n) => { let c = ''; for (let i = 0; i < n; i++) c += cellOf(`ms_${p}${i}`); return `<span class="inline-flex items-center justify-center gap-0.5">${c}</span>`; };
           const paren = (ch) => `<span class="font-normal text-slate-700 text-4xl sm:text-5xl">${ch}</span>`;
           const inner = !d
-            ? `<span id="cell-${fb.kindKey}" data-cell="${fb.kindKey}" class="answer-cell inline-flex items-center justify-center min-w-[6.5rem] h-14 sm:h-16 px-2 rounded-2xl border-2 border-dashed border-sky-300 bg-sky-50/40 text-sky-300 text-sm sm:text-base font-black transition-all frac-slot-blink">把格子拉進來</span>`
+            ? `<span id="cell-${fb.kindKey}" data-cell="${fb.kindKey}" class="answer-cell inline-flex items-center justify-center min-w-[6.5rem] h-14 sm:h-16 px-2 rounded-2xl border-2 border-dashed border-sky-300 bg-sky-50/40 text-sky-300 text-sm sm:text-base font-black whitespace-nowrap transition-all frac-slot-blink">把格子拉進來</span>`
             : d.frac
               ? `<span class="inline-flex flex-col items-center gap-1">${rowOf(fb.num, d.b)}<span class="block w-full min-w-[3rem] border-t-[3px] border-slate-700 rounded"></span>${rowOf(fb.den, d.a)}</span>`
               : rowOf(fb.den, d.a);
@@ -10459,7 +10459,7 @@
       const shape = d.frac
         ? `<span class="inline-flex flex-col items-center gap-0.5">${row(d.b)}<span class="block w-full min-w-[1.4rem] border-t-2 border-slate-600"></span>${row(d.a)}</span>`
         : `<span class="inline-flex items-center h-full py-3">${row(d.a)}</span>`;
-      return `<span class="flex flex-col items-center justify-end gap-1 h-full">${shape}<span class="text-[11px] sm:text-xs font-black text-sky-700 whitespace-nowrap">${d.name}</span></span>`;
+      return `<span class="flex flex-col items-center justify-end gap-1 h-full">${shape}<span class="text-[11px] sm:text-xs font-bold text-slate-300 whitespace-nowrap">${d.name}</span></span>`;
     }
     function renderFracBoxPalette(q) {
       const box = document.getElementById('ms-box-palette');
@@ -10819,6 +10819,7 @@
 
     var questionShownAt = 0; // v3.6.6
     function loadQuestionForStudent(q, options = {}) {
+      if (q && q.lockId) saveLockPendingQ(q); // v4.7.8：記住鎖定任務正在做的題目
       try { // v4.6.4：自由挑戰中按「挑戰下一題」出的題目，接著標成自由挑戰；換到老師派的題目、鎖定任務或空白畫面就結束
         const isTeacherQ = !!(q && ((classQuestion && q.id === classQuestion.id) || (pendingTeacherQuestion && q.id === pendingTeacherQuestion.id) || q.dispatchSeq || q.dispatchedAt));
         if (!q || q.lockId || isTeacherQ) { freePickCtx = null; if (q) delete q.freePick; }
@@ -19528,6 +19529,31 @@ ${ruleText}
       } catch (e) {}
     }
 
+    // ---------- v4.7.8：鎖定任務延續上次還沒送出的題目 ----------
+    //   學生從任務卡片進入（含重新整理網頁後再進入）時，如果上次出的題目還沒送出，就繼續做同一題；送出後才換下一題。
+    //   避免退出再進來（或重新整理）就能跳過不會的題目。「挑戰下一題」「換題」照原本的方式出新題。
+    const LOCK_PENDING_Q_STORAGE = 'math_badge_lock_pending_q_v1';
+    function lockPendingKey(seat) { return `${roomCode || ''}|${normLockSeat(seat)}`; }
+    function saveLockPendingQ(q) {
+      try {
+        const seat = getStudentSeat();
+        if (!seat || !q || !q.lockId) return;
+        const store = JSON.parse(localStorage.getItem(LOCK_PENDING_Q_STORAGE) || '{}') || {};
+        store[lockPendingKey(seat)] = { q, ts: Date.now() };
+        localStorage.setItem(LOCK_PENDING_Q_STORAGE, JSON.stringify(store));
+      } catch (e) {}
+    }
+    function getLockPendingQ(seat, lock, idx) {
+      try {
+        const store = JSON.parse(localStorage.getItem(LOCK_PENDING_Q_STORAGE) || '{}') || {};
+        const ent = store[lockPendingKey(seat)];
+        const q = ent && ent.q;
+        if (!q || q.lockId !== lock.lockId || (Number(q.lockTaskIdx) || 0) !== idx) return null;
+        const answered = Object.values(allSubmissionsMap || {}).some((r) => r && r.questionId === q.id && Array.isArray(r.attempts) && r.attempts.length);
+        return answered ? null : q;
+      } catch (e) { return null; }
+    }
+
     // ---------- 學生端 ----------
     function makeLockQuestion(lock, idx, prevQ) {
       const t = lock.tasks[idx];
@@ -20402,12 +20428,13 @@ ${ruleText}
       if (prog.allDone || idx !== prog.currentIdx) return;
       if (prog.tasks[idx] && prog.tasks[idx].blocked) return; // v3.6.6：暫停中（等充能卡或老師）
       const t = lock.tasks[idx];
-      const q = makeLockQuestion(lock, idx, null);
+      const resumeQ = getLockPendingQ(seat, lock, idx); // v4.7.8：上次還沒送出的題目，繼續做同一題
+      const q = resumeQ || makeLockQuestion(lock, idx, null);
       if (!q) { showToast('⚠️ 這項任務暫時出不了題目，請告訴老師'); return; }
       loadQuestionForStudent(q, { autoStart: true });
       renderStudentLockBoard();
       renderStudentLockBanner();
-      showToast(`🔒 開始練習：${getLockTaskLabel(t)}`);
+      showToast(resumeQ ? `🔒 繼續作答上次還沒完成的題目：${getLockTaskLabel(t)}` : `🔒 開始練習：${getLockTaskLabel(t)}`);
     };
     window.backToClassFromLockBoard = function() {
       const seat = getStudentSeat();
