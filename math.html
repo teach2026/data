@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -25701,7 +25701,9 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
       // v3.6.8：場次編號帶有建立時間，只有「比較新」的場次（老師真的按了全部清空）才清掉學生的題目與紀錄。
       //   以前只要不一樣就清：另一台教師端（場次較舊、沒有派題）一連上來，學生作答到一半題目就消失，之後又跳回第一題。
       if (state.sessionEpoch && state.sessionEpoch !== sessionEpoch && getEpochTime(state.sessionEpoch) > Math.max(getEpochTime(sessionEpoch), getClassQuestionTime())) {
-        if (meta.isRetained && !force && !forceAcceptNextTeacherQuestion) {
+        // v4.9.2：只有學生畫面上正在做題目時，才不讓剛連上收到的保留訊息清掉；
+        //   沒有題目的平板（第一次打開、換版本、換網址、老師清空時不在線上）要直接採用，否則一直停在「等待老師指派中」
+        if (meta.isRetained && !force && !forceAcceptNextTeacherQuestion && activeQuestion && activeQuestion.id) {
           return;
         }
         sessionEpoch = state.sessionEpoch;
@@ -26751,7 +26753,10 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
               const connAt = Date.now();
               setTimeout(() => {
                 if (thisClient !== mqttClient || !mqttConnected || currentMode !== 'student') return;
-                if (lastStateRxAt >= connAt) return;
+                // v4.9.2：收到了保留的狀態、但輸入座號後還是沒有題目（也不在鎖定任務中），也要向老師索取一次
+                let stillEmpty = false;
+                try { stillEmpty = !!getStudentSeat() && !(activeQuestion && activeQuestion.id) && !isStudentLockActive(); } catch (e) {}
+                if (lastStateRxAt >= connAt && !stillEmpty) return;
                 requestTeacherSync();
               }, 6000 + Math.floor(Math.random() * 4000));
             }
