@@ -718,7 +718,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.7.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.7.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1868,6 +1868,18 @@
               <option value="frac">分數</option>
               <option value="ang">角</option>
               <option value="times">九九</option>
+            </select>
+            <span class="pointer-events-none absolute right-2.5 text-emerald-700 text-[10px] font-black">▼</span>
+          </div>
+          <!-- v4.7.1：看板題型（全部／選擇題／填充題／計算題／應用題），所有排序方式都只顯示這種題型的作答 -->
+          <div class="relative inline-flex items-center">
+            <select id="teacher-board-style-select" onchange="setTeacherBoardStyle(this.value)" aria-label="看板題型"
+              class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300 text-xs sm:text-sm font-extrabold shadow-xs transition-all outline-none whitespace-nowrap">
+              <option value="all" selected>全部</option>
+              <option value="choice">選擇題</option>
+              <option value="fill">填充題</option>
+              <option value="calc">計算題</option>
+              <option value="word">應用題</option>
             </select>
             <span class="pointer-events-none absolute right-2.5 text-emerald-700 text-[10px] font-black">▼</span>
           </div>
@@ -13877,6 +13889,30 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       teacherBoardDiffPick = { op: teacherBoardOperation, d, qid: classQuestion ? classQuestion.id : '' };
       renderTeacherDashboard();
     };
+    // v4.7.1：看板題型篩選（全部／選擇題／填充題／計算題／應用題）
+    //   分類看作答紀錄的單元代號「單元|年段|題型|難度|…」：題型 choice＝選擇題、word＝應用題；calc 裡的三上分數、九九乘法＝填充題，其他＝計算題
+    var teacherBoardStyle = 'all';
+    function getBoardStyleOfKey(key) {
+      const p = String(key || '').split('|');
+      const st = p[2] || '';
+      if (st === 'choice') return 'choice';
+      if (st === 'word' || String(p[0]).startsWith('word_')) return 'word';
+      if (st === 'fill' || p[0] === 'frac' || p[0] === TIMES_OP) return 'fill';
+      return 'calc';
+    }
+    function isBoardStyleOk(key) { return teacherBoardStyle === 'all' || getBoardStyleOfKey(key) === teacherBoardStyle; }
+    function isBoardTaskStyleOk(t) { return !t || teacherBoardStyle === 'all' || getBoardStyleOfKey([t.op, '', t.style, '', ''].join('|')) === teacherBoardStyle; }
+    function isBoardEventStyleOk(ev) { // 鎖定過關事件：taskKey＝年段|單元|題型|難度|表
+      if (teacherBoardStyle === 'all' || !ev) return true;
+      const p = String(ev.taskKey || '').split('|');
+      return getBoardStyleOfKey([p[1] || ev.op, '', p[2] || '', '', ''].join('|')) === teacherBoardStyle;
+    }
+    window.setTeacherBoardStyle = function(v) {
+      teacherBoardStyle = ['all', 'choice', 'fill', 'calc', 'word'].includes(v) ? v : 'all';
+      teacherBoardDiffPick = null;
+      renderExtraPracticeSection();
+    };
+
     window.setTeacherBoardOpSelect = function(v) { // v3.0.4：單元下拉選單
       if (v === 'all') window.setTeacherBoardWeakAll();
       else window.setTeacherBoardOperation(v);
@@ -20679,6 +20715,9 @@ ${ruleText}
     function showSeatBoardAfterDispatch() {
       teacherBoardSortBy = 'seat';
       teacherBoardWeakAll = false;
+      teacherBoardStyle = 'all'; // v4.7.1：派新任務時題型回到「全部」，避免看不到剛派的題目
+      const stSel = document.getElementById('teacher-board-style-select');
+      if (stSel) stSel.value = 'all';
     }
     // v3.8.1：目前任務是哪一組（年段・單元・題型・難度）；九九「混合」不分是幾的乘法
     function getClassTaskUnit() {
@@ -22031,6 +22070,7 @@ ${ruleText}
         if (String(parseInt(r.seat, 10) || r.seat) !== seat) return;
         const info = getRecordUnitInfo(r);
         if (opFilter && info.cat !== opFilter) return; // v3.0.4
+        if (!isBoardStyleOk(info.key)) return; // v4.7.1：題型
         if (!units.has(info.key)) units.set(info.key, { ...info, scores: [], lastTs: 0, lastScore: null });
         const u = units.get(info.key);
         u.scores.push(Number(r.attempts[0].score) || 0);
@@ -22080,6 +22120,7 @@ ${ruleText}
         const prog = computeLockProgress(seat, lock);
         lock.tasks.forEach((t, i) => {
           if (opFilter && t.op !== opFilter) return; // v3.0.4
+          if (!isBoardTaskStyleOk(t)) return; // v4.7.1：題型
           const tp = prog.tasks[i];
           const status = tp.passed ? '已過關' : (i === prog.currentIdx ? '進行中' : '排隊中');
           const html = `
@@ -22103,7 +22144,7 @@ ${ruleText}
       }
       // v3.0.4：以前的鎖定（全部完成後自動解除、或老師重新指派）過關紀錄，從作答紀錄找回來，卡片不會不見
       getLockPassEvents(seat)
-        .filter((ev) => !(lock && ev.lockId === lock.lockId) && (!opFilter || ev.op === opFilter))
+        .filter((ev) => !(lock && ev.lockId === lock.lockId) && (!opFilter || ev.op === opFilter) && isBoardEventStyleOk(ev)) // v4.7.1：題型
         .sort((a, b) => b.ts - a.ts)
         .forEach((ev) => {
           const d = new Date(ev.ts);
@@ -22329,6 +22370,7 @@ ${ruleText}
         if (!r || r.lockId || r.practice || !r.attempts || !r.attempts.length) return; // 不含鎖定指派（同「單一個人」）
         const info = getRecordUnitInfo(r);
         if (opFilter && info.cat !== opFilter) return;
+        if (!isBoardStyleOk(info.key)) return; // v4.7.1：題型
         const recGrade = WORD_BANK_GRADE_LABEL[getRecordGradeTrack(r)] ? getRecordGradeTrack(r) : ''; // v3.0.2
         if (recGrade && recGrade !== grade) return;
         const seat = String(parseInt(r.seat, 10) || r.seat);
@@ -22752,6 +22794,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
             return;
           }
           if (opFilter && t.op !== opFilter) return;
+          if (!isBoardTaskStyleOk(t)) return; // v4.7.1：題型
           const o = { seat: normLockSeat(s), op: t.op, idx: i, label: `${t.charge ? '⚡ ' : ''}${getLockTaskLabel(t)}${t.charge ? `（充能卡${getChargeLayerLabel(t)}）` : ''}`, total: tp.total, score: tp.inSet ? tp.recentAvg : null, note: `最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題` };
           o.pri = prog.order.indexOf(i); if (o.pri < 0) o.pri = 99 + i; // v4.4.8
           o.recs = (tp.mech && !tp.passed) ? (tp.segRecs || []) : (tp.recentRecs || []); // v4.5.1：作答回顧
@@ -22788,6 +22831,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
           const d = new Date(ev.ts);
           const sameDay = d.toDateString() === new Date().toDateString();
           if (opFilter && ev.op !== opFilter) return;
+          if (!isBoardEventStyleOk(ev)) return; // v4.7.1：題型
           const evRecs = Object.values(allSubmissionsMap || {}).filter((r) => r && normLockSeat(r.seat) === s && r.lockId === ev.lockId && (Number(r.lockTaskIdx) || 0) === (Number(ev.taskIdx) || 0)
             && isLockCountedRecord(r) && Array.isArray(r.attempts) && r.attempts.length && (Number(r.attempts[0].timestamp) || 0) <= ev.ts)
             .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0)).slice(-LOCK_SET_SIZE); // v4.5.1：過關時的那幾題
@@ -22921,11 +22965,11 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
       const opName = OPERATION_LABELS[boardCat] || '除法';
       const opSym = OPERATION_SYMBOLS[boardCat] || '÷';
 
-      const boardTask = (() => { try { const u = getClassTaskUnit(); return u && u.op === boardCat ? u : null; } catch (e) { return null; } })(); // v3.8.1：看板正在看老師派的任務
+      const boardTask = (() => { try { const u = getClassTaskUnit(); return u && u.op === boardCat && isBoardStyleOk(u.key) ? u : null; } catch (e) { return null; } })(); // v4.7.1：看的題型不是指派的題型時，不套用任務 // v3.8.1：看板正在看老師派的任務
       const wordTask = boardTask && boardTask.cat !== boardCat ? boardTask : null;
       const taskProg = boardTask ? getTaskSeatProgress() : {};
       const allRecords = Object.values(allSubmissionsMap)
-        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && !r.practice && (getRecordCategory(r) === boardCat || (wordTask && freeUnitBase(getSegUnitInfo(r).key) === wordTask.base))); // v2.7.9：不含鎖定指派 // v4.0.8：應用題也含其他難度
+        .filter((r) => r.attempts && r.attempts.length > 0 && !r.lockId && !r.practice && (getRecordCategory(r) === boardCat || (wordTask && freeUnitBase(getSegUnitInfo(r).key) === wordTask.base)) && isBoardStyleOk(getSegUnitInfo(r).key)); // v4.7.1：題型 // v2.7.9：不含鎖定指派 // v4.0.8：應用題也含其他難度
 
       // v4.0.8：看板難度：預設＝目前全班指派的難度（沒有指派時＝最近練習的難度）；指派過 2 種以上難度時出現切換按鈕
       const diffOfKey = (k) => String(k).split('|')[3] || 'easy';
