@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3733,6 +3733,15 @@
     const FRAC_BOX_WRONG = '✕'; // 格子種類選錯時，這幾格的「正確答案」（永遠不會對）
     // v4.7.0：題庫填充題一題最多 2 個（　）：第 1 個用 a／b、ms_kind；第 2 個用 c／d、ms_kind2
     const FRAC_BLANKS = [{ kindKey: 'ms_kind', den: 'a', num: 'b' }, { kindKey: 'ms_kind2', den: 'c', num: 'd' }];
+    var fracRevealSwap = null; // v4.8.7：公布答案時把選錯的格子換成正確的格子 { qid, kinds: { 0: 'f12' } }（只用來顯示，不改學生的作答）
+    var fracSwapAnimating = false;
+    function getFracSwapKeySet() { // 換上去的正確格子：裡面不放學生原本的數字，直接公布正確答案
+      const set = new Set();
+      const q = activeQuestion;
+      if (!fracRevealSwap || !isGraded || !q || fracRevealSwap.qid !== String(q.id)) return set;
+      Object.keys(fracRevealSwap.kinds).forEach((bi) => getFracBoxKeys(fracRevealSwap.kinds[bi], Number(bi)).forEach((k) => set.add(k)));
+      return set;
+    }
     function isFracFillQ(q) { return !!(q && q.operation === 'frac' && q.measure); }
     function getFracBlankCount(q) {
       if (!isFracFillQ(q)) return 0;
@@ -3741,6 +3750,7 @@
     }
     function getFracBoxKind(q, ans, bi = 0) {
       if (!isFracFillQ(q)) return '';
+      if (!ans && q === activeQuestion && fracRevealSwap && isGraded && fracRevealSwap.qid === String(q.id) && fracRevealSwap.kinds[bi]) return fracRevealSwap.kinds[bi]; // v4.8.7：公布答案時，選錯的格子已換成正確的格子
       const src = ans || (q === activeQuestion ? studentAnswers : null);
       const k = src && src[(FRAC_BLANKS[bi] || FRAC_BLANKS[0]).kindKey];
       return FRAC_BOX_KINDS[k] ? k : '';
@@ -11160,13 +11170,14 @@
       }
       const correct = activeQuestion ? getCorrectAnswerMap(activeQuestion) : null;
       const activeKeys = getActiveCellKeys();
+      const swapKeys = getFracSwapKeySet(); // v4.8.7
 
       activeKeys.forEach((key) => {
         const btn = document.getElementById(`cell-${key}`);
         if (!btn) return;
         const valSpan = btn.querySelector('.cell-val');
         const hintSpan = btn.querySelector('.cell-hint');
-        const val = studentAnswers[key] || '';
+        const val = swapKeys.has(key) ? '' : (studentAnswers[key] || '');
         if (valSpan) valSpan.textContent = val;
 
         btn.classList.remove('cell-active', 'cell-correct', 'cell-wrong', 'cell-wrong-pending');
@@ -12748,6 +12759,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
 
       isGraded = true; syncSideStatsBlur(); // v4.2.4
       correctionsRevealed = false; // v18.1：剛批改完先顯示學生自己的答案，之後再公布正確答案
+      fracRevealSwap = null; fracSwapAnimating = false; // v4.8.7
       syncAiWideHandwritingLayout();
       activeCellKey = null;
       isDoodleModeActive = false;
@@ -14108,14 +14120,29 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         }
         applyWordGridTrueExpression(wq);
       }
+      // v4.8.7：分數填充題拉錯格子：錯的格子往下淡出，正確的格子從下方往上移進（　），再公布正確答案
+      if (isFracFillQ(wq) && !(fracRevealSwap && fracRevealSwap.qid === String(wq.id))) {
+        const kinds = {};
+        for (let bi = 0; bi < getFracBlankCount(wq); bi++) {
+          const bk = getFracBoxKind(wq, studentAnswers, bi), good = getFracCorrectBoxKind(wq, bi);
+          if (bk && good && bk !== good) kinds[bi] = good;
+        }
+        if (Object.keys(kinds).length) {
+          if (fracSwapAnimating) return;
+          fracSwapAnimating = true;
+          playFracBoxSwap(wq, kinds);
+          return;
+        }
+      }
+      const swapKeys = getFracSwapKeySet();
       const correct = getCorrectAnswerMap(activeQuestion);
-      const wrongKeys = getActiveCellKeys().filter((k) => !isCellAnswerCorrect(activeQuestion, k, studentAnswers[k] || '', correct));
+      const wrongKeys = getActiveCellKeys().filter((k) => !isCellAnswerCorrect(activeQuestion, k, swapKeys.has(k) ? '' : (studentAnswers[k] || ''), correct));
       correctionsRevealed = true;
       renderStudentCells();
       wrongKeys.forEach((k) => {
         const btn = document.getElementById(`cell-${k}`);
         if (!btn) return;
-        const old = studentAnswers[k] || '';
+        const old = swapKeys.has(k) ? '' : (studentAnswers[k] || '');
         if (old) {
           const oldSpan = document.createElement('span');
           oldSpan.className = 'cell-old-answer-out';
@@ -14148,6 +14175,78 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
           valSpan.appendChild(inSpan);
         });
       }
+    }
+
+    // v4.8.7：拉錯格子的公布動畫：①（　）裡錯的格子往下淡出 ②正確的格子從下方的格子列往上移進（　） ③再公布每一格的正確數字
+    function playFracBoxSwap(q, kinds) {
+      const qid = String(q.id);
+      const alive = () => activeQuestion && String(activeQuestion.id) === qid && isGraded;
+      const slotInner = (bi) => { const s = document.querySelector(`#measure-workspace [data-box-slot="${bi}"]`); return s ? s.firstElementChild : null; };
+      const bis = Object.keys(kinds);
+      bis.forEach((bi) => {
+        const inner = slotInner(bi);
+        if (!inner) return;
+        inner.style.transition = 'transform 0.6s ease-in, opacity 0.6s ease-in';
+        inner.style.transform = 'translateY(56px) scale(0.9)';
+        inner.style.opacity = '0';
+      });
+      setTimeout(() => {
+        if (!alive()) { fracSwapAnimating = false; return; }
+        fracRevealSwap = { qid, kinds };
+        renderStudentCells(); // 格子種類換了 → 重畫（　）（正確的格子先藏起來）
+        bis.forEach((bi) => { const inner = slotInner(bi); if (inner) inner.style.opacity = '0'; });
+        requestAnimationFrame(() => requestAnimationFrame(() => flyFracBoxesIn(bis, kinds, slotInner, alive))); // 等題目行縮放（v4.8.6）算好再量位置
+      }, 620);
+    }
+    function flyFracBoxesIn(bis, kinds, slotInner, alive) {
+        if (!alive()) { fracSwapAnimating = false; return; }
+        const flights = [];
+        bis.forEach((bi) => {
+          const inner = slotInner(bi);
+          if (!inner) return;
+          inner.style.opacity = '0';
+          const r = inner.getBoundingClientRect();
+          if (r.width < 2 || r.height < 2) { inner.style.opacity = ''; return; }
+          const fitRow = inner.closest('[data-fit-row]');
+          const z = (fitRow && parseFloat(fitRow.style.zoom)) || 1;
+          const ghost = inner.cloneNode(true);
+          ghost.removeAttribute('id');
+          ghost.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
+          ghost.querySelectorAll('.cell-val').forEach((e) => { e.textContent = ''; });
+          ghost.querySelectorAll('.answer-cell').forEach((e) => e.classList.remove('cell-wrong', 'cell-wrong-pending', 'cell-correct', 'cell-active'));
+          ghost.style.opacity = '';
+          if (z !== 1) ghost.style.zoom = String(z);
+          const wrap = document.createElement('div');
+          wrap.className = 'fixed z-[9999] pointer-events-none';
+          wrap.style.left = `${r.left}px`;
+          wrap.style.top = `${r.top}px`;
+          wrap.style.width = `${r.width}px`;
+          wrap.style.height = `${r.height}px`;
+          wrap.style.transformOrigin = 'center center';
+          wrap.appendChild(ghost);
+          const chip = document.querySelector(`#ms-box-palette [data-box-chip="${kinds[bi]}"]`);
+          const c = chip && chip.offsetParent ? chip.getBoundingClientRect() : null;
+          const fromX = c ? c.left + c.width / 2 : r.left + r.width / 2;
+          const fromY = c ? c.top + c.height / 2 : r.top + r.height / 2 + 160;
+          const s = c ? Math.min(1, Math.max(0.35, c.height / r.height)) : 0.8;
+          wrap.style.transform = `translate(${fromX - (r.left + r.width / 2)}px, ${fromY - (r.top + r.height / 2)}px) scale(${s})`;
+          wrap.style.opacity = '0.6';
+          document.body.appendChild(wrap);
+          flights.push({ wrap, inner });
+        });
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          flights.forEach(({ wrap }) => {
+            wrap.style.transition = 'transform 0.85s cubic-bezier(0.22, 0.8, 0.3, 1), opacity 0.85s ease-out';
+            wrap.style.transform = 'translate(0px, 0px) scale(1)';
+            wrap.style.opacity = '1';
+          });
+        }));
+        setTimeout(() => {
+          flights.forEach(({ wrap, inner }) => { wrap.remove(); inner.style.opacity = ''; });
+          fracSwapAnimating = false;
+          if (!alive()) return;
+          revealCorrectAnswers();
+        }, 950);
     }
 
     // 看完最後一個提示：關掉提示畫面，再公布正確答案
