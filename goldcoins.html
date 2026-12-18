@@ -282,7 +282,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.4.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.4.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1260,7 +1260,7 @@
                 .map(([no, n]) => `<span class="whitespace-nowrap">${escapeHtml(no)}${n > 1 ? `<span class="text-xs text-amber-600">×${n}</span>` : ''}</span>`).join('、');
         }
 
-        // v1.6.5 修改明細的日期／理由（同一列合併的每一筆都一起改；換新編號，雲端才會同步）
+        // v1.6.5 修改明細的日期／理由（同一列合併的每一筆都一起改；v2.4.1 編號不變，雲端改同一筆）
         function editLogEntries(gi, fn) {
             const g = (window._logGroups || [])[gi];
             if (!g) return;
@@ -1271,7 +1271,6 @@
                 if (!ids.has(e.id)) return e;
                 const ne = Object.assign({}, e);
                 fn(ne);
-                ne.id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
                 if (!anchorId) anchorId = ne.id;
                 return ne;
             }).sort((a, b) => (a.t || 0) - (b.t || 0));
@@ -1371,7 +1370,6 @@
                 rewardLog = rewardLog.map(e => {
                     if (!rank.has(e.id) || Number(e.p) === rank.get(e.id)) return e;
                     const ne = Object.assign({}, e, { p: rank.get(e.id) });
-                    ne.id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // 換新編號，雲端才會同步這次變更
                     return ne;
                 });
                 userActed = true;
@@ -2594,7 +2592,7 @@
                         if (sn.pend) pendingCoins[student.id] = sn.pend; else delete pendingCoins[student.id];
                         updatePendingBadge();
                         removeRewardLog(lastAction.logId);
-                        rewardLog = rewardLog.filter(e => !lastAction.newIds.includes(e.id)).concat((lastAction.oldEntries || []).map(e => Object.assign({}, e, { id: e.id + 'u' }))).sort((a, b) => (a.t || 0) - (b.t || 0));
+                        rewardLog = rewardLog.filter(e => !lastAction.newIds.includes(e.id)).concat((lastAction.oldEntries || []).map(e => Object.assign({}, e))).sort((a, b) => (a.t || 0) - (b.t || 0));
                     } else if (lastAction.type === 'offset') { // v1.7.6 抵銷負債：負債加回 1 枚
                         student.borrowedCoins = (student.borrowedCoins || 0) + 1;
                         removeRewardLog(lastAction.logId);
@@ -5177,7 +5175,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         }
         // 記錄退回數量；補滿就轉成已封存的提醒（fa＝原本被扣的數字，方便查詢）
         function offsetMark(e, take, now) {
-            const ne = Object.assign({}, e, { id: 'r' + now.toString(36) + Math.random().toString(36).slice(2, 6), b: (Number(e.b) || 0) + take });
+            const ne = Object.assign({}, e, { b: (Number(e.b) || 0) + take });
             if (ne.b >= -Number(e.a)) { ne.fa = Number(e.a); ne.a = 0; delete ne.b; ne.x = now; ne.f = 1; }
             return ne;
         }
@@ -5200,7 +5198,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 n -= take; done += take;
             }
             const used = olds.slice(0, done).map(e => e.id);
-            rewardLog = rewardLog.map(e => used.includes(e.id) ? Object.assign({}, e, { id: e.id + 'b', ev: ev.r, r: `${e.r}（${ev.r}，補記）` }) : e);
+            rewardLog = rewardLog.map(e => used.includes(e.id) ? Object.assign({}, e, { ev: ev.r, r: `${e.r}（${ev.r}，補記）` }) : e);
             offsetSelR = '';
             userActed = true;
             saveData();
@@ -5671,6 +5669,9 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const list = autoRepayCandidates();
             if (!list.length) return;
             const msgs = [];
+            const flush = typeof window.cloudFlushOps === 'function' ? window.cloudFlushOps : () => {};
+            flush(); // v2.4.1 前面的操作先記成一包，自動抵債自己一包（兩台同時觸發只算一次）
+            const base = Object.fromEntries(list.map(s => [s.id, { goodLikes: s.goodLikes || 0, convertedLikes: s.convertedLikes || 0, borrowedCoins: s.borrowedCoins || 0 }]));
             list.forEach(s => {
                 const n = Math.min(s.borrowedCoins, Math.floor(getAvailableLikes(s) / 5));
                 const prevMsg = !!s.repaidMsg;
@@ -5689,6 +5690,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             });
             if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
             saveData();
+            flush(base);
             updatePendingBadge();
             renderAll();
             showToast('🎉 ' + msgs.join('；'), 'success');
@@ -5875,7 +5877,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 revertLogEntry(e);    // 原座號還原
                 applyLogEntry(e, s);  // 改記到新座號
                 moved.add(e.id);
-                const ne = Object.assign({}, e, { s: s.id, n: s.no, id: 'r' + now.toString(36) + Math.random().toString(36).slice(2, 6) });
+                const ne = Object.assign({}, e, { s: s.id, n: s.no });
                 if (!anchorId) anchorId = ne.id;
                 return ne;
             });
@@ -6033,8 +6035,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function deleteRemind(id, logId) {
             const e = rewardLog.find(x => x.id === logId);
             if (!e || Number(e.a) || e.o || e.x) return;
-            // v2.1.1 ✕ 改成封存：換新 id 讓雲端同步，提醒仍留在明細，可在「已封存」回復
-            const ne = Object.assign({}, e, { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), x: Date.now() });
+            // v2.1.1 ✕ 改成封存：提醒仍留在明細，可在「已封存」回復
+            const ne = Object.assign({}, e, { x: Date.now() });
             rewardLog = rewardLog.map(x => x.id === logId ? ne : x);
             historyLikes = historyLikes.filter(h => h.logId !== logId);
             historyCoins = historyCoins.filter(h => h.logId !== logId);
@@ -6050,7 +6052,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function restoreRemind(id, logId) {
             const e = rewardLog.find(x => x.id === logId);
             if (!e || !e.x) return;
-            const ne = Object.assign({}, e, { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) });
+            const ne = Object.assign({}, e);
             delete ne.x;
             rewardLog = rewardLog.map(x => x.id === logId ? ne : x);
             userActed = true;
@@ -6130,7 +6132,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 const back = fa0 < 0 ? -fa0 : (Number(e.b) || 0);
                 if (!(back > 0)) return e;
                 if (e.k === 'l') lb += back; else cb += back;
-                const ne = Object.assign({}, e, { id: 'r' + now.toString(36) + Math.random().toString(36).slice(2, 6) });
+                const ne = Object.assign({}, e);
                 if (e.f) { ne.a = fa0; delete ne.fa; delete ne.f; delete ne.x; }
                 delete ne.b;
                 return ne;
@@ -6164,7 +6166,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     s.borrowedCoins = (s.borrowedCoins || 0) + k;
                     if (paBack) { pendingCoins[s.id] = (pendingCoins[s.id] || 0) - paBack; if (!pendingCoins[s.id]) delete pendingCoins[s.id]; }
                     rewardLog = rewardLog.filter(x => x.id !== e.id);
-                    if (k < n) rewardLog.push(Object.assign({}, e, { id: 'r' + now.toString(36) + Math.random().toString(36).slice(2, 6), r: `${(n - k) * 5}讚抵債${n - k}枚`, pa: pa - paBack }));
+                    if (k < n) rewardLog.push(Object.assign({}, e, { r: `${(n - k) * 5}讚抵債${n - k}枚`, pa: pa - paBack }));
                     historyCoins = historyCoins.filter(x => !(x.type === 'autorepay' && x.logId === e.id));
                     need -= 5 * k; arBack += k;
                 }
@@ -6207,6 +6209,9 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
             loadLocalData(); // 先讀本機資料，再畫畫面
             if (migrateLikesModel()) saveData(); // 預設名單也轉換成新的讚數算法
+            // v2.4.1 同步的起點：之後只上傳和這份不同的地方
+            window.cloudBase = JSON.stringify({ students, historyLikes, historyCoins, soundEnabled, groups, groupNames: GROUP_NAMES, pendingCoins, pendingLocks, desktopLocked, lockDisabled, lockCmd, rewardLog, redeemLog, backups, manualSave });
+            document.addEventListener('pointerdown', () => { window.cloudActed = true; }, { capture: true, passive: true, once: true });
             switchMobileZone(currentMobileZone); // 學生資訊卡放到操作鈕下方
             // 依據螢幕寬度自動進入最適合的預設檢視 (手機自動進快速操作，平板/電腦自動進教師總表)
             switchAppMode(window.innerWidth >= 768 ? 'teacher' : 'mobile');
@@ -6223,7 +6228,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, onSnapshot, getDocFromServer, arrayUnion, arrayRemove, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, doc, setDoc, updateDoc, onSnapshot, getDocFromServer, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ===== 雲端連線選項 =====
         //   Gemini資料庫：原本的方式，由 Gemini 提供雲端設定（部分帳號拿不到）
@@ -6260,7 +6265,6 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         let cloudSwitching = false;   // 老師正在切換（先不要自動跟隨）
         let lastLogin = { ok: null, code: '' };
         let isInitialSnapshotHandled = false;
-        let pendingPayload = null;
         let cloudInitStarted = false;
 
         // ---- 登入（各資料庫只登入一次） ----
@@ -6285,84 +6289,306 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             }
             return sessions[kind];
         }
-        const stateRef = s => doc(s.db, 'artifacts', s.root, 'public', 'data', s.coll, 'mainState');
+        const stateRef = s => doc(s.db, 'artifacts', s.root, 'public', 'data', s.coll, 'v3main'); // v2.4.1 新的存放位置，舊版網頁碰不到
+        const oldStateRef = s => doc(s.db, 'artifacts', s.root, 'public', 'data', s.coll, 'mainState');
         const switchRef = s => doc(s.db, 'artifacts', PERSONAL_ROOT_ID, 'public', 'data', SWITCH_COLL, 'owner');
 
-        // ---- 寫入 ----
-        async function writePayloadToCloud(payload) {
-            try { localStorage.setItem(unsentKey(), String(Date.now())); } catch (e) {} // v2.0.6 記下「這台有還沒上傳的變更」
-            // 尚未讀到雲端第一筆資料前一律只暫存，避免預設或舊資料蓋掉雲端
-            if (!conn || !isInitialSnapshotHandled) {
-                pendingPayload = payload;
-                return;
-            }
-            // v1.2.3 一次只上傳一份：上傳中又有新變更時只記下最新的一份，傳完再送一次
-            // （批次兌換時原本每 1 枚都整份上傳一次，排隊很久才同步完）
-            if (cloudWriting) { queuedPayload = payload; return; }
-            cloudWriting = true;
-            lastWriteAt = Date.now();
-            const ref = conn.ref, heavyRef = conn.heavyRef;
-            if (isPhoneDev()) setCloudStatus('syncing'); // 老師剛操作完：顯示同步中，等兩份都送達
-            try {
-                // v1.2.9 主檔只放學生等常用資料；明細、兌換記錄、自動備份、手動儲存另外存（只送有變動的部分）
-                const { rewardLog: _r, redeemLog: _x, backups: _b, manualSave: _m, ...light } = payload;
-                await setDoc(ref, { ...light, updatedAt: Date.now() });
-                await syncHeavy(heavyRef);
-                await writeSeatIfChanged();
-                saveWarned = false;
-            } catch (err) {
-                if (!saveWarned) {
-                    setCloudStatus('error'); showToast('⚠️ 雲端資料儲存失敗，請檢查網路連線', 'warn');
-                    saveWarned = true;
-                }
-            } finally {
-                cloudWriting = false;
-                if (!queuedPayload) window.quietSync = false; // v2.0.5 背景上傳完成
-                if (!queuedPayload && !saveWarned) { try { localStorage.removeItem(unsentKey()); } catch (e) {} } // v2.0.6 都傳完了
-                if (cloudStatus === 'syncing') setCloudStatus(snapState || 'online');
-            }
-            if (queuedPayload) {
-                const next = queuedPayload;
-                queuedPayload = null;
-                writePayloadToCloud(next);
-            }
-        }
-        let cloudWriting = false;
-        let queuedPayload = null;
-        let cloudSaveTimer = null, cloudSaveLatest = null;
-        // 同一次操作中連續呼叫多次時，只送最後一份
-        window.cloudSaveData = function (payload) {
-            // v1.2.9 手機：老師還沒操作前不上傳（打開時的自動更新，等第一次操作時一起送）
-            if (isPhoneDev() && !userActed) return;
-            cloudSaveLatest = payload;
-            if (document.visibilityState === 'hidden') { // 要關閉／切走網頁：馬上送
-                clearTimeout(cloudSaveTimer); cloudSaveTimer = null; cloudSaveLatest = null;
-                writePayloadToCloud(payload); return;
-            }
-            if (cloudSaveTimer) return;
-            cloudSaveTimer = setTimeout(() => {
-                cloudSaveTimer = null;
-                const p = cloudSaveLatest; cloudSaveLatest = null;
-                if (p) writePayloadToCloud(p);
-            }, 0);
-        };
+        // ===== v2.4.1 同步核心：只上傳「這次做了什麼」，不再整份覆蓋 =====
+        // 一次操作＝一包（數量加減＋明細＋收據），用同一個交易寫入：要嘛全部成功、要嘛全部不動
+        // 每包有固定編號（cid＋seq），雲端記得收過哪些；斷線重送不會重複計算
+        // 兩台改到同一筆：後到的那包整包不採用，改用最新資料，數量不會多加或多扣
+        const V3_NUM = ['goodLikes', 'convertedLikes', 'badLikes', 'earnedCoins', 'deductedCoins', 'redeemedCoins', 'borrowedCoins', 'repayLikes', 'credit'];
+        const V3_MONEY = ['a', 's', 'k', 'f', 'fa', 'b', 'o'];
+        const V3_TOP = ['soundEnabled', 'groupNames', 'lockDisabled'];
+        const V3_LEDGER = ['goodLikes', 'badLikes', 'earnedCoins', 'deductedCoins'];
+        const V3_BUCKET_MAX = 3500; // 每份明細最多幾筆（約 500 KB），超過就開新的一份，不會碰到 1MB 上限
+        const jsonOf = v => JSON.stringify(v ?? null);
+        const copyOf = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+        const sortKeys = v => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v;
+        const keyOf = v => JSON.stringify(sortKeys(copyOf(v))); // 雲端讀回來的欄位順序會變，比對前先排序
+        const moneySig = e => JSON.stringify(V3_MONEY.map(k => e[k] ?? null));
+        const monthBucket = t => { const d = new Date(t || 0); return `v3log_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`; };
+        const isEmptyObj = o => !o || !Object.keys(o).length;
 
-        // ===== v1.2.9 大型資料（獎勵明細、兌換記錄、自動備份、手動儲存）另存在 heavyState =====
-        // 手機打開時不下載；按加減時只把新增／刪除的那幾筆送上去（不用先下載全部）
-        // 電腦、平板打開時才即時接收；手機要看明細、兌換記錄、復原、匯出時才臨時下載一次
-        const HEAVY_KEYS = ['rewardLog', 'redeemLog', 'backups', 'manualSave'];
+        // 記下目前狀態，之後用來比對「變了什麼」
+        function shadowOf(st, keep) {
+            return {
+                stu: new Map((st.students || []).map(s => [s.id, copyOf(s)])),
+                hl: (st.historyLikes || []).map(keyOf), hc: (st.historyCoins || []).map(keyOf),
+                top: Object.fromEntries(V3_TOP.map(k => [k, jsonOf(st[k])])),
+                g: copyOf(st.groups || {}), pc: { ...(st.pendingCoins || {}) }, pl: { ...(st.pendingLocks || {}) },
+                log: keep ? keep.log : new Map((st.rewardLog || []).map(e => [e.id, jsonOf(e)])),
+                red: keep ? keep.red : new Map((st.redeemLog || []).map(e => [e.id, jsonOf(e)])),
+                bk: keep ? keep.bk : new Map(Object.entries(st.backups || {}).map(([k, v]) => [k, jsonOf(v)])),
+                ms: keep ? keep.ms : jsonOf(st.manualSave)
+            };
+        }
+        function listDiff(oldKeys, list) {
+            const left = new Map(), a = [];
+            oldKeys.forEach(k => left.set(k, (left.get(k) || 0) + 1));
+            list.forEach(h => { const k = keyOf(h); const n = left.get(k) || 0; if (n) left.set(k, n - 1); else a.push(copyOf(h)); });
+            const d = [];
+            left.forEach((n, k) => { for (let i = 0; i < n; i++) d.push(k); });
+            return a.length || d.length ? { a, d } : null;
+        }
+        // 比對前後狀態，產生一包操作；沒有變動回傳 null。bucketFor(entry, isNew) 決定明細放在哪一份
+        function diffOp(sh, st, bucketFor, limit) {
+            const op = {}, put = (box, id, f, v) => { ((op[box] || (op[box] = {}))[id] || (op[box][id] = {}))[f] = v; };
+            const seen = new Set();
+            (st.students || []).forEach(s => {
+                seen.add(s.id);
+                const o = sh.stu.get(s.id);
+                if (!o) { (op.sa || (op.sa = [])).push(copyOf(s)); return; }
+                const daily = o.creditDate && s.creditDate && o.creditDate !== s.creditDate && Number.isFinite(o.credit) && Number.isFinite(s.credit);
+                if (daily) (op.cr || (op.cr = {}))[s.id] = { from: o.creditDate, to: s.creditDate, d: s.credit - o.credit };
+                new Set([...Object.keys(o), ...Object.keys(s)]).forEach(f => {
+                    if (f === 'id' || (daily && (f === 'credit' || f === 'creditDate'))) return;
+                    if (jsonOf(o[f]) === jsonOf(s[f])) return;
+                    if (V3_NUM.includes(f) && Number.isFinite(s[f]) && Number.isFinite(o[f] ?? (f === 'credit' ? NaN : 0))) put('c', s.id, f, s[f] - (o[f] || 0));
+                    else put('cs', s.id, f, s[f] === undefined ? null : copyOf(s[f]));
+                });
+            });
+            sh.stu.forEach((_, id) => { if (!seen.has(id)) (op.sd || (op.sd = [])).push(id); });
+            const pc = st.pendingCoins || {};
+            new Set([...Object.keys(sh.pc), ...Object.keys(pc)]).forEach(id => { const d = (Number(pc[id]) || 0) - (Number(sh.pc[id]) || 0); if (d) (op.pc || (op.pc = {}))[id] = d; });
+            const pl = st.pendingLocks || {};
+            new Set([...Object.keys(sh.pl), ...Object.keys(pl)]).forEach(id => { if (!!pl[id] !== !!sh.pl[id]) (op.pl || (op.pl = {}))[id] = !!pl[id]; });
+            const g = st.groups || {};
+            new Set([...Object.keys(sh.g), ...Object.keys(g)]).forEach(n => { if (jsonOf(g[n]) !== jsonOf(sh.g[n])) (op.g || (op.g = {}))[n] = g[n] === undefined ? null : copyOf(g[n]); });
+            V3_TOP.forEach(k => { if (st[k] !== undefined && jsonOf(st[k]) !== sh.top[k]) (op.set || (op.set = {}))[k] = copyOf(st[k]); });
+            if (op.set && 'lockDisabled' in op.set) op.set.desktopLocked = !!st.desktopLocked; // 上鎖狀態平常由 cloudSaveLock 單獨更新
+            const hl = listDiff(sh.hl, st.historyLikes || []), hc = listDiff(sh.hc, st.historyCoins || []);
+            if (hl) op.hl = hl;
+            if (hc) op.hc = hc;
+            // 明細
+            const ids = new Set();
+            (st.rewardLog || []).forEach(e => {
+                if (!e || !e.id || ids.has(e.id)) return;
+                ids.add(e.id);
+                const js = jsonOf(e), old = sh.log.get(e.id);
+                if (old === js) return;
+                if (old === undefined) { (op.la || (op.la = [])).push([bucketFor(e, true), copyOf(e)]); return; }
+                const o = JSON.parse(old), n = JSON.parse(js), set = {}, del = [];
+                Object.keys(n).forEach(k => { if (jsonOf(n[k]) !== jsonOf(o[k])) set[k] = n[k]; });
+                Object.keys(o).forEach(k => { if (!(k in n)) del.push(k); });
+                if (!del.length && isEmptyObj(set)) return;
+                (op.lu || (op.lu = [])).push([bucketFor(o, false), e.id, set, del, moneySig(o)]);
+            });
+            const trimming = !!op.la && ids.size >= limit; // 超過筆數上限自動刪最舊的：不算老師刪除
+            sh.log.forEach((js, id) => { if (!ids.has(id)) { const o = JSON.parse(js); (op.ld || (op.ld = [])).push([bucketFor(o, false), id, moneySig(o), trimming ? 1 : 0]); } });
+            const xs = new Set();
+            (st.redeemLog || []).forEach(e => { if (!e || !e.id) return; xs.add(e.id); if (sh.red.get(e.id) !== jsonOf(e)) (op.xa || (op.xa = [])).push(copyOf(e)); });
+            sh.red.forEach((_, id) => { if (!xs.has(id)) (op.xd || (op.xd = [])).push(id); });
+            const bk = st.backups || {};
+            Object.keys(bk).forEach(k => { if (sh.bk.get(k) !== jsonOf(bk[k])) (op.bk || (op.bk = {}))[k] = jsonOf(bk[k]); });
+            sh.bk.forEach((_, k) => { if (!(k in bk)) (op.bk || (op.bk = {}))[k] = null; });
+            if (jsonOf(st.manualSave) !== sh.ms) op.ms = jsonOf(st.manualSave);
+            return isEmptyObj(op) ? null : op;
+        }
+        const hasCounts = op => !!(op.c || op.pc);
+        const ledgerOf = e => { // 這筆明細算在哪一項：0 讚、1 扣讚、2 金幣、3 扣金幣
+            const a = Number(e && e.a) || 0;
+            return a ? [(e.k === 'l' ? 0 : 2) + (a < 0 ? 1 : 0), Math.abs(a)] : null;
+        };
+        const countsOf = s => [(s.goodLikes || 0) + (s.convertedLikes || 0), s.badLikes || 0, s.earnedCoins || 0, s.deductedCoins || 0];
+        const findBucket = (logs, hint, id) => logs[hint] && id in logs[hint] ? hint : Object.keys(logs).find(b => id in logs[b]) || null;
+
+        // 把一包操作套用到資料上（本機畫面和雲端交易共用同一份程式，結果才會一致）
+        // M：{ main, logs:{份:{編號:字串|0}}, redeem, bk }；W 收集要寫回雲端的明細；strict＝雲端交易時才檢查衝突
+        function applyOp(M, op, W, strict, skipMain) {
+            const main = M.main, logs = M.logs || {}, money = hasCounts(op);
+            const cur = (hint, id) => { const b = findBucket(logs, hint, id); return [b, b ? logs[b][id] : undefined]; };
+            if (strict) {
+                for (const [hint, id, set, del, sig] of op.lu || []) {
+                    const [, js] = cur(hint, id), touch = money || V3_MONEY.some(k => k in set || del.includes(k));
+                    if (touch && (!js || moneySig(JSON.parse(js)) !== sig)) return 'conflict';
+                }
+                for (const [hint, id, sig, soft] of op.ld || []) {
+                    if (soft || !money) continue;
+                    const [, js] = cur(hint, id);
+                    if (!js || moneySig(JSON.parse(js)) !== sig) return 'conflict';
+                }
+                if (money) for (const [k, box] of [['historyLikes', op.hl], ['historyCoins', op.hc]]) { // 兩台同時按「回復」：只算一次
+                    if (!box || !box.d.length || box.a.length) continue;
+                    const have = (main[k] || []).map(keyOf);
+                    for (const d of box.d) { const i = have.indexOf(d); if (i < 0) return 'conflict'; have.splice(i, 1); }
+                }
+                for (const id in op.auto || {}) { // 自動抵債：兩台同時觸發時只算一次
+                    const s = main.students.find(x => x.id === id);
+                    if (!s || Object.keys(op.auto[id]).some(f => (s[f] || 0) !== op.auto[id][f])) return 'conflict';
+                }
+            }
+            const before = new Map(main.students.map(s => [s.id, countsOf(s)])), led = new Map();
+            const addLed = (e, sign) => { const x = ledgerOf(e); if (!x || !e.s) return; const a = led.get(e.s) || [0, 0, 0, 0]; a[x[0]] += sign * x[1]; led.set(e.s, a); };
+            const write = (b, id, v) => { (logs[b] || (logs[b] = {}))[id] = v; if (W) (W.logs[b] || (W.logs[b] = {}))[id] = v; };
+            (op.la || []).forEach(([b, e]) => { const old = logs[b] && logs[b][e.id]; if (old) addLed(JSON.parse(old), -1); addLed(e, 1); write(b, e.id, jsonOf(e)); });
+            (op.lu || []).forEach(([hint, id, set, del]) => {
+                const [b, js] = cur(hint, id);
+                if (!js) return; // 已被刪除：不會復活
+                const e = JSON.parse(js);
+                addLed(e, -1);
+                Object.assign(e, set); del.forEach(k => { delete e[k]; });
+                addLed(e, 1);
+                write(b, id, jsonOf(e));
+            });
+            (op.ld || []).forEach(([hint, id]) => { const [b, js] = cur(hint, id); if (!js) return; addLed(JSON.parse(js), -1); write(b, id, 0); }); // 0＝已刪除的記號
+            if (op.xa || op.xd) {
+                const x = M.redeem || (M.redeem = {});
+                (op.xa || []).forEach(e => { x[e.id] = jsonOf(e); if (W) W.redeem[e.id] = x[e.id]; });
+                (op.xd || []).forEach(id => { x[id] = 0; if (W) W.redeem[id] = 0; });
+            }
+            if (op.bk || op.ms !== undefined) {
+                const b = M.bk || (M.bk = { b: {}, m: 'null' });
+                for (const k in op.bk || {}) { if (op.bk[k] === null) delete b.b[k]; else if (!b.b[k]) b.b[k] = op.bk[k]; }
+                if (op.ms !== undefined) b.m = op.ms;
+                if (W) W.bk = true;
+            }
+            if (skipMain) return 'ok';
+            (op.sa || []).forEach(s => { if (!main.students.some(x => x.id === s.id)) main.students.push(copyOf(s)); });
+            if (op.sd) main.students = main.students.filter(s => !op.sd.includes(s.id));
+            const by = new Map(main.students.map(s => [s.id, s]));
+            for (const id in op.c || {}) { const s = by.get(id); if (s) for (const f in op.c[id]) { const v = Math.max(0, (Number(s[f]) || 0) + op.c[id][f]); s[f] = f === 'credit' ? Math.min(100, v) : v; } }
+            for (const id in op.cs || {}) { const s = by.get(id); if (s) for (const f in op.cs[id]) { if (op.cs[id][f] === null) delete s[f]; else s[f] = copyOf(op.cs[id][f]); } }
+            for (const id in op.cr || {}) { const s = by.get(id), r = op.cr[id]; if (s && s.creditDate === r.from) { s.credit = Math.max(0, Math.min(100, (Number(s.credit) || 0) + r.d)); s.creditDate = r.to; } } // 每日信用指數：一天只算一次
+            const pc = main.pendingCoins || (main.pendingCoins = {}), pl = main.pendingLocks || (main.pendingLocks = {}), g = main.groups || (main.groups = {});
+            for (const id in op.pc || {}) { const v = (Number(pc[id]) || 0) + op.pc[id]; if (v) pc[id] = v; else delete pc[id]; }
+            for (const id in op.pl || {}) { if (op.pl[id]) pl[id] = true; else delete pl[id]; }
+            for (const n in op.g || {}) { if (op.g[n] === null) delete g[n]; else g[n] = copyOf(op.g[n]); }
+            Object.assign(main, copyOf(op.set || {}));
+            if (op.date > (main.date || '')) { // 新的一天：回復紀錄重新開始
+                if (op.hl || op.hc) { main.historyLikes = []; main.historyCoins = []; main.date = op.date; }
+            }
+            if (op.date === main.date) [['historyLikes', op.hl], ['historyCoins', op.hc]].forEach(([k, box]) => {
+                if (!box) return;
+                const list = (main[k] || []).slice();
+                box.d.forEach(d => { for (let i = list.length - 1; i >= 0; i--) if (keyOf(list[i]) === d) { list.splice(i, 1); break; } });
+                main[k] = list.concat(copyOf(box.a)).slice(-300);
+            });
+            // 期初差額：實際數量 − 明細合計。老師只刪紀錄、讚換金幣等不經過明細的變動記在這裡，之後才能核對
+            const open = main.open || (main.open = {});
+            main.students.forEach(s => {
+                const now = countsOf(s), was = before.get(s.id) || [0, 0, 0, 0], l = led.get(s.id) || [0, 0, 0, 0];
+                const d = now.map((v, i) => v - was[i] - l[i]);
+                if (!open[s.id] || d.some(Boolean)) open[s.id] = (open[s.id] || [0, 0, 0, 0]).map((v, i) => v + d[i]);
+            });
+            return 'ok';
+        }
+        // 核對：期初差額＋明細合計＝實際數量；回傳不符的座號
+        function checkLedger(main, logs) {
+            const sum = {};
+            Object.values(logs).forEach(m => Object.values(m).forEach(js => { if (!js) return; const e = JSON.parse(js), x = ledgerOf(e); if (x && e.s) (sum[e.s] || (sum[e.s] = [0, 0, 0, 0]))[x[0]] += x[1]; }));
+            return (main.students || []).filter(s => { const o = (main.open || {})[s.id] || [0, 0, 0, 0], l = sum[s.id] || [0, 0, 0, 0]; return countsOf(s).some((v, i) => Math.abs(v - o[i] - l[i]) > 0.001); }).map(s => s.no);
+        }
+        // 由完整資料建立新格式（搬家、或老師選「用這台的資料」）
+        function buildDocs(st) {
+            const logs = {}, ids = new Set(), n = {};
+            (st.rewardLog || []).forEach(e0 => {
+                if (!e0) return;
+                const e = copyOf(e0);
+                let id = e.id || 'r' + (e.t || 0).toString(36), k = 1;
+                while (ids.has(id)) id = `${e.id || 'r'}_${++k}`; // 編號重複的舊資料：補上區別，不漏掉任何一筆
+                e.id = id; ids.add(id);
+                const base = monthBucket(e.t); let b = base, i = 1;
+                while ((n[b] || 0) >= V3_BUCKET_MAX) b = `${base}_${++i}`;
+                n[b] = (n[b] || 0) + 1;
+                (logs[b] || (logs[b] = {}))[id] = jsonOf(e);
+            });
+            const redeem = {}; (st.redeemLog || []).forEach(e => { if (e && e.id) redeem[e.id] = jsonOf(e); });
+            const bk = { b: Object.fromEntries(Object.entries(st.backups || {}).map(([k, v]) => [k, jsonOf(v)])), m: jsonOf(st.manualSave) };
+            const main = copyOf({
+                schema: 3, ver: 1, students: st.students || [], historyLikes: st.historyLikes || [], historyCoins: st.historyCoins || [], date: st.date || '',
+                soundEnabled: st.soundEnabled !== false, groups: st.groups || {}, groupNames: st.groupNames || [], pendingCoins: st.pendingCoins || {}, pendingLocks: st.pendingLocks || {},
+                desktopLocked: !!st.desktopLocked, lockDisabled: !!st.lockDisabled, lockCmd: st.lockCmd || null, rc: {}, open: {},
+                bv: Object.fromEntries(Object.keys(logs).map(b => [b, { v: 1, n: n[b] }])), xv: 1, kv: 1
+            });
+            main.students.forEach(s => { main.open[s.id] = countsOf(s); });
+            Object.values(logs).forEach(m => Object.values(m).forEach(js => { const e = JSON.parse(js), x = ledgerOf(e); if (x && main.open[e.s]) main.open[e.s][x[0]] -= x[1]; }));
+            return { main, logs, redeem, bk };
+        }
+        // 收據：記住每個來源處理到第幾包。主檔留最近 200 個，更舊的移到 v3receipts
+        function pruneReceipts(main) {
+            const keys = Object.keys(main.rc || {});
+            if (keys.length <= 200) return null;
+            const old = {};
+            keys.sort().slice(0, keys.length - 150).forEach(k => { old[k] = main.rc[k]; delete main.rc[k]; });
+            return old;
+        }
+        // 把幾包操作用一個交易寫上雲端；回傳最新主檔、寫了哪些明細、哪幾包有衝突
+        function commitOps(fs, ref, ops) {
+            return fs.runTransaction(ref.firestore, async tx => {
+                const ms = await tx.get(ref);
+                if (!ms.exists() || !ms.data().schema) throw Object.assign(new Error('no-main'), { code: 'no-main' });
+                const main = ms.data();
+                if (main.schema > 3) throw Object.assign(new Error('newer'), { code: 'newer-version' });
+                const rc = main.rc || (main.rc = {});
+                const strange = ops.some(o => rc[o.cid] === undefined && Date.now() - o.t > 12 * 3600000); // 很久以前的操作：查舊收據
+                const oldRc = strange ? await tx.get(fs.sibling(ref, 'v3receipts')) : null;
+                const seqOf = c => rc[c] ?? (oldRc && oldRc.exists() ? (oldRc.data().rc || {})[c] : undefined) ?? 0;
+                const todo = ops.filter(o => o.seq > seqOf(o.cid));
+                const M = { main, logs: {} }, all = Object.keys(main.bv || {}), need = new Set();
+                todo.forEach(o => { [...(o.lu || []), ...(o.ld || [])].forEach(x => { if (all.includes(x[0])) need.add(x[0]); }); if ((o.la || []).length > 20) o.la.forEach(x => { if (all.includes(x[0])) need.add(x[0]); }); });
+                const read = async list => { (await Promise.all(list.map(b => tx.get(fs.sibling(ref, b))))).forEach((s, i) => { M.logs[list[i]] = s.exists() ? { ...(s.data().e || {}) } : {}; }); };
+                await read([...need]);
+                const added = new Set(todo.flatMap(o => (o.la || []).map(x => x[1].id)));
+                if (todo.some(o => [...(o.lu || []), ...(o.ld || [])].some(x => !added.has(x[1]) && !findBucket(M.logs, x[0], x[1])))) await read(all.filter(b => !need.has(b)));
+                if (todo.some(o => o.bk || o.ms !== undefined)) { const s = await tx.get(fs.sibling(ref, 'v3backup')); M.bk = s.exists() ? { b: { ...(s.data().b || {}) }, m: s.data().m || 'null' } : { b: {}, m: 'null' }; }
+                const W = { logs: {}, redeem: {}, bk: false }, bad = [];
+                todo.forEach(o => { if (applyOp(M, o, W, true) === 'conflict') bad.push(o); rc[o.cid] = o.seq; });
+                if (!todo.length) return { main, W, bad, bk: null };
+                main.ver = (main.ver || 0) + 1;
+                main.updatedAt = Date.now();
+                const bv = main.bv || (main.bv = {});
+                Object.keys(W.logs).forEach(b => {
+                    const fresh = M.logs[b] && need.has(b) ? Object.keys(M.logs[b]).length : ((bv[b] || {}).n || 0) + Object.keys(W.logs[b]).length;
+                    bv[b] = { v: ((bv[b] || {}).v || 0) + 1, n: fresh };
+                    tx.set(fs.sibling(ref, b), { e: W.logs[b], v: bv[b].v }, { merge: true });
+                });
+                if (Object.keys(W.redeem).length) { main.xv = (main.xv || 0) + 1; tx.set(fs.sibling(ref, 'v3redeem'), { e: W.redeem, v: main.xv }, { merge: true }); }
+                if (W.bk) { main.kv = (main.kv || 0) + 1; tx.set(fs.sibling(ref, 'v3backup'), { b: M.bk.b, m: M.bk.m, v: main.kv }); }
+                const old = pruneReceipts(main);
+                if (old) tx.set(fs.sibling(ref, 'v3receipts'), { rc: old }, { merge: true });
+                tx.set(ref, main);
+                return { main, W, bad, bk: W.bk ? M.bk : null };
+            });
+        }
+        // 整份放上去：搬家（from＝舊版資料）或老師選「用這台的資料」（force）
+        function commitAll(fs, ref, docs, force) {
+            return fs.runTransaction(ref.firestore, async tx => {
+                const ms = await tx.get(ref), old = ms.exists() && ms.data().schema ? ms.data() : null;
+                if (old && !force) return false; // 別台已經搬好
+                const main = copyOf(docs.main), v = old ? (old.ver || 0) + 1 : 1;
+                main.ver = v; main.updatedAt = Date.now(); main.xv = main.kv = v; main.rc = old ? old.rc || {} : {};
+                Object.keys(old ? old.bv || {} : {}).forEach(b => { if (!docs.logs[b]) { tx.set(fs.sibling(ref, b), { e: {}, v: (old.bv[b].v || 0) + 1 }); main.bv[b] = { v: (old.bv[b].v || 0) + 1, n: 0 }; } });
+                Object.keys(docs.logs).forEach(b => { main.bv[b].v = old && old.bv && old.bv[b] ? (old.bv[b].v || 0) + 1 : 1; tx.set(fs.sibling(ref, b), { e: docs.logs[b], v: main.bv[b].v }); });
+                tx.set(fs.sibling(ref, 'v3redeem'), { e: docs.redeem, v });
+                tx.set(fs.sibling(ref, 'v3backup'), { b: docs.bk.b, m: docs.bk.m, v });
+                tx.set(ref, main);
+                return true;
+            });
+        }
+        // ===== 同步核心結束 =====
+
+        // ---- 寫入 ----
+        const fsApi = { runTransaction, sibling: (ref, name) => doc(ref.firestore, ...ref.path.split('/').slice(0, -1), name) };
         const isPhoneDev = () => typeof DEVICE_TYPE !== 'undefined' && DEVICE_TYPE === 'phone';
-        let userActed = false;
-        document.addEventListener('pointerdown', () => { userActed = true; }, { capture: true, passive: true });
+        let userActed = !!window.cloudActed; // 模組載入前老師就已經點過
+        document.addEventListener('pointerdown', () => {
+            if (!userActed && !isInitialSnapshotHandled && shadow) shadow = shadowOf(currentState()); // 在這之前都是打開網頁時的自動整理，不算老師操作
+            userActed = true;
+        }, { capture: true, passive: true });
         let snapState = '';
-        let synced = null; // 雲端已有的：{ r: Map(id→明細), x: Map(id→兌換), b: 備份字串, m: 手動儲存字串 }
+        let cloudWriting = false;
         window.heavyLoaded = false;
-        const heavyRefOf = mainRef => doc(mainRef.firestore, ...mainRef.path.replace(/mainState$/, 'heavyState').split('/'));
-        // ===== v1.3.0 座號清單（seatList）：只有座號、狀態、群組、上鎖狀態，手機打開時先載入這份 =====
-        const seatRefOf = mainRef => doc(mainRef.firestore, ...mainRef.path.replace(/mainState$/, 'seatList').split('/'));
+        window.seatReady = false;
+        const heavyOf = d => ({
+            rewardLog: Array.isArray(d.rewardLog) ? d.rewardLog : [],
+            redeemLog: Array.isArray(d.redeemLog) ? d.redeemLog : [],
+            backups: d.backups && typeof d.backups === 'object' ? d.backups : {},
+            manualSave: d.manualSave && Array.isArray(d.manualSave.rows) ? d.manualSave : null
+        });
+        // ===== 座號清單（v3seat）：只有座號、狀態、群組、上鎖狀態，手機打開時先載入這份 =====
         const SEAT_KEYS = ['id', 'no', 'status', 'hideInGrid', 'hideInTable', 'beyond'];
         let lastSeatJson = '';
-        window.seatReady = false;
         function seatDocNow() {
             return {
                 seats: students.map(s => { const o = {}; SEAT_KEYS.forEach(k => { if (s[k] !== undefined) o[k] = s[k]; }); return o; }),
@@ -6381,112 +6607,236 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             lastSeatJson = j;
             try { await setDoc(conn.seatRef, { ...d, updatedAt: Date.now() }); } catch (e) { lastSeatJson = ''; }
         }
-        const jsonOf = v => JSON.stringify(v ?? null);
-        // v2.0.6 記住「雲端已有哪些明細」：關掉網頁時還沒傳完的新增／刪除，下次打開會自動補傳
-        const unsentKey = () => 'starUnsentAt_' + (typeof cloudMode !== 'undefined' ? cloudMode : '');
-        // v2.4.0 換新名稱：舊版存下的編號和明細內容可能對不上，各台第一次打開新版時以雲端為準
-        const syncedKey = () => 'starSyncedIds240_' + (typeof cloudMode !== 'undefined' ? cloudMode : '');
-        function saveSyncedIds() {
-            if (!synced) return;
-            if (window.localSaveOk === false) { try { localStorage.removeItem(syncedKey()); } catch (e) {} return; } // v2.4.0
-            try { localStorage.setItem(syncedKey(), JSON.stringify({ r: [...synced.r.keys()], x: [...synced.x.keys()] })); } catch (e) {}
+
+        // ---- 待送清單：每包操作先存在這台，雲端確認收到才移除；關掉網頁、斷線都不會遺失 ----
+        const CID = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+        let opSeq = 0;
+        let shadow = null;  // 上次已記錄的狀態，用來比對「變了什麼」
+        let V = null;       // 雲端內容 { main, parts:{ 份: { v, d } }, full }
+        const opMem = new Map();
+        const opPrefix = () => `starOps3_${cloudMode}_`;
+        const opKey = o => `${opPrefix()}${o.cid}_${String(o.seq).padStart(6, '0')}`;
+        function pendingOps() {
+            const m = new Map([...opMem].filter(([k]) => k.startsWith(opPrefix())));
+            try {
+                for (let i = 0; i < localStorage.length; i++) {
+                    const k = localStorage.key(i);
+                    if (k && k.startsWith(opPrefix()) && !m.has(k)) { const o = JSON.parse(localStorage.getItem(k) || 'null'); if (o && o.cid) m.set(k, o); }
+                }
+            } catch (e) {}
+            return [...m.keys()].sort().map(k => m.get(k));
         }
-        function initSyncedFromLocal(useSaved) {
-            let saved = null;
-            if (useSaved) { try { saved = JSON.parse(localStorage.getItem(syncedKey()) || 'null'); } catch (e) {} }
-            synced = { r: new Map(rewardLog.map(e => [e.id, e])), x: new Map(redeemLog.map(e => [e.id, e])), b: jsonOf(backups || {}), m: jsonOf(manualSave) };
-            if (saved && Array.isArray(saved.r) && Array.isArray(saved.x)) {
-                synced.r = new Map(saved.r.map(id => [id, { id }]));
-                synced.x = new Map(saved.x.map(id => [id, { id }]));
+        function dropOp(o) { opMem.delete(opKey(o)); try { localStorage.removeItem(opKey(o)); } catch (e) {} }
+        function currentState() {
+            return { students, historyLikes, historyCoins, soundEnabled, groups, groupNames: GROUP_NAMES, pendingCoins, pendingLocks, desktopLocked, lockDisabled, lockCmd, rewardLog, redeemLog, backups, manualSave, date: getTodayStr() };
+        }
+        const logsNow = () => Object.fromEntries(Object.keys(V && V.main ? V.main.bv || {} : {}).filter(b => V.parts[b]).map(b => [b, V.parts[b].d]));
+        function bucketPicker() {
+            const logs = V && V.full ? logsNow() : {}, bv = (V && V.main && V.main.bv) || {}, used = {}, wait = new Map();
+            pendingOps().forEach(o => (o.la || []).forEach(([b, e]) => { wait.set(e.id, b); used[b] = (used[b] || 0) + 1; }));
+            return (e, isNew) => {
+                const base = monthBucket(e.t);
+                if (!isNew) return findBucket(logs, base, e.id) || wait.get(e.id) || base;
+                let b = base, i = 1;
+                while (((bv[b] || {}).n || 0) + (used[b] || 0) >= V3_BUCKET_MAX) b = `${base}_${++i}`;
+                used[b] = (used[b] || 0) + 1;
+                return b;
+            };
+        }
+        // 從雲端收到的上鎖設定不算這台的操作，不要再送回去
+        function lockSynced() { if (shadow) shadow.top.lockDisabled = jsonOf(lockDisabled); }
+        let opTimer = null;
+        // 比對這次變了什麼，包成一包放進待送清單
+        function flushOps(auto) {
+            clearTimeout(opTimer); opTimer = null;
+            if (!shadow || cloudMode === 'local') return;
+            if (!userActed && (isPhoneDev() || !isInitialSnapshotHandled)) return; // 打開時的自動更新，等讀到雲端再說
+            const st = currentState(), op = diffOp(shadow, st, bucketPicker(), REWARD_LOG_LIMIT);
+            if (!op) return;
+            Object.assign(op, { cid: CID, seq: ++opSeq, t: Date.now(), date: getTodayStr() });
+            if (auto) op.auto = auto;
+            opMem.set(opKey(op), copyOf(op));
+            try { localStorage.setItem(opKey(op), JSON.stringify(op)); } catch (e) {} // 存不下時仍留在記憶體，網頁開著就會送完
+            shadow = shadowOf(st);
+            pumpOps();
+        }
+        window.cloudFlushOps = flushOps;
+        // 同一次操作中連續呼叫多次時，合成一包
+        window.cloudSaveData = function () {
+            if (document.visibilityState === 'hidden') { flushOps(); return; } // 要關閉／切走網頁：馬上記下
+            if (!opTimer) opTimer = setTimeout(() => flushOps(), 0);
+        };
+        window.addEventListener('pagehide', () => flushOps());
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushOps(); else pumpOps(); });
+        window.addEventListener('online', () => { sendFails = 0; pumpOps(); });
+
+        let sendFails = 0, retryTimer = null;
+        async function pumpOps() {
+            const c = conn;
+            if (cloudWriting || !c || !isInitialSnapshotHandled) return;
+            const list = pendingOps();
+            if (!list.length) return;
+            clearTimeout(retryTimer);
+            cloudWriting = true;
+            lastWriteAt = Date.now();
+            setCloudStatus('syncing');
+            const batch = [];
+            let size = 0;
+            for (const o of list) { size += JSON.stringify(o).length; if (batch.length && (batch.length >= 20 || size > 600000)) break; batch.push(o); }
+            let ok = false;
+            try {
+                const res = await Promise.race([commitOps(fsApi, c.ref, batch), new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'timeout' })), 30000))]);
+                if (c !== conn) return;
+                batch.forEach(dropOp);
+                absorb(res);
+                sendFails = 0; saveWarned = false; ok = true;
+                if (res.bad.some(o => !o.auto)) showToast('⚠️ 這筆剛剛已在另一台改過，已改用最新資料，請確認後再操作', 'warn');
+            } catch (e) {
+                if (c !== conn) return;
+                sendFails++;
+                const code = String(e.code || '');
+                console.warn('同步未完成，稍後重送', code || e);
+                if (code === 'invalid-argument' && sendFails >= 3) { // 內容有問題的那包先移到一旁，不要卡住後面的
+                    try { localStorage.setItem('starOpsBad_' + opKey(batch[0]), JSON.stringify(batch[0])); } catch (x) {}
+                    dropOp(batch[0]); sendFails = 0;
+                    showToast('⚠️ 有一筆變更無法上傳，已改用雲端資料，請再操作一次', 'warn');
+                } else if (code === 'newer-version') {
+                    showToast('⚠️ 這台的程式版本太舊，請重新整理網頁', 'warn');
+                } else if (!saveWarned) {
+                    saveWarned = true;
+                    showToast('⚠️ 還沒傳到雲端，已存在這台，連上後會自動補傳', 'warn');
+                }
+                setCloudStatus(/permission|quota|exhausted|newer/i.test(code) ? 'error' : 'offline');
+                retryTimer = setTimeout(pumpOps, Math.min(60000, 1500 * 2 ** Math.min(sendFails, 6)));
+            } finally {
+                if (c === conn) {
+                    cloudWriting = false;
+                    rebuild();
+                    if (ok) {
+                        window.quietSync = false; // v2.0.5 背景上傳完成
+                        writeSeatIfChanged();
+                        if (pendingOps().length) pumpOps(); else setCloudStatus(snapState === 'offline' ? 'offline' : 'online');
+                    }
+                }
             }
-            saveSyncedIds();
         }
-        function heavyOf(d) {
-            return {
-                rewardLog: Array.isArray(d.rewardLog) ? d.rewardLog : [],
-                redeemLog: Array.isArray(d.redeemLog) ? d.redeemLog : [],
-                backups: d.backups && typeof d.backups === 'object' ? d.backups : {},
-                manualSave: d.manualSave && Array.isArray(d.manualSave.rows) ? d.manualSave : null
+        // 交易成功後，把寫入的內容併到這台的雲端副本（不必等雲端通知）
+        function absorb(res) {
+            if (!V) return;
+            if (!V.main || (res.main.ver || 0) >= (V.main.ver || 0)) V.main = res.main;
+            const join = (name, patch, v) => {
+                const p = V.parts[name];
+                if (p) { if (v > p.v) { Object.assign(p.d, patch); if (v === p.v + 1) p.v = v; } }
+                else if (v === 1) V.parts[name] = { v, d: { ...patch } };
             };
+            Object.keys(res.W.logs).forEach(b => join(b, res.W.logs[b], res.main.bv[b].v));
+            if (Object.keys(res.W.redeem).length) join('v3redeem', res.W.redeem, res.main.xv);
+            if (res.bk && V.parts.v3backup && res.main.kv > V.parts.v3backup.v) V.parts.v3backup = { v: res.main.kv, d: res.bk };
         }
-        // 套用雲端的大型資料：保留這台還沒送出的新增／刪除
-        function applyHeavyData(d) {
-            const h = heavyOf(d || {});
-            const logSig = () => rewardLog.map(e => e.id).join(','); // v2.3.5 明細有變化（其他電腦置頂、刪除、新增）時，開著的明細視窗跟著更新
-            const sigBefore = logSig();
-            if (!synced) initSyncedFromLocal();
-            // v2.4.0 移除 v1.3.7 的一次性補救：很久沒開的電腦會把早就改過的舊明細補傳回雲端
-            const merge = (cloud, local, map) => {
-                const localIds = new Set(local.map(e => e.id));
-                const removed = new Set([...map.keys()].filter(id => !localIds.has(id)));
-                const out = cloud.filter(e => !removed.has(e.id));
-                const ids = new Set(out.map(e => e.id));
-                local.forEach(e => { if (!map.has(e.id) && !ids.has(e.id)) out.push(e); });
-                return out.sort((a, b) => (a.t || 0) - (b.t || 0));
-            };
-            rewardLog = merge(h.rewardLog, rewardLog, synced.r);
-            redeemLog = merge(h.redeemLog, redeemLog, synced.x);
-            if (jsonOf(backups || {}) === synced.b) backups = h.backups;
-            if (jsonOf(manualSave) === synced.m) manualSave = h.manualSave;
-            synced = { r: new Map(h.rewardLog.map(e => [e.id, e])), x: new Map(h.redeemLog.map(e => [e.id, e])), b: jsonOf(h.backups), m: jsonOf(h.manualSave) };
-            saveData(true); // v2.4.0 明細內容和「已同步編號」一起存到本機；只存編號的話，下次打開會把舊明細誤認成新的又傳回雲端
-            saveSyncedIds(); // v2.0.6
-            window.heavyLoaded = true;
-            if (logSig() !== sigBefore && document.getElementById('reward-log-scroll') && !window._pinDragging && typeof openRewardLogModal === 'function') {
+
+        // ---- 畫面資料＝雲端內容＋還沒送出的操作 ----
+        let rebuildTimer = null;
+        function rebuildSoon() { if (!rebuildTimer) rebuildTimer = setTimeout(rebuild, 0); }
+        function rebuild() {
+            clearTimeout(rebuildTimer); rebuildTimer = null;
+            if (!V || !V.main || !isInitialSnapshotHandled) return;
+            flushOps(); // 這台剛按的先記下，不會被雲端資料蓋掉
+            const full = V.full, M = { main: copyOf(V.main), logs: {} };
+            if (full) {
+                const logs = logsNow();
+                Object.keys(logs).forEach(b => { M.logs[b] = { ...logs[b] }; });
+                M.redeem = { ...V.parts.v3redeem.d };
+                M.bk = { b: { ...V.parts.v3backup.d.b }, m: V.parts.v3backup.d.m };
+            }
+            pendingOps().forEach(o => applyOp(M, o, null, false, ((V.main.rc || {})[o.cid] || 0) >= o.seq));
+            const st = M.main;
+            let changed = false;
+            if (full) {
+                const have = new Map(rewardLog.map(e => [e.id, e])), list = [];
+                Object.values(M.logs).forEach(m => Object.values(m).forEach(js => {
+                    if (!js) return;
+                    const e = JSON.parse(js), old = have.get(e.id);
+                    if (old && jsonOf(old) === js) list.push(old); else { list.push(e); changed = true; }
+                }));
+                if (list.length !== rewardLog.length) changed = true;
+                rewardLog = list.sort((a, b) => (a.t || 0) - (b.t || 0) || (a.id < b.id ? -1 : 1));
+                redeemLog = Object.values(M.redeem).filter(Boolean).map(js => JSON.parse(js)).sort((a, b) => (a.t || 0) - (b.t || 0));
+                backups = Object.fromEntries(Object.entries(M.bk.b).map(([k, js]) => [k, JSON.parse(js)]));
+                manualSave = JSON.parse(M.bk.m || 'null');
+                Object.assign(st, { rewardLog, redeemLog, backups, manualSave });
+            }
+            shadow = shadowOf(st, full ? null : shadow);
+            lockSynced();
+            applyLoadedData(copyOf({
+                students: st.students, historyLikes: st.historyLikes, historyCoins: st.historyCoins, date: st.date, soundEnabled: st.soundEnabled,
+                pendingCoins: st.pendingCoins || {}, pendingLocks: st.pendingLocks || {}, groups: st.groups || {}, groupNames: st.groupNames
+            }));
+            if (changed && document.getElementById('reward-log-scroll') && !window._pinDragging && typeof openRewardLogModal === 'function') {
                 openRewardLogModal(); // 停在原本捲動的位置；正在修改日期、理由或拖曳排序時不打擾
             }
+            verifySoon();
         }
-        // 只送有變動的部分：新增的用 arrayUnion、刪除的用 arrayRemove，備份與手動儲存有改才整欄更新
-        async function syncHeavy(heavyRef) {
-            if (!heavyRef) return;
-            if (conn && conn.fullHeavy) {
-                // 新的資料庫或「用這台的資料」：整份放上去
-                const full = { rewardLog, redeemLog, backups: backups || {}, manualSave: manualSave || null };
-                await setDoc(heavyRef, full);
-                conn.fullHeavy = false;
-                initSyncedFromLocal();
-                window.heavyLoaded = true;
-                return;
-            }
-            if (!synced) initSyncedFromLocal();
-            const diff = (arr, map) => { const ids = new Set(arr.map(e => e.id)); return { add: arr.filter(e => !map.has(e.id)), del: [...map.values()].filter(e => !ids.has(e.id)) }; };
-            const r = diff(rewardLog, synced.r), x = diff(redeemLog, synced.x);
-            const b = jsonOf(backups || {}), m = jsonOf(manualSave);
-            const upd = {};
-            if (r.add.length) upd.rewardLog = arrayUnion(...r.add);
-            if (x.add.length) upd.redeemLog = arrayUnion(...x.add);
-            if (b !== synced.b) upd.backups = backups || {};
-            if (m !== synced.m) upd.manualSave = manualSave || null;
-            // 全部刪除（例如清空明細）：直接整欄改成空的
-            if (!rewardLog.length && r.del.length) { upd.rewardLog = []; r.del = []; }
-            if (!redeemLog.length && x.del.length) { upd.redeemLog = []; x.del = []; }
-            // v1.3.7 修正：arrayUnion／arrayRemove 不能配 mergeFields（會先把整欄刪掉，只剩這次新增的幾筆）
-            // 改成：整欄更新的用 mergeFields；新增、刪除的用 merge:true（只加上或移除那幾筆，其他保留）
-            const isTransform = k => (k === 'rewardLog' || k === 'redeemLog') && !Array.isArray(upd[k]);
-            const plain = {}, trans = {};
-            Object.keys(upd).forEach(k => { (isTransform(k) ? trans : plain)[k] = upd[k]; });
-            if (Object.keys(plain).length) await setDoc(heavyRef, plain, { mergeFields: Object.keys(plain) });
-            if (Object.keys(trans).length) await setDoc(heavyRef, trans, { merge: true });
-            // v1.6.6 刪除改成「依編號」：arrayRemove 要整筆內容完全相同才刪得掉，有時會刪不掉（手機回復後明細還在）
-            if (r.del.length || x.del.length) {
-                const rIds = new Set(r.del.map(e => e.id)), xIds = new Set(x.del.map(e => e.id));
-                await runTransaction(heavyRef.firestore, async tx => {
-                    const snap = await tx.get(heavyRef);
-                    const d = snap.exists() ? snap.data() : {};
-                    const out = {};
-                    if (rIds.size) out.rewardLog = (Array.isArray(d.rewardLog) ? d.rewardLog : []).filter(e => !rIds.has(e && e.id));
-                    if (xIds.size) out.redeemLog = (Array.isArray(d.redeemLog) ? d.redeemLog : []).filter(e => !xIds.has(e && e.id));
-                    tx.set(heavyRef, out, { mergeFields: Object.keys(out) });
-                });
-            }
-            // 記下雲端現在有的
-            r.add.forEach(e => synced.r.set(e.id, e)); r.del.forEach(e => synced.r.delete(e.id));
-            x.add.forEach(e => synced.x.set(e.id, e)); x.del.forEach(e => synced.x.delete(e.id));
-            if (upd.rewardLog && !rewardLog.length) synced.r.clear();
-            if (upd.redeemLog && !redeemLog.length) synced.x.clear();
-            synced.b = b; synced.m = m;
-            saveSyncedIds(); // v2.0.6
+        // ---- 自動核對：期初差額＋明細＝實際數量 ----
+        let verifyTimer = null;
+        window.ledgerState = null; // { ok, bad:[座號], t }
+        function verifySoon() { clearTimeout(verifyTimer); verifyTimer = setTimeout(verifyLedger, 2500); }
+        function verifyLedger() {
+            if (!V || !V.full || pendingOps().length) return;
+            const bv = V.main.bv || {};
+            if (Object.keys(bv).some(b => !V.parts[b] || V.parts[b].v !== bv[b].v)) return; // 還在接收，等下一次
+            const bad = checkLedger(V.main, logsNow()), was = window.ledgerState;
+            window.ledgerState = { ok: !bad.length, bad, t: Date.now() };
+            if (bad.length && (!was || was.ok)) showToast(`⚠️ 資料核對：${bad.join('、')}號的數量和明細對不起來，請先匯出備份`, 'warn');
         }
+
+        // ---- 明細、兌換記錄、備份：電腦與平板即時接收；手機用到時才下載 ----
+        const partNames = () => [...Object.keys((V && V.main && V.main.bv) || {}), 'v3redeem', 'v3backup'];
+        function takePart(name, snap) {
+            const d = snap.exists() ? snap.data() : null, p = V.parts[name];
+            if (!d && ((V.main.bv || {})[name] || {}).n) {
+                setCloudStatus('error'); showToast('⚠️ 雲端明細讀取不完整，請重新整理網頁', 'warn');
+                return false;
+            }
+            const v = d ? d.v || 0 : 0;
+            if (p && p.v > v) return true; // 這台已有更新的內容
+            V.parts[name] = { v, d: name === 'v3backup' ? { b: (d && d.b) || {}, m: (d && d.m) || 'null' } : { ...((d && d.e) || {}) } };
+            return true;
+        }
+        function checkFull() {
+            if (!partNames().every(n => V.parts[n])) return false;
+            V.full = true;
+            window.heavyLoaded = true;
+            return true;
+        }
+        function listenParts() {
+            if (isPhoneDev() || !conn || !V) return;
+            const c = conn, seq = connectSeq;
+            partNames().forEach(name => {
+                if (c.subs[name]) return;
+                c.subs[name] = onSnapshot(fsApi.sibling(c.ref, name), { includeMetadataChanges: true }, s => {
+                    if (seq !== connectSeq || s.metadata.fromCache || s.metadata.hasPendingWrites) return;
+                    if (takePart(name, s) && checkFull()) rebuildSoon();
+                }, () => { delete c.subs[name]; });
+            });
+        }
+
+        // ---- 搬家：第一次使用新版時，把舊版雲端資料轉成新格式；舊資料原封不動保留 ----
+        async function bootstrap(c) {
+            let src = null;
+            for (let i = 0; i < 4 && !src; i++) {
+                const a = await getDocFromServer(c.oldRef);
+                if (!a.exists()) { src = currentState(); break; }
+                const hs = await getDocFromServer(fsApi.sibling(c.oldRef, 'heavyState')), b = await getDocFromServer(c.oldRef);
+                if ((a.data().updatedAt || 0) !== (b.data().updatedAt || 0)) continue; // 讀到一半有人在改：重讀
+                const d = b.data(), h = heavyOf(hs.exists() ? hs.data() : {}), old = heavyOf(d);
+                if (!Array.isArray(d.students) || !d.students.length) throw new Error('舊資料沒有學生');
+                const more = (x, y) => { const ids = new Set(x.map(e => e && e.id)); return x.concat(y.filter(e => e && !ids.has(e.id))); };
+                src = { ...d, rewardLog: more(h.rewardLog, old.rewardLog), redeemLog: more(h.redeemLog, old.redeemLog), backups: Object.keys(h.backups).length ? h.backups : old.backups, manualSave: h.manualSave || old.manualSave };
+            }
+            if (!src) throw new Error('舊資料一直在變動');
+            await commitAll(fsApi, c.ref, buildDocs(src), false);
+        }
+
         // v1.2.9 手機按加減、解鎖時若雲端還沒連上：在這一刻顯示「連線中…」等連上（最多 20 秒）
         window.waitCloudReady = function (text = '☁️ 連線中…', cond = () => window.cloudReady) {
             if (cond() || window.cloudExpected === false || cloudMode === 'local') return Promise.resolve(true);
@@ -6521,15 +6871,19 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             window.lockOnlySync = (window.lockOnlySync || 0) + 1;
             if (float && label) { label.textContent = '📖 讀取中…'; float.classList.remove('hidden'); float.classList.add('flex'); }
             try {
-                const snap = await getDocFromServer(conn.heavyRef);
-                applyHeavyData(snap.exists() ? snap.data() : {});
+                const c = conn, ms = await getDocFromServer(c.ref);
+                if (c !== conn || !ms.exists()) return false;
+                if ((ms.data().ver || 0) >= (V.main.ver || 0)) V.main = ms.data();
+                const names = partNames(), snaps = await Promise.all(names.map(n => getDocFromServer(fsApi.sibling(c.ref, n))));
+                if (c !== conn || !names.every((n, i) => takePart(n, snaps[i])) || !checkFull()) return false;
+                rebuild();
                 return true;
             } catch (e) {
                 showToast('⚠️ 讀取雲端資料失敗，請檢查網路後再試', 'warn');
                 return false;
             } finally {
                 window.lockOnlySync = Math.max(0, (window.lockOnlySync || 1) - 1);
-                if (window.lockOnlySync === 0 && label) { label.textContent = '☁️ 同步中…'; setCloudStatus(cloudStatus === 'syncing' ? 'online' : cloudStatus); }
+                if (window.lockOnlySync === 0 && label) { label.textContent = '☁️ 同步中…'; setCloudStatus(cloudStatus === 'syncing' && !cloudWriting ? 'online' : cloudStatus); }
             }
         };
         // v2.3.2 手機不即時接收明細：打開抵銷、提醒等會用到明細的視窗前，先下載一次最新明細（15 秒內不重複下載）
@@ -6543,33 +6897,6 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (ok) window._heavyAt = Date.now(); else window.heavyLoaded = prev;
             return ok;
         };
-        // 舊版資料（大型資料還放在主檔）：搬到 heavyState，再把主檔瘦身
-        const hasLegacy = d => d && HEAVY_KEYS.some(k => d[k] !== undefined);
-        async function migrateLegacy(mainRef, heavyRef, data) {
-            const legacy = heavyOf(data);
-            const hs = await getDocFromServer(heavyRef);
-            let h;
-            if (!hs.exists()) {
-                h = legacy;
-                await setDoc(heavyRef, h);
-            } else {
-                // 已搬過（舊版裝置又寫回來）：只補上 heavyState 沒有的紀錄
-                h = heavyOf(hs.data());
-                const known = new Set(h.rewardLog.map(e => e.id)), knownX = new Set(h.redeemLog.map(e => e.id));
-                const extraR = legacy.rewardLog.filter(e => !known.has(e.id)), extraX = legacy.redeemLog.filter(e => !knownX.has(e.id));
-                const upd = {};
-                if (extraR.length) upd.rewardLog = arrayUnion(...extraR);
-                if (extraX.length) upd.redeemLog = arrayUnion(...extraX);
-                if (Object.keys(upd).length) await setDoc(heavyRef, upd, { merge: true }); // v1.3.7 同上修正
-                h = { ...h, rewardLog: h.rewardLog.concat(extraR), redeemLog: h.redeemLog.concat(extraX) };
-            }
-            synced = null;
-            applyHeavyData(h);
-            const light = { ...data };
-            HEAVY_KEYS.forEach(k => delete light[k]);
-            await setDoc(mainRef, light); // 主檔瘦身
-        }
-
         // v1.2.6 上傳通道閒置約 1 分鐘就會自動關閉，下次上傳要重新建立（手機要好幾秒）
         // 所以：閒置超過 50 秒後，只要手機一碰螢幕或切回這個網頁，就先送一筆很小的資料把通道重新建好
         let lastWriteAt = 0;
@@ -6577,7 +6904,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (!conn || !(isInitialSnapshotHandled || conn.seatReady)) return;
             if (!force && Date.now() - lastWriteAt < 50000) return;
             lastWriteAt = Date.now();
-            const ref = doc(conn.ref.firestore, ...conn.ref.path.replace(/mainState$/, 'warmup').split('/'));
+            const ref = fsApi.sibling(conn.ref, 'v3warmup');
             setDoc(ref, { t: Date.now() }).catch(() => {});
         }
         ['pointerdown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => {
@@ -6600,7 +6927,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 float.classList.remove('hidden'); float.classList.add('flex');
             }
             // 電腦看主檔、手機看座號清單：兩份都寫，雲端確認收到才算完成
-            return Promise.all([setDoc(conn.ref, fields, { merge: true }), conn.seatRef ? setDoc(conn.seatRef, fields, { merge: true }) : null])
+            return Promise.all([updateDoc(conn.ref, fields), conn.seatRef ? updateDoc(conn.seatRef, fields).catch(() => {}) : null])
                 .then(() => { lastSeatJson = ''; return true; })
                 .catch(() => { showToast('⚠️ 上鎖／解鎖指令沒有送出，請檢查網路連線後再試一次', 'warn'); return false; })
                 .finally(() => {
@@ -6614,14 +6941,16 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
         // ---- 連線到指定的資料庫；useLocal = 不讀雲端，改把這台的資料寫上去 ----
         function disconnect() {
-            if (conn) { try { conn.unsub(); } catch (e) {} try { conn.heavyUnsub && conn.heavyUnsub(); } catch (e) {} try { conn.seatUnsub && conn.seatUnsub(); } catch (e) {} }
+            flushOps();
+            clearTimeout(retryTimer);
+            cloudWriting = false;
+            if (conn) { try { conn.unsub(); } catch (e) {} Object.values(conn.subs || {}).forEach(u => { try { u(); } catch (e) {} }); try { conn.seatUnsub && conn.seatUnsub(); } catch (e) {} }
             conn = null;
             window.seatReady = false;
             lastSeatJson = '';
-            synced = null;
             window.heavyLoaded = false;
             isInitialSnapshotHandled = false;
-            pendingPayload = null;
+            V = null;
             window.cloudReady = false;
         }
         async function connect(mode, useLocal = false) {
@@ -6637,14 +6966,15 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 if (seq !== connectSeq) return;
                 lastLogin = { ok: true, code: '' };
                 const ref = stateRef(s);
-                const heavyRef = heavyRefOf(ref);
                 let writeLocalFirst = useLocal;
-                let migrating = false;
-                const seatRef = seatRefOf(ref);
-                conn = { mode, ref, heavyRef, seatRef, unsub: () => {} };
+                let booting = false;
+                const seatRef = fsApi.sibling(ref, 'v3seat');
+                if (!shadow) shadow = shadowOf(window.cloudBase ? JSON.parse(window.cloudBase) : currentState());
+                V = { main: null, parts: {}, full: false };
+                conn = { mode, ref, oldRef: oldStateRef(s), seatRef, subs: {}, unsub: () => {} };
                 // 全班資料（讚數、金幣）：電腦、平板馬上接收；手機等座號清單載好後才在背景載入
                 const startMain = () => {
-                    if (conn.mainStarted || seq !== connectSeq) return;
+                    if (seq !== connectSeq || conn.mainStarted) return;
                     conn.mainStarted = true;
                     conn.unsub = onSnapshot(ref, { includeMetadataChanges: true }, onMainSnap, onMainErr);
                 };
@@ -6653,7 +6983,12 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                         if (seq !== connectSeq || ss.metadata.fromCache) return;
                         if (ss.exists() && !ss.metadata.hasPendingWrites) {
                             lastSeatJson = '';
-                            if (typeof window.applySeatData === 'function') window.applySeatData(ss.data());
+                            if (typeof window.applySeatData === 'function') {
+                                flushOps();
+                                window.applySeatData(ss.data());
+                                if (!isInitialSnapshotHandled) shadow = shadowOf(currentState()); // 座號清單帶來的變動不算老師操作
+                                lockSynced();
+                            }
                         }
                         if (!conn.seatReady) {
                             conn.seatReady = true;
@@ -6666,91 +7001,62 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 } else {
                     startMain();
                 }
-                function onMainSnap(snapshot) {
-                    if (seq !== connectSeq) return;
-                    // 資料來自本機快取＝沒連上雲端；有未送出的變更＝同步中
-                    snapState = snapshot.metadata.fromCache ? 'offline' : snapshot.metadata.hasPendingWrites ? 'syncing' : 'online';
-                    setCloudStatus(snapState === 'online' && cloudWriting ? 'syncing' : snapState);
-                    if (snapshot.metadata.fromCache && !isInitialSnapshotHandled) return; // 等到真正讀到雲端再套用
-                    // v1.2.9 舊版資料：先把大型資料搬出主檔，搬完再繼續
-                    if (!isInitialSnapshotHandled && snapshot.exists() && !writeLocalFirst && hasLegacy(snapshot.data())) {
-                        if (migrating) return;
-                        migrating = true;
-                        migrateLegacy(ref, heavyRef, snapshot.data())
-                            .then(() => { migrating = false; if (seq === connectSeq) handleSnap(snapshot); })
-                            .catch(e => { migrating = false; if (seq !== connectSeq) return; setCloudStatus('error'); showToast('⚠️ 雲端資料整理失敗，請重新整理網頁', 'warn'); });
-                        return;
-                    }
-                    if (migrating) return;
-                    handleSnap(snapshot);
-                }
                 function onMainErr(error) {
                     if (seq !== connectSeq) return;
                     lastLogin = { ok: true, code: error.code || error.message || '' };
                     setCloudStatus('error');
                     showToast('⚠️ 讀取雲端資料失敗，目前只存在這台裝置', 'warn');
                 }
-                function handleSnap(snapshot) {
+                // 建立新格式（搬家），或老師選「用這台的資料」整份放上去
+                async function build(force) {
+                    if (booting) return;
+                    booting = true;
+                    try {
+                        if (force) {
+                            flushOps();
+                            const sent = pendingOps();
+                            await commitAll(fsApi, ref, buildDocs(currentState()), true);
+                            sent.forEach(dropOp); // 這台的內容已整份放上去
+                            writeLocalFirst = false;
+                        } else await bootstrap(conn);
+                    } catch (e) {
+                        if (seq !== connectSeq) return;
+                        console.warn('雲端資料整理失敗', e);
+                        setCloudStatus('error');
+                        showToast('⚠️ 雲端資料整理失敗，請重新整理網頁', 'warn');
+                        return; // 不放行寫入，避免資料不完整
+                    }
+                    if (seq !== connectSeq) return;
+                    const snap = await getDocFromServer(ref).catch(() => null);
+                    booting = false;
+                    if (snap && seq === connectSeq) onMainSnap(snap);
+                }
+                function onMainSnap(snapshot) {
+                    if (seq !== connectSeq) return;
+                    // 資料來自本機快取＝沒連上雲端；有未送出的變更＝同步中
+                    snapState = snapshot.metadata.fromCache ? 'offline' : snapshot.metadata.hasPendingWrites ? 'syncing' : 'online';
+                    if (snapshot.metadata.fromCache && !isInitialSnapshotHandled) { setCloudStatus(snapState); return; } // 等到真正讀到雲端再套用
+                    if (booting) return;
+                    setCloudStatus(snapState === 'online' && (cloudWriting || (isInitialSnapshotHandled && pendingOps().length)) ? 'syncing' : snapState);
+                    if (snapshot.metadata.hasPendingWrites || snapshot.metadata.fromCache) return;
+                    const data = snapshot.exists() ? snapshot.data() : null;
+                    if (writeLocalFirst) { build(true); return; }
+                    if (!data || !data.schema) { build(false); return; }
+                    if (data.schema > 3) { setCloudStatus('error'); showToast('⚠️ 這台的程式版本太舊，請重新整理網頁', 'warn'); return; }
                     const isFirst = !isInitialSnapshotHandled;
+                    // 讀到雲端之前，老師還沒操作：這台的變動都是預設名單、每日更新等自動整理，絕不能上傳
+                    if (isFirst && !userActed) shadow = shadowOf(currentState());
+                    if (!V.main || (data.ver || 0) >= (V.main.ver || 0)) V.main = data;
                     isInitialSnapshotHandled = true;
                     window.cloudReady = true;
-                    if (isFirst) {
-                        if (!synced) initSyncedFromLocal(true); // 這台已有的明細視為雲端已有，不重送
-                        if (writeLocalFirst || !snapshot.exists()) conn.fullHeavy = true;
-                        // 電腦、平板：即時接收大型資料；手機不下載
-                        if (!isPhoneDev()) {
-                            conn.heavyUnsub = onSnapshot(heavyRef, { includeMetadataChanges: true }, (hs) => {
-                                if (seq !== connectSeq || hs.metadata.fromCache || hs.metadata.hasPendingWrites || conn.fullHeavy) return;
-                                applyHeavyData(hs.exists() ? hs.data() : {});
-                            }, () => {});
-                        }
-                    }
-                    // v1.2.5 一連上就先送一筆很小的資料，把上傳通道先建好；
-                    // 不然第一次上傳（例如手機幫電腦解鎖）要等好幾秒建立連線
-                    if (isFirst && !isPhoneDev()) warmUpWrite(true);
-                    // v1.3.0 電腦、平板：建立或更新座號清單（給手機快速載入）
-                    if (isFirst && !isPhoneDev()) setTimeout(writeSeatIfChanged, 1500);
-                    if (isFirst && writeLocalFirst) {
-                        // 老師選擇「用這台的資料」：把這台目前的資料寫上去
-                        writeLocalFirst = false;
-                        pendingPayload = null;
-                        userActed = true;
-                        saveData();
-                        return;
-                    }
-                    if (snapshot.exists()) {
-                        // 雲端已有資料：以雲端為準，開啟前暫存的變更捨棄
-                        pendingPayload = null;
-                        const data = { ...snapshot.data() };
-                        HEAVY_KEYS.forEach(k => delete data[k]); // 大型資料由 heavyState 處理（舊版裝置寫回主檔的不套用）
-                        // v2.0.6 上次關掉網頁時還有沒傳完的變更：雲端之後沒人改過（雲端較舊）就用這台的補傳；雲端較新才以雲端為準
-                        if (isFirst) {
-                            let unsentAt = 0;
-                            try { unsentAt = Number(localStorage.getItem(unsentKey())) || 0; } catch (e) {}
-                            if (unsentAt && (Number(data.updatedAt) || 0) < unsentAt) {
-                                if (!snapshot.metadata.hasPendingWrites) applyLockData(data, true);
-                                userActed = true;
-                                saveData();
-                                showToast('☁️ 已補傳上次還沒上傳完的變更', 'success');
-                                return;
-                            }
-                            if (unsentAt) {
-                                try { localStorage.removeItem(unsentKey()); } catch (e) {}
-                                showToast('⚠️ 上次有變更沒上傳完，但雲端已有更新的資料，已改用雲端資料', 'warn');
-                            }
-                        }
-                        // 上鎖指令隨時生效（快速模式中也要能被手機鎖住）
-                        if (!snapshot.metadata.hasPendingWrites) applyLockData(data, true);
-                        // 快速模式中有尚未同步的本機變更時，先不套用雲端資料，避免蓋掉剛按的讚／金幣
-                        if (!snapshot.metadata.hasPendingWrites && !cloudWriting && !(typeof cloudDeferred !== 'undefined' && cloudDeferred)) {
-                            applyLoadedData(data);
-                        }
-                    } else if (isFirst) {
-                        // 若雲端尚無資料，把目前資料（含本機已存資料）初始化寫入雲端
-                        pendingPayload = null;
-                        userActed = true;
-                        saveData();
-                    }
+                    if (isFirst && !isPhoneDev()) warmUpWrite(true); // v1.2.5 先把上傳通道建好
+                    flushOps();
+                    applyLockData(data, true); // 上鎖指令隨時生效
+                    lockSynced();
+                    listenParts();
+                    rebuild();
+                    if (isFirst && !isPhoneDev()) setTimeout(writeSeatIfChanged, 1500); // v1.3.0 建立或更新座號清單（給手機快速載入）
+                    if (!cloudWriting) pumpOps(); // 補送還沒送完的操作
                 }
             } catch (e) {
                 if (seq !== connectSeq) return;
@@ -6827,6 +7133,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 try {
                     const s = await signIn('personal');
                     snap = await getDocFromServer(stateRef(s));
+                    if (!snap.exists()) snap = await getDocFromServer(oldStateRef(s));
                 } catch (e) {
                     openModal('⚠️ 沒有切換成功', p(`連不上個人資料庫（${/quota|exhausted/i.test(e.code || '') ? '今天的免費額度已用完，約下午 4 點恢復' : (e.code || e.message || '原因不明')}）。\n目前的資料沒有變動。`), `<button onclick="closeModal()" class="${btnGray}">關閉</button>`);
                     return;
@@ -7022,10 +7329,13 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             } else {
                 put('讀取雲端資料', cloudMode === 'local' ? 'info' : 'bad', cloudMode === 'local' ? '沒有連線雲端' : '還沒登入，無法讀取');
             }
-            const unsent = !!pendingPayload || cloudStatus === 'syncing' || (typeof cloudDeferred !== 'undefined' && cloudDeferred);
+            const waiting = cloudMode === 'local' ? 0 : pendingOps().length;
+            const unsent = waiting > 0;
             put('未上傳的資料', unsent ? 'warn' : (cloudMode === 'local' ? 'info' : 'ok'),
-                unsent ? '有，請先不要關閉網頁' : (cloudMode === 'local' ? '這台的紀錄只存在這台，不會同步' : '沒有'));
+                unsent ? `還有 ${waiting} 次操作，已存在這台，連上後會自動補傳` : (cloudMode === 'local' ? '這台的紀錄只存在這台，不會同步' : '沒有'));
 
+            const led = window.ledgerState;
+            if (cloudMode !== 'local') put('資料核對', !led ? 'info' : led.ok ? 'ok' : 'warn', !led ? (isPhoneDev() ? '由電腦檢查' : '等資料收齊後檢查') : led.ok ? '讚、金幣和明細相符' : `${led.bad.join('、')}號的數量和明細對不起來，請先匯出備份`);
             if (runId !== diagRunId) return;
             if (readOk && cloudStatus !== 'error') summary('ok', `✅ 連線正常（${MODE_NAMES[cloudMode]}），各裝置資料即時同步`);
             else if (!anyNet) summary('bad', '❌ 連不到網路', '請檢查 Wi-Fi，連上後按「重新連線並檢查」。');
