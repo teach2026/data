@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10400,9 +10400,20 @@
             } else {
               // v4.9.0：有（　）的那一句（用，；。切開）整句放同一行，放不下就整句換到下一行，不從句子中間斷開
               const clauses = src.match(/[^，,；;。？?！!]+[，,；;。？?！!]*|[，,；;。？?！!]+/g) || [src];
-              clauses.forEach((c) => {
-                if (new RegExp(reSrc).test(c)) parts.push(`<span class="inline-block whitespace-nowrap" data-fit-row="1">${fillHtml(c)}</span>`);
-                else parts.push(textHtml(c));
+              const hasSlot = (c) => new RegExp(reSrc).test(c);
+              const isPunct = (c) => /^[，,；;。？?！!\s]*$/.test(c);
+              // v4.9.1：（　）前面那一句（例如「昱辰吃了 5 顆，」）是這一格的條件，和有（　）的句子綁在一起換行；題目的第一句（共同的說明）不綁
+              clauses.forEach((c, i) => {
+                const prev = i > 0 ? clauses[i - 1] : '';
+                const nextC = clauses[i + 1];
+                if (!hasSlot(c) && i > 0 && !isPunct(c) && nextC !== undefined && hasSlot(nextC)) return; // 留給下一句一起放
+                if (hasSlot(c)) {
+                  if (i > 1 && prev && !hasSlot(prev) && !isPunct(prev)) {
+                    parts.push(`<span class="inline-block whitespace-nowrap" data-fit-row="1" data-fit-group="1"><span class="inline-block whitespace-nowrap" data-fit-sub="1">${textHtml(prev)}</span><span class="inline-block whitespace-nowrap" data-fit-sub="1">${fillHtml(c)}</span></span>`);
+                  } else {
+                    parts.push(`<span class="inline-block whitespace-nowrap" data-fit-row="1">${fillHtml(c)}</span>`);
+                  }
+                } else parts.push(textHtml(c));
               });
             }
           } else { // 內建題目：題目＋後面的算式接成一句
@@ -10440,20 +10451,36 @@
       const run = () => { // v4.9.0：每一句有（　）的句子都各自檢查
         if (!root) return;
         const box = root.parentElement || root; // 題目段落在 flex 裡會被撐寬，要用外層實際可用的寬度
-        root.querySelectorAll('[data-fit-row]').forEach((el) => {
+        root.querySelectorAll('[data-fit-row],[data-fit-sub]').forEach((el) => {
           el.style.zoom = '';
           el.classList.add('whitespace-nowrap');
+          if (el.dataset.fitGroup) { el.classList.remove('block'); el.classList.add('inline-block'); }
         });
         const cs = getComputedStyle(box);
         const bx = box.getBoundingClientRect();
         const have = Math.min(box.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0),
           bx.right - (parseFloat(cs.paddingRight) || 0) - root.getBoundingClientRect().left) - 4; // v4.9.0：從題目文字的起點量到框的右邊（前面有題號圓圈）
-        root.querySelectorAll('[data-fit-row]').forEach((el) => {
+        const fitOne = (el) => {
           const need = el.scrollWidth;
           if (!have || need <= have + 1) return;
           const z = have / need;
           if (z >= 0.5) el.style.zoom = String(Math.floor(z * 1000) / 1000);
           else el.classList.remove('whitespace-nowrap');
+        };
+        const groups = [...root.querySelectorAll('[data-fit-group]')];
+        const splitAll = !!have && groups.some((g) => have / g.scrollWidth < 0.7); // 有一組縮太小，全部一起拆開，版面才一致
+        root.querySelectorAll('[data-fit-row]').forEach((el) => {
+          if (el.dataset.fitGroup) {
+            const need = el.scrollWidth;
+            if (!have || (!splitAll && need <= have + 1)) return;
+            if (!splitAll) { el.style.zoom = String(Math.floor(have / need * 1000) / 1000); return; }
+            // v4.9.1：條件句＋（　）句縮太小時，改成兩句分開：條件句從新的一行開頭，兩句各自整句不斷開
+            el.classList.remove('whitespace-nowrap', 'inline-block');
+            el.classList.add('block');
+            el.querySelectorAll('[data-fit-sub]').forEach(fitOne);
+            return;
+          }
+          fitOne(el);
         });
       };
       requestAnimationFrame(run);
@@ -14279,8 +14306,8 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
           inner.style.opacity = '0';
           const r = inner.getBoundingClientRect();
           if (r.width < 2 || r.height < 2) { inner.style.opacity = ''; return; }
-          const fitRow = inner.closest('[data-fit-row]');
-          const z = (fitRow && parseFloat(fitRow.style.zoom)) || 1;
+          let z = 1; // v4.9.1：句子外層、內層都可能縮小，要相乘
+          for (let e = inner.closest('[data-fit-row],[data-fit-sub]'); e; e = e.parentElement && e.parentElement.closest('[data-fit-row],[data-fit-sub]')) z *= (parseFloat(e.style.zoom) || 1);
           const ghost = inner.cloneNode(true);
           ghost.removeAttribute('id');
           ghost.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
