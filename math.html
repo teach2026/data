@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3820,13 +3820,27 @@
       const kind = getFracBoxKind(q, ans, bi);
       const d = FRAC_BOX_KINDS[kind];
       const goodFrac = parts[b.num] !== undefined;
-      if (!d || d.frac !== goodFrac) return { kindOk: false, cat: !!d, numOk: false, denOk: false, pts: 0 };
+      if (!d) return { kindOk: false, cat: false, numOk: false, denOk: false, pts: 0 };
       const read = (p, n) => { let s = ''; for (let i = 0; i < n; i++) s += String((ans || {})[`ms_${p}${i}`] || '').trim(); return s; };
-      const denOk = read(b.den, d.a) === String(parts[b.den] || '');
-      const numOk = !goodFrac || read(b.num, d.b) === String(parts[b.num] || '');
+      const den = String(parts[b.den] || ''), num = String(parts[b.num] || '');
       const kindOk = kind === good;
-      const pts = (kindOk ? 10 : 0) + (goodFrac ? (denOk ? 45 : 0) + (numOk ? 45 : 0) : (denOk ? 90 : 0));
-      return { kindOk, cat: false, numOk, denOk, pts };
+      const cat = d.frac !== goodFrac;
+      let denOk, numOk, pts;
+      if (!cat) {
+        denOk = read(b.den, d.a) === den;
+        numOk = !goodFrac || read(b.num, d.b) === num;
+        pts = goodFrac ? (denOk ? 45 : 0) + (numOk ? 45 : 0) : (denOk ? 90 : 0);
+      } else if (goodFrac) { // v4.9.0：分數答案卻拉了整數格子：寫的數字等於分子或分母，就給那一半的分數
+        const v = read(b.den, d.a);
+        denOk = v === den; numOk = v === num;
+        pts = (denOk || numOk) ? 45 : 0;
+      } else { // v4.9.0：整數答案卻拉了分數格子：分子或分母寫的數字對，就給一半的分數
+        const hit = read(b.den, d.a) === den || read(b.num, d.b) === den;
+        denOk = hit; numOk = true;
+        pts = hit ? 45 : 0;
+      }
+      pts += kindOk ? 10 : 0; // 格子拉對只占整題 1/10
+      return { kindOk, cat, numOk, denOk, pts };
     }
     function getFracFillScore(q, ans) {
       const n = getFracBlankCount(q);
@@ -8529,7 +8543,7 @@
           let boxError = '', boxGoodFrac = true, qErr = fillQ ? false : (aWrong || partWrong('c')), mErr = fillQ ? false : (bWrong || partWrong('d'));
           for (let bi = 0; bi < getFracBlankCount(q); bi++) {
             const ev = evalFracBlank(q, ans, bi); // v4.8.9：格子位數拉錯時，照讀出來的數字判斷分子、分母對不對
-            if (!ev.cat && ev.kindOk !== undefined) { if (!ev.denOk) qErr = true; if (!ev.numOk) mErr = true; }
+            if (!ev.denOk) qErr = true; if (!ev.numOk) mErr = true;
             const bk = getFracBoxKind(q, ans, bi), good = getFracCorrectBoxKind(q, bi);
             const goodFrac = good ? FRAC_BOX_KINDS[good].frac : true;
             const be = (bk && bk !== good) ? (FRAC_BOX_KINDS[bk].frac !== goodFrac ? 'cat' : 'size') : ''; // v4.6.7：格子種類（分數／整數）或位數選錯
@@ -10368,15 +10382,28 @@
           const parts = [];
           if (m.bankUid) { // 題庫題目：題目裡的（①）（②）／（　）就是作答的位置
             const src = String(m.lead || '');
-            const re = /[（(]\s*[①②　]?\s*[)）]/g;
-            let last = 0, n = 0, mt;
-            while ((mt = re.exec(src))) { parts.push(textHtml(src.slice(last, mt.index))); parts.push(slotHtml(Math.min(n, 1))); n += 1; last = mt.index + mt[0].length; }
-            parts.push(textHtml(src.slice(last)));
-            // v4.8.6：「按照順序填填看：」這類題目：冒號前的說明自己一行，後面的算式（有箭頭）換到下一行整段呈現，不從中間切斷
-            if (n && /[：:]\s*$/.test(src.slice(0, src.search(re)))) {
-              const restHtml = parts.slice(1).join('');
-              parts.length = 1;
-              parts.push(`<span class="block whitespace-nowrap" data-fit-row="1">${restHtml}</span>`);
+            const reSrc = '[（(]\\s*[①②　]?\\s*[)）]';
+            let n = 0;
+            const fillHtml = (s) => { // 一段文字裡的（　）換成作答位置
+              const out = [];
+              const r = new RegExp(reSrc, 'g');
+              let last = 0, mt;
+              while ((mt = r.exec(s))) { out.push(textHtml(s.slice(last, mt.index))); out.push(slotHtml(Math.min(n, 1))); n += 1; last = mt.index + mt[0].length; }
+              out.push(textHtml(s.slice(last)));
+              return out.join('');
+            };
+            const firstSlot = src.search(new RegExp(reSrc));
+            if (firstSlot >= 0 && /[：:]\s*$/.test(src.slice(0, firstSlot))) {
+              // v4.8.6：「按照順序填填看：」這類題目：冒號前的說明自己一行，後面的算式（有箭頭）換到下一行整段呈現，不從中間切斷
+              parts.push(textHtml(src.slice(0, firstSlot)));
+              parts.push(`<span class="block whitespace-nowrap" data-fit-row="1">${fillHtml(src.slice(firstSlot))}</span>`);
+            } else {
+              // v4.9.0：有（　）的那一句（用，；。切開）整句放同一行，放不下就整句換到下一行，不從句子中間斷開
+              const clauses = src.match(/[^，,；;。？?！!]+[，,；;。？?！!]*|[，,；;。？?！!]+/g) || [src];
+              clauses.forEach((c) => {
+                if (new RegExp(reSrc).test(c)) parts.push(`<span class="inline-block whitespace-nowrap" data-fit-row="1">${fillHtml(c)}</span>`);
+                else parts.push(textHtml(c));
+              });
             }
           } else { // 內建題目：題目＋後面的算式接成一句
             parts.push(textHtml(m.lead ? `${m.lead} ` : ''));
@@ -10410,19 +10437,24 @@
 
     // v4.8.6：換到下一行的算式放不下時，整行等比例縮小到剛好放得下（最小 50%），不從中間切斷；還是放不下才換行
     function fitFracSeqRow(root) {
-      const run = () => {
-        const el = root && root.querySelector('[data-fit-row]');
-        if (!el) return;
-        el.style.zoom = '';
-        el.classList.add('whitespace-nowrap');
+      const run = () => { // v4.9.0：每一句有（　）的句子都各自檢查
+        if (!root) return;
         const box = root.parentElement || root; // 題目段落在 flex 裡會被撐寬，要用外層實際可用的寬度
+        root.querySelectorAll('[data-fit-row]').forEach((el) => {
+          el.style.zoom = '';
+          el.classList.add('whitespace-nowrap');
+        });
         const cs = getComputedStyle(box);
-        const have = box.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-        const need = el.scrollWidth;
-        if (!have || need <= have + 1) return;
-        const z = have / need;
-        if (z >= 0.5) el.style.zoom = String(Math.floor(z * 1000) / 1000);
-        else el.classList.remove('whitespace-nowrap');
+        const bx = box.getBoundingClientRect();
+        const have = Math.min(box.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0),
+          bx.right - (parseFloat(cs.paddingRight) || 0) - root.getBoundingClientRect().left) - 4; // v4.9.0：從題目文字的起點量到框的右邊（前面有題號圓圈）
+        root.querySelectorAll('[data-fit-row]').forEach((el) => {
+          const need = el.scrollWidth;
+          if (!have || need <= have + 1) return;
+          const z = have / need;
+          if (z >= 0.5) el.style.zoom = String(Math.floor(z * 1000) / 1000);
+          else el.classList.remove('whitespace-nowrap');
+        });
       };
       requestAnimationFrame(run);
       setTimeout(run, 300);
