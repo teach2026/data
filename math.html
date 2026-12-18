@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.7.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.7.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10498,6 +10498,33 @@
       if (msPickedBox) { setFracBoxKind(msPickedBox, bi); return; }
       if (!getFracBoxKind(activeQuestion, null, bi) && canEditMeasureUnits()) showToast('把下面的格子拉到（　）裡（或先點格子，再點括號）');
     };
+    // v4.7.5：拖曳格子時，放在（　）附近就算放進去：先找手指（滑鼠）正下方的括號，
+    //   沒有的話找離手指最近的（　）（含左右括號）：同一行左右約 150px、上下約 75px 以內都收
+    const FRAC_SLOT_SNAP_PX = 90;
+    function findNearFracSlot(x, y, ghost) {
+      const hit = (document.elementsFromPoint(x, y) || []).map((el) => el.closest && el.closest('[data-box-slot]')).find(Boolean); // 手寫筆的畫布蓋在上面時，也找得到下面的括號
+      if (hit) return hit;
+      const pts = [[x, y]]; // 拖曳中的格子就畫在手指旁邊，只看手指（滑鼠）的位置，選起來比較穩定
+      let best = null, bestD = Infinity;
+      document.querySelectorAll('#measure-workspace [data-box-slot]').forEach((slot) => {
+        if (!slot.offsetParent) return;
+        const r = (slot.parentElement || slot).getBoundingClientRect();
+        pts.forEach(([px, py]) => {
+          const dx = Math.max(r.left - px, 0, px - r.right), dy = Math.max(r.top - py, 0, py - r.bottom);
+          const d = Math.hypot(dx * 0.6, dy * 1.2); // 同一行左右放寬（約 150px）、上下約 75px；同一行的（　）優先
+          if (d < bestD) { bestD = d; best = slot; }
+        });
+      });
+      return bestD <= FRAC_SLOT_SNAP_PX ? best : null;
+    }
+    function markNearFracSlot(slot) {
+      document.querySelectorAll('#measure-workspace [data-box-slot]').forEach((s) => {
+        const on = s === slot;
+        s.classList.toggle('ring-4', on);
+        s.classList.toggle('ring-sky-300', on);
+        s.classList.toggle('bg-sky-100/60', on);
+      });
+    }
     window.msBoxPointerDown = function(ev, kind) {
       if (!canEditMeasureUnits()) return;
       ev.preventDefault();
@@ -10510,16 +10537,16 @@
           ghost.className = 'fixed z-[9999] pointer-events-none px-2.5 py-1.5 rounded-xl bg-sky-100 border-2 border-sky-500 shadow-lg';
           document.body.appendChild(ghost);
         }
-        if (ghost) { ghost.style.left = `${e.clientX - 28}px`; ghost.style.top = `${e.clientY - 30}px`; }
+        if (ghost) { ghost.style.left = `${e.clientX - 28}px`; ghost.style.top = `${e.clientY - 30}px`; markNearFracSlot(findNearFracSlot(e.clientX, e.clientY, ghost)); } // v4.7.5：靠近的（　）亮起來
       };
       const up = (e) => {
         document.removeEventListener('pointermove', move);
         document.removeEventListener('pointerup', up);
         document.removeEventListener('pointercancel', up);
         if (ghost) {
+          const slotEl = findNearFracSlot(e.clientX, e.clientY, ghost); // v4.7.5：放在括號附近就收進去（不用拉得很準）
           ghost.remove();
-          const el = document.elementFromPoint(e.clientX, e.clientY);
-          const slotEl = (document.elementsFromPoint(e.clientX, e.clientY) || []).map((x) => x.closest && x.closest('[data-box-slot]')).find(Boolean) || null; // 手寫筆的畫布蓋在上面時，也找得到下面的括號
+          markNearFracSlot(null);
           if (slotEl) { msBoxDropAt = Date.now(); setFracBoxKind(kind, Number(slotEl.getAttribute('data-box-slot')) || 0); } // v4.7.0：放進拖到的那個（　）
           return;
         }
