@@ -282,7 +282,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.3.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.3.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1439,7 +1439,7 @@
                         <td onclick="editLogReason(${gi})" title="點一下修改理由" class="py-1.5 px-2 text-xs font-bold cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400 ${e.r.length <= 4 ? 'whitespace-nowrap' : 'min-w-[4rem] sm:min-w-[9rem]'} ${e.pin ? 'text-rose-600' : e.r === '黑板' ? 'text-gray-500' : 'text-choco'}">${escapeHtml(e.r)}</td>
                         <td class="py-1.5 px-1 text-center whitespace-nowrap">${e.pin ? `<span data-lock-ok onpointerdown="startPinDrag(event, ${gi})" title="按住上下拖曳，調整置頂順序" class="inline-flex items-center justify-center w-6 h-7 mr-0.5 rounded-lg bg-rose-100 text-rose-500 text-sm font-black cursor-grab select-none align-middle" style="touch-action:none">☰</span>` : ""}<button data-lock-ok onclick="toggleLogPin(${gi})" title="${e.pin ? '取消置頂' : '置頂，提醒處理'}" class="w-7 h-7 rounded-full text-sm leading-none ${e.pin ? 'bg-rose-200' : 'bg-gray-100 opacity-40 hover:opacity-100'}">📌</button></td>
                         <td class="py-1.5 px-1 text-center whitespace-nowrap">${logKindIcon(e)}</td>
-                        <td class="py-1.5 px-1 sm:px-2 w-full font-num font-black text-choco leading-relaxed">${groupSeatText(e.seats)}</td>
+                        <td onclick="editLogSeat(${gi})" title="點一下修改座號（讚、金幣一起移到新座號）" class="py-1.5 px-1 sm:px-2 w-full font-num font-black text-choco leading-relaxed cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400">${groupSeatText(e.seats)}</td>
                         <td class="py-1.5 px-1 text-center"><button onclick="deleteLogRow(${gi})" title="刪除這一筆" class="w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 text-xs font-black leading-none">✕</button></td>
                         <td class="py-1.5 pl-1 pr-2 text-center"><button onclick="cancelLogRow(${gi})" title="取消這件事：讚與金幣一起還原" class="w-6 h-6 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-700 text-xs font-black leading-none">↺</button></td>
                     </tr>`).join('');
@@ -5141,7 +5141,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             rewardLog.forEach(e => {
                 const r = String(e.r || '黑板');
                 if (e.s !== s.id || e.k !== 'c' || e.o || r === '黑板' || AUTO_DEDUCT_REASONS.includes(e.r) || (hid[r] && (e.t || 0) <= hid[r])) return;
-                const orig = e.f ? -(Number(e.fa) || 0) : -(Number(e.a) || 0);
+                const orig = e.f ? -(Number(e.fa) || -1) : -(Number(e.a) || 0); // v2.3.9 舊資料缺原扣數量：每筆當作 1
                 if (!(orig > 0)) return;
                 const k = (e.g || Math.floor((e.t || 0) / 1000)) + '|' + r;
                 const g = ev[k] || (ev[k] = { orig: 0, left: 0 });
@@ -5152,7 +5152,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (isLowEarner(s)) rewardLog.forEach(e => {
                 const r = String(e.r || '黑板');
                 if (e.s !== s.id || e.k !== 'l' || e.o || AUTO_DEDUCT_REASONS.includes(e.r) || (hid[r] && (e.t || 0) <= hid[r])) return;
-                const orig = e.f ? -(Number(e.fa) || 0) : -(Number(e.a) || 0);
+                const orig = e.f ? -(Number(e.fa) || -1) : -(Number(e.a) || 0);
                 if (!(orig > 0)) return;
                 const k = 'L|' + fmtLogDay(e.t) + '|' + r;
                 const g = ev[k] || (ev[k] = { orig: 0, left: 0 });
@@ -5821,13 +5821,81 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         }
         confirmCancelLogRow = trackPendingCoins(confirmCancelLogRow);
 
+        // ===== v2.3.9 明細「改座號」：原座號的讚／金幣還原，改記到新座號（扣金幣照保底規則），「金幣未給」一起調整 =====
+        function applyLogEntry(e, s) {
+            const a = Number(e.a) || 0;
+            if (!a || !s) return; // 提醒：只改座號
+            if (e.k === 'l') {
+                if (a > 0) s.goodLikes = (s.goodLikes || 0) + a; else s.badLikes = (s.badLikes || 0) - a;
+                return;
+            }
+            if (a > 0) { addEarnedCoins(s, a); return; } // 加金幣：先還負債
+            for (let k = 0; k < -a; k++) { // 扣金幣：可用金幣到保底就改向信用卡借
+                if (getCurrentCoins(s) <= FLOOR_COINS) { s.borrowedCoins = (s.borrowedCoins || 0) + 1; s.card = 'credit'; delete s.repaidMsg; }
+                s.deductedCoins = (s.deductedCoins || 0) + 1;
+            }
+        }
+        function editLogSeat(gi) {
+            const g = (window._logGroups || [])[gi];
+            if (!g) return;
+            const ents = rewardLog.filter(e => g.ids.includes(e.id));
+            if (ents.some(e => e.o)) { showToast('抵銷／抵債的紀錄不能改座號', 'warn'); return; }
+            if (ents.some(e => e.f || Number(e.b) > 0)) { showToast('這件事抵銷過：請先到該生的抵銷視窗按「復原」，再改座號', 'warn'); return; }
+            const opts = cur => students.filter(s => getStatus(s) !== 'hidden' || s.no === cur).map(s => `<option value="${s.id}" ${s.no === cur ? 'selected' : ''}>${escapeHtml(s.no)}號</option>`).join('');
+            const rows = sortedSeats(g.seats).map(([no, n]) => `
+                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-amber-50">
+                    <span class="flex-1 font-num text-base font-black text-choco">${escapeHtml(no)}號${n > 1 ? `<span class="text-xs text-amber-600">×${n}</span>` : ''}</span>
+                    <span class="text-amber-600 font-black">→</span>
+                    <select data-seat-from="${escapeHtml(no)}" class="px-2 py-1.5 rounded-xl border-2 border-amber-200 bg-white text-sm font-extrabold focus:outline-none">${opts(no)}</select>
+                </div>`).join('');
+            openModal('🔢 修改座號',
+                `<p class="text-sm font-bold text-choco mb-1">${escapeHtml(g.day)}｜${escapeHtml(g.r)}</p>
+                <p class="text-xs font-bold text-amber-700/80 mb-2">改成別的座號後，原座號的讚／金幣會還原，改記到新座號（扣金幣照保底規則，「金幣未給」也會跟著調整）。</p>
+                <div class="space-y-1.5">${rows}</div>`,
+                `<button onclick="backToLogRow(${gi})" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                <button onclick="saveLogSeat(${gi})" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定</button>`);
+        }
+        function saveLogSeat(gi) {
+            const g = (window._logGroups || [])[gi];
+            if (!g) return;
+            const to = {};
+            document.querySelectorAll('select[data-seat-from]').forEach(sel => {
+                const s = getStudent(sel.value);
+                if (s && s.no !== sel.dataset.seatFrom) to[sel.dataset.seatFrom] = s;
+            });
+            const moves = Object.entries(to);
+            if (!moves.length) { backToLogRow(gi); return; }
+            const ids = new Set(g.ids), moved = new Set(), off = window._logRowOff, now = Date.now();
+            let anchorId = null;
+            rewardLog = rewardLog.map(e => {
+                const s = ids.has(e.id) && to[e.n];
+                if (!s) return e;
+                revertLogEntry(e);    // 原座號還原
+                applyLogEntry(e, s);  // 改記到新座號
+                moved.add(e.id);
+                const ne = Object.assign({}, e, { s: s.id, n: s.no, id: 'r' + now.toString(36) + Math.random().toString(36).slice(2, 6) });
+                if (!anchorId) anchorId = ne.id;
+                return ne;
+            });
+            historyLikes = historyLikes.filter(h => !moved.has(h.logId)); // 回復上一步不能再退一次
+            historyCoins = historyCoins.filter(h => !moved.has(h.logId));
+            window._logAnchor = (anchorId && off != null) ? { id: anchorId, off, t: Date.now() } : null;
+            userActed = true;
+            saveData();
+            renderAll();
+            showToast(`已改座號：${moves.map(([f, s]) => `${f}號→${s.no}號`).join('、')}（讚與金幣已一起移過去）`, 'success');
+            openRewardLogModal();
+        }
+        saveLogSeat = trackPendingCoins(saveLogSeat);
+
         // ===== v1.9.6 抵銷負債視窗：列出該生被扣讚／扣金幣的理由（次數多的在上），X 只在這裡隱藏，明細不動 =====
         const AUTO_DEDUCT_REASONS = ['扣讚不夠，1金幣換5讚'];
         function offsetReasonList(s, coinOnly) {
             const hid = s.offsetHidden || {};
             const map = new Map();
             rewardLog.forEach(e0 => {
-                const e = e0.f && Number(e0.fa) < 0 ? Object.assign({}, e0, { a: e0.fa, b: -e0.fa }) : e0; // 已抵銷完的那幾枚也算進「-原本（+退回）」
+                const fa0 = e0.f && !e0.o ? (Number(e0.fa) || -1) : 0; // v2.3.9 舊資料缺原扣數量（fa）：每筆當作 1，才看得到「復原」
+                const e = fa0 < 0 ? Object.assign({}, e0, { a: fa0, b: -fa0 }) : e0; // 已抵銷完的那幾枚也算進「-原本（+退回）」
                 if (e.s !== s.id || !(Number(e.a) < 0) || e.o || AUTO_DEDUCT_REASONS.includes(e.r) || (coinOnly && e.k !== 'c')) return;
                 const r = String(e.r || '黑板');
                 if (!map.has(r)) map.set(r, { r, l: 0, c: 0, ol: 0, oc: 0, lb: 0, cb: 0, last: 0 });
@@ -6056,11 +6124,12 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             let lb = 0, cb = 0;
             rewardLog = rewardLog.map(e => {
                 if (e.s !== s.id || e.o || String(e.r || '黑板') !== r) return e;
-                const back = e.f && Number(e.fa) < 0 ? -Number(e.fa) : (Number(e.b) || 0);
+                const fa0 = e.f ? (Number(e.fa) || -1) : 0; // v2.3.9 舊資料缺原扣數量：每筆當作 1
+                const back = fa0 < 0 ? -fa0 : (Number(e.b) || 0);
                 if (!(back > 0)) return e;
                 if (e.k === 'l') lb += back; else cb += back;
                 const ne = Object.assign({}, e, { id: 'r' + now.toString(36) + Math.random().toString(36).slice(2, 6) });
-                if (e.f) { ne.a = Number(e.fa); delete ne.fa; delete ne.f; delete ne.x; }
+                if (e.f) { ne.a = fa0; delete ne.fa; delete ne.f; delete ne.x; }
                 delete ne.b;
                 return ne;
             });
@@ -6077,7 +6146,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             // v2.3.0 抵銷退回的讚若已被「自動 5 讚抵債」用掉：復原後讚不夠（好表現讚 < 被扣讚），就從最新的自動抵債往回退，直到不再不足
             let need = (s.badLikes || 0) - (s.goodLikes || 0), arBack = 0;
             if (need > 0 && recs.length) {
-                const since = Math.min(...recs.map(e => e.t || 0));
+                const since = new Date(Math.min(...recs.map(e => e.t || 0))).setHours(0, 0, 0, 0); // v2.3.9 從抵銷那天開始找：連續抵銷多件時，前面幾件觸發的自動抵債也一起退回
                 const ars = rewardLog.filter(e => e.s === s.id && e.o && (e.t || 0) >= since && /^\d+讚抵債\d+枚$/.test(e.r || '')).sort((a, b) => (b.t || 0) - (a.t || 0));
                 for (const e of ars) {
                     if (need <= 0) break;
