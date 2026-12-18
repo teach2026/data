@@ -282,7 +282,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2324,9 +2324,10 @@
                 // v1.7.7 有信用卡負債時：讚先存起來抵債，滿 5 讚還 1 枚
                 let repay = null;
                 if ((student.borrowedCoins || 0) > 0) {
-                    repay = { prev: { goodLikes: student.goodLikes, repayLikes: student.repayLikes || 0, borrowedCoins: student.borrowedCoins, repaidMsg: !!student.repaidMsg }, n: 0 };
+                    repay = { prev: { goodLikes: student.goodLikes, repayLikes: student.repayLikes || 0, borrowedCoins: student.borrowedCoins, earnedCoins: student.earnedCoins || 0, repaidMsg: !!student.repaidMsg }, n: 0 };
                     student.repayLikes = (student.repayLikes || 0) + delta;
-                    while (student.repayLikes >= 5 && student.borrowedCoins > 0) { student.repayLikes -= 5; student.borrowedCoins -= 1; repay.n++; }
+                    while (student.repayLikes >= 5 && student.borrowedCoins > 0) { student.repayLikes -= 5; student.borrowedCoins -= 1; student.earnedCoins = (student.earnedCoins || 0) + 1; repay.n++; } // v2.5.1 5 讚換到的 1 枚要算進「獲得」，否則還債時可用金幣會跟著少 1 枚
+                    if (repay.n && !pendingTrackDepth) { const p = (pendingCoins[student.id] || 0) + repay.n; if (p) pendingCoins[student.id] = p; else { delete pendingCoins[student.id]; delete pendingLocks[student.id]; } } // 金幣未給同步（快速模式由外層統一記）
                     if (student.borrowedCoins === 0 && student.repayLikes > 0) { student.goodLikes += student.repayLikes; student.repayLikes = 0; } // 還清：多的讚還給學生
                     if (repay.n) markRepaid(student);
                 } else {
