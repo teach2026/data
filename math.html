@@ -720,6 +720,9 @@
     #grid-container-3b.g3b-2d .g3b-shift { left: 33.3333% !important; }
     #grid-container-3b.g3b-2d > div { max-width: 198px; }
     @media (min-width: 640px) { #grid-container-3b.g3b-2d > div { max-width: 222px; } }
+    /* v4.9.4：進位小方格 */
+    .carry-box { width: 36px; height: 36px; border: 2px dashed #cbd5e1; border-radius: 8px; background: #fff; color: #64748b; font-size: 20px; line-height: 1; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+    .carry-box.carry-active { border: 2px solid #3b82f6; background: #eff6ff; }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
@@ -733,7 +736,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1376,6 +1379,13 @@
                 <div>十</div>
                 <div>個</div>
               </div>
+              <!-- v4.9.4：三上乘法的進位小方格（草稿，不計分） -->
+              <div id="arith-carry-row" class="hidden grid grid-cols-4 items-center mb-1 select-none">
+                <div class="text-center text-slate-400 font-bold text-xs sm:text-sm">進位</div>
+                <div class="flex justify-center"><button type="button" id="carry-c100" class="carry-box" onclick="selectCarryCell('c100')" aria-label="百位上方的進位小方格"></button></div>
+                <div class="flex justify-center"><button type="button" id="carry-c10" class="carry-box" onclick="selectCarryCell('c10')" aria-label="十位上方的進位小方格"></button></div>
+                <div></div>
+              </div>
               <div id="arith-grid-body" class="relative grid grid-cols-3 border-t border-l border-slate-300 rounded-xl overflow-hidden bg-white shadow-inner">
                 <div class="pointer-events-none absolute left-0 right-0 top-[112px] sm:top-[128px] h-[3px] bg-pink-600 z-20"></div>
 
@@ -1451,6 +1461,8 @@
                   <span class="cell-hint hidden absolute top-0.5 right-0.5 text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold shadow"></span>
                 </button>
               </div>
+              <button type="button" id="arith-carry-toggle" onclick="toggleCarryRow()"
+                class="hidden mt-2 mx-auto block px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 active:scale-95 text-xs sm:text-sm font-extrabold text-slate-600 border border-slate-200 shadow-sm transition-all">打開進位小方格</button>
             </div>
           </div>
         </div>
@@ -11036,6 +11048,7 @@
       if (inlineBar) inlineBar.classList.add('hidden');
 
       studentAnswers = createEmptyAnswers();
+      resetCarryNotes(true); // v4.9.4
       aiFallbackAnswerDigits = '';
       aiFallbackModeActive = false;
       opChoiceSelected = ''; // v2.1.8
@@ -11258,6 +11271,56 @@
       }
     }
 
+    // v4.9.4：三上乘法直式的「進位小方格」（三上乘法命題規則 5.1）：中等固定顯示；稍難預設收起，學生自己按鈕打開；簡單沒有進位，不顯示
+    //   小方格只是草稿：不放進 studentAnswers，不計分、不列入「完成作答」，也不寫進作答紀錄
+    var carryNotes = { c10: '', c100: '' };
+    var carryActive = null;      // 正在填的小方格（c10＝十位上方、c100＝百位上方）
+    var carryReturnKey = null;   // 填完小方格要回去的答案格
+    var carryHardOpen = false;   // 稍難：學生有沒有打開
+    function getCarryTier(q) {
+      if (!q || q.operation !== 'mul' || !hasArith1000(q)) return '';
+      const c = classifyMul3a(Number(q.dividend) || 0, Number(q.divisor) || 0);
+      return c && c.tier !== 'easy' ? c.tier : '';
+    }
+    function resetCarryNotes(newQuestion) {
+      carryNotes = { c10: '', c100: '' };
+      carryActive = null;
+      carryReturnKey = null;
+      if (newQuestion) carryHardOpen = false;
+    }
+    function renderCarryRow() {
+      const row = document.getElementById('arith-carry-row');
+      const toggle = document.getElementById('arith-carry-toggle');
+      if (!row || !toggle) return;
+      const tier = getCarryTier(activeQuestion);
+      const open = tier === 'medium' || (tier === 'hard' && carryHardOpen);
+      row.classList.toggle('hidden', !open);
+      toggle.classList.toggle('hidden', tier !== 'hard' || isGraded);
+      toggle.textContent = carryHardOpen ? '收起進位小方格' : '打開進位小方格';
+      ['c10', 'c100'].forEach((k) => {
+        const el = document.getElementById(`carry-${k}`);
+        if (!el) return;
+        el.textContent = carryNotes[k];
+        el.classList.toggle('carry-active', !isGraded && carryActive === k);
+      });
+    }
+    window.selectCarryCell = function(k) {
+      if (isGraded || !getCarryTier(activeQuestion)) return;
+      const keep = carryActive ? carryReturnKey : activeCellKey;
+      window.selectCell(keep); // 座號、開始作答的檢查和答案格相同
+      if (!getStudentSeat() || !isStudentAnsweringStarted) return;
+      carryReturnKey = keep;
+      carryActive = k;
+      activeCellKey = null;
+      renderStudentCells();
+    };
+    window.toggleCarryRow = function() {
+      if (isGraded) return;
+      carryHardOpen = !carryHardOpen;
+      if (!carryHardOpen && carryActive) { activeCellKey = carryReturnKey; carryActive = null; }
+      renderStudentCells();
+    };
+
     function renderStudentCells() {
       if (!activeQuestion) return;
       syncWordGridNumbers(); // v19.5
@@ -11307,6 +11370,7 @@
         }
       });
 
+      renderCarryRow(); // v4.9.4
       updateSubmitReadyVisuals();
     }
 
@@ -11325,6 +11389,7 @@
       updateStudentHeaderVisibility();
       updateSeatVisualCaret();
       activeCellKey = key;
+      carryActive = null; // v4.9.4
       renderStudentCells();
     };
 
@@ -11370,6 +11435,13 @@
       if (!isTeacherSession && !isTeacherLocked) {
         isTeacherLocked = true;
         updateNavButtonsUI();
+      }
+      if (carryActive) { // v4.9.4：填進位小方格，填完回到原本的答案格
+        carryNotes[carryActive] = String(digit);
+        carryActive = null;
+        activeCellKey = carryReturnKey;
+        renderStudentCells();
+        return;
       }
       if (isGeneralAiQuestion(activeQuestion)) {
         if (!aiFallbackModeActive) {
@@ -11436,6 +11508,7 @@
         return;
       }
       if (!activeQuestion || !isStudentAnsweringStarted || isGraded) return;
+      if (carryActive) { carryNotes[carryActive] = ""; renderStudentCells(); return; } // v4.9.4
       if (isGeneralAiQuestion(activeQuestion)) {
         if (aiFallbackModeActive) {
           aiFallbackAnswerDigits = ''; // v2.1.7：「空白」整格清除
@@ -11487,6 +11560,7 @@
         return;
       }
       studentAnswers = createEmptyAnswers();
+      resetCarryNotes(false); // v4.9.4
       if (isWordGridQuestion(activeQuestion)) { activeQuestion.wordPlusChoice = ''; activeQuestion.wordExprCorrect = null; activeQuestion.wordPlusDismissed = false; activeQuestion.wordTrueExpr = null; activeQuestion.wordTrueApplied = false; } // v19.5
       activeCellKey = getActiveFirstCellKey();
       renderStudentCells();
@@ -11711,6 +11785,7 @@
       isDoodleEraserActive = false; // v17.6：重新作答時回到手寫筆
       syncDoodleEraserUI();
       studentAnswers = createEmptyAnswers();
+      resetCarryNotes(false); // v4.9.4
       aiFallbackAnswerDigits = '';
       opChoiceSelected = ''; // v2.1.8
       syncOpChoiceUI();
