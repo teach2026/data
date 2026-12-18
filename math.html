@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3734,12 +3734,22 @@
     const FRAC_BLANKS = [{ kindKey: 'ms_kind', den: 'a', num: 'b' }, { kindKey: 'ms_kind2', den: 'c', num: 'd' }];
     var fracRevealSwap = null; // v4.8.7：公布答案時把選錯的格子換成正確的格子 { qid, kinds: { 0: 'f12' } }（只用來顯示，不改學生的作答）
     var fracSwapAnimating = false;
-    function getFracSwapKeySet() { // 換上去的正確格子：裡面不放學生原本的數字，直接公布正確答案
-      const set = new Set();
+    function getFracSwapKeySet() { // 換上去的正確格子：分子／分母原本就寫對的直接顯示（綠色），寫錯的空著、公布紅色正確答案
+      const map = new Map();
       const q = activeQuestion;
-      if (!fracRevealSwap || !isGraded || !q || fracRevealSwap.qid !== String(q.id)) return set;
-      Object.keys(fracRevealSwap.kinds).forEach((bi) => getFracBoxKeys(fracRevealSwap.kinds[bi], Number(bi)).forEach((k) => set.add(k)));
-      return set;
+      if (!fracRevealSwap || !isGraded || !q || fracRevealSwap.qid !== String(q.id)) return map;
+      const parts = {};
+      getMeasureAnswerParts(q).forEach(({ part, value }) => { parts[part] = value; });
+      Object.keys(fracRevealSwap.kinds).forEach((bi) => {
+        const b = FRAC_BLANKS[Number(bi)] || FRAC_BLANKS[0];
+        const ev = evalFracBlank(q, studentAnswers, Number(bi)); // v4.8.9
+        getFracBoxKeys(fracRevealSwap.kinds[bi], Number(bi)).forEach((k) => {
+          const m = k.match(/^ms_([a-d])(\d)$/);
+          const ok = m && (m[1] === b.num ? ev.numOk : ev.denOk);
+          map.set(k, ok ? String(parts[m[1]] || '')[Number(m[2])] || '' : '');
+        });
+      });
+      return map;
     }
     function isFracFillQ(q) { return !!(q && q.operation === 'frac' && q.measure); }
     function getFracBlankCount(q) {
@@ -3797,6 +3807,33 @@
         });
       }
       return map;
+    }
+
+    // v4.8.9：分數填充題計分：每個（　）滿分 100：格子選對 10 分、分子 45 分、分母 45 分（整數答案：格子 10 分、數字 90 分）
+    //   格子位數拉錯（例如 9 分之 4 拉了分母 2 位、分母前面空一格），讀出來的數字對就給分，只扣格子的 10 分
+    //   分數／整數拉錯：這個（　）0 分；幾個（　）平均
+    function evalFracBlank(q, ans, bi = 0) {
+      const b = FRAC_BLANKS[bi] || FRAC_BLANKS[0];
+      const parts = {};
+      getMeasureAnswerParts(q).forEach(({ part, value }) => { parts[part] = value; });
+      const good = getFracCorrectBoxKind(q, bi);
+      const kind = getFracBoxKind(q, ans, bi);
+      const d = FRAC_BOX_KINDS[kind];
+      const goodFrac = parts[b.num] !== undefined;
+      if (!d || d.frac !== goodFrac) return { kindOk: false, cat: !!d, numOk: false, denOk: false, pts: 0 };
+      const read = (p, n) => { let s = ''; for (let i = 0; i < n; i++) s += String((ans || {})[`ms_${p}${i}`] || '').trim(); return s; };
+      const denOk = read(b.den, d.a) === String(parts[b.den] || '');
+      const numOk = !goodFrac || read(b.num, d.b) === String(parts[b.num] || '');
+      const kindOk = kind === good;
+      const pts = (kindOk ? 10 : 0) + (goodFrac ? (denOk ? 45 : 0) + (numOk ? 45 : 0) : (denOk ? 90 : 0));
+      return { kindOk, cat: false, numOk, denOk, pts };
+    }
+    function getFracFillScore(q, ans) {
+      const n = getFracBlankCount(q);
+      if (!n) return 0;
+      let sum = 0;
+      for (let bi = 0; bi < n; bi++) sum += evalFracBlank(q, ans, bi).pts;
+      return Math.round(sum / n);
     }
 
     function getMeasureCellKeys(q = activeQuestion, ans) {
@@ -8488,8 +8525,11 @@
         if (getQuestionOperation(q) === 'area' && isCalc) return { copyError: false, quotientError: false, multError: false, subError: aWrong || bWrong };
         if (getQuestionOperation(q) === 'frac') { // v4.6.3：分數填充題：分母錯→quotientError、分子錯→multError
           // v4.7.0：題庫填充題有 2 個（　）時，每個（　）分開看；分母（a、c）錯→quotientError、分子（b、d）錯→multError
-          let boxError = '', boxGoodFrac = true, qErr = aWrong || partWrong('c'), mErr = bWrong || partWrong('d');
+          const fillQ = isFracFillQ(q);
+          let boxError = '', boxGoodFrac = true, qErr = fillQ ? false : (aWrong || partWrong('c')), mErr = fillQ ? false : (bWrong || partWrong('d'));
           for (let bi = 0; bi < getFracBlankCount(q); bi++) {
+            const ev = evalFracBlank(q, ans, bi); // v4.8.9：格子位數拉錯時，照讀出來的數字判斷分子、分母對不對
+            if (!ev.cat && ev.kindOk !== undefined) { if (!ev.denOk) qErr = true; if (!ev.numOk) mErr = true; }
             const bk = getFracBoxKind(q, ans, bi), good = getFracCorrectBoxKind(q, bi);
             const goodFrac = good ? FRAC_BOX_KINDS[good].frac : true;
             const be = (bk && bk !== good) ? (FRAC_BOX_KINDS[bk].frac !== goodFrac ? 'cat' : 'size') : ''; // v4.6.7：格子種類（分數／整數）或位數選錯
@@ -11176,7 +11216,7 @@
         if (!btn) return;
         const valSpan = btn.querySelector('.cell-val');
         const hintSpan = btn.querySelector('.cell-hint');
-        const val = swapKeys.has(key) ? '' : (studentAnswers[key] || '');
+        const val = swapKeys.has(key) ? swapKeys.get(key) : (studentAnswers[key] || '');
         if (valSpan) valSpan.textContent = val;
 
         btn.classList.remove('cell-active', 'cell-correct', 'cell-wrong', 'cell-wrong-pending');
@@ -12657,6 +12697,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
           }
         });
         score = matchedCount === totalCells ? 100 : Math.round((matchedCount / totalCells) * 100);
+        if (isFracFillQ(activeQuestion)) score = getFracFillScore(activeQuestion, studentAnswers); // v4.8.9：格子 10 分、分子 45 分、分母 45 分
       } else {
         activeKeys.forEach((k) => {
           if (isCellAnswerCorrect(activeQuestion, k, studentAnswers[k] || '', correct)) {
@@ -14135,13 +14176,13 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       }
       const swapKeys = getFracSwapKeySet();
       const correct = getCorrectAnswerMap(activeQuestion);
-      const wrongKeys = getActiveCellKeys().filter((k) => !isCellAnswerCorrect(activeQuestion, k, swapKeys.has(k) ? '' : (studentAnswers[k] || ''), correct));
+      const wrongKeys = getActiveCellKeys().filter((k) => !isCellAnswerCorrect(activeQuestion, k, swapKeys.has(k) ? swapKeys.get(k) : (studentAnswers[k] || ''), correct));
       correctionsRevealed = true;
       renderStudentCells();
       wrongKeys.forEach((k) => {
         const btn = document.getElementById(`cell-${k}`);
         if (!btn) return;
-        const old = swapKeys.has(k) ? '' : (studentAnswers[k] || '');
+        const old = swapKeys.has(k) ? swapKeys.get(k) : (studentAnswers[k] || '');
         if (old) {
           const oldSpan = document.createElement('span');
           oldSpan.className = 'cell-old-answer-out';
