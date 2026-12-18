@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1588,6 +1588,15 @@
      <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-3">
         <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-white text-xs sm:text-sm font-black tracking-wide">📢 目前全班任務</span>
+        <!-- v4.8.4：最近一次（一般指派／鎖定指派），下方標題依選項顯示 -->
+        <div class="relative inline-flex items-center">
+          <select id="teacher-recent-kind-select" onchange="setTeacherRecentKind(this.value)" aria-label="最近一次的指派方式"
+            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+            <option value="class" selected class="bg-white text-slate-800 font-bold">最近一次：一般指派</option>
+            <option value="lock" class="bg-white text-slate-800 font-bold">最近一次：鎖定指派</option>
+          </select>
+          <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
+        </div>
       </div>
       <div class="flex flex-wrap items-center gap-2 shrink-0 ml-auto">
         <!-- v18.9：年段下拉式選單（同學生端的年段選單），放在題型左側 -->
@@ -20896,9 +20905,51 @@ ${ruleText}
     function getFastestSeatInfo() {
       if (!getClassTaskInfo()) return null;
       return Object.values(getTaskSeatProgress()).filter((x) => x.ids.size).sort((a, b) => b.n - a.n || a.ts - b.ts)[0] || null;
-    }    function renderClassTaskExtras(firstQuestionText) {
+    }
+    // ---------- v4.8.4：標題區「最近一次」：一般指派／鎖定指派（每次打開預設一般指派） ----------
+    var teacherRecentKind = 'class';
+    window.setTeacherRecentKind = function(kind) {
+      teacherRecentKind = kind === 'lock' ? 'lock' : 'class';
+      const sel = document.getElementById('teacher-recent-kind-select');
+      if (sel && sel.value !== teacherRecentKind) sel.value = teacherRecentKind;
+      renderTeacherDashboard();
+    };
+    // 最近一次鎖定指派的任務（不含系統自動派的充能卡），以及鎖定這個任務的學生作答情況
+    function getRecentLockTaskView() {
+      const taskMap = getLockTasks();
+      let bestId = '', best = null;
+      Object.keys(taskMap).forEach((id) => {
+        const t = taskMap[id];
+        if (!t || t.charge) return;
+        if (!best || (Number(t.createdAt) || 0) > (Number(best.createdAt) || 0)) { best = t; bestId = id; }
+      });
+      if (!best) return { label: '尚未鎖定指派任務', body: '請選擇題型後按「鎖定指派」' };
+      const n = { all: 0, doing: 0, passed: 0, idle: 0 };
+      const a = getLockAssignments();
+      Object.keys(a).forEach((s) => {
+        if (isSeatOutOfClass(s)) return;
+        const lock = getSeatLock(s);
+        if (!lock) return;
+        const idx = lock.taskIds.indexOf(bestId);
+        if (idx < 0) return;
+        n.all += 1;
+        const tp = computeLockProgress(s, lock).tasks[idx] || {};
+        if (tp.passed) n.passed += 1;
+        else if ((Number(tp.total) || 0) > 0 || (Number(tp.segN) || 0) > 0) n.doing += 1;
+        else n.idle += 1;
+      });
+      const label = getLockTaskLabel(best);
+      if (!n.all) return { label, body: '目前沒有學生鎖定這個任務' };
+      return { label, body: `鎖定 ${n.all} 人：作答中 ${n.doing} 人・已過關 ${n.passed} 人・尚未開始 ${n.idle} 人` };
+    }
+    function renderClassTaskExtras(firstQuestionText) {
       const qEl = document.getElementById('teacher-first-question');
       const fEl = document.getElementById('teacher-fastest-seat');
+      if (teacherRecentKind === 'lock') { // v4.8.4：鎖定指派不顯示一般指派的第 1 題與進度最快
+        if (qEl) qEl.classList.add('hidden');
+        if (fEl) { fEl.classList.add('hidden'); fEl.classList.remove('inline-flex'); }
+        return;
+      }
       const task = getClassTaskInfo();
       if (qEl && firstQuestionText !== undefined) {
         const txt = task ? String(firstQuestionText || '').replace(/\s*\n\s*/g, ' ').trim() : '';
@@ -21792,6 +21843,9 @@ ${ruleText}
         if (taskInfo) {
           labelText = getClassTaskLabel(taskInfo);
           try { bodyText = getClassTaskStatusText(); } catch (e) { bodyText = ''; }
+        }
+        if (teacherRecentKind === 'lock') { // v4.8.4：最近一次鎖定指派
+          try { const lk = getRecentLockTaskView(); labelText = lk.label; bodyText = lk.body; } catch (e) { labelText = '尚未鎖定指派任務'; bodyText = ''; }
         }
         renderAssignTaskButton();
         renderClassTaskExtras(firstQuestionText); // v3.8.0
