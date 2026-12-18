@@ -282,7 +282,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.4.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.4.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5072,11 +5072,10 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             }).join('');
         }
         function offsetPickTotal() { return Object.values(offsetPicks).reduce((a, b) => a + b, 0); }
-        // v2.3.4 灰色數字 1 份：先退金幣（1 份 1 枚）；扣讚又扣金幣的事件，金幣退完後 1 份退 5 讚；只扣讚的事件 1 份 1 讚
-        const OFFSET_LIKES_PER = 5;
-        function offsetRate(s, ev) { const l = offsetCoinOnly(s) ? 0 : (ev.l || 0); return { l, c: ev.c || 0, per: (ev.mix || ev.oc || ev.c) > 0 ? OFFSET_LIKES_PER : 1 }; }
-        function offsetCap(s, ev) { const r = offsetRate(s, ev); return r.c + Math.ceil(r.l / r.per); }
-        function offsetSplit(s, ev, n) { const r = offsetRate(s, ev), c = Math.min(n, r.c); return { c, l: Math.min(r.l, (n - c) * r.per) }; }
+        // v2.4.5 灰色數字 1 份：扣金幣退 1 枚、扣讚退 1 讚
+        function offsetRate(s, ev) { const l = offsetCoinOnly(s) ? 0 : (ev.l || 0); return { l, c: ev.c || 0 }; }
+        function offsetCap(s, ev) { const r = offsetRate(s, ev); return r.c + Math.ceil(r.l); }
+        function offsetSplit(s, ev, n) { const r = offsetRate(s, ev), c = Math.min(n, r.c); return { c, l: Math.min(r.l, n - c) }; }
         function paintOffsetPicks() {
             const box = document.getElementById('offset-btns');
             if (box) box.innerHTML = offsetBtnsHtml(offsetPickId);
@@ -5277,7 +5276,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     <li>可點多次；點左上角灰色數字減 1；最多抵到該事件被扣的數量。</li>
                     <li>同一個理由的扣讚、扣金幣分成兩筆，各自抵銷。</li>
                     <li>扣金幣：1 份退 1 枚金幣。</li>
-                    <li>扣讚：1 份退 1 讚；同一個理由也扣過金幣的，1 份退 5 讚。</li>
+                    <li>扣讚：1 份退 1 讚。</li>
                     <li>按「確定」才送出。</li>
                     <li>抵銷會退還被扣的讚或金幣（退還的金幣先還負債）。</li>
                     <li>完全抵銷的事件轉為已封存的提醒。</li>
@@ -5908,7 +5907,6 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 g.last = Math.max(g.last, e.t || 0);
                 g.ks[kk] = Math.max(g.ks[kk] || 0, e.t || 0);
             });
-            if (split) map.forEach(g => { g.mix = g.k === 'l' && map.has(`c|${g.r}`); }); // 同理由也扣過金幣：維持 1 份退 5 讚
             const day = x => fmtLogDay(x.last); // v2.1.3 最新日期在上；同一天扣得多的在上
             map.forEach(g => { g.ign = Object.entries(g.ks).every(([k, t]) => offsetIgnored(s, k, g.r, t)); }); // v2.2.2 已忽略：仍列出（灰色），可再抵銷或取消忽略
             return [...map.values()].filter(g => g.l + g.c > 0 || g.lb + g.cb > 0).sort((a, b) => (a.ign ? 1 : 0) - (b.ign ? 1 : 0) || (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0) || (b.l + b.c) - (a.l + a.c) || b.last - a.last);
