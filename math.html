@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1969,6 +1969,7 @@
             <select id="teacher-board-sort-select" onchange="setTeacherBoardSort(this.value)" aria-label="看板排序方式"
               class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300 text-xs sm:text-sm font-extrabold shadow-xs transition-all outline-none whitespace-nowrap">
               <option value="seat">座號</option>
+              <option value="status">作答情況</option><!-- v4.8.5：依目前一般指派分區 -->
               <option value="avg">平均</option>
               <option value="medal">徽章</option>
               <option value="count">答題數</option>
@@ -14029,10 +14030,10 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
     };
 
     window.setTeacherBoardSort = function(sortBy) {
-      const allowed = ['seat', 'avg', 'medal', 'count', 'retry', 'switch', 'single', 'weak', 'lock', 'marked']; // v3.2.5：標記 // v3.0.9：鎖定指派 // v2.8.3：待加強；v2.8.5：單一個人
+      const allowed = ['seat', 'status', 'avg', 'medal', 'count', 'retry', 'switch', 'single', 'weak', 'lock', 'marked']; // v4.8.5：作答情況 // v3.2.5：標記 // v3.0.9：鎖定指派 // v2.8.3：待加強；v2.8.5：單一個人
       if (!allowed.includes(sortBy)) return;
       if ((sortBy === 'weak' || sortBy === 'single' || sortBy === 'lock' || sortBy === 'marked') && teacherBoardSortBy !== sortBy) teacherBoardWeakAll = true; // v3.0.0；v3.0.4：單一個人也預設「全部」
-      if (sortBy === 'seat' || sortBy === 'avg') { // v4.0.7：選「座號」「平均」排序時，看板跳到最近一次全班指派的單元
+      if (sortBy === 'seat' || sortBy === 'avg' || sortBy === 'status') { // v4.8.5：作答情況也跳到目前指派的單元 // v4.0.7：選「座號」「平均」排序時，看板跳到最近一次全班指派的單元
         try { const t = getClassTaskInfo(); if (t && BOARD_OPS.includes(t.op)) { teacherBoardOperation = t.op; teacherBoardWeakAll = false; teacherBoardDiffPick = null; } } catch (e) {}
       }
       teacherBoardSortBy = sortBy;
@@ -20824,6 +20825,28 @@ ${ruleText}
       return !!t && getLockTaskKey(t) === getLockTaskKey(getTeacherLockTaskSelection());
     }
     // 作答中／已過關／尚未開始／鎖定指派 各幾人（只算這次指派之後的作答）
+    // v4.8.5：每位學生在目前一般指派的作答情況：0＝已指派、尚未作答，1＝作答中，2＝已通過，3＝鎖定指派中（和標題的人數同一套判斷）
+    function getClassTaskSeatZones() {
+      const zones = new Map();
+      if (!classQuestion) return zones;
+      const sentAt = Math.max(Number(classQuestion.dispatchedAt) || 0, Number(classQuestion.createdAt) || 0);
+      const probe = makeUnitProbeFromQuestion(classQuestion);
+      const base = freeUnitBase(getSegUnitInfo(probe).key);
+      const started = new Set();
+      Object.values(allSubmissionsMap).forEach((r) => {
+        if (!r || r.lockId || !r.seat || !Array.isArray(r.attempts) || !r.attempts.length) return;
+        if (r.questionId === classQuestion.id || ((Number(r.attempts[0].timestamp) || 0) >= sentAt && freeUnitBase(getSegUnitInfo(r).key) === base)) started.add(normLockSeat(r.seat));
+      });
+      const passOf = makeBoardPassChecker(getRecordCategory(probe));
+      return { get: (seat) => {
+        const s = normLockSeat(seat);
+        if (zones.has(s)) return zones.get(s);
+        const lock = getSeatLock(s);
+        const z = (lock && !computeLockProgress(s, lock).allDone) ? 3 : passOf(s, []).ts ? 2 : started.has(s) ? 1 : 0;
+        zones.set(s, z);
+        return z;
+      } };
+    }
     function getClassTaskCounts() {
       const rosterSeats = Object.keys(normalizeStudentRoster(teacherSettings.studentRoster));
       const seats = new Set(rosterSeats.map(String));
@@ -23388,10 +23411,14 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
       }
       const weakGroup = (m, seat) => weakSafeSeats.has(seat) ? 3 : m.lockedHere ? 0 : (m.avgVal >= 0 ? 1 : 2);
 
+      const statusZones = (teacherBoardSortBy === 'status' && classQuestion) ? getClassTaskSeatZones() : null; // v4.8.5
       const sortedSeats = visibleSeats.sort((a, b) => {
         const ma = metricsBySeat.get(a);
         const mb = metricsBySeat.get(b);
-        if (teacherBoardSortBy === 'weak') {
+        if (statusZones) {
+          const za = statusZones.get(a), zb = statusZones.get(b);
+          if (za !== zb) return za - zb;
+        } else if (teacherBoardSortBy === 'weak') {
           const ga = weakGroup(ma, a), gb = weakGroup(mb, b);
           if (ga !== gb) return ga - gb;
           if (ma.avgVal !== mb.avgVal) return (ga === 3 ? mb.avgVal - ma.avgVal : ma.avgVal - mb.avgVal);
@@ -23592,6 +23619,26 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
           const z = metricsBySeat.get(s).medalZone;
           if (z !== prevZone) { boardDividers.push({ idx: i, html: boardDividerHtml(zoneLabels[z][0] + (prevZone < 0 ? unitTag : ''), zoneLabels[z][1]) }); prevZone = z; }
         });
+      }
+      // v4.8.5：作答情況排序：已指派、尚未作答 → 作答中 → 已通過（→ 鎖定指派中），沒有學生的區也顯示
+      if (teacherBoardSortBy === 'status') {
+        const emptyHtml = (t) => `<p class="col-span-full text-center text-xs sm:text-sm font-bold text-slate-400 py-2">${t}</p>`;
+        if (!statusZones) {
+          boardDividers.push({ idx: 0, html: boardDividerHtml('📢 目前沒有一般指派，按「指派任務」後就會依作答情況分區', 'slate') });
+        } else {
+          const zoneInfo = [['⏳ 已指派、尚未作答', 'sky', '目前沒有尚未作答的學生'], ['✏️ 作答中', 'orange', '目前沒有作答中的學生'], ['🏅 已通過', 'slate', '還沒有學生通過'], ['🔒 鎖定指派中', 'amber', '']];
+          const cnt = [0, 0, 0, 0];
+          sortedSeats.forEach((s) => { cnt[statusZones.get(s)] += 1; });
+          let idx = 0;
+          const at = new Map();
+          zoneInfo.forEach(([label, tone, emptyText], z) => {
+            if (z === 3 && !cnt[3]) return;
+            const html = boardDividerHtml(`${label}（${cnt[z]}）`, tone) + (cnt[z] ? '' : emptyHtml(emptyText));
+            at.set(idx, (at.get(idx) || '') + html);
+            idx += cnt[z];
+          });
+          at.forEach((html, i) => boardDividers.push({ idx: i, html }));
+        }
       }
       boardDividers.sort((a, b) => b.idx - a.idx).forEach((d) => boardCardHtmls.splice(d.idx, 0, d.html));
       grid.innerHTML = boardCardHtmls.join('');
