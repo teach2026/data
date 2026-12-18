@@ -130,6 +130,21 @@
     .seat-attention {
       animation: seatAttentionFlash 0.95s ease-in-out infinite;
     }
+    /* v4.7.4：分數填充題「把格子拉進來」：字和虛線框變淡，虛線框慢慢閃爍 */
+    @keyframes fracSlotBlink {
+      0%, 100% { border-color: rgba(125, 211, 252, 0.9); }
+      50% { border-color: rgba(125, 211, 252, 0.15); }
+    }
+    .frac-slot-blink {
+      animation: fracSlotBlink 1.4s ease-in-out infinite;
+    }
+    .answer-cell.frac-slot-blink {
+      color: #7dd3fc !important;
+    }
+    .answer-cell.frac-slot-blink.cell-active {
+      background-color: rgba(240, 249, 255, 0.6) !important;
+      box-shadow: none;
+    }
     @keyframes seatCaretBlink {
       0%, 49% { opacity: 1; }
       50%, 100% { opacity: 0; }
@@ -718,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.7.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.7.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10255,7 +10270,7 @@
           const rowOf = (p, n) => { let c = ''; for (let i = 0; i < n; i++) c += cellOf(`ms_${p}${i}`); return `<span class="inline-flex items-center justify-center gap-0.5">${c}</span>`; };
           const paren = (ch) => `<span class="font-normal text-slate-700 text-4xl sm:text-5xl">${ch}</span>`;
           const inner = !d
-            ? `<span id="cell-${fb.kindKey}" data-cell="${fb.kindKey}" class="answer-cell inline-flex items-center justify-center min-w-[6.5rem] h-14 sm:h-16 px-2 rounded-2xl border-2 border-dashed border-sky-400 bg-sky-50/70 text-sky-600 text-sm sm:text-base font-black transition-all">把格子拉進來</span>`
+            ? `<span id="cell-${fb.kindKey}" data-cell="${fb.kindKey}" class="answer-cell inline-flex items-center justify-center min-w-[6.5rem] h-14 sm:h-16 px-2 rounded-2xl border-2 border-dashed border-sky-300 bg-sky-50/40 text-sky-300 text-sm sm:text-base font-black transition-all frac-slot-blink">把格子拉進來</span>`
             : d.frac
               ? `<span class="inline-flex flex-col items-center gap-1">${rowOf(fb.num, d.b)}<span class="block w-full min-w-[3rem] border-t-[3px] border-slate-700 rounded"></span>${rowOf(fb.den, d.a)}</span>`
               : rowOf(fb.den, d.a);
