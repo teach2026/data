@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -7785,7 +7785,12 @@
           const cand = bs.filter((x) => used(x) === minUsed);
           b = cand[Math.floor(Math.random() * cand.length)];
         }
-        const sub = ls.filter((c) => c.b === b);
+        let sub = ls.filter((c) => c.b === b);
+        if (tier !== 'hard') { // v4.9.3：被乘數尾數是 0（如 240×6）在簡單、中等各約 10%～15%（規則第三節）；可選的題目太少時（如 101×8、110×8）不限制
+          const tail0 = (c) => c.A % 10 === 0 && Math.floor(c.A / 10) % 10 !== 0;
+          const z = sub.filter(tail0), nz = sub.filter((c) => !tail0(c));
+          if (z.length && nz.length >= 3) sub = Math.random() < (tier === 'easy' ? 0.08 : 0.24) ? z : nz; // 中等只有 M1 會有尾數 0，所以機率較高
+        }
         if (tier === 'hard') { // 困難：積含 0（如 125×8＝1000、678×9＝6102）1.3 倍
           const w = sub.map((c) => (String(c.ans).includes('0') ? 1.3 : 1));
           let r = Math.random() * w.reduce((s, x) => s + x, 0);
