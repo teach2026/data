@@ -282,7 +282,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.4.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.4.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5916,9 +5916,11 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             return [one('扣讚', g.ol, g.lb), one('扣金幣', g.oc, g.cb)].filter(Boolean).join('、');
         }
         function offsetReasonsHtml(s) {
-            const list = offsetReasonList(s, offsetCoinOnly(s));
+            // v2.4.3 扣金幣多的在上（算還沒抵銷的）；一樣多時新的在上；已忽略的仍放最下面
+            const list = offsetReasonList(s, offsetCoinOnly(s)).sort((a, b) => (a.ign ? 1 : 0) - (b.ign ? 1 : 0) || b.c - a.c || b.last - a.last);
             const rows = list.map((g, i) => `
                 <div onclick="selectOffsetEvent('${s.id}', ${i})" class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl cursor-pointer ${g.r === offsetSelR && offsetPickId === s.id ? 'bg-rose-200 ring-2 ring-rose-500' : g.ign ? 'bg-gray-100 opacity-70 hover:bg-gray-200' : 'bg-rose-50 hover:bg-rose-100'}">
+                    <span title="${fmtLogDay(g.last)}" class="shrink-0 font-num text-xs font-bold text-gray-500">${fmtLogDay(g.last).slice(5)}</span>
                     <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${g.r === offsetSelR && offsetPickId === s.id ? '👉 ' : ''}${escapeHtml(g.r)}${g.ign ? '<span class="ml-1 text-[11px] font-black text-gray-500">（已忽略）</span>' : ''}</span>
                     <span class="shrink-0 text-xs font-black text-rose-600 whitespace-nowrap">${fmtOffAmt(g)}</span>
                     <span class="shrink-0 flex flex-col items-stretch gap-1">${(g.lb + g.cb) > 0 ? `<button type="button" onclick="event.stopPropagation(); askRevertOffset('${s.id}', ${i})" title="抵銷按錯時：把綠色的抵銷數字全部復原" class="shrink-0 px-2 h-6 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black whitespace-nowrap">復原</button>` : ''}<button type="button" onclick="event.stopPropagation(); hideOffsetReason('${s.id}', ${i})" title="${g.ign ? '取消忽略：重新列入「抵」字判斷' : '忽略：這件事永遠不需要抵銷，不列入「抵」字判斷（明細保留，仍可抵銷）'}" class="shrink-0 px-2 h-6 rounded-lg ${g.ign ? 'bg-gray-200 hover:bg-gray-300 text-gray-600' : 'bg-rose-100 hover:bg-rose-200 text-rose-600'} text-xs font-black whitespace-nowrap">${g.ign ? '取消忽略' : '忽略'}</button></span>
