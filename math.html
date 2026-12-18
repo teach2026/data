@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -13715,6 +13715,18 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
     }
     function applyWeakestTeacherTarget(showMsg) {
       if (!weakestAutoPickActive || currentMode !== 'teacher') return;
+      // v4.8.2：有「上次指派」就固定顯示上次指派的年段・單元・題型・難度，不再自動跳到全班平均最低
+      const rem = getRememberedTeacherTask();
+      if (rem) {
+        const remKey = 'last|' + getLockTaskKey(rem);
+        if (remKey === weakestAutoPickLastKey) return;
+        weakestAutoPickLastKey = remKey;
+        if (applyTaskToTeacherMenus(rem)) {
+          updateDifficultyButtonsUI();
+          renderTeacherDashboard();
+        }
+        return;
+      }
       const t = findWeakestTeacherTarget();
       if (!t || t.key === weakestAutoPickLastKey) return;
       weakestAutoPickLastKey = t.key;
@@ -17365,6 +17377,7 @@ ${ruleText}
       wordQ.dispatchedAt = nowTs;
       wordQ.teacherOwnerId = currentTeacherOwnerToken;
       wordQ.taskInfo = { op, grade: teacherGradeTrack, style: isChoiceOnlyUnit(op, teacherGradeTrack) ? 'choice' : 'word', difficulty, qid: wordQ.id }; // v3.7.7
+      rememberLastDispatch(wordQ.taskInfo); // v4.8.1
       classQuestion = wordQ;
       showSeatBoardAfterDispatch(); // v3.8.1
       if (BOARD_OPS.includes(op)) teacherBoardOperation = op; // v2.2.3：派應用題時看板（和錯題診斷）也切到該單元
@@ -20774,6 +20787,7 @@ ${ruleText}
       newQ.dispatchedAt = nowTs;
       newQ.teacherOwnerId = currentTeacherOwnerToken;
       newQ.taskInfo = { ...getTeacherLockTaskSelection(), qid: newQ.id }; // v3.7.7
+      rememberLastDispatch(newQ.taskInfo); // v4.8.1
       classQuestion = newQ;
       teacherBoardOperation = currentOperation;
       showSeatBoardAfterDispatch(); // v3.8.1
@@ -21678,7 +21692,66 @@ ${ruleText}
       if (diffTabs && allMode) { diffTabs.classList.add('hidden'); diffTabs.classList.remove('inline-flex'); }
     }
 
+    // ---------- v4.8.1：重新打開網頁時，選單顯示上次最後指派的任務（年段・單元・題型・難度） ----------
+    //   每次按「指派任務」就記在這台電腦（依班級代碼）；教師端第一次畫面時把選單設回去（不跳提示）
+    const LAST_DISPATCH_STORAGE = 'math_badge_last_dispatch_v1';
+    function rememberLastDispatch(t) {
+      try {
+        if (!t || !t.op) return;
+        const store = JSON.parse(localStorage.getItem(LAST_DISPATCH_STORAGE) || '{}') || {};
+        const { qid, ...rest } = t;
+        store[roomCode || ''] = { ...rest, ts: Date.now() };
+        localStorage.setItem(LAST_DISPATCH_STORAGE, JSON.stringify(store));
+      } catch (e) {}
+    }
+    function getLastDispatch() {
+      try { const store = JSON.parse(localStorage.getItem(LAST_DISPATCH_STORAGE) || '{}') || {}; const t = store[roomCode || '']; return t && t.op ? t : null; } catch (e) { return null; }
+    }
+    // v4.8.2：這台電腦還沒記到「上次指派」時（例如 4.8.1 之前派的），改用作答紀錄裡最後一次全班指派的題目
+    function getLatestRecordTask() {
+      let best = null, bestTs = 0;
+      try {
+        Object.values(allSubmissionsMap || {}).forEach((r) => {
+          if (!r || !Array.isArray(r.attempts) || !r.attempts.length || r.isAiSimilar || r.lockId || r.practice || r.isExtra) return;
+          const ts = Number(r.attempts[0].timestamp) || 0;
+          if (ts <= bestTs) return;
+          const op = getRecordCategory(r);
+          if (!BANK_OPS.includes(op) || op === 'ai') return;
+          const grade = ['2a', '2b', '3a', '3b'].includes(r.gradeTrack) ? r.gradeTrack : '3a';
+          const difficulty = DIFFICULTY_LABELS[r.difficulty] ? r.difficulty : 'easy';
+          bestTs = ts;
+          best = { op, grade, style: getRecordQuestionStyle(r), difficulty };
+        });
+      } catch (e) { return null; }
+      return best;
+    }
+    function getRememberedTeacherTask() {
+      return getClassTaskInfo() || getLastDispatch() || getLatestRecordTask();
+    }
+    function applyTaskToTeacherMenus(t) {
+      if (!t || !BANK_OPS.includes(t.op) || t.op === 'ai') return false;
+      if (['2a', '2b', '3a', '3b'].includes(t.grade)) teacherGradeTrack = t.grade;
+      const gs = document.getElementById('teacher-grade-select');
+      if (gs) gs.value = teacherGradeTrack;
+      currentOperation = t.op;
+      if (BOARD_OPS.includes(t.op)) teacherBoardOperation = t.op;
+      if (DIFFICULTY_LABELS[t.difficulty]) currentDifficulty = t.difficulty;
+      if (t.op === TIMES_OP && t.table) teacherNineTable = t.table;
+      if (isFrac3aFillUnit(t.op, teacherGradeTrack)) setFrac3aFill(t.style === 'calc');
+      if (isCap3aCalcUnit(t.op, teacherGradeTrack)) setCap3aCalc(t.style === 'calc');
+      styleBeforeChoiceUnit = null;
+      currentQuestionStyle = t.style === 'word' ? 'word' : 'calc';
+      return true;
+    }
+    var lastDispatchMenusRestored = false;
+    function restoreLastDispatchMenus() {
+      if (lastDispatchMenusRestored || currentMode !== 'teacher') return;
+      lastDispatchMenusRestored = true;
+      applyTaskToTeacherMenus(getRememberedTeacherTask()); // v4.8.2：沒有記錄時改看作答紀錄
+    }
+
     function renderTeacherDashboard() {
+      try { restoreLastDispatchMenus(); } catch (e) {} // v4.8.1
       migrateAllSubRecords(); // v3.4.2：舊的減法紀錄（沒記年段）＝二上
       updateDifficultyButtonsUI();
       updateBoardOpTabsUI();
@@ -21691,7 +21764,8 @@ ${ruleText}
         let bodyText = '';
         if (!classQuestion) {
           labelText = '尚未指派任務';
-          bodyText = '請選擇題型後按「指派任務」';
+          const lastT = getLastDispatch() || getLatestRecordTask(); // v4.8.1：顯示上次指派的任務；v4.8.2：沒有記錄時改看作答紀錄
+          bodyText = lastT ? `上次指派：${getClassTaskLabel(lastT)}，按「指派任務」可再派一次` : '請選擇題型後按「指派任務」';
         } else {
           const diffLabel = DIFFICULTY_LABELS[classQuestion.difficulty] || '簡單';
           const opName = classQuestion.nineTable ? getNineTableLabel(classQuestion.nineTableMode || classQuestion.nineTable) : (OPERATION_LABELS[getQuestionOperation(classQuestion)] || '除法'); // v2.7.9：九九乘法顯示幾的乘法
