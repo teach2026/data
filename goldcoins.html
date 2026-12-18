@@ -282,7 +282,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.3.10</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.4.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -3235,7 +3235,9 @@
             };
             try {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+                window.localSaveOk = true;
             } catch (e) {
+                window.localSaveOk = false; // v2.4.0 本機存不下：不沿用「已同步編號」，下次打開以雲端為準
                 // 雲端可用時以雲端為主；兩者都不可用才提醒
                 if (!window.cloudReady && !saveWarned) {
                     showToast('⚠️ 資料儲存失敗！可能是瀏覽器空間不足或無痕模式', 'warn');
@@ -6382,9 +6384,11 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         const jsonOf = v => JSON.stringify(v ?? null);
         // v2.0.6 記住「雲端已有哪些明細」：關掉網頁時還沒傳完的新增／刪除，下次打開會自動補傳
         const unsentKey = () => 'starUnsentAt_' + (typeof cloudMode !== 'undefined' ? cloudMode : '');
-        const syncedKey = () => 'starSyncedIds_' + (typeof cloudMode !== 'undefined' ? cloudMode : '');
+        // v2.4.0 換新名稱：舊版存下的編號和明細內容可能對不上，各台第一次打開新版時以雲端為準
+        const syncedKey = () => 'starSyncedIds240_' + (typeof cloudMode !== 'undefined' ? cloudMode : '');
         function saveSyncedIds() {
             if (!synced) return;
+            if (window.localSaveOk === false) { try { localStorage.removeItem(syncedKey()); } catch (e) {} return; } // v2.4.0
             try { localStorage.setItem(syncedKey(), JSON.stringify({ r: [...synced.r.keys()], x: [...synced.x.keys()] })); } catch (e) {}
         }
         function initSyncedFromLocal(useSaved) {
@@ -6411,16 +6415,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const logSig = () => rewardLog.map(e => e.id).join(','); // v2.3.5 明細有變化（其他電腦置頂、刪除、新增）時，開著的明細視窗跟著更新
             const sigBefore = logSig();
             if (!synced) initSyncedFromLocal();
-            // v1.3.7 一次性補救：舊版會把雲端明細清掉；這台本機還留著、雲端卻沒有的明細／兌換記錄，視為還沒送出，補傳回雲端
-            let repaired = 0;
-            try {
-                if (!localStorage.getItem(REPAIR_KEY)) {
-                    const cr = new Set(h.rewardLog.map(e => e.id)), cx = new Set(h.redeemLog.map(e => e.id));
-                    rewardLog.forEach(e => { if (!cr.has(e.id) && synced.r.delete(e.id)) repaired++; });
-                    redeemLog.forEach(e => { if (!cx.has(e.id) && synced.x.delete(e.id)) repaired++; });
-                    localStorage.setItem(REPAIR_KEY, '1');
-                }
-            } catch (e) {}
+            // v2.4.0 移除 v1.3.7 的一次性補救：很久沒開的電腦會把早就改過的舊明細補傳回雲端
             const merge = (cloud, local, map) => {
                 const localIds = new Set(local.map(e => e.id));
                 const removed = new Set([...map.keys()].filter(id => !localIds.has(id)));
@@ -6434,17 +6429,13 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (jsonOf(backups || {}) === synced.b) backups = h.backups;
             if (jsonOf(manualSave) === synced.m) manualSave = h.manualSave;
             synced = { r: new Map(h.rewardLog.map(e => [e.id, e])), x: new Map(h.redeemLog.map(e => [e.id, e])), b: jsonOf(h.backups), m: jsonOf(h.manualSave) };
+            saveData(true); // v2.4.0 明細內容和「已同步編號」一起存到本機；只存編號的話，下次打開會把舊明細誤認成新的又傳回雲端
             saveSyncedIds(); // v2.0.6
             window.heavyLoaded = true;
             if (logSig() !== sigBefore && document.getElementById('reward-log-scroll') && !window._pinDragging && typeof openRewardLogModal === 'function') {
                 openRewardLogModal(); // 停在原本捲動的位置；正在修改日期、理由或拖曳排序時不打擾
             }
-            if (repaired) {
-                showToast(`🩹 已從這台補回 ${repaired} 筆明細到雲端`, 'success');
-                setTimeout(() => { userActed = true; saveData(); }, 0);
-            }
         }
-        const REPAIR_KEY = 'starRewardHeavyRepair137';
         // 只送有變動的部分：新增的用 arrayUnion、刪除的用 arrayRemove，備份與手動儲存有改才整欄更新
         async function syncHeavy(heavyRef) {
             if (!heavyRef) return;
