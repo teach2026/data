@@ -733,7 +733,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.8.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -10323,6 +10323,12 @@
             let last = 0, n = 0, mt;
             while ((mt = re.exec(src))) { parts.push(textHtml(src.slice(last, mt.index))); parts.push(slotHtml(Math.min(n, 1))); n += 1; last = mt.index + mt[0].length; }
             parts.push(textHtml(src.slice(last)));
+            // v4.8.6：「按照順序填填看：」這類題目：冒號前的說明自己一行，後面的算式（有箭頭）換到下一行整段呈現，不從中間切斷
+            if (n && /[：:]\s*$/.test(src.slice(0, src.search(re)))) {
+              const restHtml = parts.slice(1).join('');
+              parts.length = 1;
+              parts.push(`<span class="block whitespace-nowrap" data-fit-row="1">${restHtml}</span>`);
+            }
           } else { // 內建題目：題目＋後面的算式接成一句
             parts.push(textHtml(m.lead ? `${m.lead} ` : ''));
             segs.forEach((s) => parts.push(isAnsSeg(s) ? slotHtml(Number(s.bi) || 0) : textHtml(s.v)));
@@ -10330,6 +10336,7 @@
           leadEl.className = 'pt-0.5 text-2xl sm:text-3xl font-black text-slate-800 leading-[2.4]';
           leadEl.dataset.inlineFill = '1';
           leadEl.innerHTML = parts.join('');
+          fitFracSeqRow(leadEl); // v4.8.6
           rowEl.innerHTML = '';
           rowEl.classList.add('hidden');
         } else {
@@ -10352,6 +10359,26 @@
       }
     }
 
+    // v4.8.6：換到下一行的算式放不下時，整行等比例縮小到剛好放得下（最小 50%），不從中間切斷；還是放不下才換行
+    function fitFracSeqRow(root) {
+      const run = () => {
+        const el = root && root.querySelector('[data-fit-row]');
+        if (!el) return;
+        el.style.zoom = '';
+        el.classList.add('whitespace-nowrap');
+        const box = root.parentElement || root; // 題目段落在 flex 裡會被撐寬，要用外層實際可用的寬度
+        const cs = getComputedStyle(box);
+        const have = box.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+        const need = el.scrollWidth;
+        if (!have || need <= have + 1) return;
+        const z = have / need;
+        if (z >= 0.5) el.style.zoom = String(Math.floor(z * 1000) / 1000);
+        else el.classList.remove('whitespace-nowrap');
+      };
+      requestAnimationFrame(run);
+      setTimeout(run, 300);
+    }
+    window.addEventListener('resize', () => { try { fitFracSeqRow(document.getElementById('ms-lead-text')); } catch (e) {} });
     // ===== v4.5.5：公升毫升直式：上方兩格拖曳「公升」「毫升」，下面三列用數字鍵盤填 =====
     var msPickedUnit = '';
     var msUnitDropAt = 0;
