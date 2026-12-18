@@ -161,6 +161,8 @@
         .repaid-blink { animation: repaidBlink 1s ease-in-out infinite; color: #059669 !important; border-color: #34d399 !important; background: #ecfdf5 !important; }
         @keyframes repaidBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
         #mobile-student-grid .seat-debt { animation: seatDebtBlink 1s ease-in-out infinite; }
+        /* v2.3.6 累積金幣全班最多的座號：淡藍色框框 */
+        #mobile-student-grid .seat-top { border-color: #7dd3fc; }
         @keyframes seatDebtBlink { 0%, 100% { border-color: #ef4444; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.55); } 50% { border-color: #fecaca; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
         /* v1.5.9 手機：按讚區、金幣區右上角「組」小字，提示按住可選群組 */
         .zone-group-tip { display: none; }
@@ -278,7 +280,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.3.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.3.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2895,6 +2897,7 @@
             const lowCut = earnAct.length ? earnAct[Math.max(0, Math.ceil(earnAct.length * 0.2) - 1)] : -1;
             const highCut = earnAct.length ? earnAct[Math.max(0, earnAct.length - Math.ceil(earnAct.length * 0.2))] : Infinity; // v2.0.1 最多的前 20%：鑽石
             const midCut = earnAct.length ? earnAct[Math.max(0, earnAct.length - Math.ceil(earnAct.length * 0.4))] : Infinity; // v2.0.2 前 20%～40%：灰白色鑽石
+            const topEarn = earnAct.length ? earnAct[earnAct.length - 1] : 0; // v2.3.6 累積金幣最多（同分都算；全班都是 0 時不標示）
 
             grid.innerHTML = shown.map(s => {
                 if (getStatus(s) === 'transferred') {
@@ -2909,11 +2912,12 @@
                 const canConvert = getAvailableLikes(s) >= 5;
                 // v1.7.2 信用卡負債：紅框閃爍；金幣歸零：紅框
                 const coinWarn = (s.borrowedCoins || 0) > 0 ? 'seat-debt' : ''; // v2.2.4 金幣 0 枚的紅框取消，只留負債閃爍紅框
+                const topCls = !coinWarn && !isSelected && topEarn > 0 && getStatus(s) === 'active' && (s.earnedCoins || 0) === topEarn ? ' seat-top' : ''; // v2.3.6 淡藍框（負債紅框、已選取優先）
                 return `
                     <div id="seat-wrap-${s.id}" class="relative">
                     <button onclick="selectStudent('${s.id}')"
                         title="${s.no}號"
-                        class="${coinWarn}${canOffset(s) ? ' can-offset' : ''} w-full btn-bounce relative flex items-center justify-center py-1.5 rounded-xl border-2 transition-all ${
+                        class="${coinWarn}${topCls}${canOffset(s) ? ' can-offset' : ''} w-full btn-bounce relative flex items-center justify-center py-1.5 rounded-xl border-2 transition-all ${
                             isSelected
                                 ? 'bg-amber-300/90 border-choco shadow-cute-sm'
                                 : (!quickMode && pickCounts[s.id] > 0) ? 'bg-amber-100 border-amber-300' : 'bg-white border-amber-200/80' /* 還沒按：一律白底，滑鼠移過也不變色，避免誤認為已選 */
