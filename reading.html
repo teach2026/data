@@ -235,7 +235,7 @@
         }
 
         /* [NOVICE:CSS] BEGIN */
-        /* 新手模組 v0.1.1（主程式 v3.0.2）：首頁＋一步一頁的派文章流程＋進度圓環 */
+        /* 新手模組 v0.1.2（主程式 v3.0.3）：首頁＋一步一頁的派文章流程＋進度圓環＋簡略／重點／詳細 */
         @keyframes noviceFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
         @keyframes noviceTipIn { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
         @keyframes noviceGlow {
@@ -362,7 +362,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.2</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.3</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1060,14 +1060,14 @@
 
     <!-- [NOVICE:VIEW] BEGIN -->
     <!-- ===================================================================== -->
-    <!--   A2. 教師端「新手模式」（新手模組 v0.1.1）：首頁 → 派文章三步 → 看進度    -->
+    <!--   A2. 教師端「新手模式」（新手模組 v0.1.2）：首頁 → 派文章三步 → 看進度    -->
     <!-- ===================================================================== -->
     <main id="portal-novice" class="hidden flex-1 w-full">
         <div class="nov-blob w-80 h-80 bg-amber-200 -top-24 -left-20"></div>
         <div class="nov-blob w-96 h-96 bg-emerald-200 top-1/3 -right-32" style="animation-delay:-6s"></div>
         <div class="nov-blob w-72 h-72 bg-rose-200 -bottom-16 left-1/4" style="animation-delay:-11s"></div>
 
-        <div class="relative max-w-3xl mx-auto px-5 py-10 sm:py-16">
+        <div id="novWrap" class="relative max-w-3xl mx-auto px-5 py-10 sm:py-16">
 
             <!-- 首頁 -->
             <section id="novHome">
@@ -8039,7 +8039,7 @@
         }
 
         // [NOVICE:JS] BEGIN
-        // ==================== 新手模組 v0.1.1（主程式 v3.0.2） ====================
+        // ==================== 新手模組 v0.1.2（主程式 v3.0.3） ====================
         // 給不熟電腦的老師：首頁只有一顆主要按鈕；派文章改成一步一頁（挑文章 → 選方式 → 完成），
         // 看進度用圓環與彩色圓圈。第一次打開有導覽泡泡，每個功能第一次使用時有一句貼心說明（可關閉）。
         // 派發、學生明細、分享、匯入都直接呼叫原本的功能，確認視窗與保護機制不變。
@@ -8058,6 +8058,12 @@
         var noviceTourActive = false;
         var noviceTipTarget = null;
         var NOVICE_PICK_LIMIT = 6;
+        var NOVICE_LEVEL_KEY = 'reading_novice_level';
+        var noviceDetailLevel = (() => { try { const v = localStorage.getItem('reading_novice_level'); return ['simple', 'key', 'detail'].includes(v) ? v : 'simple'; } catch (e) { return 'simple'; } })();
+        var noviceExpanded = new Set();
+        var noviceJustExpanded = '';
+        var noviceKeyTier = '';
+        var noviceBarsAnimate = false;
 
         function noviceEsc(s) {
             return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -8247,6 +8253,7 @@
         function noviceRunRings(root) {
             requestAnimationFrame(() => requestAnimationFrame(() => {
                 root.querySelectorAll('.nov-ring-fg[data-off]').forEach(el => { el.style.strokeDashoffset = el.dataset.off; });
+                root.querySelectorAll('[data-h]').forEach(el => { el.style.height = el.dataset.h; });
             }));
         }
 
@@ -8272,7 +8279,7 @@
                 if (kind === 'done') done++;
                 if (kind === 'doing') doing++;
                 if (kind !== 'none') { sumCorrect += (rec.correctCount || 0); sumAnswered += answered; }
-                return { seat, name: st.name || '', kind, answered, total, accuracy: rec ? (rec.accuracy ?? 0) : 0, key: (kind !== 'none' && entry) ? entry[0] : '' };
+                return { seat, name: st.name || '', kind, answered, total, accuracy: rec ? (rec.accuracy ?? 0) : 0, key: (kind !== 'none' && entry) ? entry[0] : '', rec, raw: entry ? entry[1] : null, rawKey: entry ? entry[0] : '' };
             });
             return { seats, done, doing, total: roster.length, avg: sumAnswered > 0 ? Math.round(sumCorrect / sumAnswered * 100) : null, partial: !!targets };
         }
@@ -8282,6 +8289,7 @@
             const portal = document.getElementById('portal-novice');
             if (!portal || portal.classList.contains('hidden')) return;
             const animate = noviceAnimate;
+            updateNoviceWrapWidth();
             noviceAnimate = false;
 
             const inFlow = ['pick', 'mode', 'done'].includes(noviceView);
@@ -8454,6 +8462,51 @@
                 </div>`;
         }
 
+        // ---- 看進度：簡略 → 重點 → 詳細（新手模組 v0.1.2） ----
+        var NOVICE_LEVELS = [
+            { id: 'simple', icon: '🌱', name: '簡略', hint: '一眼看出誰做完了' },
+            { id: 'key', icon: '⭐', name: '重點', hint: '只看需要注意的地方' },
+            { id: 'detail', icon: '📋', name: '詳細', hint: '每個孩子的完整資料，點卡片看更多' }
+        ];
+
+        function setNoviceDetailLevel(level) {
+            if (noviceDetailLevel === level || !NOVICE_LEVELS.some(l => l.id === level)) return;
+            noviceDetailLevel = level;
+            try { localStorage.setItem(NOVICE_LEVEL_KEY, level); } catch (e) {}
+            hideNoviceTip();
+            updateNoviceWrapWidth();
+            renderNoviceLevelSwitch();
+            renderNoviceLevelBody(true);
+            noviceFirstTip('level_' + level);
+        }
+
+        function noviceToggleCard(seat) {
+            if (noviceExpanded.has(seat)) noviceExpanded.delete(seat);
+            else { noviceExpanded.add(seat); noviceJustExpanded = seat; }
+            renderNoviceLevelBody(false);
+            noviceJustExpanded = '';
+        }
+
+        function setNoviceKeyTier(tier) {
+            noviceKeyTier = tier;
+            noviceBarsAnimate = true;
+            renderNoviceLevelBody(false);
+            noviceBarsAnimate = false;
+        }
+
+        function noviceOpenDetail(key, ev) {
+            if (ev) ev.stopPropagation();
+            if (key) openStudentDetail(key);
+        }
+
+        function updateNoviceWrapWidth() {
+            const wrap = document.getElementById('novWrap');
+            if (!wrap) return;
+            const wide = noviceView === 'progress' && noviceDetailLevel !== 'simple';
+            wrap.classList.toggle('max-w-3xl', !wide);
+            wrap.classList.toggle('max-w-5xl', wide);
+        }
+
         function renderNoviceProgress(animate) {
             const body = document.getElementById('novProgressBody');
             const id = noviceProgressId;
@@ -8462,18 +8515,6 @@
             const s = noviceStoryStats(id);
             const pct = s.total > 0 ? Math.round(s.done / s.total * 100) : 0;
             const allDone = s.total > 0 && s.done === s.total;
-            const seatHtml = s.seats.map((x, i) => {
-                const circle = x.kind === 'done' ? 'bg-emerald-500 text-white shadow-[0_8px_18px_-8px_rgba(16,185,129,.8)]'
-                    : (x.kind === 'doing' ? 'bg-amber-50 text-amber-700 ring-2 ring-amber-300' : 'bg-stone-100 text-stone-400');
-                const sub = x.kind === 'done' ? `<span class="text-emerald-600">${x.accuracy}%</span>`
-                    : (x.kind === 'doing' ? `<span class="text-amber-600">${x.answered}/${x.total}</span>` : '<span class="text-stone-300">－</span>');
-                return `
-                    <button type="button" onclick="noviceOpenSeat(this.dataset.key, this.dataset.seat)" data-key="${noviceEsc(x.key)}" data-seat="${noviceEsc(x.seat)}" class="${animate ? 'nov-pop ' : ''}group flex flex-col items-center gap-1.5" ${animate ? `style="animation-delay:${0.25 + i * 0.03}s"` : ''} title="${noviceEsc(x.seat + '號 ' + x.name)}">
-                        <span class="w-14 h-14 rounded-full ${circle} flex items-center justify-center text-lg font-black transition-transform group-hover:scale-110 group-active:scale-95">${noviceEsc(x.seat)}</span>
-                        <span class="text-[11px] font-black leading-none">${sub}</span>
-                        ${x.name ? `<span class="text-[11px] font-bold text-stone-400 leading-none max-w-[64px] truncate">${noviceEsc(x.name)}</span>` : ''}
-                    </button>`;
-            }).join('');
             body.innerHTML = `
                 <div class="${animate ? 'nov-in ' : ''}bg-white rounded-[32px] border border-stone-200/70 shadow-[0_30px_60px_-40px_rgba(41,37,36,.35)] p-6 sm:p-8">
                     <div class="flex flex-col sm:flex-row items-center gap-6 sm:gap-8">
@@ -8496,17 +8537,300 @@
                     </div>
                     ${allDone ? '<div class="mt-6 rounded-2xl bg-emerald-50 text-emerald-700 text-center py-3 text-base font-black">🎉 全班都做完了！老師辛苦了～</div>' : ''}
                     <div class="mt-7 pt-6 border-t border-stone-100">
-                        <div class="flex flex-wrap items-center justify-center gap-4 text-xs font-bold text-stone-400">
-                            <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-stone-200"></span>還沒開始</span>
-                            <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-200 ring-2 ring-amber-300"></span>正在讀</span>
-                            <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500"></span>做完了</span>
+                        <div class="flex flex-col items-center gap-2">
+                            <div id="novLevelSw" class="relative inline-grid grid-cols-3 p-1 rounded-full bg-stone-100"></div>
+                            <p id="novLevelHint" class="text-xs font-bold text-stone-400"></p>
                         </div>
-                        ${s.total === 0
-                            ? '<div class="mt-6 text-center text-sm font-bold text-stone-400">名單裡還沒有學生；請到「🧭 完整版」的「⚙️ 設定」設定班級人數</div>'
-                            : `<div id="novSeatGrid" class="mt-6 grid grid-cols-4 sm:grid-cols-6 md:grid-cols-7 gap-x-3 gap-y-5 justify-items-center">${seatHtml}</div>`}
+                        <div id="novLevelBody" class="mt-6"></div>
                     </div>
                 </div>`;
+            renderNoviceLevelSwitch();
+            renderNoviceLevelBody(animate, s);
             if (animate) noviceRunRings(body);
+        }
+
+        // 切換鈕：白色滑塊會滑到選中的那一格
+        function renderNoviceLevelSwitch() {
+            const sw = document.getElementById('novLevelSw');
+            if (!sw) return;
+            const idx = Math.max(0, NOVICE_LEVELS.findIndex(l => l.id === noviceDetailLevel));
+            if (!sw.querySelector('#novLevelPill')) {
+                sw.innerHTML = `<span id="novLevelPill" class="absolute top-1 bottom-1 left-1 rounded-full bg-white shadow-sm" style="width:calc((100% - 8px) / 3);transition:transform .35s cubic-bezier(.2,.8,.2,1);transform:translateX(${idx * 100}%)"></span>`
+                    + NOVICE_LEVELS.map(l => `<button type="button" data-level="${l.id}" onclick="setNoviceDetailLevel('${l.id}')" class="relative z-10 px-4 sm:px-6 h-10 rounded-full text-sm font-black transition-colors whitespace-nowrap">${l.icon} ${l.name}</button>`).join('');
+            }
+            sw.querySelector('#novLevelPill').style.transform = `translateX(${idx * 100}%)`;
+            sw.querySelectorAll('button[data-level]').forEach(b => {
+                const on = b.dataset.level === noviceDetailLevel;
+                b.classList.toggle('text-stone-800', on);
+                b.classList.toggle('text-stone-400', !on);
+            });
+            const hint = document.getElementById('novLevelHint');
+            if (hint) hint.textContent = NOVICE_LEVELS[idx].hint;
+        }
+
+        function renderNoviceLevelBody(animate, stats) {
+            const box = document.getElementById('novLevelBody');
+            const id = noviceProgressId;
+            if (!box || !isNoviceStoryId(id)) return;
+            const s = stats || noviceStoryStats(id);
+            if (s.total === 0) {
+                box.innerHTML = '<div class="text-center text-sm font-bold text-stone-400">名單裡還沒有學生；請到「🧭 完整版」的「⚙️ 設定」設定班級人數</div>';
+                return;
+            }
+            if (noviceDetailLevel === 'key') box.innerHTML = buildNoviceKeyHtml(id, s, animate);
+            else if (noviceDetailLevel === 'detail') box.innerHTML = buildNoviceDetailHtml(id, s, animate);
+            else box.innerHTML = buildNoviceSimpleHtml(s, animate);
+            if (!animate && noviceBarsAnimate) noviceRunRings(box);
+            if (animate) {
+                box.style.animation = 'none'; void box.offsetWidth; box.style.animation = 'novIn .45s cubic-bezier(.2,.8,.2,1) both';
+                noviceRunRings(box);
+            }
+        }
+
+        function buildNoviceSimpleHtml(s, animate) {
+            const seatHtml = s.seats.map((x, i) => {
+                const circle = x.kind === 'done' ? 'bg-emerald-500 text-white shadow-[0_8px_18px_-8px_rgba(16,185,129,.8)]'
+                    : (x.kind === 'doing' ? 'bg-amber-50 text-amber-700 ring-2 ring-amber-300' : 'bg-stone-100 text-stone-400');
+                const sub = x.kind === 'done' ? `<span class="text-emerald-600">${x.accuracy}%</span>`
+                    : (x.kind === 'doing' ? `<span class="text-amber-600">${x.answered}/${x.total}</span>` : '<span class="text-stone-300">－</span>');
+                return `
+                    <button type="button" onclick="noviceOpenSeat(this.dataset.key, this.dataset.seat)" data-key="${noviceEsc(x.key)}" data-seat="${noviceEsc(x.seat)}" class="${animate ? 'nov-pop ' : ''}group flex flex-col items-center gap-1.5" ${animate ? `style="animation-delay:${0.15 + i * 0.03}s"` : ''} title="${noviceEsc(x.seat + '號 ' + x.name)}">
+                        <span class="w-14 h-14 rounded-full ${circle} flex items-center justify-center text-lg font-black transition-transform group-hover:scale-110 group-active:scale-95">${noviceEsc(x.seat)}</span>
+                        <span class="text-[11px] font-black leading-none">${sub}</span>
+                        ${x.name ? `<span class="text-[11px] font-bold text-stone-400 leading-none max-w-[64px] truncate">${noviceEsc(x.name)}</span>` : ''}
+                    </button>`;
+            }).join('');
+            return `
+                <div class="flex flex-wrap items-center justify-center gap-4 text-xs font-bold text-stone-400">
+                    <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-stone-200"></span>還沒開始</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-200 ring-2 ring-amber-300"></span>正在讀</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500"></span>做完了</span>
+                </div>
+                <div id="novSeatGrid" class="mt-6 grid grid-cols-4 sm:grid-cols-6 md:grid-cols-7 gap-x-3 gap-y-5 justify-items-center">${seatHtml}</div>`;
+        }
+
+        // 每一題的全班答對率（依卷別分開，因為不同卷的同一題號是不同題目）
+        function noviceQuestionStats(storyId, s) {
+            const byTier = {};
+            s.seats.forEach(x => {
+                if (!x.rec || !Array.isArray(x.rec.answers) || x.rec.answers.length === 0) return;
+                const tier = x.rec.tierId || 'tier1';
+                const t = byTier[tier] || (byTier[tier] = { tier, students: 0, qs: [] });
+                t.students++;
+                const n = x.rec.totalCount || 6;
+                for (let i = 0; i < n; i++) {
+                    const q = t.qs[i] || (t.qs[i] = { idx: i, total: 0, correct: 0, lure: false, negation: false });
+                    const ans = x.rec.answers[i];
+                    if (!ans) continue;
+                    q.total++;
+                    if (ans.isCorrect) q.correct++;
+                    let f = { lure: false, negation: false };
+                    try { f = getQuestionTypeFlags(getAnswerQuestionType(storyId, tier, ans, i)); } catch (e) {}
+                    if (f.lure) q.lure = true;
+                    if (f.negation) q.negation = true;
+                }
+            });
+            return Object.values(byTier).sort((a, b) => b.students - a.students);
+        }
+
+        function noviceSeatChip(x, extraHtml, tone) {
+            return `<button type="button" onclick="noviceOpenSeat(this.dataset.key, this.dataset.seat)" data-key="${noviceEsc(x.key)}" data-seat="${noviceEsc(x.seat)}" class="nov-lift inline-flex items-center gap-2 pl-1 pr-3 py-1 rounded-full bg-white border border-stone-200/80" title="${noviceEsc(x.seat + '號 ' + x.name)}">
+                <span class="w-8 h-8 rounded-full ${tone} flex items-center justify-center text-sm font-black">${noviceEsc(x.seat)}</span>
+                <span class="text-xs font-black text-stone-600 whitespace-nowrap">${x.name ? noviceEsc(x.name) + ' ' : ''}${extraHtml}</span>
+            </button>`;
+        }
+
+        function buildNoviceKeyHtml(storyId, s, animate) {
+            // 1. 每一題的答對率
+            const tiers = noviceQuestionStats(storyId, s);
+            let qHtml;
+            const barsAnim = animate || noviceBarsAnimate;
+            if (tiers.length === 0) {
+                qHtml = '<div class="py-8 text-center text-sm font-bold text-stone-400">還沒有人作答；孩子開始讀以後，這裡會顯示每一題的答對率 🌱</div>';
+            } else {
+                // 不同卷的題目不同：用小分頁切換，一次只看一卷（預設人數最多的卷）
+                const curTier = tiers.find(t => t.tier === noviceKeyTier) || tiers[0];
+                const tierTabs = tiers.length > 1
+                    ? `<div class="mb-4 flex flex-wrap gap-1.5">${tiers.map(t => `<button type="button" onclick="setNoviceKeyTier('${noviceEsc(t.tier)}')" class="h-8 px-3 rounded-full text-xs font-black transition-colors ${t === curTier ? 'bg-stone-800 text-white' : 'bg-white text-stone-500 hover:text-stone-800 border border-stone-200'}">${noviceEsc(TIER_META[t.tier]?.name || t.tier)} ・ ${t.students}人</button>`).join('')}</div>`
+                    : '';
+                qHtml = tierTabs + [curTier].map(t => {
+                    const valid = t.qs.filter(q => q && q.total > 0);
+                    const hardest = valid.length ? valid.reduce((a, b) => (b.correct / b.total < a.correct / a.total ? b : a)) : null;
+                    const hardPct = hardest ? Math.round(hardest.correct / hardest.total * 100) : 100;
+                    const showHard = hardest && hardPct < 80;
+                    const bars = t.qs.map(q => {
+                        if (!q) return '';
+                        const p = q.total > 0 ? Math.round(q.correct / q.total * 100) : null;
+                        const isHard = showHard && q === hardest;
+                        const color = p === null ? 'bg-stone-200' : (p >= 80 ? 'bg-emerald-400' : (p >= 60 ? 'bg-amber-400' : 'bg-rose-400'));
+                        const h = p === null ? 4 : Math.max(6, p);
+                        const tags = `${q.lure ? '<span class="px-1.5 rounded-md bg-violet-50 text-violet-600">誘</span>' : ''}${q.negation ? '<span class="px-1.5 rounded-md bg-red-50 text-red-600">否</span>' : ''}`;
+                        return `
+                            <div class="flex-1 min-w-0 flex flex-col items-center gap-1.5">
+                                <span class="text-xs font-black ${isHard ? 'text-rose-600' : 'text-stone-600'}">${p === null ? '－' : p + '%'}</span>
+                                <div class="relative w-full max-w-[44px] h-20 rounded-2xl bg-stone-100 overflow-hidden flex items-end ${isHard ? 'ring-2 ring-rose-300 ring-offset-2' : ''}">
+                                    <div class="w-full ${color} rounded-2xl" style="height:${barsAnim ? 0 : h}%;transition:height .9s cubic-bezier(.2,.8,.2,1)" data-h="${h}%"></div>
+                                </div>
+                                <span class="text-xs font-black text-stone-500">第${q.idx + 1}題</span>
+                                <span class="h-4 flex gap-1 text-[10px] font-black">${tags}</span>
+                            </div>`;
+                    }).join('');
+                    const typeText = hardest && (hardest.lure || hardest.negation) ? `，是${[hardest.lure ? '誘答題' : '', hardest.negation ? '否定題' : ''].filter(Boolean).join('、')}` : '';
+                    const insight = showHard
+                        ? `💬 <b class="text-rose-600">第 ${hardest.idx + 1} 題</b>最多人錯（答對 ${hardPct}%）${typeText}，可以挑出來和孩子一起討論。`
+                        : '👍 每一題的答對率都不錯，孩子們理解得很好！';
+                    return `
+                        <div>
+                            <div class="flex items-end gap-2 sm:gap-4">${bars}</div>
+                            <p class="mt-4 text-sm font-bold text-stone-600 leading-relaxed">${insight}</p>
+                        </div>`;
+                }).join('');
+            }
+
+            // 2. 需要關心（沿用原本「優先關懷」的判斷）
+            const care = [];
+            s.seats.forEach(x => {
+                if (!x.rec || !x.raw) return;
+                let reasons = [];
+                try { reasons = getStudentCareReasons({ key: x.key, ...x.rec }, x.raw, storyId); } catch (e) {}
+                if (reasons.length) care.push({ x, reasons });
+            });
+            const careHtml = care.length
+                ? care.map(c => `
+                    <button type="button" onclick="noviceOpenSeat(this.dataset.key, this.dataset.seat)" data-key="${noviceEsc(c.x.key)}" data-seat="${noviceEsc(c.x.seat)}" class="nov-lift w-full text-left flex items-center gap-3 p-2.5 pr-4 rounded-2xl bg-white border border-rose-100">
+                        <span class="w-10 h-10 shrink-0 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center font-black">${noviceEsc(c.x.seat)}</span>
+                        <span class="min-w-0 flex-1">
+                            <span class="block text-sm font-black text-stone-700 truncate">${c.x.name ? noviceEsc(c.x.name) : noviceEsc(c.x.seat) + '號'}</span>
+                            <span class="mt-1 flex flex-wrap gap-1">${c.reasons.map(r => `<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[11px] font-black" title="${noviceEsc(r.title + '：' + r.detail)}">${noviceEsc(r.short)}</span>`).join('')}</span>
+                        </span>
+                        <span class="shrink-0 text-right">
+                            <span class="block text-base font-black text-stone-700">${(Number(c.x.rec.currentScore) || 0).toLocaleString()}</span>
+                            <span class="block text-[10px] font-bold text-stone-400">分</span>
+                        </span>
+                    </button>`).join('')
+                : '<div class="py-6 text-center text-sm font-bold text-stone-400">目前沒有需要特別關心的孩子 👍</div>';
+
+            // 3. 表現亮眼（做完且 3000 分以上）
+            const shine = s.seats.filter(x => x.kind === 'done' && x.rec && Number(x.rec.currentScore) >= 3000)
+                .sort((a, b) => Number(b.rec.currentScore) - Number(a.rec.currentScore));
+            const shineHtml = shine.length
+                ? shine.map(x => noviceSeatChip(x, `<span class="text-emerald-600">${Number(x.rec.currentScore) >= 3600 ? '全對' : Number(x.rec.currentScore).toLocaleString()}</span>`, 'bg-emerald-500 text-white')).join('')
+                : '<span class="text-sm font-bold text-stone-400">做完的孩子裡，還沒有 3000 分以上的</span>';
+
+            // 4. 還在路上
+            const waiting = s.seats.filter(x => x.kind !== 'done');
+            const waitHtml = waiting.length
+                ? waiting.map(x => x.kind === 'doing'
+                    ? noviceSeatChip(x, `<span class="text-amber-600">第${Math.min(x.answered + 1, x.total)}題</span>`, 'bg-amber-50 text-amber-700 ring-2 ring-amber-300')
+                    : noviceSeatChip(x, '<span class="text-stone-400">還沒開始</span>', 'bg-stone-100 text-stone-400')).join('')
+                : '<span class="text-sm font-bold text-emerald-600">大家都做完了 🎉</span>';
+
+            const sec = (title, count, tone, inner, delay) => `
+                <section class="${animate ? 'nov-in ' : ''}rounded-3xl ${tone} p-5" ${animate ? `style="animation-delay:${delay}s"` : ''}>
+                    <h4 class="flex items-center gap-2 text-base font-black text-stone-800">${title}${count !== null ? `<span class="px-2 py-0.5 rounded-full bg-white text-xs font-black text-stone-500">${count}</span>` : ''}</h4>
+                    <div class="mt-4">${inner}</div>
+                </section>`;
+            return `
+                <div class="space-y-4">
+                    ${sec('📊 每一題的答對率', null, 'bg-stone-50', qHtml, 0.05)}
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        ${sec('💗 需要關心', care.length, 'bg-rose-50/60', `<div class="space-y-2">${careHtml}</div>`, 0.12)}
+                        <div class="space-y-4">
+                            ${sec('✨ 表現亮眼', shine.length, 'bg-emerald-50/60', `<div class="flex flex-wrap gap-2">${shineHtml}</div>`, 0.18)}
+                            ${sec('🚶 還在路上', waiting.length, 'bg-amber-50/50', `<div class="flex flex-wrap gap-2">${waitHtml}</div>`, 0.24)}
+                        </div>
+                    </div>
+                </div>`;
+        }
+
+        // 詳細：重新設計的學生卡片（只放重點數字），點卡片展開更完整的資料
+        function buildNoviceDetailHtml(storyId, s, animate) {
+            const coinSvg = '<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FACC15" stroke="#CA8A04" stroke-width="1.8"/><circle cx="12" cy="12" r="7" fill="#FDE047" stroke="#EAB308" stroke-width="1.2"/><text x="12" y="15.5" text-anchor="middle" font-size="10" font-weight="900" fill="#A16207" font-family="sans-serif">$</text></svg>';
+            const rawMap = getRawClassStudentsMap();
+            const cards = s.seats.map((x, i) => {
+                const raw = x.raw;
+                const anyKey = x.key || x.rawKey;
+                const fullRaw = (anyKey && rawMap[anyKey]) || raw || null;
+                const rec = x.rec;
+                const isDone = x.kind === 'done';
+                const metrics = rec ? getStudentPerformanceMetrics(rec) : (raw ? getStudentPerformanceMetrics(raw) : null); // 與原本看板相同：還沒讀這篇時用個人紀錄
+                const score = rec ? (Number(rec.currentScore) || 0) : 0;
+                const scoreColor = !rec || !rec.answeredCount ? 'text-stone-300'
+                    : !isDone ? 'text-stone-300'
+                    : (score >= 3000 ? 'text-emerald-600' : (score >= 2400 ? 'text-indigo-600' : 'text-rose-600'));
+                const avgTime = rec ? (Number(rec.avgTime) || 0) : 0;
+                const timeColor = avgTime > 90 ? 'text-rose-500' : (avgTime > 60 ? 'text-orange-500' : 'text-stone-400');
+                const seatTone = isDone ? 'bg-emerald-500 text-white' : (x.kind === 'doing' ? 'bg-amber-50 text-amber-700 ring-2 ring-amber-300' : 'bg-stone-100 text-stone-400');
+                const statusText = isDone ? '<span class="text-emerald-600">做完了</span>' : (x.kind === 'doing' ? `<span class="text-amber-600">第${Math.min(x.answered + 1, x.total)}題</span>` : '<span class="text-stone-400">還沒開始</span>');
+                const pendingLocks = anyKey ? getStudentPendingLockedIds(anyKey).length : 0;
+                const coins = fullRaw ? (fullRaw.coins !== undefined ? fullRaw.coins : 0) : 0;
+                let reasons = [];
+                if (rec && raw) { try { reasons = getStudentCareReasons({ key: x.key, ...rec }, raw, storyId); } catch (e) {} }
+
+                // 逐題小格
+                const n = x.total || 6;
+                const ansList = rec && Array.isArray(rec.answers) ? rec.answers : [];
+                const qCells = Array.from({ length: n }, (_, idx) => {
+                    const ans = ansList[idx];
+                    let f = { lure: false, negation: false };
+                    if (rec) { try { f = getQuestionTypeFlags(getAnswerQuestionType(storyId, rec.tierId, ans, idx)); } catch (e) {} }
+                    const answered = !!ans || idx < (rec ? (rec.answeredCount || 0) : 0);
+                    const ok = ans ? !!ans.isCorrect : (rec && idx < (rec.correctCount || 0));
+                    const cls = !answered ? 'bg-stone-100 text-stone-300' : (ok ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-600');
+                    const frame = answered && !ok && (f.lure || f.negation) ? ' ring-1 ring-rose-400' : '';
+                    const mark = (f.lure || f.negation) ? `<span class="absolute -top-1.5 -right-1 px-0.5 rounded bg-white text-[8px] font-black leading-tight shadow-sm ${f.negation ? 'text-red-600' : 'text-violet-600'}">${f.lure ? '誘' : ''}${f.negation ? '否' : ''}</span>` : '';
+                    return `<span class="relative h-7 rounded-lg ${cls}${frame} flex items-center justify-center text-[11px] font-black" title="第 ${idx + 1} 題：${!answered ? '還沒作答' : (ok ? '答對' : '答錯')}">${idx + 1}${mark}</span>`;
+                }).join('');
+
+                // 展開後的更多資料
+                const open = noviceExpanded.has(x.seat);
+                let moreHtml = '';
+                if (open) {
+                    const completed = fullRaw ? getStudentCompletedArticlesCount(buildStatsStudentRecord(fullRaw), (isDone && !isStoryArchived(storyId)) ? storyId : null) : 0;
+                    const today = fullRaw ? countAllArticlesDoneTodayForRecord(fullRaw) : 0;
+                    const medalCount = fullRaw ? getStudentMedalArticlesCount(fullRaw, isDone ? storyId : null) : 0;
+                    const badges = fullRaw ? buildMedalBadgeList(medalCount, 'w-5 h-5', 'text-base', fullRaw.medalExchanges) : [];
+                    const stars = fullRaw ? getStudentAvailableStars(fullRaw) : 0;
+                    const playingObj = (raw && raw.status !== 'done' && raw.storyId && raw.storyId !== storyId) ? STORIES[raw.storyId] : null;
+                    moreHtml = `
+                        <div class="${noviceJustExpanded === x.seat ? 'nov-in ' : ''}mt-4 pt-4 border-t border-dashed border-stone-200 space-y-3 text-xs font-bold text-stone-500">
+                            <div class="flex items-center justify-between"><span>📚 今天 ${today} 篇・已完成 ${completed} 篇</span><span class="${stars > 0 ? 'text-amber-600' : 'text-stone-400'}">⭐ ×${stars}</span></div>
+                            <div class="flex items-center flex-wrap gap-1 min-h-[20px]">${badges.length ? badges.map(b => `<span class="inline-flex items-center" title="${noviceEsc(b.title)}">${b.html}</span>`).join('') : '<span class="text-stone-400">每完成 2 篇可以得到銅牌勳章</span>'}</div>
+                            ${playingObj ? `<div class="px-3 py-2 rounded-xl bg-sky-50 text-blue-600">✎ 正在讀：${noviceEsc(formatStoryDisplayLabel(playingObj))}</div>` : ''}
+                            ${reasons.map(r => `<div class="px-3 py-2.5 rounded-xl bg-rose-50 text-rose-700 leading-relaxed"><div class="font-black">💗 ${noviceEsc(r.title)}</div><div class="mt-0.5 text-rose-600/90">${noviceEsc(r.detail)}</div><div class="mt-1 text-stone-600">💡 ${noviceEsc(r.advice)}</div></div>`).join('')}
+                            ${anyKey ? `<button type="button" onclick="noviceOpenDetail(this.dataset.key, event)" data-key="${noviceEsc(anyKey)}" class="w-full h-10 rounded-full bg-stone-800 hover:bg-stone-900 text-white text-sm font-black transition-colors">📋 看每一題的作答</button>` : ''}
+                        </div>`;
+                }
+
+                return `
+                    <div role="button" tabindex="0" onclick="noviceToggleCard(this.dataset.seat)" data-seat="${noviceEsc(x.seat)}" class="${animate ? 'nov-pop ' : ''}nov-lift cursor-pointer text-left rounded-3xl bg-white border ${reasons.length ? 'border-rose-200' : 'border-stone-200/80'} p-4 ${open ? 'shadow-[0_20px_40px_-24px_rgba(41,37,36,.45)]' : ''}" ${animate ? `style="animation-delay:${0.08 + i * 0.025}s"` : ''}>
+                        <div class="flex items-center gap-3">
+                            <span class="w-10 h-10 shrink-0 rounded-full ${seatTone} flex items-center justify-center font-black">${noviceEsc(x.seat)}</span>
+                            <span class="min-w-0 flex-1">
+                                <span class="flex items-center gap-1 text-sm font-black text-stone-700"><span class="truncate">${x.name ? noviceEsc(x.name) : noviceEsc(x.seat) + '號'}</span>${pendingLocks ? `<span class="shrink-0 text-[11px]" title="還有 ${pendingLocks} 篇要先讀的文章">🔒</span>` : ''}${isMarkedSeat(x.seat) ? '<span class="shrink-0 text-[11px]" title="已標記">🚩</span>' : ''}</span>
+                                <span class="block text-[11px] font-black">${statusText}</span>
+                            </span>
+                            <span class="shrink-0 text-right">
+                                <span class="flex items-center justify-end gap-1 text-xs font-black text-amber-700">${coinSvg}${Number(coins).toLocaleString()}</span>
+                                <span class="block mt-0.5 text-[11px] font-bold ${timeColor}">${rec && rec.answeredCount ? avgTime + ' 秒/題' : '－'}</span>
+                            </span>
+                        </div>
+                        <div class="mt-3 flex items-baseline gap-1">
+                            <span class="text-[28px] leading-none font-black tracking-tight ${scoreColor}">${rec && rec.answeredCount ? score.toLocaleString() : '--'}</span>
+                            <span class="text-xs font-bold text-stone-400">/ 3600</span>
+                        </div>
+                        <div class="mt-3 grid gap-1.5" style="grid-template-columns:repeat(${n}, minmax(0,1fr))">${qCells}</div>
+                        <div class="mt-3 grid grid-cols-3 text-center">
+                            <span><span class="block text-[10px] font-bold text-stone-400">平均答對率</span><span class="block text-sm font-black ${metrics && metrics.avgAccuracy !== null ? (metrics.avgAccuracy >= 80 ? 'text-emerald-600' : (metrics.avgAccuracy >= 60 ? 'text-amber-600' : 'text-rose-600')) : 'text-stone-300'}">${metrics && metrics.avgAccuracy !== null ? metrics.avgAccuracy + '%' : '--'}</span></span>
+                            <span class="border-x border-stone-100"><span class="block text-[10px] font-bold text-stone-400">累計平均</span><span class="block text-sm font-black text-stone-700">${metrics && metrics.totalSessions > 0 ? Number(metrics.cumulativeAvgScore).toLocaleString() : '--'}</span></span>
+                            <span><span class="block text-[10px] font-bold text-stone-400">累計總分</span><span class="block text-sm font-black text-stone-700">${metrics ? Number(metrics.cumulativeTotalScore).toLocaleString() : '--'}</span></span>
+                        </div>
+                        ${reasons.length && !open ? `<div class="mt-3 flex flex-wrap gap-1">${reasons.map(r => `<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[11px] font-black">${noviceEsc(r.short)}</span>`).join('')}</div>` : ''}
+                        ${moreHtml}
+                        <div class="mt-3 text-center text-[11px] font-black text-stone-300">${open ? '收起 ︿' : '點一下看更多 ﹀'}</div>
+                    </div>`;
+            }).join('');
+            return `<div id="novDetailGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">${cards}</div>`;
         }
 
         // ---- 浮動說明泡泡 ----
@@ -8520,7 +8844,9 @@
             pickView: { target: 'novPickGrid', icon: '👆', title: '點一下想讀的文章', text: '先列出最常用的幾篇；想看更多，按下面的「看全部」。\n上面可以只看短文或課文，也可以打字找文章。' },
             pick: { target: 'novModeChoices', icon: '👍', title: '選好了！接著選派發方式', text: '「派給全班」：孩子可以自己找時間讀。\n「請全班先讀這篇」：要先讀完它，才能讀別篇。\n不確定的話，選「派給全班」就可以了。' },
             dispatch: { target: 'novDoneProgressBtn', icon: '🎉', title: '派好了！', text: '孩子重新整理網頁，就看得到這篇。\n按這裡可以看每個孩子讀得怎麼樣。' },
-            progress: { target: 'novSeatGrid', icon: '🌈', title: '每個圓圈是一位孩子', text: '灰色：還沒開始\n黃色：正在讀（下面是做到第幾題）\n綠色：做完了（下面是答對率）\n點圓圈就能看孩子每一題的作答；顏色會自己更新，不用重新整理。' },
+            progress: { target: 'novSeatGrid', icon: '🌈', title: '每個圓圈是一位孩子', text: '灰色：還沒開始\n黃色：正在讀（下面是做到第幾題）\n綠色：做完了（下面是答對率）\n點圓圈就能看孩子每一題的作答；顏色會自己更新，不用重新整理。\n想看更多，按上面的「⭐ 重點」或「📋 詳細」。' },
+            level_key: { toast: '💡 重點：最多人錯的題目、需要關心和表現亮眼的孩子，一眼就看到' },
+            level_detail: { toast: '💡 點孩子的卡片，可以展開更多資料（勳章、累計、老師可以怎麼幫他）' },
             search: { toast: '💡 輸入文章名字裡的幾個字，就能很快找到那一篇' },
             tabs: { toast: '💡 只想看短文或課文時，點這裡就能分開看' },
             seat: { toast: '💡 這裡看得到孩子每一題選了什麼；看完按右上角的 ✕ 就能回來' },
@@ -16683,9 +17009,13 @@
         window.toggleSound = toggleSound;
         window.openShareModal = openShareModal;
         // [NOVICE:EXPORT] BEGIN
-        // 新手模組 v0.1.1
+        // 新手模組 v0.1.2
         window.toggleNoviceMode = toggleNoviceMode;
         window.noviceGo = noviceGo;
+        window.setNoviceDetailLevel = setNoviceDetailLevel;
+        window.noviceToggleCard = noviceToggleCard;
+        window.setNoviceKeyTier = setNoviceKeyTier;
+        window.noviceOpenDetail = noviceOpenDetail;
         window.noviceBack = noviceBack;
         window.setNoviceTypeFilter = setNoviceTypeFilter;
         window.noviceShowAllStories = noviceShowAllStories;
