@@ -736,7 +736,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3736,11 +3736,45 @@
       f11: { frac: true, a: 1, b: 1, name: '分數' },
       f12: { frac: true, a: 2, b: 1, name: '分數・分母 2 位' },
       f21: { frac: true, a: 1, b: 2, name: '分數・分子 2 位' },
-      f22: { frac: true, a: 2, b: 2, name: '分數・都 2 位' }, // v4.7.0：題庫有「13 分之 10」這種分子、分母都是兩位數的答案
+      f22: { frac: true, a: 2, b: 2, name: '分數' }, // v4.7.0：題庫有「13 分之 10」這種分子、分母都是兩位數的答案；v4.9.7：只留這種分數格子
       i1: { frac: false, a: 1, b: 0, name: '整數 1 位' },
-      i2: { frac: false, a: 2, b: 0, name: '整數 2 位' }
+      i2: { frac: false, a: 2, b: 0, name: '整數' } // v4.9.7：只留這種整數格子
     };
-    const FRAC_BOX_ORDER = ['f11', 'f12', 'f21', 'f22', 'i1', 'i2'];
+    // v4.9.7：學生常拉錯位數，作答區下方只留「分數」（分子、分母各 2 格）和「整數」（2 格）；一位數只填一格、另一格空著
+    //   其他種類（f11、f12、f21、i1）只留給舊作答紀錄顯示用
+    const FRAC_BOX_ORDER = ['f22', 'i2'];
+    function fracBoxFits(q, bi, kind) { // v4.9.7：格子種類（分數／整數）對、而且位數放得下，就算格子拉對
+      const d = FRAC_BOX_KINDS[kind];
+      if (!d) return false;
+      const parts = {};
+      getMeasureAnswerParts(q).forEach(({ part, value }) => { parts[part] = value; });
+      const b = FRAC_BLANKS[bi] || FRAC_BLANKS[0];
+      const den = String(parts[b.den] || ''), goodFrac = parts[b.num] !== undefined;
+      if (d.frac !== goodFrac) return false;
+      return den.length <= d.a && (!goodFrac || String(parts[b.num]).length <= d.b);
+    }
+    function alignFracFillRight(q = activeQuestion) { // v4.9.7：分子、分母、整數只填一格時，送出前把數字移到右邊那格（個位）
+      if (!isFracFillQ(q)) return false;
+      let moved = false;
+      for (let bi = 0; bi < getFracBlankCount(q); bi++) {
+        const d = FRAC_BOX_KINDS[getFracBoxKind(q, studentAnswers, bi)];
+        if (!d) continue;
+        const b = FRAC_BLANKS[bi];
+        [[b.den, d.a], [b.num, d.b]].forEach(([p, n]) => {
+          if (n < 2) return;
+          const keys = Array.from({ length: n }, (_, i) => `ms_${p}${i}`);
+          const vals = keys.map((k) => String(studentAnswers[k] || '').trim());
+          const filled = vals.map((v, i) => (v !== '' ? i : -1)).filter((i) => i >= 0);
+          if (!filled.length) return;
+          const first = filled[0], last = filled[filled.length - 1];
+          if (last === n - 1 || filled.length !== last - first + 1) return;
+          const digits = vals.slice(first, last + 1), pad = n - digits.length;
+          keys.forEach((k, i) => { studentAnswers[k] = i < pad ? '' : digits[i - pad]; });
+          moved = true;
+        });
+      }
+      return moved;
+    }
     const FRAC_BOX_WRONG = '✕'; // 格子種類選錯時，這幾格的「正確答案」（永遠不會對）
     // v4.7.0：題庫填充題一題最多 2 個（　）：第 1 個用 a／b、ms_kind；第 2 個用 c／d、ms_kind2
     const FRAC_BLANKS = [{ kindKey: 'ms_kind', den: 'a', num: 'b' }, { kindKey: 'ms_kind2', den: 'c', num: 'd' }];
@@ -3799,8 +3833,8 @@
       getMeasureAnswerParts(q).forEach(({ part, value }) => { parts[part] = value; });
       const b = FRAC_BLANKS[bi] || FRAC_BLANKS[0];
       const den = parts[b.den] || '', num = parts[b.num];
-      if (num === undefined) return den.length >= 2 ? 'i2' : 'i1';
-      return FRAC_BOX_ORDER.find((k) => FRAC_BOX_KINDS[k].frac && FRAC_BOX_KINDS[k].a === den.length && FRAC_BOX_KINDS[k].b === num.length) || '';
+      if (num === undefined) return 'i2'; // v4.9.7：只剩「分數」「整數」兩種格子
+      return 'f22';
     }
     function getFracBoxCorrectMap(q, ans) {
       const map = {};
@@ -3814,8 +3848,9 @@
         const sameCat = d.frac === (parts[b.num] !== undefined);
         [['a', b.den], ['b', b.num]].forEach(([dk, p]) => {
           const v = parts[p] || '';
-          const ok = sameCat && v.length === d[dk];
-          for (let i = 0; i < d[dk]; i++) map[`ms_${p}${i}`] = ok ? v[i] : FRAC_BOX_WRONG;
+          const ok = sameCat && v.length <= d[dk]; // v4.9.7：一位數放在兩格裡：靠右，前面那格空白才對
+          const pad = d[dk] - v.length;
+          for (let i = 0; i < d[dk]; i++) map[`ms_${p}${i}`] = ok ? (i < pad ? '' : v[i - pad]) : FRAC_BOX_WRONG;
         });
       }
       return map;
@@ -3835,7 +3870,7 @@
       if (!d) return { kindOk: false, cat: false, numOk: false, denOk: false, pts: 0 };
       const read = (p, n) => { let s = ''; for (let i = 0; i < n; i++) s += String((ans || {})[`ms_${p}${i}`] || '').trim(); return s; };
       const den = String(parts[b.den] || ''), num = String(parts[b.num] || '');
-      const kindOk = kind === good;
+      const kindOk = kind === good || fracBoxFits(q, bi, kind); // v4.9.7：舊紀錄拉的一位數格子也算對
       const cat = d.frac !== goodFrac;
       let denOk, numOk, pts;
       if (!cat) {
@@ -8563,7 +8598,7 @@
             if (!ev.denOk) qErr = true; if (!ev.numOk) mErr = true;
             const bk = getFracBoxKind(q, ans, bi), good = getFracCorrectBoxKind(q, bi);
             const goodFrac = good ? FRAC_BOX_KINDS[good].frac : true;
-            const be = (bk && bk !== good) ? (FRAC_BOX_KINDS[bk].frac !== goodFrac ? 'cat' : 'size') : ''; // v4.6.7：格子種類（分數／整數）或位數選錯
+            const be = (bk && bk !== good && !fracBoxFits(q, bi, bk)) ? (FRAC_BOX_KINDS[bk].frac !== goodFrac ? 'cat' : 'size') : ''; // v4.6.7：格子種類（分數／整數）或位數選錯
             if (be === 'cat') { qErr = true; if (goodFrac) mErr = true; }
             if (be && boxError !== 'cat') { boxError = be; boxGoodFrac = goodFrac; }
           }
@@ -10634,7 +10669,7 @@
       const cur = areFracBoxesPlaced(q);
       const chip = (k) => `<button type="button" data-box-chip="${k}" onpointerdown="msBoxPointerDown(event, '${k}')" class="px-2.5 py-1.5 rounded-xl bg-white border-2 ${placed.includes(k) ? 'border-blue-500 bg-blue-50' : 'border-sky-300'} shadow-sm select-none active:scale-95 transition-all" style="touch-action:none">${fracBoxMiniHtml(k)}</button>`;
       box.innerHTML = `
-        <span class="text-xs sm:text-sm font-bold text-slate-500">${cur ? '要換格子，再拉一個進去就可以 👆' : '想一想答案是分數還是整數、有幾位數，把格子拉到（　）裡 👆'}</span>
+        <span class="text-xs sm:text-sm font-bold text-slate-500">${cur ? '要換格子，再拉一個進去就可以 👆' : '想一想答案是分數還是整數，把格子拉到（　）裡 👆'}</span>
         <div class="flex flex-wrap items-stretch justify-center gap-2">${FRAC_BOX_ORDER.map(chip).join('')}</div>`;
       syncFracBoxChips();
     }
@@ -12689,7 +12724,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         showToast('✏️ 先把下面的格子拉到（　）裡，填好答案再送出喔！');
         return;
       }
-      if (!isGeneralAiQuestion(activeQuestion) && alignArithEqRight(activeQuestion)) renderStudentCells(); // v4.3.8：答案格靠左填、右邊留空 → 先靠右對齊再批改
+      if (!isGeneralAiQuestion(activeQuestion) && (alignArithEqRight(activeQuestion) | alignFracFillRight(activeQuestion))) renderStudentCells(); // v4.9.7：分數填充題一位數也靠右 // v4.3.8：答案格靠左填、右邊留空 → 先靠右對齊再批改
       if (isGeneralAiQuestion(activeQuestion)) {
         const submitBtn = document.getElementById('btn-submit');
         let score = 0;
@@ -14306,7 +14341,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         const kinds = {};
         for (let bi = 0; bi < getFracBlankCount(wq); bi++) {
           const bk = getFracBoxKind(wq, studentAnswers, bi), good = getFracCorrectBoxKind(wq, bi);
-          if (bk && good && bk !== good) kinds[bi] = good;
+          if (bk && good && bk !== good && !fracBoxFits(wq, bi, bk)) kinds[bi] = good; // v4.9.7：位數放得下就不換
         }
         if (Object.keys(kinds).length) {
           if (fracSwapAnimating) return;
@@ -24146,7 +24181,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
             const bk = getFracBoxKind(q, ans, bi);
             const d = FRAC_BOX_KINDS[bk];
             let s = !d ? '（沒有放格子）' : d.frac ? `${part(fb.den, d.a)} 分之 ${part(fb.num, d.b)}` : part(fb.den, d.a);
-            if (d && bk !== getFracCorrectBoxKind(q, bi)) s += `（格子選「${d.name}」）`;
+            if (d && bk !== getFracCorrectBoxKind(q, bi) && !fracBoxFits(q, bi, bk)) s += `（格子選「${d.name}」）`;
             return n > 1 ? `${'①②'[bi]} ${s}` : s;
           }).join('　');
         }
