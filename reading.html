@@ -235,7 +235,7 @@
         }
 
         /* [NOVICE:CSS] BEGIN */
-        /* 新手模組 v0.1.2（主程式 v3.0.3）：首頁＋一步一頁的派文章流程＋進度圓環＋簡略／重點／詳細 */
+        /* 新手模組 v0.1.3（主程式 v3.0.4）：首頁＋一步一頁的派文章流程＋進度圓環＋簡略／重點／詳細 */
         @keyframes noviceFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
         @keyframes noviceTipIn { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
         @keyframes noviceGlow {
@@ -362,7 +362,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.4</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1060,7 +1060,7 @@
 
     <!-- [NOVICE:VIEW] BEGIN -->
     <!-- ===================================================================== -->
-    <!--   A2. 教師端「新手模式」（新手模組 v0.1.2）：首頁 → 派文章三步 → 看進度    -->
+    <!--   A2. 教師端「新手模式」（新手模組 v0.1.3）：首頁 → 派文章三步 → 看進度    -->
     <!-- ===================================================================== -->
     <main id="portal-novice" class="hidden flex-1 w-full">
         <div class="nov-blob w-80 h-80 bg-amber-200 -top-24 -left-20"></div>
@@ -8039,7 +8039,7 @@
         }
 
         // [NOVICE:JS] BEGIN
-        // ==================== 新手模組 v0.1.2（主程式 v3.0.3） ====================
+        // ==================== 新手模組 v0.1.3（主程式 v3.0.4） ====================
         // 給不熟電腦的老師：首頁只有一顆主要按鈕；派文章改成一步一頁（挑文章 → 選方式 → 完成），
         // 看進度用圓環與彩色圓圈。第一次打開有導覽泡泡，每個功能第一次使用時有一句貼心說明（可關閉）。
         // 派發、學生明細、分享、匯入都直接呼叫原本的功能，確認視窗與保護機制不變。
@@ -8064,6 +8064,9 @@
         var noviceJustExpanded = '';
         var noviceKeyTier = '';
         var noviceBarsAnimate = false;
+        var noviceKeyExpand = false;     // 是否已按住最低顯示卷別、展開微調卷
+        var noviceTierHoldTimer = null;
+        var noviceTierHoldFired = false;
 
         function noviceEsc(s) {
             return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -8149,6 +8152,7 @@
                 if (!isNoviceStoryId(noviceProgressId)) noviceProgressId = getNoviceSelectedStoryId() || getNoviceCurrentStoryId();
                 if (!noviceProgressId) { noviceGo('pick', 'progress'); return; }
             }
+            noviceKeyExpand = false; // 換畫面、換文章一律收回微調卷（給全班看時不會露出）
             noviceView = view;
             noviceAnimate = true;
             renderNoviceMode();
@@ -8472,6 +8476,7 @@
         function setNoviceDetailLevel(level) {
             if (noviceDetailLevel === level || !NOVICE_LEVELS.some(l => l.id === level)) return;
             noviceDetailLevel = level;
+            noviceKeyExpand = false;
             try { localStorage.setItem(NOVICE_LEVEL_KEY, level); } catch (e) {}
             hideNoviceTip();
             updateNoviceWrapWidth();
@@ -8488,7 +8493,36 @@
         }
 
         function setNoviceKeyTier(tier) {
+            if (noviceTierHoldFired) { noviceTierHoldFired = false; return; } // 剛長按展開，忽略隨後的 click
             noviceKeyTier = tier;
+            noviceBarsAnimate = true;
+            renderNoviceLevelBody(false);
+            noviceBarsAnimate = false;
+        }
+
+        // 最低顯示卷別（保護自尊）：按住最低顯示的卷別不放，才展開低於它的卷（名稱改為「認真卷微調1、2」）
+        function noviceTierHoldStart(ev) {
+            clearTimeout(noviceTierHoldTimer);
+            noviceTierHoldFired = false;
+            const btn = ev && ev.currentTarget;
+            if (btn) btn.classList.add('scale-95');
+            noviceTierHoldTimer = setTimeout(() => {
+                noviceTierHoldFired = true;
+                noviceKeyExpand = true;
+                noviceKeyTier = activeConfig?.minDisplayTier || 'tier1';
+                noviceBarsAnimate = true;
+                renderNoviceLevelBody(false);
+                noviceBarsAnimate = false;
+            }, 600);
+        }
+        function noviceTierHoldEnd(ev) {
+            clearTimeout(noviceTierHoldTimer);
+            const btn = ev && ev.currentTarget;
+            if (btn) btn.classList.remove('scale-95');
+        }
+        function noviceCollapseTiers() {
+            noviceKeyExpand = false;
+            noviceKeyTier = activeConfig?.minDisplayTier || 'tier1';
             noviceBarsAnimate = true;
             renderNoviceLevelBody(false);
             noviceBarsAnimate = false;
@@ -8648,12 +8682,34 @@
             if (tiers.length === 0) {
                 qHtml = '<div class="py-8 text-center text-sm font-bold text-stone-400">還沒有人作答；孩子開始讀以後，這裡會顯示每一題的答對率 🌱</div>';
             } else {
-                // 不同卷的題目不同：用小分頁切換，一次只看一卷（預設人數最多的卷）
-                const curTier = tiers.find(t => t.tier === noviceKeyTier) || tiers[0];
-                const tierTabs = tiers.length > 1
-                    ? `<div class="mb-4 flex flex-wrap gap-1.5">${tiers.map(t => `<button type="button" onclick="setNoviceKeyTier('${noviceEsc(t.tier)}')" class="h-8 px-3 rounded-full text-xs font-black transition-colors ${t === curTier ? 'bg-stone-800 text-white' : 'bg-white text-stone-500 hover:text-stone-800 border border-stone-200'}">${noviceEsc(TIER_META[t.tier]?.name || t.tier)} ・ ${t.students}人</button>`).join('')}</div>`
+                // 不同卷的題目不同：用小分頁切換，一次只看一卷
+                // 依「最低顯示」：低於最低顯示的卷（例如中等卷、新手卷）不出現、也不併入；按住最低顯示的卷才展開，名稱改為「認真卷微調1、2」
+                const minKey = TIER_META[activeConfig?.minDisplayTier] ? activeConfig.minDisplayTier : 'tier1';
+                const minMeta = TIER_META[minKey];
+                const rankOf = k => (TIER_META[k] ? TIER_META[k].rank : 1);
+                const minTierStat = tiers.find(t => t.tier === minKey) || { tier: minKey, students: 0, qs: [] };
+                const upper = [minTierStat, ...tiers.filter(t => rankOf(t.tier) > minMeta.rank)].sort((a, b) => rankOf(a.tier) - rankOf(b.tier));
+                const lower = tiers.filter(t => rankOf(t.tier) < minMeta.rank).sort((a, b) => rankOf(b.tier) - rankOf(a.tier));
+                if (!lower.length) noviceKeyExpand = false;
+                if (lower.length && !noviceKeyExpand) setTimeout(() => noviceFirstTip('tierHold'), 900);
+                const tierLabel = t => {
+                    const li = lower.indexOf(t);
+                    return li >= 0 ? `${minMeta.name}微調${li + 1}` : (TIER_META[t.tier]?.name || t.tier);
+                };
+                const shownTabs = noviceKeyExpand ? [minTierStat, ...lower] : upper;
+                const defTab = noviceKeyExpand ? minTierStat : (upper.slice().sort((a, b) => b.students - a.students)[0] || minTierStat);
+                const curTier = shownTabs.find(t => t.tier === noviceKeyTier) || defTab;
+                const tabBtn = t => {
+                    const isMinTab = t === minTierStat && lower.length > 0 && !noviceKeyExpand;
+                    const holdAttrs = isMinTab ? ` onpointerdown="noviceTierHoldStart(event)" onpointerup="noviceTierHoldEnd(event)" onpointerleave="noviceTierHoldEnd(event)" onpointercancel="noviceTierHoldEnd(event)" oncontextmenu="return false" style="touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none"` : '';
+                    return `<button type="button" onclick="setNoviceKeyTier('${noviceEsc(t.tier)}')"${holdAttrs} class="h-8 px-3 rounded-full text-xs font-black transition ${t === curTier ? 'bg-stone-800 text-white' : 'bg-white text-stone-500 hover:text-stone-800 border border-stone-200'}">${noviceEsc(tierLabel(t))} ・ ${t.students}人</button>`;
+                };
+                const tierTabs = (shownTabs.length > 1 || noviceKeyExpand)
+                    ? `<div class="mb-4 flex flex-wrap items-center gap-1.5">${shownTabs.map(tabBtn).join('')}${noviceKeyExpand ? '<button type="button" onclick="noviceCollapseTiers()" class="h-8 px-3 rounded-full text-xs font-black text-stone-400 hover:text-stone-700 transition-colors">收起 ︿</button>' : ''}</div>`
                     : '';
-                qHtml = tierTabs + [curTier].map(t => {
+                if (!curTier.qs.length) {
+                    qHtml = tierTabs + `<div class="py-8 text-center text-sm font-bold text-stone-400">${noviceEsc(tierLabel(curTier))}還沒有人作答 🌱</div>`;
+                } else qHtml = tierTabs + [curTier].map(t => {
                     const valid = t.qs.filter(q => q && q.total > 0);
                     const hardest = valid.length ? valid.reduce((a, b) => (b.correct / b.total < a.correct / a.total ? b : a)) : null;
                     const hardPct = hardest ? Math.round(hardest.correct / hardest.total * 100) : 100;
@@ -8845,6 +8901,7 @@
             pick: { target: 'novModeChoices', icon: '👍', title: '選好了！接著選派發方式', text: '「派給全班」：孩子可以自己找時間讀。\n「請全班先讀這篇」：要先讀完它，才能讀別篇。\n不確定的話，選「派給全班」就可以了。' },
             dispatch: { target: 'novDoneProgressBtn', icon: '🎉', title: '派好了！', text: '孩子重新整理網頁，就看得到這篇。\n按這裡可以看每個孩子讀得怎麼樣。' },
             progress: { target: 'novSeatGrid', icon: '🌈', title: '每個圓圈是一位孩子', text: '灰色：還沒開始\n黃色：正在讀（下面是做到第幾題）\n綠色：做完了（下面是答對率）\n點圓圈就能看孩子每一題的作答；顏色會自己更新，不用重新整理。\n想看更多，按上面的「⭐ 重點」或「📋 詳細」。' },
+            tierHold: { toast: '💡 老師專用：按住第一個卷別不放，可以看調整過的卷別' },
             level_key: { toast: '💡 重點：最多人錯的題目、需要關心和表現亮眼的孩子，一眼就看到' },
             level_detail: { toast: '💡 點孩子的卡片，可以展開更多資料（勳章、累計、老師可以怎麼幫他）' },
             search: { toast: '💡 輸入文章名字裡的幾個字，就能很快找到那一篇' },
@@ -17009,12 +17066,15 @@
         window.toggleSound = toggleSound;
         window.openShareModal = openShareModal;
         // [NOVICE:EXPORT] BEGIN
-        // 新手模組 v0.1.2
+        // 新手模組 v0.1.3
         window.toggleNoviceMode = toggleNoviceMode;
         window.noviceGo = noviceGo;
         window.setNoviceDetailLevel = setNoviceDetailLevel;
         window.noviceToggleCard = noviceToggleCard;
         window.setNoviceKeyTier = setNoviceKeyTier;
+        window.noviceTierHoldStart = noviceTierHoldStart;
+        window.noviceTierHoldEnd = noviceTierHoldEnd;
+        window.noviceCollapseTiers = noviceCollapseTiers;
         window.noviceOpenDetail = noviceOpenDetail;
         window.noviceBack = noviceBack;
         window.setNoviceTypeFilter = setNoviceTypeFilter;
