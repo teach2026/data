@@ -282,7 +282,9 @@
 
         /* 教師端浮動安全鎖頭樣式 */
         /* v3.1.0：手機鎖頭——上鎖紅框、解鎖綠框且金屬環轉到右邊（圖取自老師手機的原本鎖頭）；等電腦回覆時維持原樣 */
+        #floatingTeacherLockBtn[data-desktop-lock="locked"], /* v3.1.1：電腦也用紅框、綠框 */
         #floatingTeacherLockBtn[data-phone-lock="locked"] { border: 4px solid #ef4444; }
+        #floatingTeacherLockBtn[data-desktop-lock="open"],
         #floatingTeacherLockBtn[data-phone-lock="open"] { border: 4px solid #22c55e; }
         #floatingTeacherLockBtn[data-phone-lock="open"] #floatingLockIcon { visibility: hidden; }
         #floatingTeacherLockBtn[data-phone-lock="open"]::after {
@@ -371,7 +373,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.0</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.1</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -7343,6 +7345,7 @@
                 title = showLocked ? '電腦已上鎖（連點兩下解鎖）' : '電腦已解鎖（連點兩下上鎖）';
             }
             if (btn && LOCK_DEVICE === 'phone') btn.dataset.phoneLock = phonePending && !phonePending.late ? 'wait' : (showLocked ? 'locked' : 'open'); // v3.1.0
+            if (btn && LOCK_DEVICE === 'desktop') btn.dataset.desktopLock = showLocked ? 'locked' : 'open'; // v3.1.1
             if (icon) icon.textContent = phonePending && !phonePending.late ? '⏳' : (showLocked ? '🔒' : '🔓'); // v3.0.9：等電腦回覆時顯示 ⏳
             if (btn) btn.title = title;
             // v2.8.8：老師的手機在學生端也顯示鎖頭，不必切到教師端就能解鎖電腦
