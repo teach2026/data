@@ -159,6 +159,9 @@
         /* v1.7.2 座號框：金幣歸零＝紅框；信用卡負債＝紅框閃爍 */
         #mobile-student-grid .seat-zero, #mobile-student-grid .seat-debt { border-color: #ef4444 !important; }
         .repaid-blink { animation: repaidBlink 1s ease-in-out infinite; color: #059669 !important; border-color: #34d399 !important; background: #ecfdf5 !important; }
+        /* v2.5.5 有置頂的提醒還沒處理：「獎勵明細」按鈕邊緣閃紅框 */
+        @keyframes remindRing { 0%, 100% { box-shadow: 0 0 0 4px #EF4444; } 50% { box-shadow: 0 0 0 4px rgba(239,68,68,0); } }
+        .remind-ring { animation: remindRing 1s ease-in-out infinite; }
         @keyframes repaidBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
         #mobile-student-grid .seat-debt { animation: seatDebtBlink 1s ease-in-out infinite; }
         /* v2.3.6 累積金幣全班最多的座號：淡藍色框框 */
@@ -282,7 +285,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4667,10 +4670,15 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 .map(s => ({ s, n: pendingCoins[s.id] }));
         }
 
+        // v2.5.5 置頂的提醒（不含加減分、抵銷紀錄、已封存）
+        function isRemindTodo(e) { return !!(e && e.p && !Number(e.a) && !e.o && !e.x); }
         function updatePendingBadge() {
             // v1.6.9 獎勵明細：置頂的筆數
             const pins = rewardLog.some(e => e.p) ? groupRewardLog(rewardLog.filter(e => e.p)).length : 0;
-            document.querySelectorAll('.pin-badge').forEach(b => { b.textContent = pins; b.classList.toggle('hidden', pins === 0); });
+            // v2.5.5 有置頂的提醒＝還沒處理。手機平常沒有全部明細，看全班資料裡附的清單（remindPins）
+            const todo = DEVICE_TYPE === 'phone' && window.remindPins ? Object.keys(window.remindPins).length > 0 : rewardLog.some(isRemindTodo);
+            document.getElementById('remind-btn')?.classList.toggle('remind-ring', todo); // 座號區的「提醒」也一起閃
+            document.querySelectorAll('.pin-badge').forEach(b => { b.textContent = pins; b.classList.toggle('hidden', pins === 0); b.parentElement.classList.toggle('remind-ring', todo); });
             const count = pendingList().length;
             document.querySelectorAll('.pending-badge').forEach(badge => { // 總表與手機最下方各一個
                 badge.textContent = count;
@@ -6498,7 +6506,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             }
             const before = new Map(main.students.map(s => [s.id, countsOf(s)])), led = new Map();
             const addLed = (e, sign) => { const x = ledgerOf(e); if (!x || !e.s) return; const a = led.get(e.s) || [0, 0, 0, 0]; a[x[0]] += sign * x[1]; led.set(e.s, a); };
-            const write = (b, id, v) => { (logs[b] || (logs[b] = {}))[id] = v; if (W) (W.logs[b] || (W.logs[b] = {}))[id] = v; };
+            const pinMarks = []; // v2.5.5 置頂的提醒清單（main.rp）跟著明細一起更新，手機不必下載明細就知道
+            const write = (b, id, v) => { (logs[b] || (logs[b] = {}))[id] = v; if (W) (W.logs[b] || (W.logs[b] = {}))[id] = v; pinMarks.push([id, !!v && isRemindTodo(JSON.parse(v))]); };
             (op.la || []).forEach(([b, e]) => { const old = logs[b] && logs[b][e.id]; if (old) addLed(JSON.parse(old), -1); addLed(e, 1); write(b, e.id, jsonOf(e)); });
             (op.lu || []).forEach(([hint, id, set, del]) => {
                 const [b, js] = cur(hint, id);
@@ -6522,6 +6531,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 if (W) W.bk = true;
             }
             if (skipMain) return 'ok';
+            if (main.rp) pinMarks.forEach(([id, on]) => { if (on) main.rp[id] = 1; else delete main.rp[id]; });
             (op.sa || []).forEach(s => { if (!main.students.some(x => x.id === s.id)) main.students.push(copyOf(s)); });
             if (op.sd) main.students = main.students.filter(s => !op.sd.includes(s.id));
             const by = new Map(main.students.map(s => [s.id, s]));
@@ -6557,6 +6567,12 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             Object.values(logs).forEach(m => Object.values(m).forEach(js => { if (!js) return; const e = JSON.parse(js), x = ledgerOf(e); if (x && e.s) (sum[e.s] || (sum[e.s] = [0, 0, 0, 0]))[x[0]] += x[1]; }));
             return (main.students || []).filter(s => { const o = (main.open || {})[s.id] || [0, 0, 0, 0], l = sum[s.id] || [0, 0, 0, 0]; return countsOf(s).some((v, i) => Math.abs(v - o[i] - l[i]) > 0.001); }).map(s => s.no);
         }
+        // v2.5.5 由全部明細列出「置頂的提醒」
+        function remindPinsOf(logs) {
+            const rp = {};
+            Object.values(logs).forEach(m => Object.keys(m).forEach(id => { if (m[id] && isRemindTodo(JSON.parse(m[id]))) rp[id] = 1; }));
+            return rp;
+        }
         // 由完整資料建立新格式（搬家、或老師選「用這台的資料」）
         function buildDocs(st) {
             const logs = {}, ids = new Set(), n = {};
@@ -6577,7 +6593,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 schema: 3, ver: 1, students: st.students || [], historyLikes: st.historyLikes || [], historyCoins: st.historyCoins || [], date: st.date || '',
                 soundEnabled: st.soundEnabled !== false, groups: st.groups || {}, groupNames: st.groupNames || [], pendingCoins: st.pendingCoins || {}, pendingLocks: st.pendingLocks || {},
                 desktopLocked: !!st.desktopLocked, lockDisabled: !!st.lockDisabled, lockCmd: st.lockCmd || null, rc: {}, open: {},
-                bv: Object.fromEntries(Object.keys(logs).map(b => [b, { v: 1, n: n[b] }])), xv: 1, kv: 1
+                bv: Object.fromEntries(Object.keys(logs).map(b => [b, { v: 1, n: n[b] }])), xv: 1, kv: 1, rp: remindPinsOf(logs)
             });
             main.students.forEach(s => { main.open[s.id] = countsOf(s); });
             Object.values(logs).forEach(m => Object.values(m).forEach(js => { const e = JSON.parse(js), x = ledgerOf(e); if (x && main.open[e.s]) main.open[e.s][x[0]] -= x[1]; }));
@@ -6736,6 +6752,11 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             opMem.set(opKey(op), copyOf(op));
             try { localStorage.setItem(opKey(op), JSON.stringify(op)); } catch (e) {} // 存不下時仍留在記憶體，網頁開著就會送完
             shadow = shadowOf(st);
+            if (window.remindPins) { // v2.5.5 這台剛改的置頂：馬上反映，不必等上傳完
+                const by = new Map(rewardLog.map(e => [e.id, e]));
+                [...(op.la || []).map(x => x[1].id), ...(op.lu || []).map(x => x[1]), ...(op.ld || []).map(x => x[1])].forEach(id => { if (isRemindTodo(by.get(id))) window.remindPins[id] = 1; else delete window.remindPins[id]; });
+                updatePendingBadge();
+            }
             pumpOps();
         }
         window.cloudFlushOps = flushOps;
@@ -6844,6 +6865,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 Object.assign(st, { rewardLog, redeemLog, backups, manualSave });
             }
             shadow = shadowOf(st, full ? null : shadow);
+            window.remindPins = st.rp || null;
             lockSynced();
             applyLoadedData(copyOf({
                 students: st.students, historyLikes: st.historyLikes, historyCoins: st.historyCoins, date: st.date, soundEnabled: st.soundEnabled,
@@ -6863,9 +6885,21 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (!V || !V.full || pendingOps().length) return;
             const bv = V.main.bv || {};
             if (Object.keys(bv).some(b => !V.parts[b] || V.parts[b].v !== bv[b].v)) return; // 還在接收，等下一次
+            fixRemindPins(remindPinsOf(logsNow()));
             const bad = checkLedger(V.main, logsNow()), was = window.ledgerState;
             window.ledgerState = { ok: !bad.length, bad, t: Date.now() };
             if (bad.length && (!was || was.ok)) showToast(`⚠️ 資料核對：${bad.join('、')}號的數量和明細對不起來，請先匯出備份`, 'warn');
+        }
+
+        // v2.5.5 置頂的提醒清單第一次建立，或被舊版網頁改過而對不上時，由有全部明細的裝置補正
+        function fixRemindPins(want) {
+            if (jsonOf(sortKeys(want)) === jsonOf(sortKeys(V.main.rp))) return;
+            const c = conn, ver = V.main.ver || 0;
+            if (!c) return;
+            runTransaction(c.ref.firestore, async tx => {
+                const s = await tx.get(c.ref);
+                if (s.exists() && (s.data().ver || 0) === ver) tx.update(c.ref, { rp: want, ver: ver + 1 }); // 期間有人改過就不寫，下次核對再補
+            }).catch(() => {});
         }
 
         // ---- 明細、兌換記錄、備份：電腦與平板即時接收；手機用到時才下載 ----
@@ -7030,6 +7064,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             window.heavyLoaded = false;
             isInitialSnapshotHandled = false;
             V = null;
+            window.remindPins = null;
             window.cloudReady = false;
         }
         async function connect(mode, useLocal = false) {
