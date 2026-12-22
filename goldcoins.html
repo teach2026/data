@@ -282,7 +282,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.4</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -975,8 +975,13 @@
                     const ids = Object.keys(pickCounts).length ? Object.keys(pickCounts) : (selectedStudentId ? [selectedStudentId] : []);
                     const list = ids.map(getStudent).filter(Boolean);
                     if (!list.length) { warnNoStudent(); return; }
-                    list.forEach(s => addRewardLog(s, ask.zone === 'likes' ? 'l' : 'c', 0));
-                    const msg = `📝 已記錄 ${list.map(s => parseInt(s.no) || s.no).join('、')}號 ${reasonState.value}（不扣分）`;
+                    const newIds = list.map(s => addRewardLog(s, ask.zone === 'likes' ? 'l' : 'c', 0));
+                    if (ask.pin) { // v2.5.4 按住選項變紅色：記錄時直接置頂，排在最上面（手機沒有全部明細，用時間確保最小）
+                        const p = Math.min(-Math.floor(Date.now() / 1000), ...rewardLog.filter(e => e.p).map(e => (Number(e.p) || 1) - 1));
+                        rewardLog.forEach(e => { if (newIds.includes(e.id)) e.p = p; });
+                        updatePendingBadge();
+                    }
+                    const msg = `${ask.pin ? '📌 已記錄並置頂' : '📝 已記錄'} ${list.map(s => parseInt(s.no) || s.no).join('、')}號 ${reasonState.value}（不扣分）`;
                     pickCounts = {}; selectedStudentId = null;
                     playTone('bad');
                     saveData();
@@ -5744,26 +5749,59 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const ids = Object.keys(pickCounts).length ? Object.keys(pickCounts) : (selectedStudentId ? [selectedStudentId] : []);
             if (!ids.length) { showToast('請先點選要提醒的座號喔！', 'warn'); return; }
             const opts = ['遲到', '缺回條', '缺作業', '沒禮貌', '奔跑', '作弄', '嗆聲', '罵人', '打人']; // v2.0.4 常見提醒項目（「其他」在下方自行輸入）
-            const btn = it => `<button onclick="chooseRemind('${escapeHtml(it)}')" class="btn-bounce py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">${escapeHtml(it)}</button>`;
+            remindPinOpt = '';
+            const btn = it => `<button data-remind-opt="${escapeHtml(it)}" style="-webkit-touch-callout:none;-webkit-user-select:none;user-select:none" onclick="chooseRemind('${escapeHtml(it)}')" class="btn-bounce py-3 rounded-2xl ${REMIND_OPT_OFF} border-2 text-base font-black shadow-cute-sm">${escapeHtml(it)}</button>`;
             openModal(
                 '📝 提醒的理由？',
                 `
                 <div class="grid grid-cols-3 gap-2">${opts.map(btn).join('')}</div>
                 <div class="flex items-center gap-2 mt-2">
-                    <button onclick="chooseRemind('其他')" class="btn-bounce shrink-0 px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">其他</button>
+                    <button data-remind-opt="其他" style="-webkit-touch-callout:none;-webkit-user-select:none;user-select:none" onclick="chooseRemind('其他')" class="btn-bounce shrink-0 px-4 py-3 rounded-2xl ${REMIND_OPT_OFF} border-2 text-base font-black shadow-cute-sm">其他</button>
                     <input id="reason-other-input" type="text" maxlength="28" autocomplete="off" placeholder="點這裡自己輸入提醒內容"
                         onkeydown="if (event.key === 'Enter') chooseRemind('其他')"
                         class="flex-1 min-w-0 px-3 py-3 rounded-2xl border-2 border-amber-200 bg-white text-base font-bold text-choco focus:outline-none focus:border-emerald-400" />
                 </div>
-                <p class="text-[11px] font-bold text-amber-700/80 mt-2">「提醒」只記在明細，不扣讚／金幣。</p>
+                <p class="text-[11px] font-bold text-amber-700/80 mt-2">「提醒」只記在明細，不扣讚／金幣。按住選項變紅色＝置頂，再按住一次取消。</p>
                 `,
                 (ids.length === 1 ? `<button onclick="openRemindList('${ids[0]}')" class="btn-bounce mr-auto px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 border-2 border-gray-300 font-black text-gray-600">📋 提醒列表</button>` : '') + `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>`
             );
         }
+        // v2.5.4 提醒選項：按住 0.5 秒變紅色＝置頂（再按住取消），點一下才送出；一次只會有一個紅色
+        const REMIND_OPT_OFF = 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800';
+        const REMIND_OPT_ON = 'bg-rose-500 hover:bg-rose-500 border-rose-600 text-white';
+        let remindPinOpt = '';
+        function paintRemindPin() {
+            document.querySelectorAll('[data-remind-opt]').forEach(b => {
+                const on = b.dataset.remindOpt === remindPinOpt;
+                b.classList.remove(...(on ? REMIND_OPT_OFF : REMIND_OPT_ON).split(' '));
+                b.classList.add(...(on ? REMIND_OPT_ON : REMIND_OPT_OFF).split(' '));
+            });
+        }
+        (function () {
+            let tm = null, sx = 0, sy = 0, fired = null;
+            const opt = e => e.target && e.target.closest ? e.target.closest('[data-remind-opt]') : null;
+            document.addEventListener('pointerdown', e => {
+                clearTimeout(tm); fired = null;
+                const b = opt(e);
+                if (!b || e.button) return;
+                sx = e.clientX; sy = e.clientY;
+                tm = setTimeout(() => {
+                    if (!b.isConnected) return;
+                    fired = b;
+                    if (navigator.vibrate) { try { navigator.vibrate(30); } catch (er) {} }
+                    remindPinOpt = remindPinOpt === b.dataset.remindOpt ? '' : b.dataset.remindOpt;
+                    paintRemindPin();
+                }, 500);
+            });
+            document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) clearTimeout(tm); });
+            ['pointerup', 'pointercancel'].forEach(ev => document.addEventListener(ev, () => clearTimeout(tm)));
+            document.addEventListener('contextmenu', e => { if (opt(e)) e.preventDefault(); });
+            document.addEventListener('click', e => { if (fired && opt(e) === fired) { e.preventDefault(); e.stopImmediatePropagation(); } fired = null; }, true); // 按住後放開不算點選
+        })();
         function chooseRemind(reason) {
             const typed = String(document.getElementById('reason-other-input')?.value || '').trim().slice(0, 28);
             if (reason === '其他' && !typed) { showToast('請在框框輸入提醒內容喔！', 'warn'); return; }
-            reasonAsk = { zone: 'likes', type: 'bad' };
+            reasonAsk = { zone: 'likes', type: 'bad', pin: remindPinOpt === reason };
             const inp = document.getElementById('reason-other-input');
             if (inp) inp.value = reason === '其他' ? typed : (reason === '黑板' ? '' : reason);
             chooseActionReason('提醒'); // 沿用理由視窗的「提醒」記錄方式
@@ -5988,28 +6026,44 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
         // v1.9.7 只點 1 位時：「提醒列表」列出該生被提醒過的紀錄（不扣讚、不扣金幣的），新的在上
         // v2.1.0 沒選座號時按住「提醒」：列出全班被提醒的事件（沒扣讚、沒扣金幣），同一次的座號合併，新的在上
-        function openRemindAll() {
-            const map = new Map();
-            rewardLog.forEach(e => {
-                if (Number(e.a) || e.o || e.x) return;
-                const k = (e.g || e.t) + '|' + e.r;
-                if (!map.has(k)) map.set(k, { t: e.t || 0, r: e.r, nos: [] });
-                const g = map.get(k);
-                g.t = Math.max(g.t, e.t || 0);
-                if (!g.nos.includes(e.n)) g.nos.push(e.n);
+        // v2.5.4 和獎勵明細用同一套合併與排序：置頂的在最上面（紅色），📌 可置頂／取消，兩邊是同一份資料
+        function openRemindAll() { renderRemindAll(); }
+        function toggleRemindPin(i) {
+            const g = (window._remindGroups || [])[i];
+            if (!g) return;
+            const on = !g.pin, ids = new Set(g.ids), top = Math.min(0, ...rewardLog.filter(e => e.p).map(e => Number(e.p) || 1));
+            rewardLog = rewardLog.map(e => {
+                if (!ids.has(e.id)) return e;
+                const ne = Object.assign({}, e);
+                if (on) ne.p = top - 1; else delete ne.p;
+                return ne;
             });
-            const list = [...map.values()].sort((a, b) => b.t - a.t);
-            const rows = list.map(g => `
-                <div class="flex items-start gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200">
-                    <span class="shrink-0 font-num text-xs font-bold text-gray-500 pt-0.5">${fmtLogDay(g.t)}</span>
-                    <span class="flex-1 min-w-0 text-sm font-bold text-choco break-all">${escapeHtml(String(g.r || '提醒').replace(/^提醒：/, ''))}</span>
-                    <span class="shrink-0 max-w-[40%] text-right font-num text-xs font-black text-emerald-700 break-all">${g.nos.slice().sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0)).map(n => escapeHtml(n)).join('、')}號</span>
+            userActed = true;
+            saveData();
+            updatePendingBadge();
+            renderRemindAll(on ? 0 : document.getElementById('remind-all-box')?.scrollTop);
+            showToast(on ? '📌 已置頂' : '已取消置頂', 'success');
+        }
+        function renderRemindAll(scroll) {
+            const live = new Map(rewardLog.filter(e => !Number(e.a) && !e.o && !e.x).map(e => [e.id, e.n])); // 還沒封存的提醒
+            const list = groupRewardLog(rewardLog.filter(e => !Number(e.a) && !e.o)).filter(g => g.ids.some(id => live.has(id)));
+            list.forEach(g => { g.nos = [...new Set(g.ids.filter(id => live.has(id)).map(id => live.get(id)))]; });
+            window._remindGroups = list;
+            const rows = list.map((g, i) => `
+                <div class="flex items-start gap-2 px-2.5 py-1.5 rounded-xl border ${g.pin ? 'bg-rose-50 border-rose-200' : 'bg-gray-50 border-gray-200'}">
+                    <span class="shrink-0 font-num text-xs font-bold text-gray-500 pt-0.5">${fmtLogDay(g.last)}</span>
+                    <span class="flex-1 min-w-0 text-sm font-bold ${g.pin ? 'text-rose-600' : 'text-choco'} break-all">${escapeHtml(String(g.r || '提醒').replace(/^提醒：/, ''))}</span>
+                    <button type="button" data-lock-ok onclick="toggleRemindPin(${i})" title="${g.pin ? '取消置頂' : '置頂，提醒處理'}" class="shrink-0 w-7 h-7 rounded-full text-sm leading-none ${g.pin ? 'bg-rose-200' : 'bg-gray-100 opacity-40 hover:opacity-100'}">📌</button>
+                    <span class="shrink-0 min-w-[2.75rem] max-w-[40%] text-right pt-0.5 font-num text-xs font-black text-emerald-700 break-all">${g.nos.slice().sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0)).map(n => escapeHtml(n)).join('、')}號</span>
                 </div>`).join('');
             openModal('📋 全班提醒事件',
-                `<p class="text-xs font-bold text-amber-700/80 mb-2">共 ${list.length} 件（只列沒扣讚、沒扣金幣的提醒；新的在上面）</p>
-                <div class="max-h-80 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-4 text-center text-xs font-bold text-amber-700/70">還沒有提醒紀錄</p>'}</div>`,
+                `<p class="text-xs font-bold text-amber-700/80 mb-2">共 ${list.length} 件（只列沒扣讚、沒扣金幣的提醒；置頂的在最上面，其餘新的在上）</p>
+                <div id="remind-all-box" class="max-h-80 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-4 text-center text-xs font-bold text-amber-700/70">還沒有提醒紀錄</p>'}</div>`,
                 `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>`);
+            const box = document.getElementById('remind-all-box');
+            if (box) box.scrollTop = scroll || 0; // 重新顯示時停在原本捲動的位置
         }
+        const modalShows = id => !!document.getElementById(id) && !document.getElementById('custom-modal-backdrop').classList.contains('hidden'); // 關掉的視窗內容還在頁面上，要看是不是真的開著
         setTimeout(() => {
             const b = document.getElementById('remind-btn');
             if (!b) return;
@@ -6795,7 +6849,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 students: st.students, historyLikes: st.historyLikes, historyCoins: st.historyCoins, date: st.date, soundEnabled: st.soundEnabled,
                 pendingCoins: st.pendingCoins || {}, pendingLocks: st.pendingLocks || {}, groups: st.groups || {}, groupNames: st.groupNames
             }));
-            if (changed && document.getElementById('reward-log-scroll') && !window._pinDragging && typeof openRewardLogModal === 'function') {
+            if (changed && modalShows('remind-all-box')) renderRemindAll(document.getElementById('remind-all-box').scrollTop); // v2.5.4 別台改了置頂：開著的提醒事件也跟著更新
+            if (changed && modalShows('reward-log-scroll') && !window._pinDragging && typeof openRewardLogModal === 'function') {
                 openRewardLogModal(); // 停在原本捲動的位置；正在修改日期、理由或拖曳排序時不打擾
             }
             verifySoon();
