@@ -363,7 +363,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.9</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -617,6 +617,19 @@
             <p class="text-sm font-bold text-slate-500">請在老師的手機上連點兩下鎖頭<br>還剩 <span id="tabletWaitCountdown" class="text-teal-700">60</span> 秒</p>
             <div class="flex gap-3 pt-2">
                 <button type="button" onclick="cancelTabletWait()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- v3.0.9：同時有兩台以上老師的電腦開著 → 手機選擇要解鎖／上鎖哪一台 -->
+    <div id="desktopPickModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[135] flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center animate-pop">
+            <div class="text-4xl">💻</div>
+            <h3 class="text-lg font-black text-slate-800">要操作哪一台電腦？</h3>
+            <p class="text-xs font-bold text-slate-500">有好幾台電腦開著網頁；可以點名稱幫電腦取名</p>
+            <div id="desktopPickList" class="space-y-2 max-h-[50vh] overflow-y-auto text-left"></div>
+            <div class="flex gap-3 pt-2">
+                <button type="button" onclick="closeDesktopPick()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
             </div>
         </div>
     </div>
@@ -2302,7 +2315,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, initializeAuth, inMemoryPersistence, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, deleteDoc, onSnapshot, collection, enableNetwork, disableNetwork, memoryLocalCache, waitForPendingWrites } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, deleteDoc, onSnapshot, collection, enableNetwork, disableNetwork, memoryLocalCache, waitForPendingWrites, deleteField } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
         // 1. 班級名單與題庫容器（預設 15 人分三列顯示；匯入更多名單時自動擴增 16~30 位置）
@@ -7202,6 +7215,7 @@
         let tabletHold = null; // 雲端上正在等解鎖的平板 { id, at }；兩台同時按住時 { id: 'conflict', at, ids }
         let tabletUnlocked = false; // 這台平板已被手機解鎖（切回學生端就重新上鎖）
         let desktopBeatTimer = null;
+        let desktopBeatNow = null; // v3.0.9
         let tabletWaitUnsub = null;
         let tabletWaitTimer = null;
         let tabletWaitBaseCmdT = 0;
@@ -7214,7 +7228,35 @@
             } catch (e) { return 'tb_' + Math.random().toString(36).slice(2, 10); }
         })();
         let tabletActive = null; // v2.9.9：雲端上正在使用教師端的平板 { id, at }（平板每分鐘回報）
-        function isDesktopOnline() { return desktopOnlineAt > 0 && Date.now() - desktopOnlineAt < DESKTOP_ONLINE_MS; }
+        // v3.0.9：每台電腦各自回報 { at: 最後回報, act: 最後操作, locked, name: 老師取的名稱, ack: 已執行的手機指令, hid: 執行時網頁不在最前面 }
+        //         手機可以分辨是哪一台，並等電腦回覆後才顯示已解鎖
+        const DESKTOP_ID = (() => {
+            const key = `reading_workshop_desktop_id_${appId}`;
+            const make = () => 'pc_' + Math.random().toString(36).slice(2, 10);
+            try {
+                let id = localStorage.getItem(key);
+                if (!id) { id = make(); localStorage.setItem(key, id); }
+                return id;
+            } catch (e) { return make(); }
+        })();
+        const DESKTOP_FORGET_MS = 60 * 24 * 60 * 60 * 1000; // 超過 60 天沒用的電腦，從清單移除
+        const PHONE_WAIT_REPLY_MS = 8000; // 手機等電腦回覆的時間
+        const DESKTOP_IDLE_NOTE_MS = 30 * 60 * 1000; // 電腦超過 30 分鐘沒操作，解鎖後提醒可能不是眼前這台
+        let desktops = {};
+        let desktopCmdT = 0; // 最近一次「指定電腦」的指令時間
+        let phonePending = null; // 手機正在等回覆的指令 { t, id, locked, idle, note, timer, late }
+        function getOnlineDesktops() {
+            return Object.keys(desktops).map(id => ({ id, ...desktops[id] }))
+                .filter(d => Number(d.at || 0) > 0 && Date.now() - d.at < DESKTOP_ONLINE_MS)
+                .sort((a, b) => Number(b.act || 0) - Number(a.act || 0));
+        }
+        function isDesktopOnline() { return (desktopOnlineAt > 0 && Date.now() - desktopOnlineAt < DESKTOP_ONLINE_MS) || getOnlineDesktops().length > 0; }
+        // 手機鎖頭顯示的狀態：只要有一台電腦解鎖，就顯示解鎖
+        function isPhoneDesktopLocked() {
+            const list = getOnlineDesktops();
+            return list.length ? list.every(d => d.locked !== false) : desktopLocked;
+        }
+
         function getActiveTablet() { return tabletActive && tabletActive.id && Date.now() - Number(tabletActive.at || 0) < DESKTOP_ONLINE_MS ? tabletActive : null; }
 
         // v2.9.9：上鎖後，電腦（或平板）自動跳回學生端；要再進教師端須重新解鎖（手機永遠不上鎖）
@@ -7289,10 +7331,10 @@
                 showLocked = false;
                 title = LOCK_DEVICE === 'phone' ? '上鎖功能已關閉（連點兩下：開啟上鎖並鎖住電腦）' : '上鎖功能已關閉（可到「設定」開啟）';
             } else if (LOCK_DEVICE === 'phone') { // 手機顯示的是「電腦」的狀態
-                showLocked = desktopLocked;
-                title = desktopLocked ? '電腦已上鎖（連點兩下解鎖）' : '電腦已解鎖（連點兩下上鎖）';
+                showLocked = isPhoneDesktopLocked(); // v3.0.9
+                title = showLocked ? '電腦已上鎖（連點兩下解鎖）' : '電腦已解鎖（連點兩下上鎖）';
             }
-            if (icon) icon.textContent = showLocked ? '🔒' : '🔓';
+            if (icon) icon.textContent = phonePending && !phonePending.late ? '⏳' : (showLocked ? '🔒' : '🔓'); // v3.0.9：等電腦回覆時顯示 ⏳
             if (btn) btn.title = title;
             // v2.8.8：老師的手機在學生端也顯示鎖頭，不必切到教師端就能解鎖電腦
             // 平板以學生使用為主：不顯示鎖頭，教師端單純維持上鎖
@@ -7416,8 +7458,9 @@
                         return;
                     }
                     desktopOnlineAt = Date.now();
-                    setDoc(getTeacherLockDocRef(), { desktopOnlineAt }, { merge: true }).catch(() => {});
+                    setDoc(getTeacherLockDocRef(), { desktopOnlineAt, desktops: { [DESKTOP_ID]: { at: desktopOnlineAt, act: lastLockActivityAt, locked: appLocked } } }, { merge: true }).catch(() => {}); // v3.0.9：各台分開回報
                 };
+                desktopBeatNow = beat;
                 beat();
                 desktopBeatTimer = setInterval(beat, DESKTOP_BEAT_MS);
             } else if (!want && desktopBeatTimer) {
@@ -7427,7 +7470,7 @@
         }
         window.addEventListener('pagehide', () => {
             if (!desktopBeatTimer || !isLockCloudReady()) return;
-            setDoc(getTeacherLockDocRef(), LOCK_DEVICE === 'tablet' ? { tabletActive: null } : { desktopOnlineAt: 0 }, { merge: true }).catch(() => {}); // 關掉網頁：手機立刻知道
+            setDoc(getTeacherLockDocRef(), LOCK_DEVICE === 'tablet' ? { tabletActive: null } : { desktopOnlineAt: 0, desktops: { [DESKTOP_ID]: { at: 0 } } }, { merge: true }).catch(() => {}); // 關掉網頁：手機立刻知道
         });
         if (LOCK_DEVICE === 'phone') setInterval(renderPhoneDesktopGate, 15 * 1000); // 電腦關掉後不再回報，手機定時重新判斷
 
@@ -7441,12 +7484,46 @@
 
         // 電腦：自己上鎖／解鎖後回報，手機的鎖頭才會顯示正確
         function reportDesktopLock() {
-            if (LOCK_DEVICE !== 'desktop' || lockDisabled || desktopLocked === appLocked) return;
+            if (LOCK_DEVICE !== 'desktop' || lockDisabled) return;
+            const mine = desktops[DESKTOP_ID];
+            if (desktopLocked === appLocked && mine && mine.locked === appLocked) return;
             desktopLocked = appLocked;
-            cloudSaveLock({ desktopLocked });
+            desktops[DESKTOP_ID] = { ...(mine || {}), locked: appLocked };
+            cloudSaveLock({ desktopLocked, desktops: { [DESKTOP_ID]: { locked: appLocked } } });
+        }
+
+        // v3.0.9：電腦照手機的指令上鎖／解鎖，完成後回覆手機
+        function runPhoneCommand(cmdT, locked) {
+            const before = appLocked;
+            localLockState = locked ? 'locked' : 'unlocked';
+            if (!locked) markTeacherDevice(); // v2.8.8
+            if (!locked) lockPrompting = false; // 正在輸入密碼時手機已解鎖
+            refreshLock();
+            if (!locked && state.role !== 'teacher') {
+                // v2.9.5：被手機解鎖過的電腦停在學生端時，手機一解鎖就直接進入教師端
+                state.teacherUnlocked = true;
+                switchRole('teacher');
+                playSound('unlock');
+                showGlobalToast('🔓 手機已解鎖，已切換到教師端');
+            } else if (locked) { // v2.9.9：手機上鎖 → 電腦跳回學生端
+                if (state.role === 'teacher' || before !== appLocked) playSound('wrong');
+                lockBackToStudent(state.role === 'teacher' ? '🔒 手機已將電腦上鎖，已回到學生端' : '');
+            } else if (before !== appLocked) {
+                playSound(appLocked ? 'wrong' : 'unlock');
+                showGlobalToast(appLocked ? '🔒 手機已將電腦上鎖' : '🔓 手機已解鎖，之後會照規則自動上鎖');
+            }
+            // 同一個瀏覽器開兩個分頁時，讓最前面的分頁先回覆
+            setTimeout(() => {
+                if (Number((desktops[DESKTOP_ID] || {}).ack || 0) >= cmdT) return;
+                desktopLocked = appLocked;
+                const mine = { at: Date.now(), locked: appLocked, ack: cmdT, hid: document.hidden };
+                desktops[DESKTOP_ID] = { ...(desktops[DESKTOP_ID] || {}), ...mine };
+                cloudSaveLock({ desktopLocked, desktops: { [DESKTOP_ID]: mine } });
+            }, document.hidden ? 800 : 0);
         }
 
         function applyCloudLock(data, fromServer) {
+
             let report = false;
             const first = !cloudLockSynced;
             const remoteAt = Number(data.lockDisabledAt || 0);
@@ -7461,6 +7538,23 @@
             }
             if (typeof data.desktopLocked === 'boolean') desktopLocked = data.desktopLocked;
             if (LOCK_DEVICE !== 'desktop' || typeof data.desktopOnlineAt === 'number') desktopOnlineAt = Number(data.desktopOnlineAt || 0); // v2.9.6
+            desktops = data.desktops && typeof data.desktops === 'object' ? { ...data.desktops } : {}; // v3.0.9
+            if (LOCK_DEVICE === 'desktop' && desktopBeatTimer && desktopBeatNow && fromServer
+                && (Number(data.desktopOnlineAt || 0) === 0 || !Number((desktops[DESKTOP_ID] || {}).at || 0))) {
+                setTimeout(() => { if (desktopBeatTimer) desktopBeatNow(); }, 0); // 別台電腦（或同一台的另一個分頁）關掉了，這台還開著：立刻重新回報
+            }
+            if (LOCK_DEVICE === 'desktop' && first && fromServer) { // 清掉太久沒用的電腦，資料才不會越積越多
+                const old = {};
+                Object.keys(desktops).forEach(id => {
+                    if (id !== DESKTOP_ID && Date.now() - Math.max(Number(desktops[id].at || 0), Number(desktops[id].act || 0)) > DESKTOP_FORGET_MS) old[id] = deleteField();
+                });
+                if (Object.keys(old).length) cloudSaveLock({ desktops: old });
+            }
+            const deskCmd = data.desktopCmd; // v3.0.9：手機指定某一台電腦的指令；剛開啟時讀到的舊指令不算
+            if (deskCmd && Number(deskCmd.t || 0) > desktopCmdT) {
+                desktopCmdT = Number(deskCmd.t);
+                if (!first && LOCK_DEVICE === 'desktop' && deskCmd.id === DESKTOP_ID) runPhoneCommand(desktopCmdT, !!deskCmd.locked);
+            }
             tabletHold = data.tabletHold && data.tabletHold.id ? data.tabletHold : null; // v2.9.6
             if (LOCK_DEVICE !== 'tablet') tabletActive = data.tabletActive && data.tabletActive.id ? data.tabletActive : null; // v2.9.9
             const cmd = data.lockCmd;
@@ -7474,30 +7568,13 @@
                 // 教師端開著時收到的新指令才照做；剛開啟時讀到的舊指令不算，維持上鎖
                 // v2.9.6：給平板的解鎖指令，電腦不理會
                 if (!first && LOCK_DEVICE === 'desktop' && cmd.target !== 'tablet') {
-                    const before = appLocked;
-                    localLockState = lockCmd.locked ? 'locked' : 'unlocked';
-                    if (!lockCmd.locked) markTeacherDevice(); // v2.8.8
-                    if (!lockCmd.locked) lockPrompting = false; // 正在輸入密碼時手機已解鎖
-                    refreshLock();
-                    if (!lockCmd.locked && state.role !== 'teacher') {
-                        // v2.9.5：被手機解鎖過的電腦停在學生端時，手機一解鎖就直接進入教師端
-                        state.teacherUnlocked = true;
-                        switchRole('teacher');
-                        playSound('unlock');
-                        showGlobalToast('🔓 手機已解鎖，已切換到教師端');
-                    } else if (lockCmd.locked) { // v2.9.9：手機上鎖 → 電腦跳回學生端
-                        if (state.role === 'teacher' || before !== appLocked) playSound('wrong');
-                        lockBackToStudent(state.role === 'teacher' ? '🔒 手機已將電腦上鎖，已回到學生端' : '');
-                    } else if (before !== appLocked) {
-                        playSound(appLocked ? 'wrong' : 'unlock');
-                        showGlobalToast(appLocked ? '🔒 手機已將電腦上鎖' : '🔓 手機已解鎖，之後會照規則自動上鎖');
-                    }
-                    report = true;
+                    runPhoneCommand(cmd.t, !!cmd.locked); // v3.0.9
                 }
             }
             if (fromServer && first) { cloudLockSynced = true; report = true; warmPhoneWriteChannel(); }
             refreshLock();
             if (report) reportDesktopLock();
+            if (LOCK_DEVICE === 'phone') checkPhoneReply(); // v3.0.9
         }
 
         // v3.0.0：手機連上雲端後立刻送一筆很小的資料，先把「送資料」的通道打開（暖機），
@@ -7685,6 +7762,11 @@
                 showGlobalToast('💻 電腦版網頁沒有開；只有平板時，請先在平板按住「教師端」5 秒');
                 return;
             }
+            if (phonePending && !phonePending.late) { showGlobalToast('⏳ 正在等電腦回覆，請稍候'); return; }
+            const list = getOnlineDesktops();
+            if (!lockDisabled && list.length > 1) { openDesktopPick(); return; } // v3.0.9：好幾台電腦開著 → 先選一台
+            if (!lockDisabled && list.length === 1) { sendDesktopCommand(list[0].id, list[0].locked === false); return; }
+            // 上鎖功能關閉（全部電腦一起上鎖），或電腦還是舊版網頁（不會回覆）
             const wasDisabled = lockDisabled;
             desktopLocked = lockDisabled ? true : !desktopLocked; // 上鎖功能關閉時電腦是解鎖的，所以一定是要上鎖
             if (desktopLocked && lockDisabled) { // 上鎖：「設定」的上鎖開關一併開啟；解鎖則不動開關
@@ -7693,12 +7775,82 @@
                 saveLockSettingLocal();
             }
             lockCmd = { t: Math.max(now, (lockCmd ? lockCmd.t : 0) + 1), locked: desktopLocked };
+            if (list.length) startPhonePending({ t: lockCmd.t, id: '', locked: true, note: wasDisabled ? '，「設定」的上鎖開關也已開啟' : '' });
             renderLockState();
             cloudSaveLock({ lockDisabled, lockDisabledAt, desktopLocked, lockCmd });
+            if (list.length) return;
             playSound(desktopLocked ? 'wrong' : 'unlock');
-            showGlobalToast(desktopLocked
-                ? (wasDisabled ? '🔒 電腦已上鎖，「設定」的上鎖開關也已開啟' : '🔒 電腦已上鎖')
-                : '🔓 已幫電腦解鎖一次，之後會照規則自動上鎖');
+            showGlobalToast(`📨 已送出${desktopLocked ? '上鎖' : '解鎖'}指令；電腦網頁是舊版，請重新整理電腦`);
+        }
+
+        // --- v3.0.9：手機指定電腦並等待回覆 ---
+        function getDesktopName(d) { return d && d.name ? String(d.name) : '電腦'; }
+        function sendDesktopCommand(id, locked) {
+            const now = Date.now();
+            const d = desktops[id] || {};
+            desktopCmdT = Math.max(now, desktopCmdT + 1);
+            startPhonePending({ t: desktopCmdT, id, locked, idle: d.act ? now - Number(d.act) : 0 });
+            renderLockState();
+            cloudSaveLock({ desktopCmd: { t: desktopCmdT, id, locked } });
+        }
+        function startPhonePending(p) {
+            if (phonePending) clearTimeout(phonePending.timer);
+            phonePending = p;
+            showGlobalToast(p.locked ? '⏳ 上鎖中，等電腦回覆…' : '⏳ 解鎖中，等電腦回覆…');
+            p.timer = setTimeout(() => {
+                if (phonePending !== p) return;
+                p.late = true; // 之後才收到回覆時，仍會提示
+                renderLockState();
+                playSound('wrong');
+                openAlertModal('📡', `${getDesktopName(desktops[p.id])}沒有回應`, `指令已送出，但電腦沒有回覆，可能還沒${p.locked ? '上鎖' : '解鎖'}。\n請看電腦標題旁是否顯示「雲端即時連線」，並重新整理電腦網頁後再試一次。`);
+            }, PHONE_WAIT_REPLY_MS);
+        }
+        function checkPhoneReply() {
+            const p = phonePending;
+            if (!p) return;
+            const d = p.id ? desktops[p.id] : Object.values(desktops).find(x => Number(x.ack || 0) >= p.t);
+            if (!d || Number(d.ack || 0) < p.t) return;
+            clearTimeout(p.timer);
+            phonePending = null;
+            if (p.late && document.getElementById('modalIcon')?.textContent === '📡') closeConfirmModal();
+            renderLockState();
+            playSound(p.locked ? 'wrong' : 'unlock');
+            const name = getDesktopName(d);
+            if (p.locked) { showGlobalToast(`🔒 ${name}已上鎖${p.note || ''}`); return; }
+            if (d.hid) {
+                openAlertModal('🔓', `${name}已解鎖`, '但電腦的網頁不在畫面最前面，切換過去時會自動上鎖。\n請先把電腦切到這個網頁，再用手機解鎖一次。');
+            } else if (p.idle > DESKTOP_IDLE_NOTE_MS) {
+                openAlertModal('🔓', `${name}已解鎖`, `這台電腦已經${formatDesktopIdle(p.idle)}沒有操作。\n如果你眼前的電腦沒有解鎖，代表解鎖的是另一台：請再連點兩下鎖頭鎖回去，並在眼前的電腦連點「教師端」五下，輸入一次密碼。`);
+            } else {
+                showGlobalToast(`🔓 ${name}已解鎖，之後會照規則自動上鎖`);
+            }
+        }
+        function formatDesktopIdle(ms) {
+            const m = Math.floor(ms / 60000);
+            return m < 60 ? ` ${m} 分鐘` : m < 1440 ? ` ${Math.floor(m / 60)} 小時` : ` ${Math.floor(m / 1440)} 天`;
+        }
+        function openDesktopPick() {
+            const box = document.getElementById('desktopPickList');
+            box.innerHTML = getOnlineDesktops().map((d, i) => {
+                const idle = Date.now() - Number(d.act || 0);
+                const when = idle < 2 * 60000 ? '剛剛操作過' : `${formatDesktopIdle(idle).trim()}前操作過`;
+                const locked = d.locked !== false;
+                return `<div class="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                    <div class="min-w-0 flex-1">
+                        <input type="text" maxlength="12" value="${noviceEsc(d.name || '')}" placeholder="電腦 ${i + 1}（點這裡取名）" onchange="renameDesktop('${noviceEsc(d.id)}', this.value)" class="w-full bg-transparent font-black text-sm text-slate-800 border-b border-dashed border-slate-300 focus:outline-none focus:border-teal-400">
+                        <p class="mt-1 text-xs font-bold text-slate-500">${locked ? '🔒 已上鎖' : '🔓 已解鎖'}・${when}</p>
+                    </div>
+                    <button type="button" onclick="pickDesktop('${noviceEsc(d.id)}', ${!locked})" class="shrink-0 px-4 py-2.5 rounded-xl ${locked ? 'bg-teal-600 hover:bg-teal-700' : 'bg-slate-600 hover:bg-slate-700'} text-white font-bold text-sm">${locked ? '解鎖' : '上鎖'}</button>
+                </div>`;
+            }).join('');
+            document.getElementById('desktopPickModal').classList.remove('hidden');
+        }
+        function closeDesktopPick() { document.getElementById('desktopPickModal')?.classList.add('hidden'); }
+        function pickDesktop(id, locked) { closeDesktopPick(); sendDesktopCommand(id, locked); }
+        function renameDesktop(id, value) {
+            const name = String(value || '').trim().slice(0, 12);
+            desktops[id] = { ...(desktops[id] || {}), name };
+            cloudSaveLock({ desktops: { [id]: { name } } });
         }
 
         function onTeacherLockTap() {
@@ -7716,7 +7868,7 @@
             refreshLock();
             if (LOCK_DEVICE === 'desktop') desktopLocked = appLocked;
             saveLockSettingLocal();
-            cloudSaveLock({ lockDisabled, lockDisabledAt, desktopLocked });
+            cloudSaveLock({ lockDisabled, lockDisabledAt, desktopLocked, ...(LOCK_DEVICE === 'desktop' ? { desktops: { [DESKTOP_ID]: { locked: appLocked } } } : {}) });
             if (!silent) showGlobalToast(lockDisabled ? '🔓 已關閉上鎖，不論何時打開都不會上鎖' : '🔒 已開啟上鎖，恢復原本的上鎖規則');
         }
 
@@ -18323,6 +18475,9 @@
         window.closeConfirmModal = closeConfirmModal;
         window.submitUnlockPassword = submitUnlockPassword; // v2.8.7
         window.cancelUnlockPassword = cancelUnlockPassword;
+        window.closeDesktopPick = closeDesktopPick; // v3.0.9
+        window.pickDesktop = pickDesktop;
+        window.renameDesktop = renameDesktop;
         window.cancelTabletWait = cancelTabletWait; // v2.9.6
         window.manualTabletRefresh = manualTabletRefresh; // v2.9.8
         window.setTeacherLockEnabled = setTeacherLockEnabled;
