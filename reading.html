@@ -362,7 +362,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.0.7</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -5351,7 +5351,7 @@
         let personalStoriesReadAt = 0;
 
         function isPersonalStudentMode() {
-            return cloudMode === 'personal' && state.role !== 'teacher';
+            return state.role !== 'teacher'; // v3.0.7：兩種資料庫的學生端都省量
         }
 
         function refreshPersonalListeners() {
@@ -5647,7 +5647,7 @@
                     applyLatestTierLogsSnapshot(snapshot);
                 }, (err) => console.warn('Tier legacy logs listener error:', err));
                 };
-                personalLogsLoaded = !isPersonal || state.role === 'teacher';
+                personalLogsLoaded = state.role === 'teacher'; // v3.0.7：學生端兩種資料庫都不讀舊紀錄
                 if (personalLogsLoaded) await loadTeacherLogs();
 
                 try {
@@ -15056,7 +15056,7 @@
             serverRefreshInFlight = (async () => {
                 // v2.4.9：讀取失敗時，自動重啟雲端連線再試一次（第二次給更長時間），仍失敗才顯示提醒
                 const fetchOnce = async (ms) => {
-                    if (cloudMode === 'personal') { // v2.8.4：平常只讀 1 筆設定；缺少派發中的文章才重讀題庫
+                    if (isPersonalStudentMode()) { // v2.8.4（v3.0.7 兩種資料庫都用）：平常只讀 1 筆設定；缺少派發中的文章才重讀題庫
                         const snap = await withTimeout(getDocFromServer(cloudConfigDocRef), ms);
                         const cfg = snap.exists() ? snap.data() : null;
                         if (cfg && hasMissingDispatchedStory(cfg) && Date.now() - personalStoriesReadAt > 10 * 60 * 1000) {
