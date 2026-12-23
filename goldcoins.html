@@ -285,7 +285,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5699,8 +5699,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 msgs.push(`${s.no}號 ${n * 5}讚抵債 ${n} 枚，尚欠 ${s.borrowedCoins} 枚`);
             });
             if (rewardLog.length > REWARD_LOG_LIMIT) rewardLog = rewardLog.slice(-REWARD_LOG_LIMIT);
-            saveData();
-            flush(base);
+            window.autoRepayBase = base; // v2.5.6 網頁在背景時 saveData 會馬上送出，也要帶著防重複檢查
+            try { saveData(); flush(base); } finally { window.autoRepayBase = null; }
             updatePendingBadge();
             renderAll();
             showToast('🎉 ' + msgs.join('；'), 'success');
@@ -6748,6 +6748,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const st = currentState(), op = diffOp(shadow, st, bucketPicker(), REWARD_LOG_LIMIT);
             if (!op) return;
             Object.assign(op, { cid: CID, seq: ++opSeq, t: Date.now(), date: getTodayStr() });
+            auto = auto || window.autoRepayBase; // v2.5.6 自動抵債這一包，不論從哪裡送出都要檢查是否已抵過
             if (auto) op.auto = auto;
             opMem.set(opKey(op), copyOf(op));
             try { localStorage.setItem(opKey(op), JSON.stringify(op)); } catch (e) {} // 存不下時仍留在記憶體，網頁開著就會送完
