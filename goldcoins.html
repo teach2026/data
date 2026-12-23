@@ -285,7 +285,7 @@
                     <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -946,18 +946,21 @@
             const opts = ['黑板'].concat(minus ? ['提醒'] : [], groupOpts);
             // v1.3.6 用長按選了群組：理由預先選好該群組（按「確定」即可）
             const preset = hasPick && pendingGroupReason && opts.includes(pendingGroupReason) ? pendingGroupReason : null;
-            const btn = (it) => `<button onclick="chooseActionReason('${escapeHtml(it)}')" class="btn-bounce py-3 rounded-2xl ${it === preset ? 'bg-amber-200 border-amber-500 text-choco ring-2 ring-amber-400' : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'} border-2 text-base font-black shadow-cute-sm">${it === preset ? '✔ ' : ''}${escapeHtml(it)}</button>`;
+            remindPinOpt = '';
+            // v2.5.7 扣讚、扣金幣：選項也能按住變紅色＝置頂（做法和「提醒」相同）
+            const hold = it => minus ? `data-remind-opt="${escapeHtml(it)}" ${it === preset ? 'data-opt-off="bg-amber-200 border-amber-500 text-choco ring-2 ring-amber-400"' : ''} style="-webkit-touch-callout:none;-webkit-user-select:none;user-select:none"` : '';
+            const btn = (it) => `<button ${hold(it)} onclick="chooseActionReason('${escapeHtml(it)}')" class="btn-bounce py-3 rounded-2xl ${it === preset ? 'bg-amber-200 border-amber-500 text-choco ring-2 ring-amber-400' : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'} border-2 text-base font-black shadow-cute-sm">${it === preset ? '✔ ' : ''}${escapeHtml(it)}</button>`;
             openModal(
                 REASON_ASK_TITLES[type] || '📝 理由？',
                 `
                 <div class="grid grid-cols-3 gap-2">${opts.map(btn).join('')}</div>
                 <div class="flex items-center gap-2 mt-2">
-                    <button onclick="chooseActionReason('其他')" class="btn-bounce shrink-0 px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">其他</button>
+                    <button ${hold('其他')} onclick="chooseActionReason('其他')" class="btn-bounce shrink-0 px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 text-base font-black shadow-cute-sm">其他</button>
                     <input id="reason-other-input" type="text" maxlength="28" autocomplete="off" placeholder="點這裡自己輸入理由"
                         onkeydown="if (event.key === 'Enter') chooseActionReason('其他')"
                         class="flex-1 min-w-0 px-3 py-3 rounded-2xl border-2 border-amber-200 bg-white text-base font-bold text-choco focus:outline-none focus:border-emerald-400" />
                 </div>
-                <p class="text-[11px] font-bold text-amber-700/80 mt-2">${hasPick ? '' : '還沒點座號：選群組會套用到該群組的同學。'}${minus ? '「提醒」只記在明細，不扣讚／金幣（框框可寫提醒內容）。' : ''}在框框輸入後按「其他」或 Enter；沒輸入就記成「其他」。</p>
+                <p class="text-[11px] font-bold text-amber-700/80 mt-2">${hasPick ? '' : '還沒點座號：選群組會套用到該群組的同學。'}${minus ? '「提醒」只記在明細，不扣讚／金幣（框框可寫提醒內容）。' : ''}在框框輸入後按「其他」或 Enter；沒輸入就記成「其他」。${minus ? '按住選項變紅色＝置頂，再按住一次取消。' : ''}</p>
                 `,
                 `<button onclick="reasonAsk = null; closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>` +
                 (preset ? `<button onclick="chooseActionReason('${escapeHtml(preset)}')" class="btn-bounce px-5 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定：${escapeHtml(preset)}</button>` : '')
@@ -968,6 +971,7 @@
             const ask = reasonAsk;
             reasonAsk = null;
             if (!ask) return;
+            if ((ask.type === 'bad' || ask.type === 'deduct') && remindPinOpt === reason) ask.pin = true; // v2.5.7 這個選項是紅色：置頂
             const typed = String(document.getElementById('reason-other-input')?.value || '').trim().slice(0, 28);
             closeModal();
             const hasPick = () => Object.keys(pickCounts).length > 0 || !!getStudent(selectedStudentId);
@@ -979,11 +983,7 @@
                     const list = ids.map(getStudent).filter(Boolean);
                     if (!list.length) { warnNoStudent(); return; }
                     const newIds = list.map(s => addRewardLog(s, ask.zone === 'likes' ? 'l' : 'c', 0));
-                    if (ask.pin) { // v2.5.4 按住選項變紅色：記錄時直接置頂，排在最上面（手機沒有全部明細，用時間確保最小）
-                        const p = Math.min(-Math.floor(Date.now() / 1000), ...rewardLog.filter(e => e.p).map(e => (Number(e.p) || 1) - 1));
-                        rewardLog.forEach(e => { if (newIds.includes(e.id)) e.p = p; });
-                        updatePendingBadge();
-                    }
+                    if (ask.pin) pinNewLogs(newIds); // v2.5.4 按住選項變紅色：記錄時直接置頂
                     const msg = `${ask.pin ? '📌 已記錄並置頂' : '📝 已記錄'} ${list.map(s => parseInt(s.no) || s.no).join('、')}號 ${reasonState.value}（不扣分）`;
                     pickCounts = {}; selectedStudentId = null;
                     playTone('bad');
@@ -997,11 +997,27 @@
                     applyGroupPicks(ask.zone, reason); // 沒點座號：帶入群組名單再套用
                     if (!hasPick()) return;
                 }
+                const had = ask.pin ? new Set(rewardLog.map(e => e.id)) : null;
                 if (ask.zone === 'likes') handleLikeAction(ask.type); else handleCoinAction(ask.type);
+                if (had) { // v2.5.7 扣讚、扣金幣也能直接置頂（只算這次扣的，不含自動換讚的紀錄）
+                    const ids = rewardLog.filter(e => !had.has(e.id) && e.r === reasonState.value && Number(e.a) < 0).map(e => e.id);
+                    if (ids.length) {
+                        pinNewLogs(ids);
+                        saveData();
+                        showToast(`📌 已記錄並置頂：${reasonState.value}`, 'success');
+                    }
+                }
             } finally {
                 reasonState.value = '黑板'; // 理由只用這一次
                 updatePickButtons();
             }
+        }
+
+        // 剛記錄的明細置頂，排在最上面（手機沒有全部明細，用時間確保最小）
+        function pinNewLogs(ids) {
+            const p = Math.min(-Math.floor(Date.now() / 1000), ...rewardLog.filter(e => e.p).map(e => (Number(e.p) || 1) - 1));
+            rewardLog.forEach(e => { if (ids.includes(e.id)) e.p = p; });
+            updatePendingBadge();
         }
 
         // 理由按鈕顯示：未設定時寫「黑板」；設定後顯示理由文字並加深底色提醒
@@ -5781,8 +5797,9 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function paintRemindPin() {
             document.querySelectorAll('[data-remind-opt]').forEach(b => {
                 const on = b.dataset.remindOpt === remindPinOpt;
-                b.classList.remove(...(on ? REMIND_OPT_OFF : REMIND_OPT_ON).split(' '));
-                b.classList.add(...(on ? REMIND_OPT_ON : REMIND_OPT_OFF).split(' '));
+                const off = b.dataset.optOff || REMIND_OPT_OFF; // v2.5.7 預先選好的群組原本是黃色
+                b.classList.remove(...(on ? off : REMIND_OPT_ON).split(' '));
+                b.classList.add(...(on ? REMIND_OPT_ON : off).split(' '));
             });
         }
         (function () {
