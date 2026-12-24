@@ -288,7 +288,7 @@
                     <h1 data-hold="title" data-lock-ok title="按住：看獎勵明細" class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.9</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.0</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4382,7 +4382,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     report = true;
                 }
             }
-            if (live) onTabletAsk(data.tabletAsk); // v2.5.9
+            if (live) { onTabletAsk(data.tabletAsk); if (DEVICE_TYPE === 'tablet') onTabletAsk(data.tabletAns); } // v2.5.9
             if (live && !cloudLockSynced) { cloudLockSynced = true; report = true; }
             refreshLock();
             if (report) reportDesktopLock();
@@ -4459,6 +4459,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
 
         // ===== v2.5.9 平板請求解鎖：平板按住「教師總表」3 秒 → 手機跳出詢問 → 同意就解鎖平板一次 =====
         // 經雲端傳遞 tabletAsk { id, t: 時間, st: 'ask' 請求中 | 'ok' 同意 | 'no' 不同意 | 'end' 取消或逾時 }
+        // v2.6.0 手機的回覆另外寫在 tabletAns：平板自己的請求還沒被雲端確認時，同一欄位的回覆會被蓋住而收不到
         const TABLET_ASK_MS = 60 * 1000; // 手機 1 分鐘內沒回應就算逾時
         let myAsk = null, myAskTimer = null;                // 平板：等待回覆中的請求
         let shownAsk = null, shownAskTimer = null;          // 手機：正在詢問的請求
@@ -4473,12 +4474,24 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (!window.cloudReady || window.cloudStatusNow === 'offline') { showToast('⚠️ 平板沒有連上雲端，無法請手機解鎖', 'warn'); return; }
             const ask = myAsk = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), t: Date.now(), st: 'ask' };
             showToast('📲 請求解鎖中，請在手機上按「同意」');
+            pollTabletAns(ask);
             myAskTimer = setTimeout(() => { if (myAsk === ask) { endTabletAsk(); showToast('⌛ 手機沒有回應，請確認手機已打開星光獎勵屋，再按住一次', 'warn'); } }, TABLET_ASK_MS);
             sendTabletAsk(ask).then(ok => {
                 if (ok || myAsk !== ask) return;
                 clearTimeout(myAskTimer); myAsk = null;
                 showToast('⚠️ 請求沒有送出，請檢查網路後再試一次', 'warn');
             });
+        }
+        // v2.6.0 平板：等待期間每 1.5 秒直接向雲端讀一次回覆，不只靠即時通知（通知慢了或漏了也能解鎖）
+        async function pollTabletAns(ask) {
+            while (myAsk === ask) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (myAsk !== ask || typeof window.cloudReadTabletAns !== 'function') return;
+                try { // 一次讀太久沒回應就放棄，再讀下一次
+                    const list = await Promise.race([window.cloudReadTabletAns(), new Promise(r => setTimeout(() => r([]), 5000))]);
+                    if (myAsk === ask) list.forEach(onTabletAsk);
+                } catch (e) {}
+            }
         }
         // 平板：取消或逾時，手機的詢問視窗也一起關掉
         function endTabletAsk() {
@@ -7286,8 +7299,16 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         // v2.5.9 平板請求解鎖／手機回覆：只寫這個欄位，不動其他資料
         window.cloudSaveTabletAsk = function (tabletAsk) {
             if (!conn || !(isInitialSnapshotHandled || conn.seatReady)) return Promise.resolve(false);
-            return Promise.all([updateDoc(conn.ref, { tabletAsk }), conn.seatRef ? updateDoc(conn.seatRef, { tabletAsk }).catch(() => {}) : null])
+            const fields = { tabletAsk };
+            if (tabletAsk.st === 'ok' || tabletAsk.st === 'no') fields.tabletAns = tabletAsk; // v2.6.0 手機的回覆
+            return Promise.all([updateDoc(conn.ref, fields), conn.seatRef ? updateDoc(conn.seatRef, fields).catch(() => {}) : null])
                 .then(() => true).catch(() => false);
+        };
+        // v2.6.0 平板等待回覆時，直接讀雲端上的回覆（座號清單、主檔都看）
+        window.cloudReadTabletAns = async function () {
+            if (!conn) return [];
+            const snaps = await Promise.all([conn.seatRef, conn.ref].filter(Boolean).map(r => getDocFromServer(r).catch(() => null)));
+            return snaps.filter(s => s && s.exists()).map(s => s.data().tabletAns).filter(Boolean);
         };
 
         // ---- 連線到指定的資料庫；useLocal = 不讀雲端，改把這台的資料寫上去 ----
@@ -7391,6 +7412,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     if (snapshot.metadata.fromCache && !isInitialSnapshotHandled) { setCloudStatus(snapState); return; } // 等到真正讀到雲端再套用
                     if (booting) return;
                     setCloudStatus(snapState === 'online' && (cloudWriting || (isInitialSnapshotHandled && pendingOps().length)) ? 'syncing' : snapState);
+                    if (!snapshot.metadata.fromCache && snapshot.exists() && DEVICE_TYPE === 'tablet') onTabletAsk(snapshot.data().tabletAns); // v2.6.0 這台還有變更沒送完時，也要收得到手機的回覆
                     if (snapshot.metadata.hasPendingWrites || snapshot.metadata.fromCache) return;
                     const data = snapshot.exists() ? snapshot.data() : null;
                     if (writeLocalFirst) { build(true); return; }
