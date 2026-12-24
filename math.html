@@ -637,6 +637,10 @@
     /* v4.5.0：鎖定指派看板：展開的同一人卡片外圍大框框，剛展開時閃 3 下，之後留實線框 */
     .lock-group-frame { border: 3px solid #818cf8; background: rgba(238, 242, 255, 0.7); }
     .lock-group-frame.lock-group-flash { animation: lockGroupFlash 0.5s ease-in-out 3; }
+    /* v5.0.3：展開後依單元分疊：每個單元最上面那張，單元名稱紅色閃爍（蓋在印章上面，看得清楚） */
+    .lock-unit-frame { border: 2px dashed #a5b4fc; background: rgba(255, 255, 255, 0.6); }
+    .lock-unit-hot { position: relative; z-index: 5; color: #dc2626; font-weight: 900; font-size: 1.1em; animation: lockUnitHot 1.2s ease-in-out infinite; }
+    @keyframes lockUnitHot { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
     @keyframes lockGroupFlash {
       0%, 100% { border-color: #818cf8; box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
       50% { border-color: #f59e0b; box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.45); }
@@ -747,7 +751,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.0.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.0.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -23411,11 +23415,22 @@ ${ruleText}
     window.toggleLockStack = function(enc) {
       const key = decodeURIComponent(enc || '');
       if (!key) return;
-      if (lockStackOpen.has(key)) { lockStackOpen.delete(key); lockStackFlashAt.delete(key); }
+      if (lockStackOpen.has(key)) {
+        lockStackOpen.delete(key); lockStackFlashAt.delete(key);
+        Array.from(lockStackOpen).forEach((k) => { if (k.startsWith(`${key}|`)) lockStackOpen.delete(k); }); // v5.0.3：收回整疊時，裡面展開的單元也收回
+      }
       else { lockStackOpen.add(key); lockStackFlashAt.set(key, Date.now()); }
       renderExtraPracticeSection();
     };
 
+    // v5.0.3：卡片的單元（年段＋單元）：任務名稱「三上・分數・選擇題・簡單」的前兩段；九九乘法不分幾的乘法，算同一單元
+    function getLockCardUnit(o) {
+      const label = String(o.label || '').replace(/^⚡\s*/, '');
+      const parts = label.split('・');
+      const name = parts.length > 2 ? parts.slice(0, 2).join('・') : label;
+      const grade = /^[二三四五六][上下]$/.test(parts[0]) ? parts[0] : '';
+      return { key: `${grade}/${o.op || name}`, name };
+    }
     function renderLockStatusBoard(grid, opFilter) {
       const markOnly = lockBoardMarkFirst || teacherBoardSortBy === 'marked'; // v3.4.1
       const notStarted = [], doing = [], done = [], passed = [];
@@ -23423,7 +23438,13 @@ ${ruleText}
       const stampRecent = []; // v3.1.9：記錄前兩張印章的姿勢，避免相鄰相同
       const seatNum = (s) => parseInt(s, 10) || 0;
       const opLabel = (op) => op === TIMES_OP ? '九九乘法' : (OPERATION_LABELS[op] || op);
-      const card = (o) => {
+      const labelHtml = (o, hotUnit) => {
+        const full = escapeLockHtml(o.label);
+        if (!hotUnit) return full;
+        const name = escapeLockHtml(getLockCardUnit(o).name);
+        return full.replace(name, () => `<span class="lock-unit-hot">${name}</span>`);
+      };
+      const card = (o, hotUnit) => { // v5.0.3：hotUnit＝這張是該單元最上面那張，單元名稱紅色閃爍
         // v3.1.0：未作答＝藍、作答中＝橘、已完成＝灰、已通過＝灰＋過關印章
         const tone = o.kind === 'passed' ? { box: 'bg-slate-100 border-slate-300', chip: 'bg-slate-400 hover:bg-slate-500', st: 'bg-emerald-100 text-emerald-700' }
           : o.kind === 'done' ? { box: 'bg-slate-100 border-slate-300', chip: 'bg-slate-500 hover:bg-slate-600', st: 'bg-slate-200 text-slate-600' }
@@ -23446,7 +23467,7 @@ ${ruleText}
                 ${chip}
 ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();openSeatUnitSummary('${o.seat}')" title="看這位學生所有單元、難度的過關情形" class="px-2 py-0.5 rounded-full ${tone.st} text-[11px] font-bold shrink-0 underline decoration-dotted underline-offset-2 hover:brightness-95 active:scale-95">${o.status}</button>` : `                <span class="px-2 py-0.5 rounded-full ${tone.st} text-[11px] font-bold shrink-0">${o.status}</span>`}
               </div>
-              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(o.label)}</p>
+              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${labelHtml(o, hotUnit)}</p>
               <div class="flex items-baseline justify-between gap-1">
                 <div class="font-math">
                   <span class="text-3xl sm:text-4xl font-black ${scoreCls}">${o.score === null ? '--' : o.score}</span>
@@ -23557,6 +23578,15 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
       // v4.5.0：看板目前一列幾欄（展開的框框最多佔滿一列）
       let gridCols = 4;
       try { gridCols = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length || 4; } catch (e) {}
+      const stackHtml = (cards, enc, title, hotUnit) => { // v5.0.3：座號的整疊、單元的小疊共用
+        const ghosts = cards.slice(1, 3).map((o, k) => `<div class="absolute inset-0 rounded-2xl border-2 shadow-sm ${ghostTone[o.kind] || ghostTone.todo}" style="transform:translate(${(k + 1) * 5}px, ${(k + 1) * 5}px)"></div>`).reverse().join(''); // 第 2 張錯開 5px、第 3 張錯開 10px（最遠的放最底層）
+        return `
+            <div class="relative cursor-pointer mr-2.5 mb-2.5" onclick="event.stopPropagation();toggleLockStack('${enc}')" title="${title}">
+              ${ghosts}
+              <div class="relative h-full">${card(cards[0], hotUnit)}</div>
+              <span class="absolute -top-2 -right-2 z-10 px-1.5 py-0.5 rounded-full ${hotUnit ? 'bg-indigo-600' : 'bg-slate-700'} text-white text-[11px] font-black shadow">共 ${cards.length} 張</span>
+            </div>`;
+      };
       const stackCards = (list, sec, cmp) => {
         const groups = [], gm = new Map();
         list.forEach((o) => { const k = normLockSeat(o.seat); if (!gm.has(k)) { const g = []; gm.set(k, g); groups.push(g); } gm.get(k).push(o); });
@@ -23567,30 +23597,43 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
           const enc = encodeURIComponent(key);
           if (lockStackOpen.has(key)) {
             // v4.5.0：展開的一組用一個大框框包起來（剛展開時閃 3 下），一眼看出是同一個人；太長時在框內換行
-            const span = Math.max(1, Math.min(g.length, gridCols));
+            // v5.0.3：框裡依單元再分疊：同一單元疊在一起（順序和外層相同，最新的在上），點一下展開那個單元；只有一個單元時直接攤開
+            const units = [], um = new Map();
+            g.forEach((o) => { const u = getLockCardUnit(o); if (!um.has(u.key)) { const x = { key: `${key}|${u.key}`, cards: [] }; um.set(u.key, x); units.push(x); } um.get(u.key).cards.push(o); });
+            const single = units.length === 1;
+            const cells = units.reduce((n, u) => n + (single || lockStackOpen.has(u.key) ? u.cards.length : 1), 0);
+            const span = Math.max(1, Math.min(cells, gridCols));
             const flash = Date.now() - (lockStackFlashAt.get(key) || 0) < 1600 ? ' lock-group-flash' : '';
+            const numbered = (cards) => cards.map((o, k) => `
+                <div class="relative">
+                  ${card(o, k === 0)}
+                  <span class="absolute -top-2 -right-2 z-10 px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[11px] font-black shadow font-math">${k + 1}/${cards.length}</span>
+                </div>`).join('');
+            const unitHtml = (u) => {
+              if (single) return numbered(u.cards);
+              if (u.cards.length === 1) return `<div class="relative">${card(u.cards[0], true)}</div>`;
+              const uEnc = encodeURIComponent(u.key);
+              if (lockStackOpen.has(u.key)) {
+                const us = Math.min(u.cards.length, span);
+                return `
+                <div class="lock-unit-frame relative rounded-2xl p-2 cursor-pointer" style="grid-column: span ${us} / span ${us};" onclick="event.stopPropagation();toggleLockStack('${uEnc}')" title="點一下收回這個單元">
+                  <div class="grid gap-3.5" style="grid-template-columns: repeat(${us}, minmax(0, 1fr));">${numbered(u.cards)}</div>
+                </div>`;
+              }
+              return stackHtml(u.cards, uEnc, `這個單元共有 ${u.cards.length} 張卡片，點一下展開`, true);
+            };
             return `
             <div class="lock-group-frame${flash} relative rounded-3xl p-2.5 cursor-pointer" style="grid-column: span ${span} / span ${span};" onclick="toggleLockStack('${enc}')" title="再點一下收回疊放">
               <div class="flex items-center justify-between gap-2 px-1 pb-2">
-                <span class="text-xs sm:text-sm font-black text-indigo-700">🔒 ${escapeLockHtml(getSeatDisplayLabel(g[0].seat))}・共 ${g.length} 張</span>
+                <span class="text-xs sm:text-sm font-black text-indigo-700">🔒 ${escapeLockHtml(getSeatDisplayLabel(g[0].seat))}・共 ${g.length} 張${single ? '' : `・${units.length} 個單元`}</span>
                 <span class="text-[11px] font-bold text-indigo-500">再點一下收回</span>
               </div>
               <div class="grid gap-3.5" style="grid-template-columns: repeat(${span}, minmax(0, 1fr));">
-                ${g.map((o, k) => `
-                <div class="relative">
-                  ${card(o)}
-                  <span class="absolute -top-2 -right-2 z-10 px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[11px] font-black shadow font-math">${k + 1}/${g.length}</span>
-                </div>`).join('')}
+                ${units.map(unitHtml).join('')}
               </div>
             </div>`;
           }
-          const ghosts = g.slice(1, 3).map((o, k) => `<div class="absolute inset-0 rounded-2xl border-2 shadow-sm ${ghostTone[o.kind] || ghostTone.todo}" style="transform:translate(${(k + 1) * 5}px, ${(k + 1) * 5}px)"></div>`).reverse().join(''); // 第 2 張錯開 5px、第 3 張錯開 10px（最遠的放最底層）
-          return `
-            <div class="relative cursor-pointer mr-2.5 mb-2.5" onclick="toggleLockStack('${enc}')" title="${escapeLockHtml(getSeatDisplayLabel(g[0].seat))}共有 ${g.length} 張卡片，點一下展開">
-              ${ghosts}
-              <div class="relative h-full">${card(g[0])}</div>
-              <span class="absolute -top-2 -right-2 z-10 px-1.5 py-0.5 rounded-full bg-slate-700 text-white text-[11px] font-black shadow">共 ${g.length} 張</span>
-            </div>`;
+          return stackHtml(g, enc, `${escapeLockHtml(getSeatDisplayLabel(g[0].seat))}共有 ${g.length} 張卡片，點一下展開`);
         }).join('');
       };
       const doingAll = doing.concat(done).sort((a, b) => seatNum(a.seat) - seatNum(b.seat));
