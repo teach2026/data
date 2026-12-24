@@ -736,7 +736,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1946,7 +1946,8 @@
             <div class="relative inline-flex items-center">
               <select id="teacher-board-lock-history-select" onchange="setLockHistoryRange(this.value)" aria-label="歷史通過紀錄"
                 class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300 text-xs sm:text-sm font-extrabold shadow-xs transition-all outline-none whitespace-nowrap">
-                <option value="1" selected>1 天</option>
+                <option value="last" selected>最近一次</option>
+                <option value="1">1 天</option>
                 <option value="2">2 天</option>
                 <option value="3">3 天</option>
                 <option value="7">一週</option>
@@ -16316,7 +16317,7 @@ ${ruleText}
     // ===== v3.3.6：鎖定清單、座號設定（最後一號／轉學／隱藏）、老師設定，也同樣「兩台都存＋讀回確認」 =====
     //   改了之後 2 秒內合併成一次存檔（連續改很多項只存一次），存好顯示一則提示；沒存好提示並每 45 秒自動補存。
     //   各自記時間，老師端打開時兩台都讀，比這台電腦新的才用（舊資料不會蓋掉新的）。
-    const SETTINGS_EXCLUDE_KEYS = ['lockAssignments', 'lockTasks', 'lockSeatTs', 'lockUpdatedAt', 'lockChargeSince', 'chargeSuggest', 'seatMarkLog', 'seatMarkedMap',
+    const SETTINGS_EXCLUDE_KEYS = ['lockAssignments', 'lockTasks', 'lockLast', 'lockSeatTs', 'lockUpdatedAt', 'lockChargeSince', 'chargeSuggest', 'seatMarkLog', 'seatMarkedMap',
       'seatStatusMap', 'seatGridHiddenMap', 'classLastSeat', 'seatSetupUpdatedAt', 'teacherSessionId', 'enableImportAnimations'];
     function getDurableSettingsSnapshot() { // 老師設定（鎖定、標記、座號設定各有自己的一份，這裡不放）
       const out = {};
@@ -17943,6 +17944,36 @@ ${ruleText}
     function getLockStoreKey() {
       return `div_quiz_lock_v5_${roomCode}`;
     }
+    // v4.9.8：老師最近一次鎖定指派（任務代碼、時間）。任務在學生全部解除後會從清單刪掉，所以另外記；跟著鎖定清單存檔、同步
+    function normLockLast(x) {
+      return x && x.key && Number(x.ts) ? { key: String(x.key), ts: Number(x.ts) } : null;
+    }
+    function pickNewerLockLast(a, b) {
+      a = normLockLast(a); b = normLockLast(b);
+      return !a ? b : (!b ? a : (b.ts > a.ts ? b : a));
+    }
+    // 還沒有記錄時（4.9.8 之前派的）：改看目前鎖定清單裡最新的任務（不含充能卡），再沒有就看作答紀錄裡最新的鎖定
+    function getLastLockDispatch() {
+      const saved = normLockLast(teacherSettings.lockLast);
+      if (saved) return saved;
+      let best = null;
+      Object.values(getLockTasks()).forEach((t) => {
+        if (t && !t.charge) best = pickNewerLockLast(best, { key: getLockTaskKey(t), ts: t.createdAt });
+      });
+      if (best) return best;
+      Object.values(allSubmissionsMap || {}).forEach((r) => {
+        if (r && r.lockId && r.lockTaskKey) best = pickNewerLockLast(best, { key: r.lockTaskKey, ts: getLockIdTime(r.lockId) });
+      });
+      return best;
+    }
+    function getLockIdTime(lockId) {
+      const m = /^lk_(\d{12,14})_/.exec(String(lockId || ''));
+      return m ? Number(m[1]) : 0;
+    }
+    // 這次過關是不是屬於最近一次鎖定指派：同一項任務，而且是那次之後才鎖定（或排進原本的鎖定、之後才過關）
+    function isPassOfLastLock(ev, last) {
+      return !!last && ev.taskKey === last.key && (getLockIdTime(ev.lockId) >= last.ts || ev.ts >= last.ts);
+    }
     function getLockSnapshot(src) {
       const s = src || teacherSettings || {};
       return {
@@ -17950,6 +17981,7 @@ ${ruleText}
         lockTasks: (s.lockTasks && typeof s.lockTasks === 'object') ? s.lockTasks : {},
         lockSeatTs: (s.lockSeatTs && typeof s.lockSeatTs === 'object') ? s.lockSeatTs : {}, // v3.6.8：每位學生的鎖定各自記時間
         lockUpdatedAt: Number(s.lockUpdatedAt) || 0,
+        lockLast: normLockLast(s.lockLast), // v4.9.8：老師最近一次鎖定指派
         lockChargeSince: Number(s.lockChargeSince) || 0, // v3.6.6：一般作答分段判斷從這個時間開始算
         chargeSuggest: Array.isArray(s.chargeSuggest) ? s.chargeSuggest : toLockArray(s.chargeSuggest) // v3.6.6：自動補底關閉時的建議
       };
@@ -17970,7 +18002,8 @@ ${ruleText}
       const newer = ta !== tb ? (ta > tb ? a : b) : (Object.keys(a.lockAssignments).length ? a : b);
       const older = newer === a ? b : a;
       // 比較舊、又是舊版本（沒有逐人時間）的清單：分不出「已解除」還是「不知道」，照以前的規則不採用
-      if (!Object.keys(older.lockSeatTs).length) return newer;
+      const lockLast = pickNewerLockLast(a.lockLast, b.lockLast); // v4.9.8
+      if (!Object.keys(older.lockSeatTs).length) return { ...newer, lockLast };
       const lockAssignments = {}, lockTasks = {}, lockSeatTs = {};
       new Set([a, b].flatMap((x) => [...Object.keys(x.lockAssignments), ...Object.keys(x.lockSeatTs)])).forEach((s) => {
         const sa = getLockSeatTime(a, s), sb = getLockSeatTime(b, s);
@@ -17984,7 +18017,7 @@ ${ruleText}
         const other = from === a ? b : a;
         toLockArray(asg.taskIds).forEach((id) => { const t = from.lockTasks[id] || other.lockTasks[id]; if (t) lockTasks[id] = t; });
       });
-      return { ...newer, lockAssignments, lockTasks, lockSeatTs };
+      return { ...newer, lockAssignments, lockTasks, lockSeatTs, lockLast };
     }
     function sameLockContent(a, b) {
       a = getLockSnapshot(a); b = getLockSnapshot(b);
@@ -18011,6 +18044,7 @@ ${ruleText}
       teacherSettings.lockTasks = snap.lockTasks || {};
       teacherSettings.lockSeatTs = snap.lockSeatTs || {}; // v3.6.8
       teacherSettings.lockUpdatedAt = Number(snap.lockUpdatedAt) || 0;
+      teacherSettings.lockLast = pickNewerLockLast(teacherSettings.lockLast, snap.lockLast); // v4.9.8
       if (Number(snap.lockChargeSince)) teacherSettings.lockChargeSince = Number(snap.lockChargeSince); // v3.6.6
       teacherSettings.chargeSuggest = toLockArray(snap.chargeSuggest);
     }
@@ -19026,6 +19060,11 @@ ${ruleText}
           if (carry) assignments[s].carry = carry;
         }
       });
+      if (!opts.auto) { // v4.9.8：記下老師最近一次鎖定指派；10 分鐘內把同一項任務分批加給不同學生，算同一次
+        const last = normLockLast(teacherSettings.lockLast), key = getLockTaskKey(sel);
+        const sameBatch = last && last.key === key && nowTs - last.ts >= 0 && nowTs - last.ts < 600000;
+        if (!sameBatch) teacherSettings.lockLast = { key, ts: nowTs };
+      }
       saveLockData(assignments);
       lockAssignSelectedSeats = new Set();
       renderLockAssignModal();
@@ -19181,7 +19220,7 @@ ${ruleText}
           if (cur.tasks.some((t, idx) => getLockTaskKey(t) === getLockTaskKey(sel) && !prog.tasks[idx].passed)) return;
         }
         const keepSel = new Set(lockAssignSelectedSeats);
-        applyLockTaskToSeats(sel, null, [seat], {}, false);
+        applyLockTaskToSeats(sel, null, [seat], {}, false, { auto: true });
         lockAssignSelectedSeats = keepSel;
         try { renderLockAssignModal(); } catch (e) {}
         notes.push(`${getSeatDisplayLabel(seat)}除法乘錯 ${n} 的乘法 → ${getLockTaskLabel(sel)}`);
@@ -19218,7 +19257,7 @@ ${ruleText}
             if (cur.tasks.some((t, idx) => getLockTaskKey(t) === getLockTaskKey(sel) && !prog.tasks[idx].passed)) continue;
           }
           const keepSel = new Set(lockAssignSelectedSeats); // 不要清掉老師正在鎖定指派視窗裡勾的座號
-          applyLockTaskToSeats(sel, null, [seat], {}, false);
+          applyLockTaskToSeats(sel, null, [seat], {}, false, { auto: true });
           lockAssignSelectedSeats = keepSel;
           try { renderLockAssignModal(); } catch (e) {}
           const errName = best[0] === 'mul' ? '九九乘法乘錯' : '加減法算錯';
@@ -23180,9 +23219,9 @@ ${ruleText}
       el.classList.toggle('hidden', !on);
       if (btn) { btn.setAttribute('aria-pressed', on ? 'true' : 'false'); btn.classList.toggle('is-on', on); }
     };
-    var lockHistoryRange = '1'; // 每次打開都預設今天，不記住，畫面才不會雜亂
+    var lockHistoryRange = 'last'; // 每次打開都用預設值，不記住，畫面才不會雜亂；v4.9.8：預設改成「最近一次」
     window.setLockHistoryRange = function(v) {
-      lockHistoryRange = ['1', '2', '3', '7', '30', 'all'].includes(String(v)) ? String(v) : '1';
+      lockHistoryRange = ['last', '1', '2', '3', '7', '30', 'all'].includes(String(v)) ? String(v) : 'last';
       renderExtraPracticeSection();
     };
     // ==================== v3.0.9：看板「鎖定指派」排序 ====================
@@ -23431,7 +23470,8 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
       // v3.1.2：全部過關 2 分鐘後鎖定會自動解除，學生就從看板消失；改成把「今天」過關、已解除的也從作答紀錄找回來（蓋過關章）
       // v3.1.3：依「歷史通過紀錄」選單決定找回幾天內的（預設 1 天＝今天）
       const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
-      if (lockHistoryRange === 'all') todayStart.setTime(0);
+      const lastLock = lockHistoryRange === 'last' ? getLastLockDispatch() : null; // v4.9.8：最近一次鎖定指派
+      if (lockHistoryRange === 'all' || lockHistoryRange === 'last') todayStart.setTime(0);
       else todayStart.setDate(todayStart.getDate() - ((parseInt(lockHistoryRange, 10) || 1) - 1));
       const lockSeats = new Set();
       Object.values(allSubmissionsMap || {}).forEach((r) => { if (r && r.lockId && r.seat && !isSeatOutOfClass(r.seat)) lockSeats.add(normLockSeat(r.seat)); });
@@ -23439,6 +23479,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
         getLockPassEvents(s).forEach((ev) => {
           if (curLockIds.has(`${s}|${ev.lockId}`)) return; // 還在鎖定中的，上面已經列了
           if (!ev.ts || ev.ts < todayStart.getTime()) return; // 只找回選單範圍內的
+          if (lockHistoryRange === 'last' && !isPassOfLastLock(ev, lastLock)) return; // v4.9.8
           const d = new Date(ev.ts);
           const sameDay = d.toDateString() === new Date().toDateString();
           if (opFilter && ev.op !== opFilter) return;
