@@ -667,6 +667,17 @@
     }
     @media (min-width: 640px) { .hdr-btn { width: 6.125rem; font-size: 0.875rem; line-height: 1.25rem; } }
     .hdr-btn:active { transform: scale(0.98); }
+    /* v5.0.2：手機窄畫面（小於 640）：整頁不超出螢幕寬度；平板、電腦不受影響 */
+    @media (max-width: 639px) {
+      #header-nav { flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+      #header-nav > button { white-space: nowrap; padding-left: 0.22rem; padding-right: 0.22rem; }
+      #teacher-extra-grid .col-span-full > span.whitespace-nowrap { white-space: normal; text-align: center; }
+      #teacher-dispatch-tools { flex-shrink: 1; justify-content: flex-end; align-items: flex-start; }
+      #teacher-dispatch-tools .hdr-hang-wrap { flex-direction: column; }
+      #teacher-dispatch-tools .hdr-hang-wrap > .hdr-btn { position: static; }
+      #lock-list-panel { top: calc(100% + 0.5rem) !important; width: calc(100vw - 4.75rem); }
+      #student-medal-rack > div:first-child, #student-medal-rack > div:first-child > div { flex-wrap: wrap; }
+    }
     .hdr-toggle { background: rgba(255,255,255,0.25); color: #fff; border: 1px solid rgba(255,255,255,0.55); }
     .hdr-toggle:hover { background: rgba(255,255,255,0.4); }
     .hdr-toggle.is-on { background: #fff; color: rgb(30, 41, 59); border-color: #fff; }
@@ -736,7 +747,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.0.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.0.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -767,7 +778,7 @@
       </div>
 
       <!-- 右側：年段下拉式按鈕 + 教師端工具按鈕 + 「學生端」與「教師端」切換鈕 -->
-      <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
+      <div id="header-nav" class="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
         <!-- v4.3.6：選擇題時右側數字鍵盤（含「同步」鈕）會收起，改在這裡顯示「同步」，學生隨時能手動同步 -->
         <button type="button" id="btn-header-sync" onclick="forceRefreshFromTeacher()" title="強制從老師端同步並接收最新派題"
           class="hidden touch-manipulation px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-700 border border-emerald-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all items-center gap-1 whitespace-nowrap">
@@ -1610,7 +1621,7 @@
           <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
         </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2 shrink-0 ml-auto">
+      <div id="teacher-dispatch-tools" class="flex flex-wrap items-center gap-2 shrink-0 ml-auto">
         <!-- v18.9：年段下拉式選單（同學生端的年段選單），放在題型左側 -->
         <div class="relative inline-flex items-center">
           <select id="teacher-grade-select" onchange="stopWeakestAutoPick(); setTeacherGradeTrack(this.value)" aria-label="選擇年段"
@@ -1691,7 +1702,7 @@
         </div>
 
         <!-- v2.7.3：「指派題目」下方加「指派設定」（和右邊「鎖定清單」同樣掛在按鈕下方） -->
-        <div class="relative inline-flex">
+        <div class="hdr-hang-wrap relative inline-flex">
           <!-- v3.1.7：此區六個按鈕同樣大小（hdr-btn），不顯示人數 -->
           <button type="button" id="assign-task-btn" onclick="onAssignTaskClick()"
             class="hdr-btn bg-emerald-600 hover:bg-emerald-500 text-white">
@@ -1704,7 +1715,7 @@
         </div>
         <!-- v2.5.2：鎖定指派（指定學生依序完成任務）；v2.5.5：下方加「鎖定清單」按鈕，點開看哪些學生被鎖定、鎖定哪些單元，可以個別取消 -->
         <!-- v2.5.6：「鎖定指派」和左邊「指派題目」對齊；「鎖定清單」按鈕與清單掛在它下方，不撐高這一列 -->
-        <div class="relative inline-flex">
+        <div class="hdr-hang-wrap relative inline-flex">
           <button type="button" onclick="openLockAssignModal()"
             class="hdr-btn bg-amber-400 hover:bg-amber-300 text-amber-950">
             🔒 鎖定指派<span id="lock-assign-count-badge" style="display:none !important"></span>
@@ -2936,7 +2947,7 @@
           <button type="button" id="lock-assign-nobank-import" onclick="document.getElementById('lock-assign-bank-file').click()" class="shrink-0 px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-600 active:scale-95 text-white text-xs sm:text-sm font-black shadow-sm transition-all">📥 匯入題庫</button>
           <input type="file" id="lock-assign-bank-file" accept=".xlsx,.xls" class="hidden" onchange="importWordBankFile(this)" />
         </div>
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 mb-2.5">
+        <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 mb-2.5">
           <span class="mr-auto text-sm font-black text-slate-700">勾選學生座號</span>
           <!-- v5.0.1：標記、優先鎖定移到「全選」左邊 -->
           <!-- v5.0.0：標記＝只顯示被標記的學生座號 -->
