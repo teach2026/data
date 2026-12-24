@@ -736,7 +736,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v4.9.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -23220,8 +23220,12 @@ ${ruleText}
       if (btn) { btn.setAttribute('aria-pressed', on ? 'true' : 'false'); btn.classList.toggle('is-on', on); }
     };
     var lockHistoryRange = 'last'; // 每次打開都用預設值，不記住，畫面才不會雜亂；v4.9.8：預設改成「最近一次」
+    var markedHistoryRange = 'all'; // v4.9.9：「標記」排序自己的選項，每次打開預設「全部」（和「鎖定指派」排序分開）
+    function getLockHistoryRange() { return teacherBoardSortBy === 'marked' ? markedHistoryRange : lockHistoryRange; }
     window.setLockHistoryRange = function(v) {
-      lockHistoryRange = ['last', '1', '2', '3', '7', '30', 'all'].includes(String(v)) ? String(v) : 'last';
+      const ok = ['last', '1', '2', '3', '7', '30', 'all'].includes(String(v));
+      if (teacherBoardSortBy === 'marked') markedHistoryRange = ok ? String(v) : 'all';
+      else lockHistoryRange = ok ? String(v) : 'last';
       renderExtraPracticeSection();
     };
     // ==================== v3.0.9：看板「鎖定指派」排序 ====================
@@ -23470,16 +23474,19 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
       // v3.1.2：全部過關 2 分鐘後鎖定會自動解除，學生就從看板消失；改成把「今天」過關、已解除的也從作答紀錄找回來（蓋過關章）
       // v3.1.3：依「歷史通過紀錄」選單決定找回幾天內的（預設 1 天＝今天）
       const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
-      const lastLock = lockHistoryRange === 'last' ? getLastLockDispatch() : null; // v4.9.8：最近一次鎖定指派
-      if (lockHistoryRange === 'all' || lockHistoryRange === 'last') todayStart.setTime(0);
-      else todayStart.setDate(todayStart.getDate() - ((parseInt(lockHistoryRange, 10) || 1) - 1));
+      const historyRange = getLockHistoryRange(); // v4.9.9
+      const perSeatLast = historyRange === 'last' && teacherBoardSortBy === 'marked'; // v4.9.9：標記排序的「最近一次」＝每位學生各自最近一次通過的
+      const lastLock = historyRange === 'last' && !perSeatLast ? getLastLockDispatch() : null; // v4.9.8：最近一次鎖定指派
+      if (historyRange === 'all' || historyRange === 'last') todayStart.setTime(0);
+      else todayStart.setDate(todayStart.getDate() - ((parseInt(historyRange, 10) || 1) - 1));
       const lockSeats = new Set();
       Object.values(allSubmissionsMap || {}).forEach((r) => { if (r && r.lockId && r.seat && !isSeatOutOfClass(r.seat)) lockSeats.add(normLockSeat(r.seat)); });
       lockSeats.forEach((s) => {
+        const firstNew = passed.length; // v4.9.9
         getLockPassEvents(s).forEach((ev) => {
           if (curLockIds.has(`${s}|${ev.lockId}`)) return; // 還在鎖定中的，上面已經列了
           if (!ev.ts || ev.ts < todayStart.getTime()) return; // 只找回選單範圍內的
-          if (lockHistoryRange === 'last' && !isPassOfLastLock(ev, lastLock)) return; // v4.9.8
+          if (historyRange === 'last' && !perSeatLast && !isPassOfLastLock(ev, lastLock)) return; // v4.9.8
           const d = new Date(ev.ts);
           const sameDay = d.toDateString() === new Date().toDateString();
           if (opFilter && ev.op !== opFilter) return;
@@ -23489,6 +23496,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
             .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0)).slice(-LOCK_SET_SIZE); // v4.5.1：過關時的那幾題
           passed.push({ seat: s, op: ev.op, idx: null, label: ev.label, total: ev.total, score: ev.setAvg, kind: 'passed', status: sameDay ? '已過關' : `已過關 ${d.getMonth() + 1}/${d.getDate()}`, note: `過關時最近 ${LOCK_SET_SIZE} 題答對 ${ev.setCorrect} 題（已解除鎖定）`, ts: ev.ts, recs: evRecs });
         });
+        if (perSeatLast && passed.length - firstNew > 1) passed.push(passed.splice(firstNew).reduce((a, b) => (b.ts > a.ts ? b : a))); // v4.9.9：只留這位學生最近通過的一張
       });
       const bySeat = (a, b) => (seatNum(a.seat) - seatNum(b.seat)) || ((a.idx === null ? 99 : a.idx) - (b.idx === null ? 99 : b.idx));
       notStarted.sort(bySeat); doing.sort(bySeat); done.sort(bySeat); passed.sort(bySeat);
@@ -23590,7 +23598,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
         mfBtn.textContent = lockBoardMarkFirst ? '🚩 標記 ✓' : '🚩 標記';
       }
       const lhSel = document.getElementById('teacher-board-lock-history-select');
-      if (lhSel && lhSel.value !== lockHistoryRange) lhSel.value = lockHistoryRange;
+      if (lhSel && lhSel.value !== getLockHistoryRange()) lhSel.value = getLockHistoryRange(); // v4.9.9
       const r10El = document.getElementById('board-recent10-toggle');
       if (r10El && r10El.checked !== singleRecent10) r10El.checked = singleRecent10;
       if (teacherBoardSortBy === 'single') {
