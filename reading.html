@@ -373,7 +373,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.1</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.2</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -619,14 +619,27 @@
         </div>
     </div>
 
-    <!-- v2.9.6：平板按住「教師端」5 秒後，等老師的手機連點兩下鎖頭解鎖 -->
+    <!-- v2.9.6：平板按住「教師端」後，等老師的手機按「同意」解鎖（v3.1.2：改為 3 秒） -->
     <div id="tabletWaitModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[135] flex items-center justify-center p-4">
         <div class="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center animate-pop">
             <div class="text-4xl">📱</div>
             <h3 class="text-lg font-black text-slate-800">等待手機解鎖</h3>
-            <p class="text-sm font-bold text-slate-500">請在老師的手機上連點兩下鎖頭<br>還剩 <span id="tabletWaitCountdown" class="text-teal-700">60</span> 秒</p>
+            <p class="text-sm font-bold text-slate-500">請在老師的手機上按「同意」<br>還剩 <span id="tabletWaitCountdown" class="text-teal-700">60</span> 秒</p>
             <div class="flex gap-3 pt-2">
                 <button type="button" onclick="cancelTabletWait()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- v3.1.2：平板提出解鎖要求 → 手機直接按「同意」或「拒絕」 -->
+    <div id="tabletRequestModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[135] flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center animate-pop">
+            <div class="text-4xl">📱</div>
+            <h3 class="text-lg font-black text-slate-800">平板要求解鎖教師端</h3>
+            <p class="text-sm font-bold text-slate-500">按「同意」後，平板會立刻進入教師端</p>
+            <div class="flex gap-3 pt-2">
+                <button type="button" onclick="answerTabletRequest(false)" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">拒絕</button>
+                <button type="button" onclick="answerTabletRequest(true)" class="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm">同意</button>
             </div>
         </div>
     </div>
@@ -7215,10 +7228,10 @@
         let lastLockActivityAt = Date.now();
         let teacherLockUnsub = null;
 
-        // v2.9.6：電腦在線偵測（老師的電腦開著時每分鐘回報一次）＋平板按住「教師端」5 秒等手機解鎖
+        // v2.9.6：電腦在線偵測（老師的電腦開著時每分鐘回報一次）＋平板按住「教師端」等手機解鎖
         const DESKTOP_ONLINE_MS = 150 * 1000; // 超過 2.5 分鐘沒回報，視為電腦版網頁沒開
         const DESKTOP_BEAT_MS = 60 * 1000;
-        const TABLET_HOLD_MS = 5000; // 平板要按住「教師端」幾毫秒
+        const TABLET_HOLD_MS = 3000; // 平板要按住「教師端」幾毫秒（v3.1.2：5 秒改為 3 秒）
         const TABLET_WAIT_MS = 60 * 1000; // 按住後等手機解鎖的時間
         const TABLET_CONFLICT_MS = 10 * 1000; // 兩台平板同時按住時，暫停幾毫秒
         let desktopOnlineAt = 0; // 雲端上電腦最後回報的時間
@@ -7333,7 +7346,7 @@
             if (settingEl) settingEl.checked = !lockDisabled;
             const noteEl = document.getElementById('settingTeacherLockNote');
             if (noteEl) noteEl.textContent = lockDisabled ? '不論何時打開都不上鎖' : '打開、切換網頁或 10 分鐘沒操作會上鎖';
-            let showLocked = appLocked, title = LOCK_DEVICE === 'tablet' ? (tabletUnlocked ? '已解鎖（連點兩下上鎖並回到學生端）' : '平板永遠上鎖') : (appLocked ? '已上鎖' : '已解鎖');
+            let showLocked = appLocked, title = LOCK_DEVICE === 'tablet' ? '平板永遠上鎖' : (appLocked ? '已上鎖' : '已解鎖');
             if (LOCK_DEVICE === 'phone' && !lockDisabled && cloudLockSynced && !isDesktopOnline() && getActiveTablet()) {
                 showLocked = false; // v2.9.9：電腦沒開、平板正在用教師端 → 手機鎖頭顯示平板的狀態
                 title = '平板已解鎖（連點兩下上鎖，平板會回到學生端）';
@@ -7351,8 +7364,8 @@
             // v2.8.8：老師的手機在學生端也顯示鎖頭，不必切到教師端就能解鎖電腦
             // 平板以學生使用為主：不顯示鎖頭，教師端單純維持上鎖
             // v2.9.1：手機一律顯示鎖頭（學生端畫面也顯示，一上課就能連點兩下幫電腦解鎖）；電腦只在教師端顯示
-            // v2.9.9：平板被手機解鎖、正在用教師端時，也顯示鎖頭（連點兩下上鎖並回到學生端）
-            if (btn) btn.classList.toggle('hidden', LOCK_DEVICE === 'tablet' ? !(state.role === 'teacher' && tabletUnlocked) : (state.role !== 'teacher' && LOCK_DEVICE !== 'phone'));
+            // v3.1.2：平板一律不顯示鎖頭（切回學生端就會自動上鎖）
+            if (btn) btn.classList.toggle('hidden', LOCK_DEVICE === 'tablet' || (state.role !== 'teacher' && LOCK_DEVICE !== 'phone'));
             renderPhoneDesktopGate();
         }
 
@@ -7360,6 +7373,7 @@
         function renderPhoneDesktopGate() {
             if (LOCK_DEVICE === 'tablet') { renderTabletCloudGate(); return; }
             if (LOCK_DEVICE !== 'phone') return;
+            renderTabletRequest(); // v3.1.2
             const gate = document.getElementById('phoneDesktopGate');
             if (!gate) return;
             const checking = !cloudLockSynced;
@@ -7380,7 +7394,7 @@
                     ? '📱 平板正在使用教師端：連點兩下右下角鎖頭可上鎖'
                     : hold && hold.id === 'conflict'
                     ? '⚠️ 有兩台平板同時按住「教師端」，請只用一台重新按住'
-                    : '📱 有平板正在等待解鎖：連點兩下右下角鎖頭';
+                    : '📱 有平板正在等待解鎖：請按「同意」';
             }
         }
 
@@ -7726,14 +7740,31 @@
             lockBackToStudent('🔒 已上鎖，已回到學生端'); // v2.9.9
         }
 
-        // v2.9.9：平板正在用教師端時，連點兩下鎖頭 → 上鎖並回到學生端
-        function tabletLockTap() {
-            if (!tabletUnlocked) return;
-            const now = Date.now();
-            if (now - lockTapTime >= 400) { lockTapTime = now; return; }
-            lockTapTime = 0;
-            playSound('wrong');
-            lockBackToStudent('🔒 已上鎖，已回到學生端');
+        // v3.1.2：平板提出解鎖要求時，手機跳出「同意／拒絕」；按同意，平板立刻進入教師端（不必再連點兩下鎖頭）
+        let tabletRequestTimer = null;
+        function getTabletRequest() {
+            const hold = cloudLockSynced && isLockCloudReady() ? getActiveTabletHold() : null;
+            return hold && hold.id !== 'conflict' ? hold : null;
+        }
+        function renderTabletRequest() {
+            const modal = document.getElementById('tabletRequestModal');
+            if (!modal) return;
+            const hold = getTabletRequest();
+            if (tabletRequestTimer) { clearTimeout(tabletRequestTimer); tabletRequestTimer = null; }
+            // 平板等待時間到了就自動收起
+            if (hold) tabletRequestTimer = setTimeout(renderPhoneDesktopGate, Math.max(500, Number(hold.at || 0) + TABLET_WAIT_MS - Date.now() + 100));
+            if (hold && modal.classList.contains('hidden')) playSound('highlight');
+            modal.classList.toggle('hidden', !hold);
+        }
+        function answerTabletRequest(agree) {
+            const hold = getTabletRequest();
+            if (!hold) { renderTabletRequest(); showGlobalToast('⏰ 平板的要求已經結束，請重新按住「教師端」3 秒'); return; }
+            lockCmd = { t: Math.max(Date.now(), (lockCmd ? lockCmd.t : 0) + 1), locked: !agree, target: 'tablet', tabletId: hold.id };
+            tabletHold = null;
+            cloudSaveLock({ lockCmd, tabletHold: null });
+            renderLockState();
+            playSound(agree ? 'unlock' : 'wrong');
+            showGlobalToast(agree ? '🔓 已同意，平板會直接進入教師端' : '🔒 已拒絕，平板維持上鎖');
         }
 
         function phoneLockTap() {
@@ -7759,19 +7790,11 @@
                 const hold = getActiveTabletHold();
                 if (hold && hold.id === 'conflict') {
                     playSound('wrong');
-                    openAlertModal('⚠️', '有兩台平板同時按住「教師端」', '為了安全，這次不解鎖。\n請只用一台平板重新按住「教師端」5 秒，再連點兩下鎖頭。');
+                    openAlertModal('⚠️', '有兩台平板同時按住「教師端」', '為了安全，這次不解鎖。\n請只用一台平板重新按住「教師端」3 秒，再於手機按「同意」。');
                     return;
                 }
-                if (hold) {
-                    lockCmd = { t: Math.max(now, (lockCmd ? lockCmd.t : 0) + 1), locked: false, target: 'tablet', tabletId: hold.id };
-                    tabletHold = null;
-                    cloudSaveLock({ lockCmd, tabletHold: null });
-                    renderLockState();
-                    playSound('unlock');
-                    showGlobalToast('🔓 已解鎖平板，平板會直接進入教師端');
-                    return;
-                }
-                showGlobalToast('💻 電腦版網頁沒有開；只有平板時，請先在平板按住「教師端」5 秒');
+                if (hold) { answerTabletRequest(true); return; }
+                showGlobalToast('💻 電腦版網頁沒有開；只有平板時，請先在平板按住「教師端」3 秒');
                 return;
             }
             if (phonePending && !phonePending.late) { showGlobalToast('⏳ 正在等電腦回覆，請稍候'); return; }
@@ -7867,7 +7890,7 @@
 
         function onTeacherLockTap() {
             if (LOCK_DEVICE === 'phone') { phoneLockTap(); return; }
-            if (LOCK_DEVICE === 'tablet') { tabletLockTap(); return; } // v2.9.9
+            if (LOCK_DEVICE === 'tablet') return; // v3.1.2：平板沒有鎖頭
             if (lockDisabled) { showGlobalToast('🔓 上鎖功能已關閉（可到「設定」開啟）'); return; }
             if (LOCK_DEVICE === 'desktop') desktopLockTap();
         }
@@ -7974,7 +7997,7 @@
             refreshLock();
         }
 
-        // v2.9.6：平板在學生端按住「教師端」5 秒 → 等老師的手機連點兩下鎖頭解鎖（平板點「教師端」一律無效）
+        // v2.9.6：平板在學生端按住「教師端」3 秒 → 等老師的手機按「同意」解鎖（平板點「教師端」一律無效）
         function initTabletTeacherHold() {
             if (LOCK_DEVICE !== 'tablet') return;
             const btn = document.getElementById('btnRoleTeacher');
@@ -7995,7 +8018,7 @@
 
         async function startTabletWait() {
             if (!isLockCloudReady()) {
-                openAlertModal('☁️', '還沒連上雲端', '請確認網路連線後，再按住「教師端」5 秒。');
+                openAlertModal('☁️', '還沒連上雲端', '請確認網路連線後，再按住「教師端」3 秒。');
                 return;
             }
             let data = {};
@@ -8003,7 +8026,7 @@
                 const snap = await getDocFromServer(getTeacherLockDocRef());
                 data = snap.exists() ? snap.data() : {};
             } catch (e) {
-                openAlertModal('☁️', '雲端連線失敗', '請確認網路連線後，再按住「教師端」5 秒。');
+                openAlertModal('☁️', '雲端連線失敗', '請確認網路連線後，再按住「教師端」3 秒。');
                 return;
             }
             const now = Date.now();
@@ -8017,7 +8040,7 @@
                 const ids = other.id === 'conflict' ? [...(other.ids || []), TABLET_ID] : [other.id, TABLET_ID];
                 cloudSaveLock({ tabletHold: { id: 'conflict', at: now, ids } });
                 playSound('wrong');
-                openAlertModal('⚠️', '有兩台平板同時按住「教師端」', '同一時間只能有一台平板等待解鎖，這次不解鎖。\n請只用一台平板重新按住「教師端」5 秒。');
+                openAlertModal('⚠️', '有兩台平板同時按住「教師端」', '同一時間只能有一台平板等待解鎖，這次不解鎖。\n請只用一台平板重新按住「教師端」3 秒。');
                 return;
             }
             tabletWaitBaseCmdT = Number(data.lockCmd && data.lockCmd.t || 0);
@@ -8030,12 +8053,17 @@
                     if (h && h.id === 'conflict' && (h.ids || []).includes(TABLET_ID)) {
                         stopTabletWait(false);
                         playSound('wrong');
-                        openAlertModal('⚠️', '有兩台平板同時按住「教師端」', '同一時間只能有一台平板等待解鎖，這次不解鎖。\n請只用一台平板重新按住「教師端」5 秒。');
+                        openAlertModal('⚠️', '有兩台平板同時按住「教師端」', '同一時間只能有一台平板等待解鎖，這次不解鎖。\n請只用一台平板重新按住「教師端」3 秒。');
                         return;
                     }
                     const c = d.lockCmd;
-                    if (c && !c.locked && c.target === 'tablet' && c.tabletId === TABLET_ID && Number(c.t || 0) > tabletWaitBaseCmdT) {
+                    if (c && c.target === 'tablet' && c.tabletId === TABLET_ID && Number(c.t || 0) > tabletWaitBaseCmdT) {
                         stopTabletWait(false);
+                        if (c.locked) { // v3.1.2：手機按「拒絕」
+                            playSound('wrong');
+                            showGlobalToast('🔒 手機沒有同意解鎖');
+                            return;
+                        }
                         tabletUnlocked = true;
                         state.teacherUnlocked = true;
                         refreshLock();
@@ -8079,7 +8107,7 @@
         function cancelTabletWait() { stopTabletWait(true); }
 
         function handleTeacherRoleClick() {
-            if (LOCK_DEVICE === 'tablet') return; // v2.9.6：平板點「教師端」一律無效（要按住 5 秒＋手機解鎖）
+            if (LOCK_DEVICE === 'tablet') return; // v2.9.6：平板點「教師端」一律無效（要按住 3 秒＋手機同意）
             if (state.teacherUnlocked) {
                 switchRole('teacher');
                 return;
@@ -18491,6 +18519,7 @@
         window.pickDesktop = pickDesktop;
         window.renameDesktop = renameDesktop;
         window.cancelTabletWait = cancelTabletWait; // v2.9.6
+        window.answerTabletRequest = answerTabletRequest; // v3.1.2
         window.manualTabletRefresh = manualTabletRefresh; // v2.9.8
         window.setTeacherLockEnabled = setTeacherLockEnabled;
         window.closeStreakCelebration = closeStreakCelebration;
