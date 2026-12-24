@@ -288,7 +288,7 @@
                     <h1 data-hold="title" data-lock-ok title="按住：看獎勵明細" class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.8</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.5.9</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -4324,7 +4324,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         // 10. 上鎖保護（依裝置區分）
         //     手機：本身永不上鎖；快速點鎖頭兩下 = 切換「電腦網頁端」的上鎖／解鎖（經雲端同步，以 lockCmd 指令通知）
         //           上鎖：同時開啟「設定」的上鎖開關；解鎖：只幫電腦解鎖一次，不改開關，之後照規則自動上鎖
-        //     平板：永遠上鎖，畫面上不顯示鎖頭
+        //     平板：平常都上鎖，畫面上不顯示鎖頭；按住「教師總表」3 秒向手機請求，手機同意才解鎖一次（v2.5.9）
         //     電腦：每次打開一律先上鎖；開著時可用密碼解鎖，或由手機切換
         //           切換到別的網頁、或超過 10 分鐘沒操作，會自動重新上鎖
         // ==========================================
@@ -4343,11 +4343,12 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         let desktopLocked = true; // 電腦網頁端目前是否上鎖（電腦回報、存入資料、雲端同步；給手機鎖頭顯示用）
         let lockCmd = null; // 手機最近一次下的指令 { t: 時間, locked: 上鎖或解鎖 }，電腦看到更新的指令就照做
         let appLocked = true;
+        let tabletUnlocked = false; // v2.5.9 平板：手機同意後解鎖一次；離開畫面就上鎖，不存檔
         let lockTapTime = 0;
 
         function refreshLock() {
             const wasLocked = appLocked;
-            appLocked = (lockDisabled || DEVICE_TYPE === 'phone') ? false : DEVICE_TYPE === 'tablet' ? true : (localLockState ? localLockState === 'locked' : desktopLocked);
+            appLocked = (lockDisabled || DEVICE_TYPE === 'phone') ? false : DEVICE_TYPE === 'tablet' ? !tabletUnlocked : (localLockState ? localLockState === 'locked' : desktopLocked);
             if (wasLocked && !appLocked) lastActivityAt = Date.now(); // 剛解鎖（含手機解鎖）：重新計算閒置時間
             if (appLocked && !wasLocked && !lockPrompting && !window.cloudDiagOpen) closeModal(); // 連線檢查視窗上鎖時也可查看；v1.8.5 只在「剛上鎖」時關閉，上鎖中查看明細、置頂排序後同步不會被關掉
             renderLockState();
@@ -4381,6 +4382,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     report = true;
                 }
             }
+            if (live) onTabletAsk(data.tabletAsk); // v2.5.9
             if (live && !cloudLockSynced) { cloudLockSynced = true; report = true; }
             refreshLock();
             if (report) reportDesktopLock();
@@ -4401,7 +4403,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 return;
             }
             if (icon) icon.textContent = appLocked ? '🔒' : '🔓';
-            if (btn) btn.title = DEVICE_TYPE === 'tablet' ? '平板永遠上鎖' : (appLocked ? '已上鎖' : '已解鎖');
+            if (btn) btn.title = DEVICE_TYPE === 'tablet' ? '平板上鎖中（按住「教師總表」3 秒可請手機解鎖）' : (appLocked ? '已上鎖' : '已解鎖');
         }
 
         // 鎖頭可按住拖曳移動（拖曳後不算點擊）
@@ -4455,6 +4457,114 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         let desktopLockTapTime = 0;
         let desktopLockTapCount = 0;
 
+        // ===== v2.5.9 平板請求解鎖：平板按住「教師總表」3 秒 → 手機跳出詢問 → 同意就解鎖平板一次 =====
+        // 經雲端傳遞 tabletAsk { id, t: 時間, st: 'ask' 請求中 | 'ok' 同意 | 'no' 不同意 | 'end' 取消或逾時 }
+        const TABLET_ASK_MS = 60 * 1000; // 手機 1 分鐘內沒回應就算逾時
+        let myAsk = null, myAskTimer = null;                // 平板：等待回覆中的請求
+        let shownAsk = null, shownAskTimer = null;          // 手機：正在詢問的請求
+        const doneAsks = new Set();                         // 手機：已處理過的請求，不再跳出
+        const sendTabletAsk = ask => typeof window.cloudSaveTabletAsk === 'function' ? window.cloudSaveTabletAsk(ask) : Promise.resolve(false);
+
+        function requestTabletUnlock() {
+            if (DEVICE_TYPE !== 'tablet') return;
+            if (lockDisabled) { showToast('🔓 上鎖功能已關閉，不需要解鎖'); return; }
+            if (!appLocked) { showToast('🔓 平板已經解鎖了'); return; }
+            if (myAsk) { showToast('⏳ 已送出請求，請在手機上按「同意」'); return; }
+            if (!window.cloudReady || window.cloudStatusNow === 'offline') { showToast('⚠️ 平板沒有連上雲端，無法請手機解鎖', 'warn'); return; }
+            const ask = myAsk = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), t: Date.now(), st: 'ask' };
+            showToast('📲 請求解鎖中，請在手機上按「同意」');
+            myAskTimer = setTimeout(() => { if (myAsk === ask) { endTabletAsk(); showToast('⌛ 手機沒有回應，請確認手機已打開星光獎勵屋，再按住一次', 'warn'); } }, TABLET_ASK_MS);
+            sendTabletAsk(ask).then(ok => {
+                if (ok || myAsk !== ask) return;
+                clearTimeout(myAskTimer); myAsk = null;
+                showToast('⚠️ 請求沒有送出，請檢查網路後再試一次', 'warn');
+            });
+        }
+        // 平板：取消或逾時，手機的詢問視窗也一起關掉
+        function endTabletAsk() {
+            if (!myAsk) return;
+            clearTimeout(myAskTimer);
+            sendTabletAsk({ ...myAsk, st: 'end' });
+            myAsk = null;
+        }
+        // 收到雲端的請求或回覆
+        function onTabletAsk(ask) {
+            if (!ask || !ask.id) return;
+            if (DEVICE_TYPE === 'tablet') {
+                if (!myAsk || ask.id !== myAsk.id || (ask.st !== 'ok' && ask.st !== 'no')) return;
+                if (document.visibilityState === 'hidden') { endTabletAsk(); return; } // 沒在看畫面就不解鎖
+                clearTimeout(myAskTimer);
+                myAsk = null;
+                if (ask.st === 'no') { playTone('undo'); showToast('🔒 手機沒有同意解鎖', 'warn'); return; }
+                tabletUnlocked = true;
+                tabletBaseWidth();
+                refreshLock();
+                playTone('like');
+                showToast('🔓 手機已同意，平板解鎖一次；離開畫面就會自動上鎖', 'success');
+            } else if (DEVICE_TYPE === 'phone') {
+                if (ask.st !== 'ask') { doneAsks.add(ask.id); if (shownAsk && shownAsk.id === ask.id) closeTabletAsk(); return; } // 別支手機已回覆、平板已取消
+                if (doneAsks.has(ask.id) || (shownAsk && (shownAsk.id === ask.id || shownAsk.t > ask.t))) return;
+                if (!cloudLockSynced && Date.now() - ask.t > TABLET_ASK_MS) { doneAsks.add(ask.id); return; } // 剛打開時讀到的舊請求
+                openTabletAsk(ask);
+            }
+        }
+        // 手機：獨立的詢問視窗，不影響正在操作的其他視窗
+        function openTabletAsk(ask) {
+            closeTabletAsk();
+            shownAsk = ask;
+            const el = document.createElement('div');
+            el.id = 'tablet-ask';
+            el.setAttribute('data-lock-ok', '');
+            el.className = 'fixed inset-0 z-[90] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4';
+            el.innerHTML = `<div class="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border-4 border-amber-200 text-choco">
+                <p class="text-xl font-black mb-2">🔓 平板端要求解鎖，同意嗎？</p>
+                <p class="text-sm font-bold text-amber-800/80 mb-5">只解鎖這一次，平板離開畫面就會自動上鎖。</p>
+                <div class="flex justify-end gap-2">
+                    <button onclick="answerTabletAsk(false)" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">不同意</button>
+                    <button onclick="answerTabletAsk(true)" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">同意</button>
+                </div></div>`;
+            document.body.appendChild(el);
+            if (navigator.vibrate) { try { navigator.vibrate([120, 80, 120]); } catch (e) {} }
+            playTone('like');
+            shownAskTimer = setTimeout(() => { if (shownAsk === ask) { doneAsks.add(ask.id); closeTabletAsk(); } }, TABLET_ASK_MS);
+        }
+        function closeTabletAsk() {
+            clearTimeout(shownAskTimer);
+            shownAsk = null;
+            document.getElementById('tablet-ask')?.remove();
+        }
+        function answerTabletAsk(yes) {
+            const ask = shownAsk;
+            if (!ask) return;
+            const btns = [...document.querySelectorAll('#tablet-ask button')];
+            btns.forEach(b => { b.disabled = true; b.style.opacity = '.5'; });
+            sendTabletAsk({ id: ask.id, t: ask.t, st: yes ? 'ok' : 'no' }).then(ok => {
+                if (!ok) { btns.forEach(b => { b.disabled = false; b.style.opacity = ''; }); showToast('⚠️ 沒有送出，請檢查網路後再按一次', 'warn'); return; }
+                doneAsks.add(ask.id);
+                if (shownAsk && shownAsk.id === ask.id) closeTabletAsk();
+                showToast(yes ? '🔓 已同意平板解鎖一次' : '🔒 已拒絕平板解鎖', yes ? 'success' : undefined);
+            });
+        }
+        // 平板自動上鎖：切換或離開頁面、關閉螢幕、縮小畫面（分割畫面；旋轉不算）
+        let tabletWidth = 0, tabletAngle = 0;
+        const screenAngle = () => (screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0;
+        function tabletBaseWidth() { tabletWidth = document.documentElement.clientWidth; tabletAngle = screenAngle(); }
+        function lockTablet(message) {
+            if (DEVICE_TYPE !== 'tablet') return;
+            endTabletAsk();
+            if (!tabletUnlocked) return;
+            tabletUnlocked = false;
+            refreshLock();
+            if (message && !lockDisabled) showToast(message);
+        }
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') lockTablet('🔒 已自動上鎖'); });
+        window.addEventListener('pagehide', () => lockTablet());
+        window.addEventListener('resize', () => {
+            if (!tabletUnlocked) return;
+            if (screenAngle() !== tabletAngle) { tabletBaseWidth(); return; }
+            if (document.documentElement.clientWidth < tabletWidth * 0.85) lockTablet('🔒 畫面縮小，已自動上鎖');
+        });
+
         // 電腦自動上鎖：切換到別的網頁再回來、或超過 10 分鐘沒操作
         const IDLE_LOCK_MS = 10 * 60 * 1000;
         let lastActivityAt = Date.now();
@@ -4468,7 +4578,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             if (wasUnlocked && message) showToast(message);
         }
         function checkIdleLock() {
-            if (!appLocked && Date.now() - lastActivityAt >= IDLE_LOCK_MS) autoLockDesktop('🔒 超過 10 分鐘沒有操作，已自動上鎖');
+            if (!appLocked && Date.now() - lastActivityAt >= IDLE_LOCK_MS) (DEVICE_TYPE === 'tablet' ? lockTablet : autoLockDesktop)('🔒 超過 10 分鐘沒有操作，已自動上鎖');
         }
         document.addEventListener('visibilitychange', () => autoLockDesktop('🔒 已自動上鎖'));
         // 點擊、按鍵、捲動才算操作；先檢查是否已閒置過久（例如電腦剛從睡眠醒來）
@@ -4619,6 +4729,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function applyDeviceLayout() {
             DEVICE_TYPE = detectDeviceType();
             document.body.classList.toggle('tablet-mode', DEVICE_TYPE === 'tablet');
+            const navT = document.getElementById('nav-teacher-mode'); // v2.5.9 平板：按住 3 秒請手機解鎖
+            if (navT) { if (DEVICE_TYPE === 'tablet') { navT.dataset.hold = 'unlock'; navT.dataset.holdMs = '3000'; } else { delete navT.dataset.hold; delete navT.dataset.holdMs; } }
             document.body.classList.toggle('pc-phone', DEVICE_TYPE === 'desktop'); // v2.0.9 電腦端座號區比照手機（不含鎖頭）
             if (DEVICE_TYPE === 'desktop') setTimeout(placeUndoBtn, 0);
             if (DEVICE_TYPE === 'phone') {
@@ -6155,6 +6267,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         // ===== v2.5.8 按住 0.5 秒的動作（有 data-hold 的地方共用；手指滑動就不算）=====
         const HOLD_ACTIONS = {
             star: () => toggleSeatPlain(),
+            unlock: () => requestTabletUnlock(), // v2.5.9
             title: () => { rewardLogScrollTop = 0; openRewardLogModal(); },
             minusL: () => openMinusAll('l'),
             minusC: () => openMinusAll('c'),
@@ -6173,7 +6286,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     holdFired = true;
                     if (navigator.vibrate) { try { navigator.vibrate(30); } catch (er) {} }
                     HOLD_ACTIONS[el.dataset.hold](el);
-                }, 500);
+                }, Number(el.dataset.holdMs) || 500);
             }, true);
             document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) stop(); }, true);
             ['pointerup', 'pointercancel'].forEach(ev => document.addEventListener(ev, () => { stop(); if (holdFired) setTimeout(() => { holdFired = false; }, 400); }, true));
@@ -7168,6 +7281,13 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                         setCloudStatus(cloudStatus === 'syncing' ? 'online' : cloudStatus); // 收回提示，依目前連線狀態顯示
                     }
                 });
+        };
+
+        // v2.5.9 平板請求解鎖／手機回覆：只寫這個欄位，不動其他資料
+        window.cloudSaveTabletAsk = function (tabletAsk) {
+            if (!conn || !(isInitialSnapshotHandled || conn.seatReady)) return Promise.resolve(false);
+            return Promise.all([updateDoc(conn.ref, { tabletAsk }), conn.seatRef ? updateDoc(conn.seatRef, { tabletAsk }).catch(() => {}) : null])
+                .then(() => true).catch(() => false);
         };
 
         // ---- 連線到指定的資料庫；useLocal = 不讀雲端，改把這台的資料寫上去 ----
