@@ -640,6 +640,8 @@
     /* v5.0.3：展開後依單元分疊：每個單元最上面那張，單元名稱紅色閃爍（蓋在印章上面，看得清楚） */
     .lock-unit-frame { border: 2px dashed #a5b4fc; background: rgba(255, 255, 255, 0.6); }
     .lock-unit-hot { position: relative; z-index: 5; color: #dc2626; font-weight: 900; font-size: 1.1em; animation: lockUnitHot 1.2s ease-in-out infinite; }
+    .lock-card-head { flex-wrap: wrap; } /* v5.0.4：卡片太窄時，狀態換到下一行，座號不被切掉；v5.0.6：電腦版也適用 */
+    .lock-card-head > :first-child { max-width: 100%; }
     .lock-status-alert { background: #dc2626; color: #fff; animation: lockUnitHot 1.2s ease-in-out infinite; } /* v5.0.5：準備補底：紅色閃爍提醒老師 */
     @keyframes lockUnitHot { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
     @keyframes lockGroupFlash {
@@ -674,8 +676,6 @@
     .hdr-btn:active { transform: scale(0.98); }
     /* v5.0.2：手機窄畫面（小於 640）：整頁不超出螢幕寬度；平板、電腦不受影響 */
     @media (max-width: 639px) {
-      .lock-card-head { flex-wrap: wrap; } /* v5.0.4：卡片太窄時，狀態換到下一行，座號不被切掉 */
-      .lock-card-head > :first-child { max-width: 100%; }
       #header-nav { flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
       #header-nav > button { white-space: nowrap; padding-left: 0.22rem; padding-right: 0.22rem; }
       #teacher-extra-grid .col-span-full > span.whitespace-nowrap { white-space: normal; text-align: center; }
@@ -754,7 +754,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.0.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.0.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2008,6 +2008,7 @@
               <option value="switch">換題次數</option>
               <option value="single">單一個人</option>
               <option value="weak">待加強</option>
+              <option value="remedy">需補底</option><!-- v5.0.6 -->
               <option value="lock" selected>鎖定指派</option><!-- v3.0.9；v3.1.5：打開網頁預設 -->
               <option value="marked">標記</option><!-- v3.2.5 -->
             </select>
@@ -14310,9 +14311,9 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
     };
 
     window.setTeacherBoardSort = function(sortBy) {
-      const allowed = ['seat', 'status', 'avg', 'medal', 'count', 'retry', 'switch', 'single', 'weak', 'lock', 'marked']; // v4.8.5：作答情況 // v3.2.5：標記 // v3.0.9：鎖定指派 // v2.8.3：待加強；v2.8.5：單一個人
+      const allowed = ['seat', 'status', 'avg', 'medal', 'count', 'retry', 'switch', 'single', 'weak', 'remedy', 'lock', 'marked']; // v5.0.6：需補底 // v4.8.5：作答情況 // v3.2.5：標記 // v3.0.9：鎖定指派 // v2.8.3：待加強；v2.8.5：單一個人
       if (!allowed.includes(sortBy)) return;
-      if ((sortBy === 'weak' || sortBy === 'single' || sortBy === 'lock' || sortBy === 'marked') && teacherBoardSortBy !== sortBy) teacherBoardWeakAll = true; // v3.0.0；v3.0.4：單一個人也預設「全部」
+      if ((sortBy === 'weak' || sortBy === 'remedy' || sortBy === 'single' || sortBy === 'lock' || sortBy === 'marked') && teacherBoardSortBy !== sortBy) teacherBoardWeakAll = true; // v3.0.0；v3.0.4：單一個人也預設「全部」
       if (sortBy === 'seat' || sortBy === 'avg' || sortBy === 'status') { // v4.8.5：作答情況也跳到目前指派的單元 // v4.0.7：選「座號」「平均」排序時，看板跳到最近一次全班指派的單元
         try { const t = getClassTaskInfo(); if (t && BOARD_OPS.includes(t.op)) { teacherBoardOperation = t.op; teacherBoardWeakAll = false; teacherBoardDiffPick = null; } } catch (e) {}
       }
@@ -18102,7 +18103,7 @@ ${ruleText}
       try { saveLocalState(); } catch (e) {}
       try { if (currentMode === 'teacher') updateLockAssignCountBadge(); } catch (e) {}
       // v3.0.4：鎖定資料晚到時，看板「單一個人」也要馬上重畫，鎖定卡片才不會時有時無
-      try { if (currentMode === 'teacher' && (teacherBoardSortBy === 'single' || teacherBoardSortBy === 'weak')) renderExtraPracticeSection(); } catch (e) {}
+      try { if (currentMode === 'teacher' && (teacherBoardSortBy === 'single' || teacherBoardSortBy === 'weak' || teacherBoardSortBy === 'remedy')) renderExtraPracticeSection(); } catch (e) {}
       return true;
     }
     function normLockSeat(seat) {
@@ -22172,7 +22173,7 @@ ${ruleText}
       const lockEl = document.getElementById('board-stats-lock-toggle'); // v2.2.9
       if (lockEl && lockEl.checked !== boardStatsLocked) lockEl.checked = boardStatsLocked;
       // v3.0.0：「待加強」時多一個「全部」頁籤
-      const allMode = teacherBoardSortBy === 'weak' || teacherBoardSortBy === 'single' || teacherBoardSortBy === 'lock' || teacherBoardSortBy === 'marked'; // v3.4.1：標記排序＝鎖定指派＋只看標記 // v3.0.9：鎖定指派也有「全部」 // v3.0.4：單一個人也有「全部」
+      const allMode = teacherBoardSortBy === 'weak' || teacherBoardSortBy === 'remedy' || teacherBoardSortBy === 'single' || teacherBoardSortBy === 'lock' || teacherBoardSortBy === 'marked'; // v3.4.1：標記排序＝鎖定指派＋只看標記 // v3.0.9：鎖定指派也有「全部」 // v3.0.4：單一個人也有「全部」
       const weakAllOn = allMode && teacherBoardWeakAll;
       // v3.0.4：單元下拉選單；「全部」只在「待加強」「單一個人」出現
       const opSel = document.getElementById('teacher-board-op-select');
@@ -23346,25 +23347,46 @@ ${ruleText}
       pendings.forEach((el) => { if (el.parentElement) lockBoardStampObserver.observe(el.parentElement); });
     }
 
+    // v5.0.6：建議補底的單元＝哪一項任務（看板的單元、題型、難度篩選用）；看不出來就回傳 null（一律顯示）
+    function getChargeSuggestTask(x) {
+      const p = String(x.unitKey || '').split('|');
+      if (p[0] === 'lock') {
+        const t = getLockTasks()[p.slice(1).join('|')];
+        if (t) return t;
+        const s = String(x.unitLabel || '').split('・');
+        if (/乘法$/.test(s[1] || '') && s.length === 3) return { op: TIMES_OP, style: 'calc', difficulty: Object.keys(DIFFICULTY_LABELS).find((d) => DIFFICULTY_LABELS[d] === s[2]) };
+        const op = BANK_OPS.find((o) => OPERATION_LABELS[o] === s[1]);
+        return op ? { op, style: ['choice', 'word'].find((k) => getStyleLabel(op, k) === s[2]) || 'calc', difficulty: Object.keys(DIFFICULTY_LABELS).find((d) => DIFFICULTY_LABELS[d] === s[3]) } : null;
+      }
+      return p.length >= 4 ? { op: p[0], grade: p[1], style: p[2], difficulty: p[3] } : null;
+    }
+    function lockCardLabelHtml(o, hotUnit) { // v5.0.3：單元名稱紅色閃爍；v5.0.6：協助／建議補底的卡片也共用
+      const full = escapeLockHtml(o.label);
+      if (!hotUnit) return full;
+      const name = escapeLockHtml(getLockCardUnit(o).name);
+      return full.replace(name, () => `<span class="lock-unit-hot">${name}</span>`);
+    }
+
     // v3.6.6：鎖定指派看板最上方：🙋 需要老師協助（紅燈閃爍、置頂）與 💡 建議補底（自動補底關閉時）
-    function buildChargeHelpSectionHtml(helpCards, markOnly, divider) {
+    //   v5.0.6：asItems(選填)＝不組成區塊，改回傳一張一張的卡片資料，給「需補底」排序依座號疊放
+    function buildChargeHelpSectionHtml(helpCards, markOnly, divider, asItems) {
       const seatNum = (s) => parseInt(s, 10) || 0;
       const helps = helpCards.filter((h) => !markOnly || isMarkedSeat(h.seat)).sort((a, b) => seatNum(a.seat) - seatNum(b.seat));
       const sugs = toLockArray(teacherSettings.chargeSuggest).filter((x) => x && x.seat && !isSeatOutOfClass(x.seat) && (!markOnly || isMarkedSeat(x.seat)))
         .sort((a, b) => seatNum(a.seat) - seatNum(b.seat));
       if (!helps.length && !sugs.length) return [];
       const btn = (cls, onclick, text) => `<button type="button" onclick="${onclick}" class="px-2.5 py-1 rounded-xl ${cls} text-xs font-black shadow-xs transition-all active:scale-95">${text}</button>`;
-      const helpHtml = helps.map((h) => {
+      const helpCard = (h, hotUnit) => {
         const hp = h.help || {};
         const causes = toLockArray(hp.causes);
         const sug = hp.sug;
         if (sug) { // 自動補底關閉：建議補底（琥珀色）
           return `<div class="relative overflow-hidden text-left rounded-2xl p-3.5 bg-amber-50 border-2 border-amber-400 shadow-sm flex flex-col gap-1.5">
-            <div class="flex items-center justify-between gap-1">
+            <div class="lock-card-head flex items-center justify-between gap-1">
               <span class="px-2.5 py-0.5 rounded-xl bg-amber-500 text-white text-xs sm:text-sm font-black truncate max-w-[60%]">🔒 ${escapeLockHtml(getSeatDisplayLabel(h.seat))}${isMarkedSeat(h.seat) ? ' 🚩' : ''}</span>
               <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-black shrink-0">💡 建議補底</span>
             </div>
-            <p class="text-xs font-bold text-slate-600 leading-snug">${escapeLockHtml(h.label)}</p>
+            <p class="text-xs font-bold text-slate-600 leading-snug">${lockCardLabelHtml(h, hotUnit)}</p>
             <p class="text-[11px] font-black text-amber-800">${escapeLockHtml(CARD_FAIL_REASON[hp.reason] || '沒過關')}${causes.length ? `・卡住：${escapeLockHtml(causes.join('、'))}` : ''}</p>
             <p class="text-[11px] font-bold text-orange-700">⚡ ${escapeLockHtml(getLockTaskLabel(sug))}（第 ${Number(sug.layer) || 1} 層）</p>
             <div class="flex flex-wrap gap-1.5 mt-0.5">
@@ -23374,11 +23396,11 @@ ${ruleText}
           </div>`;
         }
         return `<div class="relative overflow-hidden text-left rounded-2xl p-3.5 bg-rose-50 border-2 border-rose-500 shadow-sm flex flex-col gap-1.5">
-            <div class="flex items-center justify-between gap-1">
+            <div class="lock-card-head flex items-center justify-between gap-1">
               <span class="px-2.5 py-0.5 rounded-xl bg-rose-600 text-white text-xs sm:text-sm font-black truncate max-w-[60%]">🔒 ${escapeLockHtml(getSeatDisplayLabel(h.seat))}${isMarkedSeat(h.seat) ? ' 🚩' : ''}</span>
               <span class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-black shrink-0 animate-pulse">🙋 需要老師協助</span>
             </div>
-            <p class="text-xs font-bold text-slate-600 leading-snug">${escapeLockHtml(h.label)}</p>
+            <p class="text-xs font-bold text-slate-600 leading-snug">${lockCardLabelHtml(h, hotUnit)}</p>
             <p class="text-[11px] font-black text-rose-700">${escapeLockHtml(CARD_FAIL_REASON[hp.reason] || '沒過關')}${causes.length ? `・卡住：${escapeLockHtml(causes.join('、'))}` : ''}</p>
             ${sug ? `<p class="text-[11px] font-bold text-orange-700">💡 建議補底：${escapeLockHtml(getLockTaskLabel(sug))}（第 ${Number(sug.layer) || 1} 層）</p>` : '<p class="text-[11px] font-bold text-slate-400">自動補底已到上限，請老師個別指導</p>'}
             <div class="flex flex-wrap gap-1.5 mt-0.5">
@@ -23386,15 +23408,15 @@ ${ruleText}
               ${sug ? btn('bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white', `dispatchLockHelpSug('${h.seat}', '${escapeLockHtml(h.tid)}')`, '⚡ 派充能卡') : ''}
             </div>
           </div>`;
-      }).join('');
-      const sugHtml = sugs.map((x) => {
+      };
+      const sugCard = (x, hotUnit) => {
         const causes = toLockArray(x.causes);
         return `<div class="relative overflow-hidden text-left rounded-2xl p-3.5 bg-amber-50 border-2 border-amber-400 shadow-sm flex flex-col gap-1.5">
-            <div class="flex items-center justify-between gap-1">
+            <div class="lock-card-head flex items-center justify-between gap-1">
               <span class="px-2.5 py-0.5 rounded-xl bg-amber-500 text-white text-xs sm:text-sm font-black truncate max-w-[60%]">${escapeLockHtml(getSeatDisplayLabel(x.seat))}${isMarkedSeat(x.seat) ? ' 🚩' : ''}</span>
               <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-black shrink-0">${x.sel ? '💡 建議補底' : '🙋 需要老師協助'}</span>
             </div>
-            <p class="text-xs font-bold text-slate-600 leading-snug">${x.from === 'card' ? '鎖定指派' : '一般作答'}：${escapeLockHtml(x.unitLabel || '')}</p>
+            <p class="text-xs font-bold text-slate-600 leading-snug">${x.from === 'card' ? '鎖定指派' : '一般作答'}：${lockCardLabelHtml({ label: x.unitLabel || '' }, hotUnit)}</p>
             <p class="text-[11px] font-black text-amber-800">${escapeLockHtml(CARD_FAIL_REASON[x.reason] || '未達標')}${causes.length ? `・卡住：${escapeLockHtml(causes.join('、'))}` : ''}</p>
             ${x.sel ? `<p class="text-[11px] font-bold text-orange-700">⚡ ${escapeLockHtml(getLockTaskLabel(x.sel))}（第 1 層）</p>` : '<p class="text-[11px] font-bold text-slate-400">沒有更基礎的題目可派，請老師個別指導</p>'}
             <div class="flex flex-wrap gap-1.5 mt-0.5">
@@ -23402,7 +23424,17 @@ ${ruleText}
               ${btn('bg-slate-100 hover:bg-slate-200 text-slate-600', `dismissChargeSuggest('${escapeLockHtml(x.id)}')`, x.sel ? '略過' : '知道了')}
             </div>
           </div>`;
-      }).join('');
+      };
+      if (asItems) {
+        const full = (html) => html.replace(' shadow-sm flex flex-col', ' shadow-sm h-full flex flex-col').replace(/onclick="/g, 'onclick="event.stopPropagation();'); // 按卡片裡的按鈕時，不要連帶展開／收回疊放
+        return helps.map((h) => ({ seat: normLockSeat(h.seat), op: h.task ? h.task.op : '', task: h.task, tid: h.tid, label: h.label, kind: 'doing', idx: null, remedyTs: Number(h.help && h.help.ts) || 0, html: (hot) => full(helpCard(h, hot)) }))
+          .concat(sugs.map((x) => {
+            const task = getChargeSuggestTask(x);
+            return { seat: normLockSeat(x.seat), op: task ? task.op : '', task, tid: String(x.unitKey || '').startsWith('lock|') ? String(x.unitKey).slice(5) : '', label: x.unitLabel || '', kind: 'doing', idx: null, isSug: true, remedyTs: Number(x.ts) || 0, html: (hot) => full(sugCard(x, hot)) };
+          }));
+      }
+      const helpHtml = helps.map((h) => helpCard(h)).join('');
+      const sugHtml = sugs.map((x) => sugCard(x)).join('');
       const nHelp = helps.filter((h) => !(h.help && h.help.sug)).length + sugs.filter((x) => !x.sel).length;
       const nSug = helps.length + sugs.length - nHelp;
       const parts = [];
@@ -23441,13 +23473,8 @@ ${ruleText}
       const stampRecent = []; // v3.1.9：記錄前兩張印章的姿勢，避免相鄰相同
       const seatNum = (s) => parseInt(s, 10) || 0;
       const opLabel = (op) => op === TIMES_OP ? '九九乘法' : (OPERATION_LABELS[op] || op);
-      const labelHtml = (o, hotUnit) => {
-        const full = escapeLockHtml(o.label);
-        if (!hotUnit) return full;
-        const name = escapeLockHtml(getLockCardUnit(o).name);
-        return full.replace(name, () => `<span class="lock-unit-hot">${name}</span>`);
-      };
       const card = (o, hotUnit) => { // v5.0.3：hotUnit＝這張是該單元最上面那張，單元名稱紅色閃爍
+        if (o.html) return o.html(hotUnit); // v5.0.6：需要老師協助／建議補底
         // v3.1.0：未作答＝藍、作答中＝橘、已完成＝灰、已通過＝灰＋過關印章
         const tone = o.kind === 'passed' ? { box: 'bg-slate-100 border-slate-300', chip: 'bg-slate-400 hover:bg-slate-500', st: 'bg-emerald-100 text-emerald-700' }
           : o.kind === 'done' ? { box: 'bg-slate-100 border-slate-300', chip: 'bg-slate-500 hover:bg-slate-600', st: 'bg-slate-200 text-slate-600' }
@@ -23470,7 +23497,7 @@ ${ruleText}
                 ${chip}
 ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();openSeatUnitSummary('${o.seat}')" title="看這位學生所有單元、難度的過關情形" class="px-2 py-0.5 rounded-full ${tone.st} text-[11px] font-bold shrink-0 underline decoration-dotted underline-offset-2 hover:brightness-95 active:scale-95">${o.status}</button>` : `                <span class="px-2 py-0.5 rounded-full ${o.alert ? 'lock-status-alert' : tone.st} text-[11px] font-bold shrink-0">${o.status}</span>`}
               </div>
-              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${labelHtml(o, hotUnit)}</p>
+              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${lockCardLabelHtml(o, hotUnit)}</p>
               <div class="flex items-baseline justify-between gap-1">
                 <div class="font-math">
                   <span class="text-3xl sm:text-4xl font-black ${scoreCls}">${o.score === null ? '--' : o.score}</span>
@@ -23500,12 +23527,19 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
         lock.tasks.forEach((t, i) => {
           const tp = prog.tasks[i];
           if (tp.mech && tp.blocked && tp.blocked.kind === 'help') { // v3.6.6：熔斷呼救（不分單元，一律置頂）
-            helpCards.push({ seat: normLockSeat(s), tid: lock.taskIds[i], label: `${t.charge ? '⚡ ' : ''}${getLockTaskLabel(t)}${t.charge ? `（${getChargeLayerLabel(t)}）` : ''}`, help: tp.blocked.help || {} });
+            helpCards.push({ seat: normLockSeat(s), tid: lock.taskIds[i], label: `${t.charge ? '⚡ ' : ''}${getLockTaskLabel(t)}${t.charge ? `（${getChargeLayerLabel(t)}）` : ''}`, help: tp.blocked.help || {}, task: t });
             return;
           }
           if (opFilter && t.op !== opFilter) return;
           if (!isBoardTaskStyleOk(t)) return; // v4.7.1：題型
           const o = { seat: normLockSeat(s), op: t.op, idx: i, label: `${t.charge ? '⚡ ' : ''}${getLockTaskLabel(t)}${t.charge ? `（充能卡${getChargeLayerLabel(t)}）` : ''}`, total: tp.total, score: tp.inSet ? tp.recentAvg : null, note: `最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題` };
+          { // v5.0.6：需補底＝這項沒過、等系統派充能卡或正在充能（待續戰）；一般作答派的充能卡沒有原本的卡片，就列充能卡本身
+            const bk = tp.blocked ? tp.blocked.kind : '';
+            o.remedy = !!tp.mech && !tp.passed && (bk === 'waiting' || (t.charge ? !t.charge.parent : bk === 'charging'));
+            o.tid = lock.taskIds[i];
+            o.remedyTs = Number(tp.lastFail && tp.lastFail.endTs) || Number(t.createdAt) || 0;
+            if (t.charge && !t.charge.parent && t.charge.unitLabel) o.remedyFrom = t.charge.unitLabel;
+          }
           o.pri = prog.order.indexOf(i); if (o.pri < 0) o.pri = 99 + i; // v4.4.8
           o.recs = (tp.mech && !tp.passed) ? (tp.segRecs || []) : (tp.recentRecs || []); // v4.5.1：作答回顧
           if (tp.passed) o.ts = passTsOf.get(i) || prog.lastTs || 0; // v4.4.8
@@ -23639,6 +23673,19 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
           return stackHtml(g, enc, `${escapeLockHtml(getSeatDisplayLabel(g[0].seat))}共有 ${g.length} 張卡片，點一下展開`);
         }).join('');
       };
+      if (teacherBoardSortBy === 'remedy') { // v5.0.6：需補底：依座號排列，同一位學生疊在一起（最新的在上）
+        const cards = notStarted.concat(doing, done).filter((o) => o.remedy);
+        cards.forEach((o) => { if (o.remedyFrom) o.note = `補「${escapeLockHtml(o.remedyFrom)}」：${o.note}`; });
+        const extra = buildChargeHelpSectionHtml(helpCards, markOnly, divider, true)
+          .filter((o) => !o.task || ((!opFilter || o.task.op === opFilter) && isBoardTaskStyleOk(o.task)));
+        const shown = new Set(cards.concat(extra.filter((o) => !o.isSug)).map((o) => `${normLockSeat(o.seat)}|${o.tid}`));
+        const list = cards.concat(extra.filter((o) => !(o.isSug && o.tid && shown.has(`${o.seat}|${o.tid}`)))); // 同一張卡片不重複列
+        list.sort(bySeat);
+        const nSeat = new Set(list.map((o) => normLockSeat(o.seat))).size;
+        grid.innerHTML = divider(`⚡ 需補底（${nSeat} 人・${list.length} 張）`, 'rose')
+          + (list.length ? stackCards(list, 'remedy', (a, b) => (b.remedyTs || 0) - (a.remedyTs || 0)) : empty(`目前沒有${who}${scope}需要補底的單元`));
+        return;
+      }
       const doingAll = doing.concat(done).sort((a, b) => seatNum(a.seat) - seatNum(b.seat));
       grid.innerHTML = (false ? [ // v3.4.5：標記模式一律不顯示這行提醒
         `<p class="col-span-full text-center text-xs font-black text-rose-600">🚩 只顯示被標記的學生（${markedN} 人），其他學生已隱藏；${teacherBoardSortBy === 'marked' ? '排序改選其他項目即可顯示全部' : '再按一次「🚩 標記」顯示全部'}</p>`
@@ -23671,7 +23718,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
       if (lhWrap) lhWrap.classList.toggle('hidden', teacherBoardSortBy !== 'lock' && teacherBoardSortBy !== 'marked');
       const mfBtn = document.getElementById('teacher-board-mark-first-btn'); // v3.2.5
       if (mfBtn) {
-        mfBtn.className = `${(teacherBoardSortBy !== 'lock' && teacherBoardSortBy !== 'weak') ? 'hidden ' : ''}mr-1 px-2.5 py-1.5 rounded-xl border text-xs sm:text-sm font-extrabold shadow-xs transition-all whitespace-nowrap `
+        mfBtn.className = `${(teacherBoardSortBy !== 'lock' && teacherBoardSortBy !== 'weak' && teacherBoardSortBy !== 'remedy') ? 'hidden ' : ''}mr-1 px-2.5 py-1.5 rounded-xl border text-xs sm:text-sm font-extrabold shadow-xs transition-all whitespace-nowrap `
           + (lockBoardMarkFirst ? 'bg-rose-500 hover:bg-rose-600 text-white border-rose-500' : 'bg-white hover:bg-emerald-50 text-emerald-900 border-emerald-300');
         mfBtn.textContent = lockBoardMarkFirst ? '🚩 標記 ✓' : '🚩 標記';
       }
@@ -23693,7 +23740,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
         return;
       }
       // v3.0.9：鎖定指派＝未作答 → 作答中／已完成 → 已通過
-      if (teacherBoardSortBy === 'lock' || teacherBoardSortBy === 'marked') { // v3.4.1：「標記」排序也用鎖定指派的卡片，只顯示被標記學生
+      if (teacherBoardSortBy === 'lock' || teacherBoardSortBy === 'marked' || teacherBoardSortBy === 'remedy') { // v5.0.6：「需補底」也用鎖定指派的卡片 // v3.4.1：「標記」排序也用鎖定指派的卡片，只顯示被標記學生
         const sortSel = document.getElementById('teacher-board-sort-select');
         if (sortSel && sortSel.value !== teacherBoardSortBy) sortSel.value = teacherBoardSortBy;
         renderLockStatusBoard(grid, teacherBoardWeakAll ? '' : teacherBoardOperation);
