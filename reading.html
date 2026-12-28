@@ -380,7 +380,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.8</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.9</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -9607,18 +9607,33 @@
         // ---- v3.1.5：「最新完成」：列出指定時間內完成的短文與課文，同一位學生的疊在一起 ----
         let latestDoneKind = 'all'; // all 全部、short 短文、lesson 課文
         let latestDoneRange = 'hour';
+        let latestDoneAuto = true; // v3.1.9：自動找有紀錄的時間；老師自己按時間按鈕後就照老師選的
+        let latestDoneNoneFound = false; // 自動找過，所有時間都沒有紀錄
         let latestDoneTop = {}; // 老師點到最上面的那一篇：學生 → { storyId, newestId }；有更新的完成時自動還原
         let latestDoneExpanded = {}; // 已展開全部篇數的學生
         const LATEST_STACK_VISIBLE = 3; // 下方最多先露出幾篇，其餘收在「再看 N 篇」
         function isLatestDoneSortKey(sortBy) { return sortBy === 'latest'; }
-        function getLatestDoneSince() {
+        function getLatestDoneSince(range = latestDoneRange) {
             const now = new Date();
-            if (latestDoneRange === 'hour') return now.getTime() - 60 * 60 * 1000;
-            if (latestDoneRange === 'half') return now.getTime() - 12 * 60 * 60 * 1000;
+            if (range === 'hour') return now.getTime() - 60 * 60 * 1000;
+            if (range === 'half') return now.getTime() - 12 * 60 * 60 * 1000;
             const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-            if (latestDoneRange === 'week') d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // 從星期一算起
-            if (latestDoneRange === 'month') d.setDate(1);
+            if (range === 'week') d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // 從星期一算起
+            if (range === 'month') d.setDate(1);
             return d.getTime();
+        }
+        // v3.1.9：老師沒有自己選時間時，從目前的時間往後找，自動停在第一個有紀錄的時間；都沒有紀錄時維持「1小時」
+        //  只會往後放寬，不會自己縮短（避免看到一半卡片變少）；重選「最新完成」或切換分類時重新從「1小時」找起
+        function autoPickLatestDoneRange() {
+            if (!latestDoneAuto) return;
+            const order = ['hour', 'half', 'today', 'week', 'month'];
+            const students = Object.entries(getRawClassStudentsMap()).filter(([key, raw]) => raw && !isHiddenFromBoardCards(key, raw)).map(([, raw]) => raw);
+            const found = order.slice(order.indexOf(latestDoneRange)).find(range => {
+                const since = getLatestDoneSince(range);
+                return students.some(raw => getCompletedArticlesSince(raw, since, latestDoneKind).length > 0);
+            });
+            latestDoneNoneFound = !found;
+            latestDoneRange = found || 'hour';
         }
         function renderLatestDoneTools() {
             const box = document.getElementById('latestDoneTools');
@@ -9635,8 +9650,8 @@
                 btn.className = `px-3 py-1 rounded-lg text-xs sm:text-sm font-black transition cursor-pointer ${on ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`;
             });
         }
-        function setLatestDoneKind(kind) { latestDoneKind = kind; latestDoneTop = {}; renderTeacherDashboard(); }
-        function setLatestDoneRange(range) { latestDoneRange = range; latestDoneTop = {}; latestDoneExpanded = {}; renderTeacherDashboard(); }
+        function setLatestDoneKind(kind) { latestDoneKind = kind; if (latestDoneAuto) latestDoneRange = 'hour'; latestDoneTop = {}; renderTeacherDashboard(); }
+        function setLatestDoneRange(range) { latestDoneRange = range; latestDoneAuto = false; latestDoneTop = {}; latestDoneExpanded = {}; renderTeacherDashboard(); }
         function bringLatestDoneToTop(key, storyId, newestId) { latestDoneTop[key] = { storyId, newestId }; renderTeacherDashboard(); }
         function toggleLatestDoneExpanded(key) { latestDoneExpanded[key] = !latestDoneExpanded[key]; renderTeacherDashboard(); }
         function latestDoneLabelHtml(done) {
@@ -9690,7 +9705,7 @@
             if (!sortEl) return;
             state.teacherBoardSortBy = sortEl.value || 'seat';
             refreshBoardSingleSeatSelect();
-            if (isLatestDoneSortKey(state.teacherBoardSortBy)) { latestDoneKind = 'all'; latestDoneRange = 'hour'; latestDoneTop = {}; latestDoneExpanded = {}; } // 每次打開都從預設開始
+            if (isLatestDoneSortKey(state.teacherBoardSortBy)) { latestDoneKind = 'all'; latestDoneRange = 'hour'; latestDoneAuto = true; latestDoneTop = {}; latestDoneExpanded = {}; } // 每次打開都從預設開始
             // v3.1.4：最新完成：每個人進度不同，上方文章自動切到「全部已作答文章」，才看得到剛完成的是誰、哪一篇
             if (isLatestDoneSortKey(state.teacherBoardSortBy) && state.teacherViewStoryId !== ALL_ANSWERED_STORY_ID) {
                 const typeFilterEl = document.getElementById('teacherStoryTypeFilterSelect');
@@ -13498,6 +13513,7 @@
             state._boardLastStoryId = curViewStory;
             const sortBy = state.teacherBoardSortBy || 'seat';
             const isLatestDoneSort = isLatestDoneSortKey(sortBy); // v3.1.3
+            if (isLatestDoneSort) autoPickLatestDoneRange(); // v3.1.9
             renderLatestDoneTools();
             const compareSeatAsc = (a, b) => String(a.seat).localeCompare(String(b.seat), undefined, { numeric: true });
 
@@ -13735,8 +13751,8 @@
                 if (!emptyState.dataset.defaultTitle && emptyTitle) emptyState.dataset.defaultTitle = emptyTitle.textContent;
                 if (!emptyState.dataset.defaultDesc && emptyDesc) emptyState.dataset.defaultDesc = emptyDesc.textContent;
                 const isMarkedEmpty = sortBy === 'marked' && boardCardStudents.length > 0;
-                if (emptyTitle) emptyTitle.textContent = isLatestDoneSort ? '這段時間內還沒有學生完成文章' : isMarkedEmpty ? '目前沒有被標記的學生' : emptyState.dataset.defaultTitle;
-                if (emptyDesc) emptyDesc.textContent = isLatestDoneSort ? '可以把時間改長一點，或切換「全部／短文／課文」。' : isMarkedEmpty ? '在學生詳細資料中點「🚩 標記」，或將排序改回其他方式即可顯示全部學生。' : emptyState.dataset.defaultDesc;
+                if (emptyTitle) emptyTitle.textContent = isLatestDoneSort ? (latestDoneAuto && latestDoneNoneFound ? '這週和此月都還沒有學生完成文章' : '這段時間內還沒有學生完成文章') : isMarkedEmpty ? '目前沒有被標記的學生' : emptyState.dataset.defaultTitle;
+                if (emptyDesc) emptyDesc.textContent = isLatestDoneSort ? (latestDoneAuto && latestDoneNoneFound ? '有學生完成後，會自動出現在這裡。' : '可以把時間改長一點，或切換「全部／短文／課文」。') : isMarkedEmpty ? '在學生詳細資料中點「🚩 標記」，或將排序改回其他方式即可顯示全部學生。' : emptyState.dataset.defaultDesc;
             } else {
                 cardGrid.classList.remove('hidden');
                 emptyState.classList.add('hidden');
