@@ -373,7 +373,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.3</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.4</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -9544,11 +9544,20 @@
             renderTeacherDashboard();
         }
 
+        function isLatestDoneSortKey(sortBy) { return sortBy === 'doneShort' || sortBy === 'doneLesson'; }
         function handleBoardSortChange() {
             const sortEl = document.getElementById('teacherBoardSortSelect');
             if (!sortEl) return;
             state.teacherBoardSortBy = sortEl.value || 'seat';
             refreshBoardSingleSeatSelect();
+            // v3.1.4：完成短文／完成課文：每個人進度不同，上方文章自動切到「全部已作答文章」，才看得到剛完成的是誰、哪一篇
+            if (isLatestDoneSortKey(state.teacherBoardSortBy) && state.teacherViewStoryId !== ALL_ANSWERED_STORY_ID) {
+                const typeFilterEl = document.getElementById('teacherStoryTypeFilterSelect');
+                if (typeFilterEl) typeFilterEl.value = 'all';
+                state.teacherStoryTypeFilter = 'all';
+                selectTeacherStoryOption(ALL_ANSWERED_STORY_ID); // 會一併重畫看板
+                return;
+            }
             renderTeacherDashboard();
         }
 
@@ -13337,7 +13346,9 @@
 
             // 文章切換時，若在「單一個人」模式，自動回到「座號」排序
             const curViewStory = state.teacherViewStoryId;
-            if (state._boardLastStoryId !== undefined && state._boardLastStoryId !== curViewStory && state.teacherBoardSortBy === 'single') {
+            // v3.1.4：「完成短文／完成課文」只用在「全部已作答文章」，老師改選某一篇時同樣回到「座號」
+            if (state._boardLastStoryId !== undefined && state._boardLastStoryId !== curViewStory
+                && (state.teacherBoardSortBy === 'single' || (isLatestDoneSortKey(state.teacherBoardSortBy) && !isAllAnsweredMode))) {
                 state.teacherBoardSortBy = 'seat';
                 const sortSelEl = document.getElementById('teacherBoardSortSelect');
                 if (sortSelEl) sortSelEl.value = 'seat';
@@ -13345,7 +13356,8 @@
             }
             state._boardLastStoryId = curViewStory;
             const sortBy = state.teacherBoardSortBy || 'seat';
-            const isLatestDoneSort = sortBy === 'doneShort' || sortBy === 'doneLesson'; // v3.1.3
+            const isLatestDoneSort = isLatestDoneSortKey(sortBy); // v3.1.3
+            const latestDoneBySeat = new Map(); // 座號 → 最近完成的那一篇 { ts, storyId, title }
             const compareSeatAsc = (a, b) => String(a.seat).localeCompare(String(b.seat), undefined, { numeric: true });
 
             if (sortBy === 'single') refreshBoardSingleSeatSelect();
@@ -13540,15 +13552,24 @@
             }
             // v3.1.3：完成短文／完成課文：最近完成一篇的學生排最前面（不限目前選的文章）；沒有完成過的排後面，依座號
             if (isLatestDoneSort) {
-                const doneTsBySeat = new Map();
                 Object.entries(getRawClassStudentsMap()).forEach(([key, val]) => {
                     if (!val || isTransferredRecord(key, val)) return;
                     const seatKey = normalizeSeatKey(getRecordSeat(key, val));
-                    doneTsBySeat.set(seatKey, Math.max(doneTsBySeat.get(seatKey) || 0, getLatestDoneTsForRecord(val, sortBy === 'doneLesson')));
+                    const done = getLatestDoneForRecord(val, sortBy === 'doneLesson');
+                    if (done.ts > (latestDoneBySeat.get(seatKey)?.ts || 0)) latestDoneBySeat.set(seatKey, done);
                 });
                 const isBlank = (st) => (st._displayOnly && !st._unanswered) ? 1 : 0; // 「僅顯示」空框固定在最後
-                const tsOf = (st) => doneTsBySeat.get(normalizeSeatKey(st.seat)) || 0;
+                const tsOf = (st) => latestDoneBySeat.get(normalizeSeatKey(st.seat))?.ts || 0;
                 boardList = [...boardList].sort((a, b) => (isBlank(a) - isBlank(b)) || (tsOf(b) - tsOf(a)) || compareSeatAsc(a, b));
+                // v3.1.4：卡片的得分、題號對錯改為「最近完成的那一篇」（累計數據不變）
+                boardList = boardList.map(st => {
+                    const done = latestDoneBySeat.get(normalizeSeatKey(st.seat));
+                    const raw = done && st.key && !st._displayOnly ? getRawClassStudentsMap()[st.key] : null;
+                    const rec = raw ? getStudentRecordForStory(raw, done.storyId) : null;
+                    if (!rec) return st;
+                    const { storyId, tierId, answeredCount, totalCount, correctCount, accuracy, currentScore, avgTime, status, answers } = rec;
+                    return { ...st, storyId, tierId, answeredCount, totalCount, correctCount, accuracy, currentScore, avgTime, status, answers };
+                });
             }
             // v2.4.1：「單一個人」：該生各篇卡片同樣分開顯示——有踩陷阱的篇 → 陷阱移除區 → 全對的篇（依得分低→高）
             // v2.4.2：有踩陷阱的篇，排序與全班「陷阱題」相同：單項（誘答或否定）最高答錯率高的在前，相同再比合計答錯率，再相同則最近作答在前
@@ -13787,8 +13808,17 @@
                     // v1.9.0：勳章區下方顯示「作答中：文章名稱」（短文淺綠、課文淺藍；未作答時保留空白列維持卡片高度一致）
                     const playingStoryObj = (rawStudentObj.status !== 'done' && rawStudentObj.storyId) ? STORIES[rawStudentObj.storyId] : null;
                     // v2.7.1：作答中的學生 → 金幣、誘否標記、平均答對率、累計、勳章星星、作答中列改為灰色系（尚未完成，沒有參考價值）
-                    const isPlayingCard = !s._unanswered && !s._storyLabel && !!playingStoryObj;
-                    const playingRowHtml = playingStoryObj
+                    // v3.1.4：完成短文／完成課文排序時，這一列改為「完成：文章名稱」
+                    const latestDone = isLatestDoneSort ? latestDoneBySeat.get(normalizeSeatKey(s.seat)) : null;
+                    const isPlayingCard = !s._unanswered && !s._storyLabel && !!playingStoryObj && !latestDone;
+                    const playingRowHtml = latestDone
+                        ? (() => {
+                            const doneLabel = String(STORIES[latestDone.storyId] ? formatStoryDisplayLabel(STORIES[latestDone.storyId]) : latestDone.title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+                            return `<div class="border-t border-slate-200/70 py-1 px-2 min-h-[22px] flex items-center ${sortBy === 'doneLesson' ? 'bg-sky-50 text-blue-600' : 'bg-emerald-50 text-emerald-700'}" title="完成：${doneLabel}">
+                                <span class="text-[10px] font-normal truncate">完成：${doneLabel}</span>
+                            </div>`;
+                        })()
+                        : playingStoryObj
                         ? (() => {
                             const isLessonPlaying = isLessonStoryObj(playingStoryObj);
                             const playingLabel = String(formatStoryDisplayLabel(playingStoryObj)).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -14661,13 +14691,14 @@
             return ids.size;
         }
 
-        // v3.1.3：這位學生最近一次完成短文（或課文）的時間；沒有完成過為 0
-        function getLatestDoneTsForRecord(stu, wantLesson) {
+        // v3.1.3：這位學生最近一次完成的短文（或課文）{ ts, storyId, title }；沒有完成過時 ts 為 0
+        function getLatestDoneForRecord(stu, wantLesson) {
             return (Array.isArray(stu?.sessionHistory) ? stu.sessionHistory : []).reduce((latest, h) => {
                 if (!h || h.status !== 'done' || !h.storyId || isQuestionGroupId(h.storyId)) return latest;
                 if (isBatteryFreeStory(h.storyId, h.storyTitle) !== wantLesson) return latest;
-                return Math.max(latest, Number(h.updatedAt || 0));
-            }, 0);
+                const ts = Number(h.updatedAt || 0);
+                return ts > latest.ts ? { ts, storyId: h.storyId, title: h.storyTitle || '' } : latest;
+            }, { ts: 0, storyId: '', title: '' });
         }
 
         function getBatteryRemaining(studentKey) {
