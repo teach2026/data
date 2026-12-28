@@ -380,7 +380,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.5</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.6</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -810,7 +810,7 @@
         </section>
 
         <!-- 2. 全班核心 KPI 視覺化數據看板 -->
-        <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+        <section id="kpiPanel" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
             <!-- KPI 2：全班平均正確率 -->
             <div class="bg-white rounded-3xl p-5 border-2 border-slate-200 shadow-xs flex flex-col justify-between gap-3">
                 <div class="flex items-center justify-between gap-2">
@@ -980,6 +980,25 @@
                     🏆 課堂鼓勵大螢幕（投影專用・隱藏低分）
                 </button>
             </div>
+            <!-- v3.1.6：隱藏／顯示兩個診斷區（會儲存，預設顯示） -->
+            <div class="flex items-center gap-4">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-xs font-black text-slate-600" title="顯示或隱藏上方四格：平均正確率、誘答與否定題、優先關懷、交卷進度">
+                    全班數據
+                    <span class="relative inline-flex">
+                        <input type="checkbox" id="toggleKpiPanel" onchange="toggleDiagnosisPanel('showKpiPanel', this.checked)" class="sr-only peer" checked>
+                        <span class="w-9 h-5 rounded-full bg-slate-300 peer-checked:bg-teal-500 peer-focus-visible:ring-2 peer-focus-visible:ring-teal-300 transition"></span>
+                        <span class="absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition peer-checked:translate-x-4"></span>
+                    </span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-xs font-black text-slate-600" title="顯示或隱藏：全班 PIRLS 四層次正確率即時診斷">
+                    層次診斷
+                    <span class="relative inline-flex">
+                        <input type="checkbox" id="togglePirlsPanel" onchange="toggleDiagnosisPanel('showPirlsPanel', this.checked)" class="sr-only peer" checked>
+                        <span class="w-9 h-5 rounded-full bg-slate-300 peer-checked:bg-teal-500 peer-focus-visible:ring-2 peer-focus-visible:ring-teal-300 transition"></span>
+                        <span class="absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition peer-checked:translate-x-4"></span>
+                    </span>
+                </label>
+            </div>
             <div class="text-xs font-bold text-slate-500">
                 💡 提示：點擊任一學生大格可展開詳細作答分析與送出鼓勵讚！
             </div>
@@ -988,7 +1007,7 @@
         <!-- ========== 分頁 A：教師分析與全班即時進度 ========== -->
         <div id="teacher-tab-analytics" class="space-y-6">
             <!-- PIRLS 四層次全班弱項診斷 -->
-            <div class="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-xs">
+            <div id="pirlsPanel" class="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-xs">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <div>
                         <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
@@ -2617,6 +2636,8 @@
             onlyUnanswered: false,
             showEarlierRounds: false,
             highlightNegation: true,
+            showKpiPanel: true, // v3.1.6
+            showPirlsPanel: true,
             shareUrl: '',
             shareUrlUpdatedAt: 0,
             customTeacherPassword: DEFAULT_TEACHER_PASSWORD,
@@ -9264,6 +9285,22 @@
         window.addEventListener('resize', positionNoviceTip);
         // [NOVICE:JS] END
 
+        // v3.1.6：全班數據（上方四格）、PIRLS 層次診斷 各自隱藏或顯示；沒有設定過時一律顯示
+        function applyDiagnosisPanels() {
+            [['showKpiPanel', 'kpiPanel', 'toggleKpiPanel'], ['showPirlsPanel', 'pirlsPanel', 'togglePirlsPanel']].forEach(([key, panelId, toggleId]) => {
+                const show = activeConfig[key] !== false;
+                const panel = document.getElementById(panelId);
+                if (panel) { panel.hidden = !show; panel.classList.toggle('hidden', !show); }
+                const toggle = document.getElementById(toggleId);
+                if (toggle) toggle.checked = show;
+            });
+        }
+        function toggleDiagnosisPanel(key, checked) {
+            activeConfig[key] = !!checked;
+            applyDiagnosisPanels();
+            persistConfig({ [key]: !!checked }, false, true);
+        }
+
         function switchTeacherTab(tab) {
             state.teacherTab = tab;
             const btnA = document.getElementById('tabTeacherAnalytics');
@@ -9491,6 +9528,7 @@
         }
 
         function applyActiveConfigToUI(forceSelectSync = false) {
+            applyDiagnosisPanels(); // v3.1.6
             syncCustomStoriesFromConfig(activeConfig.customStories, activeConfig.activeStoryData);
             const effectiveStoryId = getEffectiveStudentStoryId();
             const story = effectiveStoryId ? STORIES[effectiveStoryId] : null;
@@ -12063,7 +12101,7 @@
         // 設定：名單（人數／座號）、卷別、已轉學／僅顯示／標記、分享網址、派發與看板選項、每日篇數、自動上鎖、測試帳號、教師密碼
         var BACKUP_SETTING_KEYS = [
             'allowedTiers', 'showTierCards', 'tierPresets', 'tierPresetActive', 'transferredSeats', 'displayOnlySeats', 'markedSeats',
-            'shareUrl', 'shareUrlUpdatedAt', 'cooldownSec', 'onlyUnanswered', 'showEarlierRounds', 'highlightNegation',
+            'shareUrl', 'shareUrlUpdatedAt', 'cooldownSec', 'onlyUnanswered', 'showEarlierRounds', 'highlightNegation', 'showKpiPanel', 'showPirlsPanel',
             'dailyArticleLimit', 'dailyLessonLimit', 'dailyBoost', 'studentBoardSort',
             'autoLockEnabled', 'pauseAutoLock', 'testAccountEnabled', 'testAccountLimits', 'customTeacherPassword'
         ];
@@ -18605,6 +18643,7 @@
         window.openDispatchSettingsModal = openDispatchSettingsModal;
         window.toggleShowEarlierRounds = toggleShowEarlierRounds;
         window.toggleHighlightNegation = toggleHighlightNegation;
+        window.toggleDiagnosisPanel = toggleDiagnosisPanel; // v3.1.6
         window.changeDailyArticleLimit = changeDailyArticleLimit;
         window.changeDailyLessonLimit = changeDailyLessonLimit;
         window.openDailyChargeModal = openDailyChargeModal;
