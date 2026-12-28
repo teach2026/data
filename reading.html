@@ -380,7 +380,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.8</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1035,18 +1035,14 @@
                                 <button type="button" data-latest-kind="short" onclick="setLatestDoneKind('short')"></button>
                                 <button type="button" data-latest-kind="lesson" onclick="setLatestDoneKind('lesson')"></button>
                             </div>
-                            <!-- v3.1.7：最常用的兩種時間改為按鈕 -->
+                            <!-- v3.1.8：五種時間都用按鈕 -->
                             <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
                                 <button type="button" data-latest-range="hour" onclick="setLatestDoneRange('hour')"></button>
                                 <button type="button" data-latest-range="half" onclick="setLatestDoneRange('half')"></button>
+                                <button type="button" data-latest-range="today" onclick="setLatestDoneRange('today')"></button>
+                                <button type="button" data-latest-range="week" onclick="setLatestDoneRange('week')"></button>
+                                <button type="button" data-latest-range="month" onclick="setLatestDoneRange('month')"></button>
                             </div>
-                            <label for="latestDoneRangeSelect" class="text-xs font-black text-slate-500">作答時間：</label>
-                            <select id="latestDoneRangeSelect" onchange="setLatestDoneRange(this.value)" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-white focus:border-teal-500 outline-none text-xs sm:text-sm font-black text-slate-700 transition cursor-pointer">
-                                <option value="" disabled hidden>請選擇</option><!-- 用按鈕選時間時顯示 -->
-                                <option value="today">今日</option>
-                                <option value="week">此週</option>
-                                <option value="month">此月</option>
-                            </select>
                         </div>
                     </div>
                     <div class="flex items-center gap-2">
@@ -9630,7 +9626,7 @@
             const show = isLatestDoneSortKey(state.teacherBoardSortBy);
             box.classList.toggle('hidden', !show);
             box.classList.toggle('flex', show);
-            const names = { all: '全部', short: '短文', lesson: '課文', hour: '1小時', half: '半天內' };
+            const names = { all: '全部', short: '短文', lesson: '課文', hour: '1小時', half: '半天內', today: '今天', week: '這週', month: '此月' };
             box.querySelectorAll('[data-latest-kind], [data-latest-range]').forEach(btn => {
                 const val = btn.dataset.latestKind || btn.dataset.latestRange;
                 const on = val === (btn.dataset.latestKind ? latestDoneKind : latestDoneRange);
@@ -9638,8 +9634,6 @@
                 btn.setAttribute('aria-pressed', String(on));
                 btn.className = `px-3 py-1 rounded-lg text-xs sm:text-sm font-black transition cursor-pointer ${on ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`;
             });
-            const rangeEl = document.getElementById('latestDoneRangeSelect');
-            if (rangeEl) rangeEl.value = ['hour', 'half'].includes(latestDoneRange) ? '' : latestDoneRange; // v3.1.7
         }
         function setLatestDoneKind(kind) { latestDoneKind = kind; latestDoneTop = {}; renderTeacherDashboard(); }
         function setLatestDoneRange(range) { latestDoneRange = range; latestDoneTop = {}; latestDoneExpanded = {}; renderTeacherDashboard(); }
@@ -13742,7 +13736,7 @@
                 if (!emptyState.dataset.defaultDesc && emptyDesc) emptyState.dataset.defaultDesc = emptyDesc.textContent;
                 const isMarkedEmpty = sortBy === 'marked' && boardCardStudents.length > 0;
                 if (emptyTitle) emptyTitle.textContent = isLatestDoneSort ? '這段時間內還沒有學生完成文章' : isMarkedEmpty ? '目前沒有被標記的學生' : emptyState.dataset.defaultTitle;
-                if (emptyDesc) emptyDesc.textContent = isLatestDoneSort ? '可以把「作答時間」改長一點，或切換「全部／短文／課文」。' : isMarkedEmpty ? '在學生詳細資料中點「🚩 標記」，或將排序改回其他方式即可顯示全部學生。' : emptyState.dataset.defaultDesc;
+                if (emptyDesc) emptyDesc.textContent = isLatestDoneSort ? '可以把時間改長一點，或切換「全部／短文／課文」。' : isMarkedEmpty ? '在學生詳細資料中點「🚩 標記」，或將排序改回其他方式即可顯示全部學生。' : emptyState.dataset.defaultDesc;
             } else {
                 cardGrid.classList.remove('hidden');
                 emptyState.classList.add('hidden');
