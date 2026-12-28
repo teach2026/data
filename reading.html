@@ -380,7 +380,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.5</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -1028,6 +1028,8 @@
                             <span>📋</span> 學生作答即時看板
                             <span id="boardCurrentStoryTag" class="text-xs sm:text-sm font-black text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1 rounded-full">全部已作答文章</span>
                         </h3>
+                        <!-- v3.2.5：排序選「單一個人」時才顯示：座號按鈕 -->
+                        <div id="boardSingleSeatButtons" class="hidden flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200"></div>
                         <!-- v3.1.5：排序選「最新完成」時才顯示；v3.2.1：「標記」、v3.2.3：「座號」也顯示 -->
                         <div id="latestDoneTools" class="hidden flex-wrap items-center gap-2">
                             <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
@@ -1047,7 +1049,6 @@
                         </div>
                     </div>
                     <div class="flex items-center gap-2">
-                        <select id="teacherBoardSingleSeatSelect" onchange="handleBoardSingleSeatChange()" class="hidden px-3 py-1.5 rounded-xl border border-teal-300 bg-teal-50 hover:bg-white focus:border-teal-500 outline-none text-xs sm:text-sm font-black text-teal-800 transition cursor-pointer"></select>
                         <label for="teacherBoardSortSelect" class="text-xs font-black text-slate-500">排序方式：</label>
                         <select id="teacherBoardSortSelect" onchange="handleBoardSortChange()" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-white focus:border-teal-500 outline-none text-xs sm:text-sm font-black text-slate-700 transition cursor-pointer">
                             <option value="seat">座號</option>
@@ -9649,7 +9650,7 @@
             const show = isDoneStackBoard();
             box.classList.toggle('hidden', !show);
             box.classList.toggle('flex', show);
-            document.getElementById('boardCurrentStoryTag')?.classList.toggle('hidden', show); // v3.2.4：有這些按鈕時一定是全部文章，不必再標示
+            document.getElementById('boardCurrentStoryTag')?.classList.toggle('hidden', show || state.teacherBoardSortBy === 'single'); // v3.2.4：有這些按鈕時一定是全部文章，不必再標示；v3.2.5：單一個人也不標示
             const names = { all: '全部', short: '短文', lesson: '課文', hour: '1小時', half: '半天內', today: '今天', week: '這週', month: '此月', any: '不限' };
             box.querySelectorAll('[data-latest-kind], [data-latest-range]').forEach(btn => {
                 const val = btn.dataset.latestKind || btn.dataset.latestRange;
@@ -9726,7 +9727,7 @@
             const sortEl = document.getElementById('teacherBoardSortSelect');
             if (!sortEl) return;
             state.teacherBoardSortBy = sortEl.value || 'seat';
-            refreshBoardSingleSeatSelect();
+            refreshBoardSingleSeatButtons();
             const isStackSort = isLatestDoneSortKey(state.teacherBoardSortBy) || state.teacherBoardSortBy === 'marked'; // v3.2.1：「標記」比照最新完成
             if (isStackSort || state.teacherBoardSortBy === 'seat') resetLatestDoneView(); // 每次打開都從預設開始
             // v3.1.4：最新完成：每個人進度不同，上方文章自動切到「全部已作答文章」，才看得到剛完成的是誰、哪一篇
@@ -9740,27 +9741,40 @@
             renderTeacherDashboard();
         }
 
-        // 「單一個人」模式：座號下拉選單（只在此模式顯示）
-        function refreshBoardSingleSeatSelect() {
-            const seatSel = document.getElementById('teacherBoardSingleSeatSelect');
-            if (!seatSel) return;
+        // v3.2.5：「單一個人」模式：看板標題右邊的座號按鈕（依班級名單，不含已轉學與僅顯示的學生；測試專用帳號開啟時列在最後）
+        function refreshBoardSingleSeatButtons() {
+            const box = document.getElementById('boardSingleSeatButtons');
+            if (!box) return;
             const isSingle = state.teacherBoardSortBy === 'single';
-            seatSel.classList.toggle('hidden', !isSingle);
+            box.classList.toggle('hidden', !isSingle);
+            box.classList.toggle('flex', isSingle);
             if (!isSingle) return;
-            const entries = Object.entries(classStudentsMap)
-                .filter(([k, v]) => v && !isHiddenFromBoardCards(k, v))
-                .sort((a, b) => String(a[1].seat).localeCompare(String(b[1].seat), undefined, { numeric: true }));
-            if (!state.boardSingleKey || !classStudentsMap[state.boardSingleKey]) {
-                state.boardSingleKey = entries[0]?.[0] || '';
-            }
-            seatSel.innerHTML = entries.length === 0
-                ? '<option value="">（尚無學生資料）</option>'
-                : entries.map(([k, v]) => `<option value="${String(k).replace(/"/g, '&quot;')}" ${k === state.boardSingleKey ? 'selected' : ''}>${formatStudentDisplay(v.seat, v.name)}</option>`).join('');
+            const roster = getLoginRoster();
+            const seatOf = (st) => normalizeSeatKey(st.seat);
+            const current = roster.find(st => seatOf(st) === state.boardSingleSeat) || roster[0] || null;
+            state.boardSingleSeat = current ? seatOf(current) : '';
+            state.boardSingleKey = current ? findBoardSingleKey(current) : '';
+            const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+            box.innerHTML = roster.map(st => {
+                const seat = seatOf(st);
+                const on = seat === state.boardSingleSeat;
+                return `<button type="button" data-single-seat="${esc(seat)}" onclick="selectBoardSingleSeat(this.dataset.singleSeat)" aria-pressed="${on}" title="${esc(formatStudentDisplay(st.seat, st.name))}" class="px-2 py-1 rounded-lg text-xs sm:text-sm font-black transition cursor-pointer ${on ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}">${esc(seat)}</button>`;
+            }).join('');
         }
 
-        function handleBoardSingleSeatChange() {
-            const seatSel = document.getElementById('teacherBoardSingleSeatSelect');
-            state.boardSingleKey = seatSel ? seatSel.value : '';
+        // 這個座號的作答紀錄；同一座號有多筆時（例如改過姓名），先用名單上的姓名，再用最近作答的；沒有紀錄時回傳預設的 key
+        function findBoardSingleKey(st) {
+            const exact = `${st.seat}_${st.name || ''}`;
+            if (classStudentsMap[exact]) return exact;
+            const seat = normalizeSeatKey(st.seat);
+            const found = Object.entries(classStudentsMap)
+                .filter(([k, v]) => v && !isHiddenFromBoardCards(k, v) && normalizeSeatKey(getRecordSeat(k, v)) === seat)
+                .sort((a, b) => Number(b[1].updatedAt || 0) - Number(a[1].updatedAt || 0))[0];
+            return found ? found[0] : exact;
+        }
+
+        function selectBoardSingleSeat(seat) {
+            state.boardSingleSeat = seat;
             renderTeacherDashboard();
         }
 
@@ -9798,16 +9812,17 @@
         function buildSingleStudentPendingCards() {
             const key = state.boardSingleKey;
             const stu = key ? classStudentsMap[key] : null;
-            if (!stu) return [];
+            if (!key) return [];
+            const info = stu || { seat: state.boardSingleSeat, name: '' }; // v3.2.5：還沒有任何紀錄的學生也列出待完成的文章
             const lockedIds = getStudentPendingLockedIds(key);
             const lockPos = (id) => { const i = lockedIds.indexOf(id); return i < 0 ? lockedIds.length : i; };
             return getUnansweredPreviouslyDispatchedStories(key)
                 .filter(item => !isStoryArchived(item.storyId))
-                .filter(item => !((getStudentRecordForStory(stu, item.storyId)?.answeredCount || 0) > 0))
+                .filter(item => !stu || !((getStudentRecordForStory(stu, item.storyId)?.answeredCount || 0) > 0))
                 .sort((a, b) => (lockPos(a.storyId) - lockPos(b.storyId))
                     || (getStoryDispatchTs(b.storyId) - getStoryDispatchTs(a.storyId))
                     || (a.numOrder - b.numOrder) || (a.fallbackIdx - b.fallbackIdx))
-                .map(item => ({ ...stu, key, _unanswered: true, _pendingStoryId: item.storyId, _lockedPending: lockedIds.includes(item.storyId), _storyLabel: formatStoryDisplayLabel(item.storyObj) }));
+                .map(item => ({ ...info, key: stu ? key : '', _unanswered: true, _pendingStoryId: item.storyId, _lockedPending: lockedIds.includes(item.storyId), _storyLabel: formatStoryDisplayLabel(item.storyObj) }));
         }
 
         // ==========================================
@@ -13531,7 +13546,7 @@
                 state.teacherBoardSortBy = 'seat';
                 const sortSelEl = document.getElementById('teacherBoardSortSelect');
                 if (sortSelEl) sortSelEl.value = 'seat';
-                refreshBoardSingleSeatSelect();
+                refreshBoardSingleSeatButtons();
             }
             if (state._boardLastStoryId !== curViewStory) resetLatestDoneView(); // v3.2.3：切換上方文章時，時間從預設找起
             state._boardLastStoryId = curViewStory;
@@ -13543,7 +13558,7 @@
             renderLatestDoneTools();
             const compareSeatAsc = (a, b) => String(a.seat).localeCompare(String(b.seat), undefined, { numeric: true });
 
-            if (sortBy === 'single') refreshBoardSingleSeatSelect();
+            if (sortBy === 'single') refreshBoardSingleSeatButtons();
             const filtered = sortBy === 'single' ? buildSingleStudentStoryRecords() : [...boardCardStudents].filter(st => sortBy !== 'marked' || isMarkedSeat(st.seat)).sort((a, b) => { // v1.6.6：「標記」排序時暫時隱藏未標記學生
                 if (sortBy === 'seat' || isLatestDoneSort) { // 最新完成：另由 buildLatestDoneCards 排序
                     return compareSeatAsc(a, b);
@@ -13796,8 +13811,8 @@
                 const isStackEmpty = isLatestDoneSort || (isSeatStack && !isSeatRosterOnly) || (isMarkedStack && !isMarkedEmpty); // v3.2.1
                 const stackWho = isMarkedStack ? '被標記的學生' : '學生';
                 const noDoneAtAll = latestDoneRange === 'any' || (latestDoneAuto && latestDoneNoneFound); // v3.2.2：不限時間也沒有紀錄
-                if (emptyTitle) emptyTitle.textContent = isStackEmpty ? (noDoneAtAll ? `目前還沒有${stackWho}完成文章` : `這段時間內還沒有${stackWho}完成文章`) : isMarkedEmpty ? '目前沒有被標記的學生' : emptyState.dataset.defaultTitle;
-                if (emptyDesc) emptyDesc.textContent = isStackEmpty ? (noDoneAtAll ? '有學生完成後，會自動出現在這裡。' : '可以把時間改長一點，或切換「全部／短文／課文」。') : isMarkedEmpty ? '在學生詳細資料中點「🚩 標記」，或將排序改回其他方式即可顯示全部學生。' : emptyState.dataset.defaultDesc;
+                if (emptyTitle) emptyTitle.textContent = isStackEmpty ? (noDoneAtAll ? `目前還沒有${stackWho}完成文章` : `這段時間內還沒有${stackWho}完成文章`) : sortBy === 'single' ? `目前沒有 ${state.boardSingleSeat} 號的作答紀錄` : isMarkedEmpty ? '目前沒有被標記的學生' : emptyState.dataset.defaultTitle;
+                if (emptyDesc) emptyDesc.textContent = isStackEmpty ? (noDoneAtAll ? '有學生完成後，會自動出現在這裡。' : '可以把時間改長一點，或切換「全部／短文／課文」。') : sortBy === 'single' ? '也沒有待完成的文章，可以點其他座號查看。' : isMarkedEmpty ? '在學生詳細資料中點「🚩 標記」，或將排序改回其他方式即可顯示全部學生。' : emptyState.dataset.defaultDesc;
             } else {
                 cardGrid.classList.remove('hidden');
                 emptyState.classList.add('hidden');
@@ -17527,7 +17542,7 @@
         window.bringLatestDoneToTop = bringLatestDoneToTop;
         window.toggleLatestDoneExpanded = toggleLatestDoneExpanded;
         window.collapseLatestDoneStack = collapseLatestDoneStack; // v3.2.1
-        window.handleBoardSingleSeatChange = handleBoardSingleSeatChange;
+        window.selectBoardSingleSeat = selectBoardSingleSeat; // v3.2.5
         window.toggleSound = toggleSound;
         window.openShareModal = openShareModal;
         // [NOVICE:EXPORT] BEGIN
