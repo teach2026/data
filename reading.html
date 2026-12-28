@@ -357,6 +357,13 @@
         .animate-marquee-left:hover {
             animation-play-state: paused;
         }
+        /* v3.1.5：「最新完成」同一位學生的重疊卡片：最新的在最上面，其餘在下方露出一條 */
+        .latest-stack { align-self: start; min-width: 0; }
+        .latest-stack .student-grid-card { position: relative; z-index: 20; }
+        .latest-stack-strip { position: relative; display: flex; width: 100%; align-items: center; gap: 6px; margin-top: -12px; padding: 17px 10px 5px;
+            border: 1px solid #cbd5e1; border-radius: 0 0 16px 16px; font-size: 11px; line-height: 16px; font-weight: 700; text-align: left; cursor: pointer;
+            box-shadow: 0 2px 4px rgba(15, 23, 42, 0.08); }
+        .latest-stack-strip:hover { filter: brightness(0.97); }
         .tier-assign-cell.is-transferred > span,
         .tier-assign-cell.is-transferred > select { color: #94a3b8; }
         .tier-assign-cell.is-transferred > select option { color: #334155; }
@@ -373,7 +380,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.4</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.1.5</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -997,19 +1004,34 @@
             <!-- 學生作答即時看板 -->
             <div class="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
                 <div class="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                    <div>
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
                         <h3 class="text-xl sm:text-2xl font-black text-slate-800 flex items-center gap-2.5">
                             <span>📋</span> 學生作答即時看板
                             <span id="boardCurrentStoryTag" class="text-xs sm:text-sm font-black text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1 rounded-full">全部已作答文章</span>
                         </h3>
+                        <!-- v3.1.5：排序選「最新完成」時才顯示 -->
+                        <div id="latestDoneTools" class="hidden flex-wrap items-center gap-2">
+                            <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                                <button type="button" data-latest-kind="all" onclick="setLatestDoneKind('all')"></button>
+                                <button type="button" data-latest-kind="short" onclick="setLatestDoneKind('short')"></button>
+                                <button type="button" data-latest-kind="lesson" onclick="setLatestDoneKind('lesson')"></button>
+                            </div>
+                            <label for="latestDoneRangeSelect" class="text-xs font-black text-slate-500">作答時間：</label>
+                            <select id="latestDoneRangeSelect" onchange="setLatestDoneRange(this.value)" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-white focus:border-teal-500 outline-none text-xs sm:text-sm font-black text-slate-700 transition cursor-pointer">
+                                <option value="hour">1小時以內</option>
+                                <option value="half">半天內</option>
+                                <option value="today">今日</option>
+                                <option value="week">此週</option>
+                                <option value="month">此月</option>
+                            </select>
+                        </div>
                     </div>
                     <div class="flex items-center gap-2">
                         <select id="teacherBoardSingleSeatSelect" onchange="handleBoardSingleSeatChange()" class="hidden px-3 py-1.5 rounded-xl border border-teal-300 bg-teal-50 hover:bg-white focus:border-teal-500 outline-none text-xs sm:text-sm font-black text-teal-800 transition cursor-pointer"></select>
                         <label for="teacherBoardSortSelect" class="text-xs font-black text-slate-500">排序方式：</label>
                         <select id="teacherBoardSortSelect" onchange="handleBoardSortChange()" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-white focus:border-teal-500 outline-none text-xs sm:text-sm font-black text-slate-700 transition cursor-pointer">
                             <option value="seat">座號</option>
-                            <option value="doneShort">完成短文</option><!-- v3.1.3 -->
-                            <option value="doneLesson">完成課文</option>
+                            <option value="latest">最新完成</option><!-- v3.1.5：合併原「完成短文」「完成課文」 -->
                             <option value="tier">卷別</option>
                             <option value="score">得分</option>
                             <option value="avgAcc">答對率</option>
@@ -9544,13 +9566,95 @@
             renderTeacherDashboard();
         }
 
-        function isLatestDoneSortKey(sortBy) { return sortBy === 'doneShort' || sortBy === 'doneLesson'; }
+        // ---- v3.1.5：「最新完成」：列出指定時間內完成的短文與課文，同一位學生的疊在一起 ----
+        let latestDoneKind = 'all'; // all 全部、short 短文、lesson 課文
+        let latestDoneRange = 'hour';
+        let latestDoneTop = {}; // 老師點到最上面的那一篇：學生 → { storyId, newestId }；有更新的完成時自動還原
+        let latestDoneExpanded = {}; // 已展開全部篇數的學生
+        const LATEST_STACK_VISIBLE = 3; // 下方最多先露出幾篇，其餘收在「再看 N 篇」
+        function isLatestDoneSortKey(sortBy) { return sortBy === 'latest'; }
+        function getLatestDoneSince() {
+            const now = new Date();
+            if (latestDoneRange === 'hour') return now.getTime() - 60 * 60 * 1000;
+            if (latestDoneRange === 'half') return now.getTime() - 12 * 60 * 60 * 1000;
+            const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            if (latestDoneRange === 'week') d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // 從星期一算起
+            if (latestDoneRange === 'month') d.setDate(1);
+            return d.getTime();
+        }
+        function renderLatestDoneTools() {
+            const box = document.getElementById('latestDoneTools');
+            if (!box) return;
+            const show = isLatestDoneSortKey(state.teacherBoardSortBy);
+            box.classList.toggle('hidden', !show);
+            box.classList.toggle('flex', show);
+            const names = { all: '全部', short: '短文', lesson: '課文' };
+            box.querySelectorAll('[data-latest-kind]').forEach(btn => {
+                const on = btn.dataset.latestKind === latestDoneKind;
+                btn.textContent = names[btn.dataset.latestKind];
+                btn.setAttribute('aria-pressed', String(on));
+                btn.className = `px-3 py-1 rounded-lg text-xs sm:text-sm font-black transition cursor-pointer ${on ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`;
+            });
+            const rangeEl = document.getElementById('latestDoneRangeSelect');
+            if (rangeEl) rangeEl.value = latestDoneRange;
+        }
+        function setLatestDoneKind(kind) { latestDoneKind = kind; latestDoneTop = {}; renderTeacherDashboard(); }
+        function setLatestDoneRange(range) { latestDoneRange = range; latestDoneTop = {}; latestDoneExpanded = {}; renderTeacherDashboard(); }
+        function bringLatestDoneToTop(key, storyId, newestId) { latestDoneTop[key] = { storyId, newestId }; renderTeacherDashboard(); }
+        function toggleLatestDoneExpanded(key) { latestDoneExpanded[key] = !latestDoneExpanded[key]; renderTeacherDashboard(); }
+        function latestDoneLabelHtml(done) {
+            return String(STORIES[done.storyId] ? formatStoryDisplayLabel(STORIES[done.storyId]) : done.title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+        }
+        function formatLatestDoneTime(ts) {
+            const d = new Date(ts);
+            const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            return getLocalDateKey(ts) === getLocalDateKey() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+        }
+        // 每位學生一疊卡片：最近完成的學生排最前面；時間內沒有完成的學生不列出
+        function buildLatestDoneCards(boardStudents) {
+            const since = getLatestDoneSince();
+            const cards = [];
+            Object.entries(getRawClassStudentsMap()).forEach(([key, raw]) => {
+                if (!raw || isHiddenFromBoardCards(key, raw)) return;
+                const list = getCompletedArticlesSince(raw, since, latestDoneKind);
+                if (list.length === 0) return;
+                const chosen = latestDoneTop[key];
+                const top = (chosen && chosen.newestId === list[0].storyId && list.find(x => x.storyId === chosen.storyId)) || list[0];
+                const base = boardStudents.find(st => st.key === key) || { ...raw, key };
+                const rec = getStudentRecordForStory(raw, top.storyId);
+                const { storyId, tierId, answeredCount, totalCount, correctCount, accuracy, currentScore, avgTime, status, answers } = rec;
+                cards.push({ ...base, seat: base.seat || getRecordSeat(key, raw), storyId, tierId, answeredCount, totalCount, correctCount, accuracy, currentScore, avgTime, status, answers,
+                    _done: top, _doneRest: list.filter(x => x !== top), _newestDone: list[0] });
+            });
+            return cards.sort((a, b) => (b._newestDone.ts - a._newestDone.ts) || String(a.seat).localeCompare(String(b.seat), undefined, { numeric: true }));
+        }
+        function buildLatestDoneStackHtml(s, safeJsKey) {
+            const rest = s._doneRest;
+            const expanded = !!latestDoneExpanded[s.key];
+            const shown = expanded || rest.length <= LATEST_STACK_VISIBLE + 1 ? rest : rest.slice(0, LATEST_STACK_VISIBLE);
+            const jsId = (id) => String(id).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+            const strips = shown.map((x, i) => {
+                const label = latestDoneLabelHtml(x);
+                return `<button type="button" onclick="bringLatestDoneToTop('${safeJsKey}', '${jsId(x.storyId)}', '${jsId(s._newestDone.storyId)}')" style="z-index: ${Math.max(1, 19 - i)}" class="latest-stack-strip ${x.isLesson ? 'bg-sky-50 text-blue-600' : 'bg-emerald-50 text-emerald-700'}" title="${label}：點一下移到最上面">
+                    <span class="min-w-0 flex-1 truncate">${label}</span><span class="shrink-0">${Number(x.score || 0).toLocaleString()}</span><span class="shrink-0 font-normal text-slate-500">${formatLatestDoneTime(x.ts)}</span>
+                </button>`;
+            });
+            if (rest.length > LATEST_STACK_VISIBLE + 1) {
+                strips.push(`<button type="button" onclick="toggleLatestDoneExpanded('${safeJsKey}')" style="z-index: 0" class="latest-stack-strip bg-slate-50 text-slate-500"><span class="flex-1 text-center">${expanded ? '收起' : `再看 ${rest.length - shown.length} 篇`}</span></button>`);
+            }
+            return strips.join('');
+        }
+        // 超過時間的卡片要自己消失：看板停在「最新完成」時每分鐘重新整理一次
+        setInterval(() => {
+            if (state.role === 'teacher' && isLatestDoneSortKey(state.teacherBoardSortBy) && !document.hidden) renderTeacherDashboard();
+        }, 60 * 1000);
         function handleBoardSortChange() {
             const sortEl = document.getElementById('teacherBoardSortSelect');
             if (!sortEl) return;
             state.teacherBoardSortBy = sortEl.value || 'seat';
             refreshBoardSingleSeatSelect();
-            // v3.1.4：完成短文／完成課文：每個人進度不同，上方文章自動切到「全部已作答文章」，才看得到剛完成的是誰、哪一篇
+            if (isLatestDoneSortKey(state.teacherBoardSortBy)) { latestDoneKind = 'all'; latestDoneRange = 'hour'; latestDoneTop = {}; latestDoneExpanded = {}; } // 每次打開都從預設開始
+            // v3.1.4：最新完成：每個人進度不同，上方文章自動切到「全部已作答文章」，才看得到剛完成的是誰、哪一篇
             if (isLatestDoneSortKey(state.teacherBoardSortBy) && state.teacherViewStoryId !== ALL_ANSWERED_STORY_ID) {
                 const typeFilterEl = document.getElementById('teacherStoryTypeFilterSelect');
                 if (typeFilterEl) typeFilterEl.value = 'all';
@@ -13346,7 +13450,7 @@
 
             // 文章切換時，若在「單一個人」模式，自動回到「座號」排序
             const curViewStory = state.teacherViewStoryId;
-            // v3.1.4：「完成短文／完成課文」只用在「全部已作答文章」，老師改選某一篇時同樣回到「座號」
+            // v3.1.4：「最新完成」只用在「全部已作答文章」，老師改選某一篇時同樣回到「座號」
             if (state._boardLastStoryId !== undefined && state._boardLastStoryId !== curViewStory
                 && (state.teacherBoardSortBy === 'single' || (isLatestDoneSortKey(state.teacherBoardSortBy) && !isAllAnsweredMode))) {
                 state.teacherBoardSortBy = 'seat';
@@ -13357,12 +13461,12 @@
             state._boardLastStoryId = curViewStory;
             const sortBy = state.teacherBoardSortBy || 'seat';
             const isLatestDoneSort = isLatestDoneSortKey(sortBy); // v3.1.3
-            const latestDoneBySeat = new Map(); // 座號 → 最近完成的那一篇 { ts, storyId, title }
+            renderLatestDoneTools();
             const compareSeatAsc = (a, b) => String(a.seat).localeCompare(String(b.seat), undefined, { numeric: true });
 
             if (sortBy === 'single') refreshBoardSingleSeatSelect();
             const filtered = sortBy === 'single' ? buildSingleStudentStoryRecords() : [...boardCardStudents].filter(st => sortBy !== 'marked' || isMarkedSeat(st.seat)).sort((a, b) => { // v1.6.6：「標記」排序時暫時隱藏未標記學生
-                if (sortBy === 'seat' || isLatestDoneSort) { // 完成短文／完成課文：名單湊齊後再依完成時間排序
+                if (sortBy === 'seat' || isLatestDoneSort) { // 最新完成：另由 buildLatestDoneCards 排序
                     return compareSeatAsc(a, b);
                 }
                 if (sortBy === 'marked') {
@@ -13550,27 +13654,8 @@
                     pendingFirstIdx = doneCards.length;
                 }
             }
-            // v3.1.3：完成短文／完成課文：最近完成一篇的學生排最前面（不限目前選的文章）；沒有完成過的排後面，依座號
-            if (isLatestDoneSort) {
-                Object.entries(getRawClassStudentsMap()).forEach(([key, val]) => {
-                    if (!val || isTransferredRecord(key, val)) return;
-                    const seatKey = normalizeSeatKey(getRecordSeat(key, val));
-                    const done = getLatestDoneForRecord(val, sortBy === 'doneLesson');
-                    if (done.ts > (latestDoneBySeat.get(seatKey)?.ts || 0)) latestDoneBySeat.set(seatKey, done);
-                });
-                const isBlank = (st) => (st._displayOnly && !st._unanswered) ? 1 : 0; // 「僅顯示」空框固定在最後
-                const tsOf = (st) => latestDoneBySeat.get(normalizeSeatKey(st.seat))?.ts || 0;
-                boardList = [...boardList].sort((a, b) => (isBlank(a) - isBlank(b)) || (tsOf(b) - tsOf(a)) || compareSeatAsc(a, b));
-                // v3.1.4：卡片的得分、題號對錯改為「最近完成的那一篇」（累計數據不變）
-                boardList = boardList.map(st => {
-                    const done = latestDoneBySeat.get(normalizeSeatKey(st.seat));
-                    const raw = done && st.key && !st._displayOnly ? getRawClassStudentsMap()[st.key] : null;
-                    const rec = raw ? getStudentRecordForStory(raw, done.storyId) : null;
-                    if (!rec) return st;
-                    const { storyId, tierId, answeredCount, totalCount, correctCount, accuracy, currentScore, avgTime, status, answers } = rec;
-                    return { ...st, storyId, tierId, answeredCount, totalCount, correctCount, accuracy, currentScore, avgTime, status, answers };
-                });
-            }
+            // v3.1.5：最新完成：只列出指定時間內有完成文章的學生，同一人的各篇疊在一起
+            if (isLatestDoneSort) boardList = buildLatestDoneCards(boardCardStudents);
             // v2.4.1：「單一個人」：該生各篇卡片同樣分開顯示——有踩陷阱的篇 → 陷阱移除區 → 全對的篇（依得分低→高）
             // v2.4.2：有踩陷阱的篇，排序與全班「陷阱題」相同：單項（誘答或否定）最高答錯率高的在前，相同再比合計答錯率，再相同則最近作答在前
             if (sortBy === 'single') {
@@ -13613,8 +13698,8 @@
                 if (!emptyState.dataset.defaultTitle && emptyTitle) emptyState.dataset.defaultTitle = emptyTitle.textContent;
                 if (!emptyState.dataset.defaultDesc && emptyDesc) emptyState.dataset.defaultDesc = emptyDesc.textContent;
                 const isMarkedEmpty = sortBy === 'marked' && boardCardStudents.length > 0;
-                if (emptyTitle) emptyTitle.textContent = isMarkedEmpty ? '目前沒有被標記的學生' : emptyState.dataset.defaultTitle;
-                if (emptyDesc) emptyDesc.textContent = isMarkedEmpty ? '在學生詳細資料中點「🚩 標記」，或將排序改回其他方式即可顯示全部學生。' : emptyState.dataset.defaultDesc;
+                if (emptyTitle) emptyTitle.textContent = isLatestDoneSort ? '這段時間內還沒有學生完成文章' : isMarkedEmpty ? '目前沒有被標記的學生' : emptyState.dataset.defaultTitle;
+                if (emptyDesc) emptyDesc.textContent = isLatestDoneSort ? '可以把「作答時間」改長一點，或切換「全部／短文／課文」。' : isMarkedEmpty ? '在學生詳細資料中點「🚩 標記」，或將排序改回其他方式即可顯示全部學生。' : emptyState.dataset.defaultDesc;
             } else {
                 cardGrid.classList.remove('hidden');
                 emptyState.classList.add('hidden');
@@ -13808,14 +13893,14 @@
                     // v1.9.0：勳章區下方顯示「作答中：文章名稱」（短文淺綠、課文淺藍；未作答時保留空白列維持卡片高度一致）
                     const playingStoryObj = (rawStudentObj.status !== 'done' && rawStudentObj.storyId) ? STORIES[rawStudentObj.storyId] : null;
                     // v2.7.1：作答中的學生 → 金幣、誘否標記、平均答對率、累計、勳章星星、作答中列改為灰色系（尚未完成，沒有參考價值）
-                    // v3.1.4：完成短文／完成課文排序時，這一列改為「完成：文章名稱」
-                    const latestDone = isLatestDoneSort ? latestDoneBySeat.get(normalizeSeatKey(s.seat)) : null;
+                    // v3.1.5：「最新完成」時，這一列改為「完成：文章名稱」與完成時間
+                    const latestDone = s._done || null;
                     const isPlayingCard = !s._unanswered && !s._storyLabel && !!playingStoryObj && !latestDone;
                     const playingRowHtml = latestDone
                         ? (() => {
-                            const doneLabel = String(STORIES[latestDone.storyId] ? formatStoryDisplayLabel(STORIES[latestDone.storyId]) : latestDone.title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-                            return `<div class="border-t border-slate-200/70 py-1 px-2 min-h-[22px] flex items-center ${sortBy === 'doneLesson' ? 'bg-sky-50 text-blue-600' : 'bg-emerald-50 text-emerald-700'}" title="完成：${doneLabel}">
-                                <span class="text-[10px] font-normal truncate">完成：${doneLabel}</span>
+                            const doneLabel = latestDoneLabelHtml(latestDone);
+                            return `<div class="border-t border-slate-200/70 py-1 px-2 min-h-[22px] flex items-center justify-between gap-1 ${latestDone.isLesson ? 'bg-sky-50 text-blue-600' : 'bg-emerald-50 text-emerald-700'}" title="完成：${doneLabel}">
+                                <span class="text-[10px] font-normal truncate">完成：${doneLabel}</span><span class="text-[10px] font-normal shrink-0">${formatLatestDoneTime(latestDone.ts)}</span>
                             </div>`;
                         })()
                         : playingStoryObj
@@ -13839,7 +13924,7 @@
                                     </svg>
                                     <span>${studentTotalCoins.toLocaleString()}</span>
                                 </span>`;
-                    cardGrid.innerHTML += `
+                    cardGrid.innerHTML += `${s._done ? '<div class="latest-stack">' : ''}
                         <div ${s.key ? `data-student-key="${safeAttrKey}" role="button" tabindex="0"` : ''} class="student-grid-card ${s.key ? 'cursor-pointer' : ''} select-none rounded-2xl ${isLowFinalScore ? 'border-2 border-rose-500' : 'border border-slate-200/90'} bg-slate-100/70 hover:bg-slate-100 p-3 flex flex-col justify-between space-y-2 shadow-2xs ${s._unanswered ? 'self-start unanswered-card' : ''} ${s._lockedPending ? 'assigned-frame-blink' : ''} ${isPlayingCard ? 'playing-gray' : ''}"><!-- v2.1.4：尚未作答卡片整體淡化（滑過時恢復） -->
                             <!-- 頂部：座號姓名、作答進度（靠左）與目前獲得金幣數量（靠右） -->
                             <div class="flex items-center justify-between gap-1.5">
@@ -13900,7 +13985,7 @@
                                 ${playingRowHtml}
                             </div>
                         </div>
-                    `;
+                    ${s._done ? buildLatestDoneStackHtml(s, safeJsKey) + '</div>' : ''}`;
                 });
             }
 
@@ -14691,14 +14776,14 @@
             return ids.size;
         }
 
-        // v3.1.3：這位學生最近一次完成的短文（或課文）{ ts, storyId, title }；沒有完成過時 ts 為 0
-        function getLatestDoneForRecord(stu, wantLesson) {
-            return (Array.isArray(stu?.sessionHistory) ? stu.sessionHistory : []).reduce((latest, h) => {
-                if (!h || h.status !== 'done' || !h.storyId || isQuestionGroupId(h.storyId)) return latest;
-                if (isBatteryFreeStory(h.storyId, h.storyTitle) !== wantLesson) return latest;
-                const ts = Number(h.updatedAt || 0);
-                return ts > latest.ts ? { ts, storyId: h.storyId, title: h.storyTitle || '' } : latest;
-            }, { ts: 0, storyId: '', title: '' });
+        // v3.1.5：這位學生在 since 之後完成的文章，最近完成的在前（提問不算）；kind：all 全部、short 短文、lesson 課文
+        function getCompletedArticlesSince(stu, since, kind) {
+            return (Array.isArray(stu?.sessionHistory) ? stu.sessionHistory : [])
+                .filter(h => h && h.status === 'done' && h.storyId && !isQuestionGroupId(h.storyId) && Number(h.updatedAt || 0) >= since)
+                .map(h => ({ ts: Number(h.updatedAt), storyId: h.storyId, title: h.storyTitle || '', isLesson: isBatteryFreeStory(h.storyId, h.storyTitle),
+                    score: h.score !== undefined ? h.score : (h.correctCount || 0) * SCORE_PER_QUESTION }))
+                .filter(x => kind === 'all' || x.isLesson === (kind === 'lesson'))
+                .sort((a, b) => b.ts - a.ts);
         }
 
         function getBatteryRemaining(studentKey) {
@@ -17339,6 +17424,10 @@
         window.handleStoryVisibilitySelectChange = handleStoryVisibilitySelectChange; // v2.1.2
         window.handleTeacherStoryTypeFilterChange = handleTeacherStoryTypeFilterChange;
         window.handleBoardSortChange = handleBoardSortChange;
+        window.setLatestDoneKind = setLatestDoneKind; // v3.1.5
+        window.setLatestDoneRange = setLatestDoneRange;
+        window.bringLatestDoneToTop = bringLatestDoneToTop;
+        window.toggleLatestDoneExpanded = toggleLatestDoneExpanded;
         window.handleBoardSingleSeatChange = handleBoardSingleSeatChange;
         window.toggleSound = toggleSound;
         window.openShareModal = openShareModal;
