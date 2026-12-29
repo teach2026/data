@@ -1,10 +1,10 @@
-<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>召喚系法術展示 1.0.2</title><style>*{box-sizing:border-box}body{margin:0;background:#080910;color:#fff9e7;font:16px system-ui,"Microsoft JhengHei";min-height:100dvh;display:grid;place-items:center;user-select:none}
-main{width:min(100vw,137dvh);container-type:inline-size;padding:.6cqw}canvas{width:100%;display:block;border:1px solid #d1ac69;border-radius:8px 8px 0 0;aspect-ratio:16/9}
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>召喚系法術展示 1.0.3</title><style>*{box-sizing:border-box}body{margin:0;background:#080910;color:#fff9e7;font:16px system-ui,"Microsoft JhengHei";min-height:100dvh;display:grid;place-items:center;user-select:none}
+main{width:min(100vw,132dvh);container-type:inline-size;padding:.6cqw}canvas{width:100%;display:block;border:1px solid #d1ac69;border-radius:8px 8px 0 0;aspect-ratio:16/9}
 #bar{border:1px solid #d1ac69;border-top:0;border-radius:0 0 8px 8px;background:#0b1023;padding:1cqw}
 #spells{display:grid;grid-template-columns:repeat(6,1fr);gap:.7cqw}button{font:inherit;font-weight:bold;color:#ffe4a5;background:#1a2442;border:1px solid #8e7858;border-radius:6px;cursor:pointer;padding:.7cqw .5cqw;font-size:max(13px,1.5cqw)}
 button:hover{background:#6b4624}button[aria-pressed=true]{background:#784128;border-color:#ffdf86;box-shadow:0 0 0 2px #ffdf86}button:focus-visible{outline:2px solid #fff}
 #six{display:grid;grid-template-columns:auto repeat(7,1fr);gap:.7cqw;margin-top:.7cqw;align-items:center}#old{display:grid;grid-template-columns:auto repeat(3,1fr);gap:.7cqw;margin-top:.7cqw;align-items:center}#old span{color:#ffdb8b;font-weight:bold;font-size:max(12px,1.2cqw);padding:0 .4cqw}#old button{font-size:max(12px,1.3cqw);padding:.5cqw}#old small{margin-right:.6cqw;color:#6fd0f5}#six span{color:#ffdb8b;font-weight:bold;font-size:max(12px,1.2cqw);padding:0 .4cqw}#six button{font-size:max(12px,1.3cqw);padding:.5cqw}#six small{margin-right:.6cqw;color:#6fd0f5}#spells small{display:inline-block;margin-right:.6cqw;color:#6fd0f5}#tip{margin:.9cqw .2cqw;font-size:max(13px,1.35cqw);min-height:3.6em;line-height:1.7}#tip b{color:#ffdb8b}#tip i{display:block;font-style:normal;color:#c9d3f0}
-#tools{display:flex;flex-wrap:wrap;gap:.7cqw}#tools button{font-size:max(12px,1.2cqw);padding:.5cqw 1.2cqw}#keys{margin-left:auto;align-self:center;color:#aab3d0;font-size:max(11px,1.05cqw)}#load{color:#ffce7a;align-self:center;font-size:max(12px,1.1cqw)}</style>
+#tools{display:flex;flex-wrap:wrap;gap:.7cqw}#tools button{font-size:max(12px,1.2cqw);padding:.5cqw 1.2cqw}#keys{margin-left:auto;align-self:center;color:#aab3d0;font-size:max(11px,1.05cqw)}#say125{color:#ffce7a;align-self:center;font-size:max(12px,1.1cqw)}#load{color:#ffce7a;align-self:center;font-size:max(12px,1.1cqw)}</style>
 <main><canvas width="1920" height="1080"></canvas><div id="bar"><div id="spells"></div><div id="six"></div><div id="tip"></div><div id="tools"><button id="king">國王</button><button id="prince">王子</button><button id="girl">公主</button><button id="again">再放一次</button><button id="auto">六級依序播放</button><button id="slow">慢動作</button><button id="sound">音效：開</button><button id="full">全螢幕</button><span id="load">3D 人物準備中</span><span id="keys">1～6 施放　空白鍵 再放一次　Shift 換人　點人物 選人　點地面 走過去</span></div></div></main>
 <script src="heroes001.js?v=97d9ef5e" onerror="document.querySelector('#load').textContent='讀不到人物檔 heroes001.js，請確認網路，或確認它和本檔放在同一個資料夾'"></script>
 <script>const tau=Math.PI*2,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -835,6 +835,7 @@ k.clang(2.52,id?.6:1.1);k.hum(2.53,id?620:310,.12,1.3);k.noise(2.48,.24,2.4,3600
 k.slam(2.6,id?.42:1.15);if(!id){k.slam(2.82,.55);tone(2.6,1.5,.42,55,28,.01);k.rubble(2.8,1.1,.5,22)}
 k.noise(2.62,1.55,id?1.3:2.8,430,250,.5,'bandpass',u=>Math.min(1,u*14)*(1-u)**.9*(.55+.45*r()),0,300);k.noise(2.62,1.5,id?.4:.9,2500,1500,.7,'bandpass',u=>Math.min(1,u*14)*(1-u)*(r()<.4?1:.2),.1,300)}
 function noiseBurst(d,hz,v,fall){
+if(APPLE125&&!web125&&!hush){burst(d,hz,v,fall);return}
 if(!ac||muted||hush)return
 let n=ac.createBuffer(1,Math.floor(ac.sampleRate*d),ac.sampleRate),a=n.getChannelData(0)
 for(let j=0;j<a.length;j++)a[j]=Math.random()*2-1
@@ -1317,13 +1318,37 @@ if(j===2){N(4,.62,1.2,u=>240+700*u**2,1.2,u=>up(1.6,9)(u)*(.5+.6*r()),'bandpass'
 // 崩解：岩塊散落，最後一聲低沉的鐘響。
 grind(E-.05,1,.6);for(let j=0;j<15;j++)rock(E+.28+.75*r()**.8,(.2+.32*r())*g,.8+.6*r(),r()-.5);N(E+.2,1.3,1.9*g,u=>210-120*u,.7,hitEnv(.2,1.4),'lowpass');toll(E+.55,73.5,.18,2.2);sparkles(E+.7,1,8,.022,[294,392,494,587])}
 return snd107[id+'-'+lv]=await off.startRendering()}
+// iPad、iPhone：Web Audio 會被靜音模式關掉，有時還會顯示播放中卻沒聲音，所以改用影音元件直接播放 MP3。
+// 網址後面加 #ipad 可以在電腦上測試這個播放方式。
+const APPLE125=/iPad|iPhone|iPod/.test(navigator.userAgent)||/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1||location.hash==='#ipad'
+let media125=null,web125=false,url125={},ok125=false
+function say125(t){let e=$('#say125');if(!e){e=document.createElement('span');e.id='say125';$('#full').after(e)}e.textContent=t}
+function src125(k){return url125[k]||(url125[k]=URL.createObjectURL(new Blob([Uint8Array.from(atob(SND122[k]),h=>h.charCodeAt(0))],{type:'audio/mpeg'})))}
+// 影音元件要在手指點擊的當下播放過一次，之後「依序播放」才能自動出聲。
+function unlock125(){if(!media125){media125=new Audio();media125.setAttribute('playsinline','');media125.preload='auto'}if(ok125||!media125.paused)return
+media125.src=SILENT125;media125.play().then(()=>ok125=true).catch(()=>{})}
+const SILENT125=(()=>{let n=800,b=new DataView(new ArrayBuffer(44+n));[...'RIFF'].forEach((h,i)=>b.setUint8(i,h.charCodeAt(0)));b.setUint32(4,36+n,true);[...'WAVEfmt '].forEach((h,i)=>b.setUint8(8+i,h.charCodeAt(0)));b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,8000,true);b.setUint32(28,8000,true);b.setUint16(32,1,true);b.setUint16(34,8,true);[...'data'].forEach((h,i)=>b.setUint8(36+i,h.charCodeAt(0)));b.setUint32(40,n,true);for(let i=0;i<n;i++)b.setUint8(44+i,128);return URL.createObjectURL(new Blob([b.buffer],{type:'audio/wav'}))})()
+function play125(k,rate){if(muted||!SND122[k])return;if(!media125)unlock125();let e=media125;e.src=src125(k);e.defaultPlaybackRate=e.playbackRate=rate;e.preservesPitch=e.webkitPreservesPitch=false
+e.play().then(()=>{ok125=true;if(/^聲音/.test($('#say125')?.textContent||''))say125('')}).catch(x=>{if(x.name==='AbortError')return
+if(x.name==='NotAllowedError'){say125('聲音未啟動，請再點一次');return}web125=true;say125('聲音已換方式，請再點一次')})}
+// 召喚獸的動作聲會和法術聲同時響，另外準備 5 個影音元件輪流用。
+const pool125=[];let turn125=0
+function stopPool125(){for(let e of pool125)e.pause()}
+function unlockPool125(){if(pool125.length)return;for(let j=0;j<5;j++){let e=new Audio();e.setAttribute('playsinline','');e.src=SILENT125;e.play().catch(()=>{});pool125.push(e)}}
+function playPool125(src,r=1){if(muted||!pool125.length)return;let e=pool125.find(e=>e.paused||e.ended)||pool125[turn125++%pool125.length];e.src=src;e.defaultPlaybackRate=e.playbackRate=r;e.preservesPitch=e.webkitPreservesPitch=false;e.play().catch(()=>{});return e}
+// 亡靈的打擊聲：同樣的低通雜音，先算成小音檔再播。
+const burst125={}
+function burst(d,hz,v,fall){let k=[d,hz,v,fall].join(),R=22050,n=Math.floor(R*d),b,x=0,y=0;if(!burst125[k]){b=new DataView(new ArrayBuffer(44+n*2));let w=(p,t)=>[...t].forEach((h,i)=>b.setUint8(p+i,h.charCodeAt(0)));w(0,'RIFF');b.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,R,true);b.setUint32(28,R*2,true);b.setUint16(32,2,true);b.setUint16(34,16,true);w(36,'data');b.setUint32(40,n*2,true)
+for(let i=0;i<n;i++){let t=i/R,q=1-Math.exp(-2*Math.PI*hz*(fall/hz)**(t/d)/R),e=t<.023?.0001*(v/.0001)**(t/.023):v*(.0001/v)**((t-.023)/(d-.023));x+=q*(Math.random()*2-1-x);y+=q*(x-y);b.setInt16(44+i*2,Math.max(-1,Math.min(1,y*1.5*e))*32767,true)}
+burst125[k]=URL.createObjectURL(new Blob([b.buffer],{type:'audio/wav'}))}playPool125(burst125[k])}
 let playing=null
-function play107(id,lv,rate=1){if(!ac||muted)return;stop107();let k=id+'-'+lv;if(!snd107[k]&&!SND122[k])return;let s=ac.createBufferSource(),g=ac.createGain();s.playbackRate.value=rate;s.connect(g);g.connect(ac.destination);cue122(k,s);playing=[s,g]}
+let last125=null
+function play107(id,lv,rate=1){last125=[id,lv];if(APPLE125&&!web125){stopPool125();play125(id+'-'+lv,rate);return}if(!ac||muted)return;stop107();let k=id+'-'+lv;if(!snd107[k]&&!SND122[k])return;let s=ac.createBufferSource(),g=ac.createGain();s.playbackRate.value=rate;s.connect(g);g.connect(ac.destination);cue122(k,s);playing=[s,g]}
 // 角色動作音效：可以同時響，換法術時一起停止。
 const acts=new Set()
-function sfx(id,lv,v=1){if(!ac||muted)return;let k=id+'-'+lv;if(!snd107[k]&&!SND122[k])return;let s=ac.createBufferSource(),g=ac.createGain(),q=[s,g];s.playbackRate.value=rate;g.gain.value=v;s.connect(g);g.connect(ac.destination);s.onended=()=>acts.delete(q);acts.add(q);cue122(k,s);return q}
-function cut107(q){if(!q||!acts.has(q))return;acts.delete(q);q[1].gain.setTargetAtTime(0,ac.currentTime,.04);q[0].stop(ac.currentTime+.25)}
-function stop107(){for(let [s,g] of acts){g.gain.setTargetAtTime(0,ac.currentTime,.03);s.stop(ac.currentTime+.2)}acts.clear();if(!playing)return;let [s,g]=playing;playing=null;g.gain.setTargetAtTime(0,ac.currentTime,.03);s.stop(ac.currentTime+.2)}
+function sfx(id,lv,v=1){if(APPLE125&&!web125)return SND122[id+'-'+lv]&&playPool125(src125(id+'-'+lv),rate);if(!ac||muted)return;let k=id+'-'+lv;if(!snd107[k]&&!SND122[k])return;let s=ac.createBufferSource(),g=ac.createGain(),q=[s,g];s.playbackRate.value=rate;g.gain.value=v;s.connect(g);g.connect(ac.destination);s.onended=()=>acts.delete(q);acts.add(q);cue122(k,s);return q}
+function cut107(q){if(q&&q.pause){q.pause();return}if(!q||!acts.has(q))return;acts.delete(q);q[1].gain.setTargetAtTime(0,ac.currentTime,.04);q[0].stop(ac.currentTime+.25)}
+function stop107(){if(media125){media125.pause();stopPool125()}for(let [s,g] of acts){g.gain.setTargetAtTime(0,ac.currentTime,.03);s.stop(ac.currentTime+.2)}acts.clear();if(!playing)return;let [s,g]=playing;playing=null;g.gain.setTargetAtTime(0,ac.currentTime,.03);s.stop(ac.currentTime+.2)}
 
 const cv=document.querySelector('canvas'),$=q=>document.querySelector(q);let c=cv.getContext('2d')
 const img={};for(let k in ASSETS){let v=ASSETS[k],im=new Image();im.src=v.src||v;img[k]=im}
@@ -1416,14 +1441,14 @@ function paintUI(){document.querySelectorAll('#spells button').forEach((b,i)=>b.
 document.querySelectorAll('#six button').forEach((b,i)=>b.setAttribute('aria-pressed',i-1===pick3));let s=spec();$('#tip').innerHTML='<b>第 '+(lv+1)+' 級　'+s.name+'</b>　'+s.tip+'<i>效果：'+s.eff[who]+'　·　MP '+s.mp+'</i>'}
 $('#spells').innerHTML=SPI.map((k,i)=>'<button data-i="'+i+'"><small>'+(i+1)+'</small>'+k.name+'</button>').join('')
 $('#six').innerHTML='<span>第 3 級指定角色</span>'+['隨機',...HN].map((k,i)=>'<button data-v="'+(i-1)+'">'+k+'</button>').join('')
-function wake(){if(!ac)ac=new AudioContext();if(ac.state!=='running')ac.resume().catch(()=>{})}
+function wake(){if(APPLE125&&!web125){unlock125();unlockPool125();return}if(!ac)ac=new AudioContext();if(ac.state!=='running')ac.resume().catch(()=>{})}
 function go(i){wake();auto=false;start(i)}
 function swap(id){wake();lead3d(id);auto=false;start(lv)}
 $('#spells').onclick=e=>{let b=e.target.closest('button');if(b)go(+b.dataset.i)}
 $('#six').onclick=e=>{let b=e.target.closest('button');if(b){pick3=+b.dataset.v;go(2)}}
 $('#king').onclick=()=>swap(0);$('#girl').onclick=()=>swap(1);$('#prince').onclick=()=>swap(2);$('#again').onclick=()=>go(lv)
 $('#slow').onclick=()=>{rate=rate<1?1:.4;go(lv)};$('#auto').onclick=()=>{wake();if(auto){auto=false;paintUI()}else{auto=true;start(0)}}
-$('#sound').onclick=()=>{muted=!muted;if(muted)stop107();paintUI()}
+$('#sound').onclick=()=>{muted=!muted;if(muted){stop107();say125('')}else{wake();play107(...(last125||[hero===0?0:1,0]),rate);if(APPLE125)say125('試播中，聽不到請調高音量')}paintUI()}
 onkeydown=e=>{if(e.repeat)return;if(/^[1-6]$/.test(e.key))go(e.key-1);else if(e.code==='Space')go(lv);else if(e.key==='ArrowRight')go((lv+1)%6);else if(e.key==='ArrowLeft')go((lv+5)%6);else if(e.key==='Shift')swap([2,0,1][hero]);else return;e.preventDefault()}
 document.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>b.blur()))
 let last=0;function loop(q){let d=Math.min(.05,(q-last)/1000||0);last=q;step(d*rate);step3d(d*rate);shoot3d();render();requestAnimationFrame(loop)}
@@ -1507,5 +1532,5 @@ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
 for(let k of ['touchend','pointerup','click'])addEventListener(k,()=>{if(ac&&ac.state!=='running')ac.resume().catch(()=>{})},true)
 place();paintUI()
 let booted=Promise.all(Object.values(img).filter(i=>i.decode).map(i=>i.decode())).then(async()=>{await init3d();god90.body=img.godbody;god90.arm=img.godarm;for(let f of [bakeLight,bakeCommon,bakeFairy,()=>bakeGolem(0),()=>bakeGolem(1),()=>{parts91(0);parts91(1)},()=>{for(let k of [0,2,3])parts103(k)},()=>{parts103(4);parts103(5)},()=>{slices89();head89()}]){f();await new Promise(r=>setTimeout(r,20))}requestAnimationFrame(loop)
-$('#load')?.remove();warm122()}).catch(e=>{console.error(e);$('#load').textContent='這台裝置或瀏覽器不支援 3D 畫面'})
+$('#load')?.remove();if(!APPLE125)warm122()}).catch(e=>{console.error(e);$('#load').textContent='這台裝置或瀏覽器不支援 3D 畫面'})
 </script></html>
