@@ -665,6 +665,9 @@
     }
     .lock-pass-stamp .stamp-icon { font-size: 15px; line-height: 1; margin-left: 1px; opacity: 0.6; }
     /* v3.1.4：鎖定指派座號格的淡淡印章（滿分＝紅、通過＝藍），提醒老師不要誤派 */
+    /* v5.1.3：題目預覽的「答案」開關：關閉時不顯示答案，選擇題的正確選項也不標色 */
+    #question-preview-list:not(.show-answer) .pv-answer { display: none; }
+    #question-preview-list.show-answer .pv-right { background: rgb(236, 253, 245); border-color: rgb(110, 231, 183); color: rgb(4, 120, 87); }
     /* v3.1.7：教師端標題區六個按鈕同樣大小（以「指派題目」為準） */
     .hdr-btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem;
@@ -754,7 +757,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2839,7 +2842,17 @@
   <div id="question-preview-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeQuestionPreview()">
     <div class="bg-white rounded-3xl max-w-2xl w-full p-5 shadow-2xl border border-emerald-200 flex flex-col max-h-[88vh]">
       <div class="flex items-center justify-between gap-3 shrink-0">
-        <h3 class="text-xl font-black text-slate-800">👁️ 題目預覽</h3>
+        <div class="flex items-center gap-3">
+          <h3 class="text-xl font-black text-slate-800 whitespace-nowrap">👁️ 題目預覽</h3>
+          <!-- v5.1.3：「答案」開關：每次打開預覽都預設關閉 -->
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs" title="打開：顯示答案；關閉：只看題目">
+            <span class="text-xs font-extrabold text-emerald-900 whitespace-nowrap">答案</span>
+            <span class="relative inline-flex items-center">
+              <input type="checkbox" id="question-preview-answer-toggle" onchange="toggleQuestionPreviewAnswer(this.checked)" class="sr-only peer" />
+              <span class="block w-10 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-emerald-500"></span>
+            </span>
+          </label>
+        </div>
         <button type="button" onclick="closeQuestionPreview()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold shrink-0">✕</button>
       </div>
       <p id="question-preview-title" class="text-base font-black text-emerald-700 mt-1 shrink-0"></p>
@@ -20130,12 +20143,12 @@ ${ruleText}
     }
     function previewItemHtml(it, n) {
       const h = (s) => fracHtml(escChoiceText(s));
-      const optsHtml = it.opts ? `<div class="flex flex-wrap gap-1.5 mt-1.5">${it.opts.map((t, i) => `<span class="px-2 py-0.5 rounded-lg border text-sm font-bold ${i === it.right ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-white border-slate-200 text-slate-600'}">${String.fromCharCode(0x2460 + i)} ${h(t)}</span>`).join('')}</div>` : '';
+      const optsHtml = it.opts ? `<div class="flex flex-wrap gap-1.5 mt-1.5">${it.opts.map((t, i) => `<span class="px-2 py-0.5 rounded-lg border text-sm font-bold bg-white border-slate-200 text-slate-600${i === it.right ? ' pv-right' : ''}">${String.fromCharCode(0x2460 + i)} ${h(t)}</span>`).join('')}</div>` : '';
       return `
         <div class="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-left">
           <p class="text-base font-black text-slate-800 font-math leading-relaxed"><span class="text-xs text-slate-400 mr-1.5">第 ${n} 題</span>${h(it.q)}</p>
           ${optsHtml}
-          <p class="mt-1.5 text-sm font-black text-blue-700">答案：<span class="font-math">${it.opts ? `${String.fromCharCode(0x2460 + it.right)} ` : ''}${h(it.a)}</span>${it.note ? `<span class="ml-2 text-xs font-bold text-slate-400 font-math">（${h(it.note)}）</span>` : ''}</p>
+          <p class="pv-answer mt-1.5 text-sm font-black text-blue-700">答案：<span class="font-math">${it.opts ? `${String.fromCharCode(0x2460 + it.right)} ` : ''}${h(it.a)}</span>${it.note ? `<span class="ml-2 text-xs font-bold text-slate-400 font-math">（${h(it.note)}）</span>` : ''}</p>
         </div>`;
     }
     function appendPreviewBatch() {
@@ -20159,10 +20172,16 @@ ${ruleText}
       document.getElementById('question-preview-title').textContent = getClassTaskLabel(sel);
       document.getElementById('question-preview-desc').textContent = `共 ${items.length} 題，往下捲可以看全部。`;
       list.innerHTML = '';
+      document.getElementById('question-preview-answer-toggle').checked = false; // v5.1.3：每次打開都先不顯示答案
+      toggleQuestionPreviewAnswer(false);
       questionPreview = { items, shown: 0 };
       document.getElementById('question-preview-modal').classList.remove('hidden');
       list.scrollTop = 0;
       appendPreviewBatch();
+    };
+    window.toggleQuestionPreviewAnswer = function(on) {
+      document.getElementById('question-preview-list').classList.toggle('show-answer', !!on);
+      window.onQuestionPreviewScroll(); // 答案收起後內容變短，不夠長就再接著列
     };
     window.closeQuestionPreview = function() {
       document.getElementById('question-preview-modal').classList.add('hidden');
