@@ -669,7 +669,8 @@
     #question-preview-list:not(.show-answer) .pv-answer { display: none; }
     /* v5.1.4：有（　）的題目：答案直接填在括號裡；關閉時答案隱形但照樣占位，開關時版面不會跳動（v5.1.5：括號用一般文字大小） */
     .pv-blank-wrap { white-space: nowrap; }
-    .pv-blank { display: inline-block; min-width: 2em; text-align: center; color: rgb(29, 78, 216); }
+    .pv-blank { display: inline-block; min-width: 2em; text-align: center; }
+    .pv-blank, .pv-answer { color: rgb(220, 38, 38); } /* v5.1.7：答案用紅色 */
     #question-preview-list:not(.show-answer) .pv-blank > * { visibility: hidden; }
     #question-preview-list.show-answer .pv-right { background: rgb(236, 253, 245); border-color: rgb(110, 231, 183); color: rgb(4, 120, 87); }
     /* v3.1.7：教師端標題區六個按鈕同樣大小（以「指派題目」為準） */
@@ -761,7 +762,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -20161,7 +20162,7 @@ ${ruleText}
         <div class="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-left">
           <p class="text-base font-black text-slate-800 font-math leading-relaxed"><span class="text-xs text-slate-400 mr-1.5">第 ${n} 題</span>${qHtml}</p>
           ${optsHtml}
-          ${ansHtml ? `<p class="pv-answer mt-1.5 text-sm font-black text-blue-700">${ansHtml}</p>` : ''}
+          ${ansHtml ? `<p class="pv-answer mt-1.5 text-sm font-black">${ansHtml}</p>` : ''}
         </div>`;
     }
     function appendPreviewBatch() {
@@ -28990,13 +28991,47 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
         let inScroller = false; // 游標所在的清單已經捲到底：停住，不改捲別的區塊
         if (modal.contains(e.target)) for (let el = e.target; el && el !== modal; el = el.parentElement) if (canScroll(el, -e.deltaY)) inScroller = true;
         if (inScroller) return;
-        let best = null, area = 0; // 游標在視窗外（或標題、按鈕上）：捲動視窗裡最大的可捲區塊
+        const best = findBest(modal); // 游標在視窗外（或標題、按鈕上）：捲動視窗裡最大的可捲區塊
+        if (best) best.scrollTop += e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? best.clientHeight : 1);
+      }, { passive: false, capture: true });
+      // v5.1.7：平板、手機用手指滑動也一樣：只捲動最上層的視窗，不捲動背景
+      let touch = null; // { modal, x, y, scroller（手指下可以捲的區塊）, best（手指在清單外面時代為捲動的區塊）, on }
+      const findBest = (modal) => {
+        let best = null, area = 0;
         [modal, ...modal.querySelectorAll('*')].forEach((el) => {
           if (el.tagName === 'TEXTAREA' || el.scrollHeight <= el.clientHeight + 1) return;
           const a = el.clientWidth * el.clientHeight;
           if (a > area && (canScroll(el, 1) || canScroll(el, -1))) { best = el; area = a; }
         });
-        if (best) best.scrollTop += e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? best.clientHeight : 1);
+        return best;
+      };
+      document.addEventListener('touchstart', (e) => {
+        touch = null;
+        if (e.touches.length !== 1 || !document.querySelector(`${MODAL}:not(.hidden)`)) return; // 兩指縮放不處理
+        const modal = topModal();
+        if (!modal) return;
+        let scroller = null;
+        for (let el = e.target; el && el.nodeType === 1; el = el.parentElement) {
+          if (getComputedStyle(el).touchAction === 'none' || (el.tagName === 'INPUT' && el.type === 'range')) return; // 可拖曳的東西（格子、畫布、滑桿）維持原樣
+          if (!scroller && modal.contains(el) && (canScroll(el, 1) || canScroll(el, -1))) scroller = el;
+        }
+        if (scroller) scroller.style.overscrollBehavior = 'contain'; // 捲到底時不把滑動傳給背景
+        const t = e.touches[0];
+        touch = { modal, x: t.clientX, y: t.clientY, scroller, best: scroller ? null : findBest(modal), on: false };
+      }, { passive: true, capture: true });
+      document.addEventListener('touchmove', (e) => {
+        if (!touch || e.touches.length !== 1 || !e.cancelable || e.defaultPrevented) return;
+        const t = e.touches[0];
+        const dy = touch.y - t.clientY; // 正數＝往下捲
+        if (touch.scroller) {
+          if (Math.abs(dy) >= Math.abs(t.clientX - touch.x) && dy && !canScroll(touch.scroller, dy)) e.preventDefault(); // 已經到底或到頂
+          return;
+        }
+        if (!touch.on && Math.abs(dy) < Math.abs(t.clientX - touch.x)) return; // 左右滑（例如表格）不處理
+        touch.on = true;
+        e.preventDefault();
+        if (touch.best) touch.best.scrollTop += dy;
+        touch.x = t.clientX; touch.y = t.clientY;
       }, { passive: false, capture: true });
     })();
   </script>
