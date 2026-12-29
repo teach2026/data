@@ -754,7 +754,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.0.9</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.0</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2779,6 +2779,21 @@
         <button type="button" onclick="closeLockResume('')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
         <button type="button" onclick="closeLockResume('restart')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">重頭開始</button>
         <button type="button" onclick="closeLockResume('continue')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">接續作答</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- v5.1.0：同一項任務（同年段・單元・題型・難度）已經指派過 → 不再多列一個，改問要不要提高為優先作答 -->
+  <div id="lock-dup-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 text-center">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-3xl mb-3">🔒</div>
+      <h3 class="text-xl font-black text-slate-800">已經指派過，要提高為優先作答嗎？</h3>
+      <p id="lock-dup-task" class="text-sm font-bold text-amber-700 mt-2"></p>
+      <p id="lock-dup-desc" class="text-sm text-slate-500 mt-2 whitespace-pre-line text-left max-h-[45vh] overflow-y-auto"></p>
+      <div id="lock-dup-btns" class="mt-6 grid grid-cols-2 gap-3">
+        <button type="button" id="lock-dup-cancel" onclick="closeLockDup('')" class="hidden py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+        <button type="button" onclick="closeLockDup('keep')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">維持原順序</button>
+        <button type="button" onclick="closeLockDup('first')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">提高為優先作答</button>
       </div>
     </div>
   </div>
@@ -18909,7 +18924,28 @@ ${ruleText}
         return;
       }
       // v2.5.4：先看勾選的學生以前有沒有做過這項任務；有還沒過關的進度，就問老師要重頭開始或接續作答
-      const seats = Array.from(lockAssignSelectedSeats).sort((a, b) => Number(a) - Number(b));
+      const pickedSeats = Array.from(lockAssignSelectedSeats).sort((a, b) => Number(a) - Number(b));
+      // v5.1.0：已經排有同一項、還沒過關的學生，不再加一個；問老師要不要把原本那一項提到第 1 個
+      const dups = pickedSeats.map((s) => ({ s, info: findLockDupTask(s, sel) })).filter((x) => x.info);
+      const seats = pickedSeats.filter((s) => !dups.some((x) => x.s === s));
+      const canRaise = dups.filter((x) => !x.info.isFirst);
+      let raiseSeats = [];
+      if (canRaise.length) {
+        const dupLines = dups.map((x) => `${getSeatDisplayLabel(x.s)}：${x.info.isFirst ? '已經排在第 1 個' : `目前排第 ${x.info.pos} 個，正在做「${x.info.nowLabel}」`}`);
+        const dChoice = await askLockDup(getLockTaskLabel(sel), `${dupLines.join('\n')}${seats.length ? `\n（另外 ${seats.length} 位還沒指派過，會照常加入）` : ''}\n\n提高為優先作答：把原本那一項移到第 1 個，已經做的進度保留。\n維持原順序：不變動，也不會重複加入。`, seats.length > 0);
+        if (!dChoice) return;
+        if (dChoice === 'first') raiseSeats = canRaise.map((x) => x.s);
+      }
+      const finishDup = () => { if (raiseSeats.length) raiseLockTaskFirst(raiseSeats, sel); };
+      if (!seats.length) { // 勾選的學生全部都已經指派過
+        finishDup();
+        lockAssignSelectedSeats = new Set();
+        renderLockAssignModal();
+        showToast(raiseSeats.length
+          ? `⬆️ 已把「${getLockTaskLabel(sel)}」提高為優先作答（${raiseSeats.length} 位）`
+          : canRaise.length ? `「${getLockTaskLabel(sel)}」已經指派過，順序不變` : `「${getLockTaskLabel(sel)}」已經指派過，而且已經排在第 1 個，不用再加`);
+        return;
+      }
       // v4.6.6：勾選的學生已經有還沒做完的鎖定任務 → 先問老師：優先作答（插隊到第 1 個）或依序排隊（排在原本任務之後）
       let priority = lockPriorityOn;
       const busy = seats.filter((s) => { const cur = getSeatLock(s); return cur && !computeLockProgress(s, cur).allDone; });
@@ -18930,7 +18966,8 @@ ${ruleText}
       seats.forEach((s) => { priors[s] = getPriorLockProgress(s, sel); });
       const resumable = seats.filter((s) => priors[s] && !priors[s].passed && (priors[s].scores.length || priors[s].priorSets));
       if (!resumable.length) {
-        applyLockTaskToSeats(sel, res.seed, seats, priors, false, { priority });
+        finishDup();
+        applyLockTaskToSeats(sel, res.seed, seats, priors, false, { priority, raised: raiseSeats.length });
         return;
       }
       const fmtTime = (ts) => {
@@ -18949,7 +18986,69 @@ ${ruleText}
       });
       const choice = await askLockResume(getLockTaskLabel(sel), `${lines.join('\n')}\n\n接續作答：接著上次的組別和題數繼續算。\n重頭開始：從第 1 組第 1 題重新算。`);
       if (!choice) return;
-      applyLockTaskToSeats(sel, res.seed, seats, priors, choice === 'continue', { priority });
+      finishDup();
+      applyLockTaskToSeats(sel, res.seed, seats, priors, choice === 'continue', { priority, raised: raiseSeats.length });
+    };
+
+    // ---------- v5.1.0：重複指派同一項任務 ----------
+    // 找這位學生已經排有的同一項（還沒過關）任務；充能卡固定跟著它要補的那張卡，所以用那張卡的位置
+    function findLockDupTask(seat, sel) {
+      const s = normLockSeat(seat);
+      const cur = getSeatLock(s);
+      if (!cur) return null;
+      const prog = computeLockProgress(s, cur);
+      const key = getLockTaskKey(sel);
+      const isOpen = (i) => !(prog.tasks[i] && prog.tasks[i].passed);
+      const rootOf = (i) => {
+        for (let n = 0; n < 5; n++) {
+          const c = cur.tasks[i] && cur.tasks[i].charge;
+          const p = c && c.parent ? cur.taskIds.indexOf(c.parent) : -1;
+          if (p < 0) break;
+          i = p;
+        }
+        return i;
+      };
+      const idx = prog.order.find((i) => getLockTaskKey(cur.tasks[i]) === key && isOpen(i));
+      if (idx === undefined) return null;
+      const root = rootOf(idx);
+      return { root, taskId: cur.taskIds[root], pos: prog.order.indexOf(idx) + 1, isFirst: rootOf(prog.currentIdx) === root, nowLabel: getLockTaskLabel(cur.tasks[prog.currentIdx]) };
+    }
+    function raiseLockTaskFirst(seats, sel) { // 只改順序，作答紀錄和進度不變
+      const all = { ...getLockAssignments() };
+      let n = 0;
+      seats.forEach((seat) => {
+        const s = normLockSeat(seat);
+        const cur = getSeatLock(s), info = findLockDupTask(s, sel);
+        if (!cur || !info || info.isFirst || !all[s]) return;
+        const ids = getLockOrder(cur).map((i) => cur.taskIds[i]);
+        all[s] = { ...all[s], order: [info.taskId, ...ids.filter((id) => id !== info.taskId)] };
+        n += 1;
+      });
+      if (n) saveLockData(all);
+      return n;
+    }
+    let lockDupResolve = null;
+    function askLockDup(taskLabel, desc, withCancel) {
+      const modal = document.getElementById('lock-dup-modal');
+      if (!modal) return Promise.resolve('keep');
+      if (lockDupResolve) { const old = lockDupResolve; lockDupResolve = null; old(''); }
+      const t = document.getElementById('lock-dup-task');
+      if (t) t.textContent = `任務：${taskLabel}`;
+      const d = document.getElementById('lock-dup-desc');
+      if (d) d.textContent = desc || '';
+      const c = document.getElementById('lock-dup-cancel');
+      if (c) c.classList.toggle('hidden', !withCancel);
+      const g = document.getElementById('lock-dup-btns');
+      if (g) g.className = `mt-6 grid ${withCancel ? 'grid-cols-3' : 'grid-cols-2'} gap-3`;
+      modal.classList.remove('hidden');
+      return new Promise((resolve) => { lockDupResolve = resolve; });
+    }
+    window.closeLockDup = function(choice) {
+      const modal = document.getElementById('lock-dup-modal');
+      if (modal) modal.classList.add('hidden');
+      const resolve = lockDupResolve;
+      lockDupResolve = null;
+      if (resolve) resolve(choice || '');
     };
 
     let lockQueueResolve = null; // v4.6.6
@@ -19121,6 +19220,7 @@ ${ruleText}
       if (prioritized) notes.push(`其中 ${prioritized} 位已插隊排到第 1 個，先做這一項`); // v4.5.4
       if (appended - prioritized > 0) notes.push(`其中 ${appended - prioritized} 位排在原本任務之後`);
       if (resumed) notes.push(`${resumed} 位接續上次進度`);
+      if (opts.raised) notes.push(`另外 ${opts.raised} 位原本就有，已提高為優先作答`); // v5.1.0
       showToast(`🔒 已把「${getLockTaskLabel(sel)}」加給 ${seats.length} 位學生${notes.length ? `（${notes.join('；')}）` : ''}`);
     }
 
