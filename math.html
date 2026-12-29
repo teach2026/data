@@ -754,7 +754,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.0.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.0.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -17186,6 +17186,11 @@ ${ruleText}
         const fileOp = detectBankOp(fileBase) || detectBankOp(file.name);
         const items = [];
         let skipped = 0;
+        const missing = { q: [], a: [], d: [], n: 0 }; // v5.0.9：記下哪些題缺題目、答案、難度，提示時直接說明
+        const missingText = () => {
+          const part = (list, what) => (list.length ? `${what}是空白的（${list.length} 題${list.length <= 8 ? `：第 ${list.join("、")} 題` : ""}）` : "");
+          return [part(missing.q, "「題目」欄"), part(missing.a, "「答案」欄"), missing.d.length ? `「難度」看不懂或沒有填（${missing.d.length} 題${missing.d.length <= 8 ? `：第 ${missing.d.join("、")} 題` : ""}）` : ""].filter(Boolean).join("；");
+        };
         // v2.4.9：工作表名稱是難度（簡單／中等／稍難…）時，讀這些難度工作表；否則只讀第一個工作表（不論名稱），難度看「難度」欄
         const diffSheets = wb.SheetNames.filter((n) => getSheetDifficulty(n));
         const sheetsToRead = diffSheets.length ? diffSheets : wb.SheetNames.slice(0, 1);
@@ -17216,7 +17221,13 @@ ${ruleText}
             // v20.5：看不出年段或單元時先留空，等老師在小視窗選（不再默默套用目前畫面的單元）
             const grade = (cG >= 0 && detectBankGrade(r[cG])) || fileGrade || sheetGrade || '';
             const op = (cU >= 0 && detectBankOp(r[cU])) || fileOp || sheetOp || '';
-            if (!question || !answer || !difficulty) { skipped += 1; return; }
+            if (!question || !answer || !difficulty) {
+              const noText = (cNo >= 0 ? String(r[cNo] ?? "").trim() : "") || String(i + 1);
+              if (!question) missing.q.push(noText);
+              if (!answer) missing.a.push(noText);
+              if (!difficulty) missing.d.push(noText);
+              missing.n += 1; skipped += 1; return;
+            }
             const no = cNo >= 0 ? String(r[cNo] ?? '').trim() : String(i + 1);
             const item = {
               id: `${grade}_${op}_${no || i + 1}_${items.length}`,
@@ -17248,6 +17259,10 @@ ${ruleText}
             items.push(item);
           });
         });
+        if (!items.length && missingText()) { // v5.0.9：有題目，但每一題都缺資料
+          renderWordBankSettings(`⚠️「${file.name}」沒有匯入：${missingText()}。請在 Excel 補好後再匯入一次（目前的題庫沒有變動）`);
+          return;
+        }
         if (!items.length) {
           renderWordBankSettings('⚠️ 沒有讀到題目：請確認第一列有「題目」「答案」欄位，並有「難度」（或「難易度」「困難度」）欄（易／中／難）或工作表名稱是「簡單／中等／稍難」');
           return;
@@ -17365,7 +17380,7 @@ ${ruleText}
         }
         durableRemoveItem(WORD_BANK_USED_STORAGE); // v3.2.7
         const modeLabel = mode === 'append' ? '新增' : (existing.length ? '覆蓋' : '匯入');
-        renderWordBankSettings(`✅ 已${modeLabel}「${file.name}」${finalItems.length} 題${skipped ? `，略過 ${skipped} 列（缺題目、答案或難度；四則題的答案要是加減乘除）` : ''}${dupSkipped ? `，${dupSkipped} 題已在題庫中略過` : ''}${guessNote}`);
+        renderWordBankSettings(`✅ 已${modeLabel}「${file.name}」${finalItems.length} 題${skipped ? `，略過 ${skipped} 列（${[missingText(), skipped > missing.n ? `${skipped - missing.n} 題答案看不懂或沒有選項（四則題的答案要是加減乘除）` : ""].filter(Boolean).join("；")}）` : ''}${dupSkipped ? `，${dupSkipped} 題已在題庫中略過` : ''}${guessNote}`);
         showToast(`📚 已${modeLabel}應用題題庫 ${finalItems.length} 題`);
         { // v3.3.5：這次匯入的年段＋單元記下時間，馬上存到雲端（換電腦、更新版本都讀得到）
           const tsMap = loadBankGroupTs(); const now = Date.now();
