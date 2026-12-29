@@ -754,7 +754,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2794,6 +2794,21 @@
         <button type="button" id="lock-dup-cancel" onclick="closeLockDup('')" class="hidden py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
         <button type="button" onclick="closeLockDup('keep')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">維持原順序</button>
         <button type="button" onclick="closeLockDup('first')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">提高為優先作答</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- v5.1.1：勾選的學生這項任務已經過關 → 先列出是哪些學生，確認要不要重新指派 -->
+  <div id="lock-passed-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 text-center">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-100 flex items-center justify-center text-3xl mb-3">✅</div>
+      <h3 id="lock-passed-title" class="text-xl font-black text-slate-800"></h3>
+      <p id="lock-passed-task" class="text-sm font-bold text-amber-700 mt-2"></p>
+      <p id="lock-passed-desc" class="text-sm text-slate-500 mt-2 whitespace-pre-line text-left max-h-[45vh] overflow-y-auto"></p>
+      <div id="lock-passed-btns" class="mt-6 grid grid-cols-2 gap-3">
+        <button type="button" onclick="closeLockPassed('')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+        <button type="button" id="lock-passed-skip" onclick="closeLockPassed('skip')" class="hidden py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">略過已過關的</button>
+        <button type="button" onclick="closeLockPassed('again')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">重新指派</button>
       </div>
     </div>
   </div>
@@ -18927,7 +18942,7 @@ ${ruleText}
       const pickedSeats = Array.from(lockAssignSelectedSeats).sort((a, b) => Number(a) - Number(b));
       // v5.1.0：已經排有同一項、還沒過關的學生，不再加一個；問老師要不要把原本那一項提到第 1 個
       const dups = pickedSeats.map((s) => ({ s, info: findLockDupTask(s, sel) })).filter((x) => x.info);
-      const seats = pickedSeats.filter((s) => !dups.some((x) => x.s === s));
+      let seats = pickedSeats.filter((s) => !dups.some((x) => x.s === s));
       const canRaise = dups.filter((x) => !x.info.isFirst);
       let raiseSeats = [];
       if (canRaise.length) {
@@ -18935,6 +18950,15 @@ ${ruleText}
         const dChoice = await askLockDup(getLockTaskLabel(sel), `${dupLines.join('\n')}${seats.length ? `\n（另外 ${seats.length} 位還沒指派過，會照常加入）` : ''}\n\n提高為優先作答：把原本那一項移到第 1 個，已經做的進度保留。\n維持原順序：不變動，也不會重複加入。`, seats.length > 0);
         if (!dChoice) return;
         if (dChoice === 'first') raiseSeats = canRaise.map((x) => x.s);
+      }
+      // v5.1.1：這項任務已經過關的學生（和座號上「滿分」「通過」章的標準相同）→ 列出來，確認要不要重新指派
+      const passedList = findLockPassedSeats(seats, sel);
+      if (passedList.length) {
+        const restN = seats.length - passedList.length;
+        const canSkip = restN > 0 || raiseSeats.length > 0;
+        const pChoice = await askLockPassed(passedList.length, getLockTaskLabel(sel), `${passedList.map((x) => `${getSeatDisplayLabel(x.s)}：${x.why}`).join('\n')}${restN ? `\n（另外 ${restN} 位還沒過關，會照常指派）` : ''}\n\n重新指派：從第 1 題重新練習，以前的過關紀錄和補強之星都保留。${canSkip ? '\n略過已過關的：上面這些學生不指派，其他學生照常。' : ''}`, canSkip);
+        if (!pChoice) return;
+        if (pChoice === 'skip') seats = seats.filter((s) => !passedList.some((x) => x.s === s));
       }
       const finishDup = () => { if (raiseSeats.length) raiseLockTaskFirst(raiseSeats, sel); };
       if (!seats.length) { // 勾選的學生全部都已經指派過
@@ -19027,6 +19051,49 @@ ${ruleText}
       if (n) saveLockData(all);
       return n;
     }
+    // ---------- v5.1.1：這項任務已經過關的學生 ----------
+    function findLockPassedSeats(seats, sel) {
+      const key = getLockTaskKey(sel);
+      const full = getLockSelFullScoreSeats(sel);
+      const out = [];
+      seats.forEach((seat) => {
+        const s = normLockSeat(seat);
+        const ts = getLockPassEvents(s).filter((ev) => ev.taskKey && ev.taskKey === key).reduce((m, ev) => Math.max(m, Number(ev.ts) || 0), 0);
+        const cur = getSeatLock(s);
+        const prog = cur ? computeLockProgress(s, cur) : null;
+        const inLock = !!cur && cur.tasks.some((t, i) => getLockTaskKey(t) === key && prog.tasks[i] && prog.tasks[i].passed);
+        if (ts || inLock) { const d = new Date(ts); out.push({ s: seat, why: `鎖定指派已過關${ts ? `（${d.getMonth() + 1}/${d.getDate()}）` : ''}` }); }
+        else if (full.has(s)) out.push({ s: seat, why: '一般作答滿分' });
+        else if (full.regPass.has(s)) out.push({ s: seat, why: '一般作答已通過' });
+      });
+      return out;
+    }
+    let lockPassedResolve = null;
+    function askLockPassed(n, taskLabel, desc, canSkip) {
+      const modal = document.getElementById('lock-passed-modal');
+      if (!modal) return Promise.resolve('again');
+      if (lockPassedResolve) { const old = lockPassedResolve; lockPassedResolve = null; old(''); }
+      const h = document.getElementById('lock-passed-title');
+      if (h) h.textContent = `有 ${n} 位學生已過關，要重新指派嗎？`;
+      const t = document.getElementById('lock-passed-task');
+      if (t) t.textContent = `任務：${taskLabel}`;
+      const d = document.getElementById('lock-passed-desc');
+      if (d) d.textContent = desc || '';
+      const k = document.getElementById('lock-passed-skip');
+      if (k) k.classList.toggle('hidden', !canSkip);
+      const g = document.getElementById('lock-passed-btns');
+      if (g) g.className = `mt-6 grid ${canSkip ? 'grid-cols-3' : 'grid-cols-2'} gap-3`;
+      modal.classList.remove('hidden');
+      return new Promise((resolve) => { lockPassedResolve = resolve; });
+    }
+    window.closeLockPassed = function(choice) {
+      const modal = document.getElementById('lock-passed-modal');
+      if (modal) modal.classList.add('hidden');
+      const resolve = lockPassedResolve;
+      lockPassedResolve = null;
+      if (resolve) resolve(choice || '');
+    };
+
     let lockDupResolve = null;
     function askLockDup(taskLabel, desc, withCancel) {
       const modal = document.getElementById('lock-dup-modal');
