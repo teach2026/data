@@ -761,7 +761,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -28963,6 +28963,42 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
         }
       });
     });
+  </script>
+  <!-- v5.1.6：有彈出視窗時，滑鼠滾輪只捲動最上層的視窗；游標移到視窗外面，也不會捲動背景 -->
+  <script>
+    (function () {
+      const MODAL = '.fixed.inset-0:not(.pointer-events-none):not(.bg-transparent)'; // 所有彈出視窗的共同寫法（.bg-transparent 是提示用的透明層，不算）
+      const canScroll = (el, dy) => {
+        if (el.scrollHeight <= el.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(el).overflowY)) return false;
+        return dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+      };
+      const topModal = () => { // 畫面正中央最上層的視窗
+        for (const el of document.elementsFromPoint(innerWidth / 2, innerHeight / 2)) {
+          const m = el.closest(MODAL);
+          if (m) return m;
+        }
+        return null;
+      };
+      document.addEventListener('wheel', (e) => {
+        if (e.ctrlKey || e.defaultPrevented || !e.deltaY || !document.querySelector(`${MODAL}:not(.hidden)`)) return; // Ctrl＋滾輪＝縮放，不處理
+        const modal = topModal();
+        if (!modal) return;
+        if (modal.contains(e.target)) { // 游標下就有可以捲的區塊：照瀏覽器原本的方式捲
+          for (let el = e.target; el; el = el === modal ? null : el.parentElement) if (canScroll(el, e.deltaY)) return;
+        }
+        e.preventDefault(); // 不讓背景跟著捲
+        let inScroller = false; // 游標所在的清單已經捲到底：停住，不改捲別的區塊
+        if (modal.contains(e.target)) for (let el = e.target; el && el !== modal; el = el.parentElement) if (canScroll(el, -e.deltaY)) inScroller = true;
+        if (inScroller) return;
+        let best = null, area = 0; // 游標在視窗外（或標題、按鈕上）：捲動視窗裡最大的可捲區塊
+        [modal, ...modal.querySelectorAll('*')].forEach((el) => {
+          if (el.tagName === 'TEXTAREA' || el.scrollHeight <= el.clientHeight + 1) return;
+          const a = el.clientWidth * el.clientHeight;
+          if (a > area && (canScroll(el, 1) || canScroll(el, -1))) { best = el; area = a; }
+        });
+        if (best) best.scrollTop += e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? best.clientHeight : 1);
+      }, { passive: false, capture: true });
+    })();
   </script>
 </body>
 </html>
