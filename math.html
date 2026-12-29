@@ -667,12 +667,9 @@
     /* v3.1.4：鎖定指派座號格的淡淡印章（滿分＝紅、通過＝藍），提醒老師不要誤派 */
     /* v5.1.3：題目預覽的「答案」開關：關閉時不顯示答案，選擇題的正確選項也不標色 */
     #question-preview-list:not(.show-answer) .pv-answer { display: none; }
-    /* v5.1.4：有（　）的題目：答案直接填在括號裡；關閉時答案隱形但照樣占位，括號大小＝答案大小，開關時版面不會跳動 */
+    /* v5.1.4：有（　）的題目：答案直接填在括號裡；關閉時答案隱形但照樣占位，開關時版面不會跳動（v5.1.5：括號用一般文字大小） */
     .pv-blank-wrap { white-space: nowrap; }
-    .pv-blank { position: relative; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; min-width: 2em; min-height: 1.5em; padding: 0.1em 0.5em; margin: 0.1em 0.25em; line-height: 1.2; color: rgb(29, 78, 216); }
-    .pv-blank::before, .pv-blank::after { content: ''; position: absolute; top: 0; bottom: 0; width: 0.4em; border: 0 none; }
-    .pv-blank::before { left: 0; border-left: 0.12em solid rgb(30, 41, 59); border-radius: 100% 0 0 100% / 50% 0 0 50%; }
-    .pv-blank::after { right: 0; border-right: 0.12em solid rgb(30, 41, 59); border-radius: 0 100% 100% 0 / 0 50% 50% 0; }
+    .pv-blank { display: inline-block; min-width: 2em; text-align: center; color: rgb(29, 78, 216); }
     #question-preview-list:not(.show-answer) .pv-blank > * { visibility: hidden; }
     #question-preview-list.show-answer .pv-right { background: rgb(236, 253, 245); border-color: rgb(110, 231, 183); color: rgb(4, 120, 87); }
     /* v3.1.7：教師端標題區六個按鈕同樣大小（以「指派題目」為準） */
@@ -764,7 +761,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -20156,7 +20153,7 @@ ${ruleText}
       const qHtml = filled ? parts.map((t, i) => {
         if (!i) return h(t);
         const tail = (t.match(/^\s*[，。；、：？！,.;?!]/) || [''])[0]; // 標點跟著括號，不會單獨跑到下一行開頭
-        return `<span class="pv-blank-wrap"><span class="pv-blank"><span>${h(it.fills[i - 1])}</span></span>${h(tail)}</span>${h(t.slice(tail.length))}`;
+        return `<span class="pv-blank-wrap">（<span class="pv-blank"><span>${h(it.fills[i - 1])}</span></span>）${h(tail)}</span>${h(t.slice(tail.length))}`;
       }).join('') : h(it.q);
       const noteHtml = it.note ? `<span class="${filled ? '' : 'ml-2 '}text-xs font-bold text-slate-400 font-math">（${h(it.note)}）</span>` : '';
       const ansHtml = filled ? noteHtml : `答案：<span class="font-math">${it.opts ? `${String.fromCharCode(0x2460 + it.right)} ` : ''}${h(it.a)}</span>${noteHtml}`;
