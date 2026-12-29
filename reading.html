@@ -155,6 +155,14 @@
         .assigned-frame-blink {
             animation: assignedFrameBlink 1s ease-in-out infinite;
         }
+        /* v3.2.8：「單一個人」最新完成的那篇，藍色外框閃爍 */
+        @keyframes latestFrameBlink {
+            0%, 100% { box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.95); }
+            50% { box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+        }
+        .latest-frame-blink {
+            animation: latestFrameBlink 1s ease-in-out infinite;
+        }
 
         /* v1.7.1：座號已被選取提醒（輕微左右晃動，提示箭頭方向） */
         @keyframes seatTipNudge {
@@ -380,7 +388,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.7</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.8</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -13834,6 +13842,10 @@
             // v2.4.1：「單一個人」：該生各篇卡片同樣分開顯示——有踩陷阱的篇 → 陷阱移除區 → 全對的篇（依得分低→高）
             // v2.4.2：有踩陷阱的篇，排序與全班「陷阱題」相同：單項（誘答或否定）最高答錯率高的在前，相同再比合計答錯率，再相同則最近作答在前
             if (sortBy === 'single') {
+                // v3.2.8：最新完成的那篇加藍色閃爍外框（這時清單還是依作答時間排列；提問與還沒做完的不算）
+                const singleDoneIds = new Set((classStudentsMap[state.boardSingleKey]?.sessionHistory || []).filter(h => h && h.status === 'done' && h.storyId && !isQuestionGroupId(h.storyId)).map(h => h.storyId));
+                const newestDoneCard = boardList.find(st => singleDoneIds.has(st._trapStoryId));
+                if (newestDoneCard) newestDoneCard._latestDoneFrame = true;
                 const errCards = [], cleanCards = [];
                 const trapKeyMap = new Map();
                 boardList.forEach(st => {
@@ -14104,7 +14116,7 @@
                                     <span>${studentTotalCoins.toLocaleString()}</span>
                                 </span>`;
                     cardGrid.innerHTML += `${s._done ? '<div class="latest-stack">' : ''}
-                        <div ${s.key ? `data-student-key="${safeAttrKey}" role="button" tabindex="0"` : ''} class="student-grid-card ${s.key ? 'cursor-pointer' : ''} select-none rounded-2xl ${isLowFinalScore ? 'border-2 border-rose-500' : 'border border-slate-200/90'} bg-slate-100/70 hover:bg-slate-100 p-3 flex flex-col justify-between space-y-2 shadow-2xs ${s._unanswered ? 'self-start unanswered-card' : ''} ${s._lockedPending ? 'assigned-frame-blink' : ''} ${isPlayingCard ? 'playing-gray' : ''}"><!-- v2.1.4：尚未作答卡片整體淡化（滑過時恢復） -->
+                        <div ${s.key ? `data-student-key="${safeAttrKey}" role="button" tabindex="0"` : ''} class="student-grid-card ${s.key ? 'cursor-pointer' : ''} select-none rounded-2xl ${isLowFinalScore ? 'border-2 border-rose-500' : 'border border-slate-200/90'} bg-slate-100/70 hover:bg-slate-100 p-3 flex flex-col justify-between space-y-2 shadow-2xs ${s._unanswered ? 'self-start unanswered-card' : ''} ${s._lockedPending ? 'assigned-frame-blink' : ''} ${s._latestDoneFrame ? 'latest-frame-blink' : ''} ${isPlayingCard ? 'playing-gray' : ''}"><!-- v2.1.4：尚未作答卡片整體淡化（滑過時恢復） -->
                             <!-- 頂部：座號姓名、作答進度（靠左）與目前獲得金幣數量（靠右） -->
                             <div class="flex items-center justify-between gap-1.5">
                                 <div class="flex items-center gap-1.5 min-w-0 flex-1"><!-- v2.3.1：完成篇數不加白底框、靠右對齊下方框框 -->
