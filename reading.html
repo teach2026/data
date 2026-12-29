@@ -380,7 +380,7 @@
                     🌱
                 </div>
                 <div class="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1"><!-- v2.9.6：手機寬度不夠時，雲端標籤換到第二行，標題不被切斷 -->
-                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.6</span></h1>
+                    <h1 class="font-black text-2xl sm:text-3xl text-slate-800 leading-tight tracking-tight whitespace-nowrap">閱讀練功坊<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v3.2.7</span></h1>
                     <span id="syncStatusDot" onclick="event.stopPropagation(); openCloudDiagModal()" title="點一下檢查雲端連線" class="cursor-pointer whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         即時同步
@@ -14195,6 +14195,41 @@
             cardPillMarqueeResizeTimer = setTimeout(applyCardPillMarquee, 200);
         });
 
+        // v3.2.7：詳細資料開著時，同學作答會讓資料更新、內容重畫；重畫時保留老師正在看的位置，以及各篇的展開、收合
+        let detailRenderedHtml = '';
+        function renderStudentDetailContent(html, keepView) {
+            const content = document.getElementById('detailModalContent');
+            if (keepView && html === detailRenderedHtml) return; // 這位學生的資料沒變，不必重畫
+            const oldScroller = keepView ? content.querySelector('[data-detail-scroll]') : null;
+            const oldTop = oldScroller ? oldScroller.scrollTop : 0;
+            const openMap = new Map();
+            let anchorKey = '';
+            let anchorOffset = 0;
+            if (oldScroller) {
+                const viewTop = oldScroller.getBoundingClientRect().top;
+                oldScroller.querySelectorAll('details[data-detail-session]').forEach(el => {
+                    openMap.set(el.dataset.detailSession, el.open);
+                    const r = el.getBoundingClientRect();
+                    // 正在看的那一篇：畫面頂端落在它範圍內
+                    if (!anchorKey && r.top <= viewTop && r.bottom > viewTop) {
+                        anchorKey = el.dataset.detailSession;
+                        anchorOffset = r.top - viewTop;
+                    }
+                });
+            }
+            content.innerHTML = html;
+            detailRenderedHtml = html;
+            const scroller = content.querySelector('[data-detail-scroll]');
+            if (!oldScroller || !scroller) return;
+            let anchorEl = null;
+            scroller.querySelectorAll('details[data-detail-session]').forEach(el => {
+                if (openMap.has(el.dataset.detailSession)) el.open = openMap.get(el.dataset.detailSession);
+                if (anchorKey && el.dataset.detailSession === anchorKey) anchorEl = el;
+            });
+            scroller.scrollTop = oldTop;
+            // 上面多了或少了內容（例如剛完成新的一篇）時，仍對準原本那一篇
+            if (anchorEl) scroller.scrollTop += (anchorEl.getBoundingClientRect().top - scroller.getBoundingClientRect().top) - anchorOffset;
+        }
         function openStudentDetail(studentKey) {
             let resolvedKey = studentKey;
             let rawStudent = classStudentsMap[resolvedKey];
@@ -14209,6 +14244,7 @@
                 }
             }
             if (!rawStudent) return;
+            const keepView = state.activeDetailStudentKey === resolvedKey && !document.getElementById('studentDetailModal').classList.contains('hidden'); // v3.2.7
             state.activeDetailStudentKey = resolvedKey;
 
             const selectedStoryId = state.teacherViewStoryId || document.getElementById('teacherStorySelect')?.value || ALL_ANSWERED_STORY_ID;
@@ -14335,7 +14371,7 @@
                     `;
                     }).join('');
                     return `
-                        <details class="bg-slate-50 rounded-2xl border ${isCurrentSelected ? 'border-teal-300 ring-1 ring-teal-100' : 'border-slate-200'} overflow-hidden" ${isCurrentSelected || sIdx === 0 ? 'open' : ''}>
+                        <details data-detail-session="${String(sess.sessionId || `${sess.storyId || ''}#${historyList.length - 1 - sIdx}`).replace(/"/g, '&quot;')}" class="bg-slate-50 rounded-2xl border ${isCurrentSelected ? 'border-teal-300 ring-1 ring-teal-100' : 'border-slate-200'} overflow-hidden" ${isCurrentSelected || sIdx === 0 ? 'open' : ''}>
                             <summary class="px-3.5 py-2.5 cursor-pointer flex items-center justify-between gap-2 text-xs font-black text-slate-700 hover:bg-slate-100">
                                 <span class="leading-snug break-words">📖 ${fullStoryLabel}（${sessTier.name}）</span>
                                 <div class="flex items-center gap-2 shrink-0">
@@ -14363,7 +14399,7 @@
                    </div>`
                 : `<div class="text-xs font-bold text-slate-400 py-2">尚未獲得勳章（每完成 2 篇文章可獲得 1 枚銅牌勳章）</div>`;
 
-            document.getElementById('detailModalContent').innerHTML = `
+            const detailHtml = `
                 <!-- 頂部標頭 -->
                 <div class="${headerBg} text-white px-5 py-4 flex items-center justify-between gap-3">
                     <div class="flex items-center gap-3 min-w-0">
@@ -14390,7 +14426,7 @@
                 </div>
 
                 <!-- 內容區（精簡分層排版） -->
-                <div class="p-5 space-y-4 max-h-[78vh] overflow-y-auto bg-slate-50/40">
+                <div data-detail-scroll class="p-5 space-y-4 max-h-[78vh] overflow-y-auto bg-slate-50/40">
 
                     <!-- 第一層：獲得金幣總數（放大主焦點） ＋ 本篇作答進度 -->
                     <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-stretch">
@@ -14503,6 +14539,7 @@
                 </div>
             `;
 
+            renderStudentDetailContent(detailHtml, keepView);
             document.getElementById('studentDetailModal').classList.remove('hidden');
         }
 
