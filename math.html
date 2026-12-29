@@ -754,7 +754,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1698,14 +1698,21 @@
         </div>
 
         <!-- 難易度下拉式選單 -->
-        <div class="relative inline-flex items-center">
-          <select id="teacher-difficulty-select" onchange="stopWeakestAutoPick(); setDifficulty(this.value)" aria-label="選擇難易度"
-            class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
-            <option value="easy" class="bg-white text-slate-800 font-bold">簡單</option>
-            <option value="medium" class="bg-white text-slate-800 font-bold">中等</option>
-            <option value="hard" class="bg-white text-slate-800 font-bold">稍難</option>
-          </select>
-          <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
+        <!-- v5.1.2：難度選單下方加「預覽」（和右邊「指派設定」同樣掛在下方，不撐高這一列） -->
+        <div class="hdr-hang-wrap relative inline-flex">
+          <div class="relative inline-flex items-center self-end">
+            <select id="teacher-difficulty-select" onchange="stopWeakestAutoPick(); setDifficulty(this.value)" aria-label="選擇難易度"
+              class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap">
+              <option value="easy" class="bg-white text-slate-800 font-bold">簡單</option>
+              <option value="medium" class="bg-white text-slate-800 font-bold">中等</option>
+              <option value="hard" class="bg-white text-slate-800 font-bold">稍難</option>
+            </select>
+            <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
+          </div>
+          <button type="button" id="question-preview-btn" onclick="openQuestionPreview()" title="預覽目前選的單元・題型・難度的題目和答案"
+            class="hdr-btn absolute top-full right-0 mt-1.5 z-20 bg-white/90 hover:bg-white text-emerald-800">
+            👁️ 預覽
+          </button>
         </div>
 
         <!-- v2.7.3：「指派題目」下方加「指派設定」（和右邊「鎖定清單」同樣掛在按鈕下方） -->
@@ -2825,6 +2832,20 @@
         <button type="button" onclick="closeLockQueue('queue')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">依序排隊任務</button>
         <button type="button" onclick="closeLockQueue('first')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">優先作答任務</button>
       </div>
+    </div>
+  </div>
+
+  <!-- v5.1.2：題目預覽：目前選的單元・題型・難度的題目和答案（只供老師查看，不派題、不影響派題進度） -->
+  <div id="question-preview-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeQuestionPreview()">
+    <div class="bg-white rounded-3xl max-w-2xl w-full p-5 shadow-2xl border border-emerald-200 flex flex-col max-h-[88vh]">
+      <div class="flex items-center justify-between gap-3 shrink-0">
+        <h3 class="text-xl font-black text-slate-800">👁️ 題目預覽</h3>
+        <button type="button" onclick="closeQuestionPreview()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold shrink-0">✕</button>
+      </div>
+      <p id="question-preview-title" class="text-base font-black text-emerald-700 mt-1 shrink-0"></p>
+      <p id="question-preview-desc" class="text-xs font-bold text-slate-500 mt-1 leading-relaxed shrink-0"></p>
+      <div id="question-preview-list" onscroll="onQuestionPreviewScroll()" class="mt-3 space-y-2.5 overflow-y-auto pr-1 min-h-0"></div>
+      <button type="button" onclick="closeQuestionPreview()" class="mt-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm shrink-0">關閉</button>
     </div>
   </div>
 
@@ -16216,6 +16237,7 @@ ${ruleText}
     function saveWordBank(list) {
       // v3.2.7：localStorage 存不下時，IndexedDB 那份照樣保存（容量大很多），所以仍算儲存成功
       const str = JSON.stringify(list);
+      setTimeout(renderQuestionPreviewButton, 0); // v5.1.2：題庫有變動，「預覽」按鈕跟著更新
       if (durableSetItem(WORD_BANK_STORAGE, str)) return true;
       return typeof indexedDB !== 'undefined';
     }
@@ -17597,7 +17619,7 @@ ${ruleText}
       keys.forEach((k) => { tsMap[k] = now; });
       durableSetItem(WORD_BANK_RESET_AT_STORAGE, String(now));
       saveBankGroupTs(tsMap);
-      durableRemoveItem(WORD_BANK_STORAGE);
+      durableRemoveItem(WORD_BANK_STORAGE); setTimeout(renderQuestionPreviewButton, 0);
       durableRemoveItem(WORD_BANK_USED_STORAGE);
       durableRemoveItem(WORD_BANK_PROGRESS_STORAGE);
       renderWordBankSettings('已清空所有題庫。');
@@ -17611,7 +17633,7 @@ ${ruleText}
     window.clearWordBank = function() {
       const clearedKeys = Object.keys(getLocalBankGroups()); // v3.3.5：清除前記下有哪些年段＋單元
       try {
-        durableRemoveItem(WORD_BANK_STORAGE); // v3.2.7：兩份都清
+        durableRemoveItem(WORD_BANK_STORAGE); setTimeout(renderQuestionPreviewButton, 0); // v3.2.7：兩份都清
         durableRemoveItem(WORD_BANK_USED_STORAGE);
         durableRemoveItem(WORD_BANK_PROGRESS_STORAGE);
       } catch (e) {}
@@ -20062,6 +20084,92 @@ ${ruleText}
       try { renderExtraPracticeSection(); } catch (e) {}
     };
 
+    // ---------- v5.1.2：題目預覽（難度選單下方的「預覽」按鈕） ----------
+    //   列出目前選的單元・題型・難度的題庫（匯入的題庫或內建選擇題）全部題目和答案，往下捲會繼續列出
+    //   沒有題庫（例如隨機出題的計算題）時按鈕變灰、不能點。只供查看：不派題、不動派題進度
+    const PREVIEW_BATCH = 20;
+    var questionPreview = null; // { items, shown }
+    var previewBtnState = { key: '', raw: null };
+    function getPreviewItems(sel) { // 沒有題庫回傳 []
+      const { op, grade, style, difficulty } = sel;
+      if (op === 'ai') return [];
+      if (op === 'frac' && style === 'calc') { // 分數填充題題庫
+        return getFracFillBankItems(difficulty).slice().sort((a, b) => a.no - b.no).map((it) => {
+          const c = fracFillBankToCandidate(it);
+          const rv = buildAnswerReview({ operation: 'frac', questionText: c.lead, measure: c }, {});
+          return { q: rv.q, a: rv.correct, no: it.no };
+        });
+      }
+      if (style === 'calc') return [];
+      const list = getWordBankMatches(op, grade, difficulty);
+      if (isChoiceOnlyUnit(op, grade) && op !== MIX_OP) {
+        return list.filter((it) => Array.isArray(it.options) && it.options.length).map((it) => ({
+          q: it.question, a: String(it.options[Number(it.answer) - 1] || ''), opts: it.options.map(String), right: Number(it.answer) - 1, no: it.no }));
+      }
+      return list.map((it) => {
+        const c = op === MIX_OP ? parseOpChoice(it.answer) : '';
+        return { q: it.question, a: c ? `用${OPERATION_LABELS[c] || c}` : String(it.answer), note: it.plusOne ? '商要＋1' : '', no: it.no };
+      });
+    }
+    function getPreviewSelection() {
+      const opSel = document.getElementById('teacher-operation-select');
+      return opSel && opSel.value === 'ai' ? { op: 'ai' } : getTeacherLockTaskSelection();
+    }
+    function renderQuestionPreviewButton() { // 選單或題庫有變動才重新檢查
+      const btn = document.getElementById('question-preview-btn');
+      if (!btn) return;
+      const sel = getPreviewSelection();
+      const key = `${sel.op}|${sel.grade}|${sel.style}|${sel.difficulty}`;
+      const raw = durableGetItem(WORD_BANK_STORAGE) || '';
+      if (previewBtnState && previewBtnState.key === key && previewBtnState.raw === raw) return;
+      previewBtnState = { key, raw };
+      const has = getPreviewItems(sel).length > 0;
+      btn.disabled = !has;
+      btn.title = has ? '預覽目前選的單元・題型・難度的題目和答案' : '這個單元・題型・難度沒有題庫，不能預覽';
+      btn.className = `hdr-btn absolute top-full right-0 mt-1.5 z-20 ${has ? 'bg-white/90 hover:bg-white text-emerald-800' : 'bg-slate-300 text-slate-500 cursor-not-allowed'}`;
+    }
+    function previewItemHtml(it, n) {
+      const h = (s) => fracHtml(escChoiceText(s));
+      const optsHtml = it.opts ? `<div class="flex flex-wrap gap-1.5 mt-1.5">${it.opts.map((t, i) => `<span class="px-2 py-0.5 rounded-lg border text-sm font-bold ${i === it.right ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-white border-slate-200 text-slate-600'}">${String.fromCharCode(0x2460 + i)} ${h(t)}</span>`).join('')}</div>` : '';
+      return `
+        <div class="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-left">
+          <p class="text-base font-black text-slate-800 font-math leading-relaxed"><span class="text-xs text-slate-400 mr-1.5">第 ${n} 題</span>${h(it.q)}</p>
+          ${optsHtml}
+          <p class="mt-1.5 text-sm font-black text-blue-700">答案：<span class="font-math">${it.opts ? `${String.fromCharCode(0x2460 + it.right)} ` : ''}${h(it.a)}</span>${it.note ? `<span class="ml-2 text-xs font-bold text-slate-400 font-math">（${h(it.note)}）</span>` : ''}</p>
+        </div>`;
+    }
+    function appendPreviewBatch() {
+      const p = questionPreview;
+      if (!p || p.shown >= p.items.length) return;
+      const batch = p.items.slice(p.shown, p.shown + PREVIEW_BATCH);
+      let html = batch.map((it, i) => previewItemHtml(it, it.no || p.shown + i + 1)).join('');
+      p.shown += batch.length;
+      if (p.shown >= p.items.length) html += `<p class="text-sm font-bold text-slate-400 text-center py-3">以上是全部 ${p.shown} 題</p>`;
+      document.getElementById('question-preview-list').insertAdjacentHTML('beforeend', html);
+    }
+    window.onQuestionPreviewScroll = function() {
+      const list = document.getElementById('question-preview-list');
+      if (list.scrollTop + list.clientHeight >= list.scrollHeight - 400) appendPreviewBatch();
+    };
+    window.openQuestionPreview = function() {
+      const sel = getPreviewSelection();
+      const items = getPreviewItems(sel);
+      if (!items.length) { renderQuestionPreviewButton(); return; }
+      const list = document.getElementById('question-preview-list');
+      document.getElementById('question-preview-title').textContent = getClassTaskLabel(sel);
+      document.getElementById('question-preview-desc').textContent = `共 ${items.length} 題，往下捲可以看全部。`;
+      list.innerHTML = '';
+      questionPreview = { items, shown: 0 };
+      document.getElementById('question-preview-modal').classList.remove('hidden');
+      list.scrollTop = 0;
+      appendPreviewBatch();
+    };
+    window.closeQuestionPreview = function() {
+      document.getElementById('question-preview-modal').classList.add('hidden');
+      document.getElementById('question-preview-list').innerHTML = '';
+      questionPreview = null;
+    };
+
     window.openAssignSettingsModal = function() {
       const chk = document.getElementById('auto-lock-enabled-chk');
       if (chk) chk.checked = isAutoLockEnabled();
@@ -21637,6 +21745,7 @@ ${ruleText}
       return `作答中 ${n.doing} 人・已過關 ${n.passed} 人・尚未開始 ${n.idle} 人${n.locked ? `・鎖定指派 ${n.locked} 人` : ''}`;
     }
     function renderAssignTaskButton() {
+      try { renderQuestionPreviewButton(); } catch (e) {} // v5.1.2
       const btn = document.getElementById('assign-task-btn');
       if (!btn) return;
       const same = isMenuSameAsClassTask();
