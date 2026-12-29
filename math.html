@@ -754,7 +754,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.0.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.0.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1033,7 +1033,7 @@
           <!-- v19.5：除法應用題改用格子作答時，題目文字顯示在直式上方 -->
           <div id="word-grid-question-box" class="hidden rounded-2xl p-4 bg-rose-50/85 border-2 border-rose-200 flex items-start gap-3 mb-3.5">
             <span id="word-grid-q-number" class="w-8 h-8 rounded-full border-2 border-rose-600 text-rose-600 flex items-center justify-center text-base font-black shrink-0 mt-0.5">1</span>
-            <p id="word-grid-question-text" class="text-lg sm:text-2xl font-black text-slate-800 leading-relaxed whitespace-pre-wrap font-math"></p>
+            <p id="word-grid-question-text" class="min-w-0 break-words text-lg sm:text-2xl font-black text-slate-800 leading-relaxed whitespace-pre-wrap font-math"></p>
           </div>
           <!-- 橫式算式 -->
           <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-2xl sm:text-3xl font-black text-slate-800 font-math mb-3.5 sm:mb-4">
@@ -1489,7 +1489,7 @@
         <div id="measure-workspace" class="hidden flex-1 flex flex-col gap-3">
           <div class="flex items-start gap-2">
             <span id="ms-q-number" class="shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-[#7c9a46] text-[#7c9a46] flex items-center justify-center text-base sm:text-lg font-bold">1</span>
-            <p id="ms-lead-text" class="hidden pt-0.5 text-lg sm:text-xl font-black text-slate-700 leading-relaxed"></p>
+            <p id="ms-lead-text" class="hidden min-w-0 flex-1 break-words pt-0.5 text-lg sm:text-xl font-black text-slate-700 leading-relaxed"></p>
           </div>
           <div id="ms-figure" class="hidden flex justify-center"></div>
           <div id="ms-equation-row" class="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-2 text-2xl sm:text-3xl font-black text-slate-800 font-math py-2"></div>
@@ -1504,7 +1504,7 @@
         <div id="ai-general-workspace" class="hidden flex-1 flex flex-col gap-3">
           <div class="rounded-2xl p-4 bg-rose-50/85 border-2 border-rose-200 flex items-start gap-3 shrink-0">
             <span id="ai-gen-q-number" class="w-8 h-8 rounded-full border-2 border-rose-600 text-rose-600 flex items-center justify-center text-base font-black shrink-0 mt-0.5">1</span>
-            <p id="ai-gen-question-text" class="text-lg sm:text-2xl font-black text-slate-800 leading-relaxed whitespace-pre-wrap font-math"></p>
+            <p id="ai-gen-question-text" class="min-w-0 flex-1 break-words text-lg sm:text-2xl font-black text-slate-800 leading-relaxed whitespace-pre-wrap font-math"></p>
           </div>
 
           <div id="ai-handwriting-board" class="relative flex-1 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/35 min-h-[380px] sm:min-h-[460px] p-4 flex flex-col justify-between">
@@ -4941,7 +4941,8 @@
       if (grid.dataset.sig === sig) return;
       grid.dataset.sig = sig;
       const n = isText ? q.choiceOptions.length : 4;
-      grid.className = `grid ${n === 3 ? 'grid-cols-1 sm:grid-cols-3' : (n === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4')} gap-2.5`;
+      const wideOpt = isText && q.choiceOptions.some((o) => String(o).replace(/\d+\s*分之\s*(\d+|□)/g, "分").length >= 4); // v5.0.8：選項字多時，平板直向改成一排 2 個，字才不會跑出按鈕
+      grid.className = `grid ${n === 3 ? 'grid-cols-1 sm:grid-cols-3' : (n === 2 ? 'grid-cols-2' : (wideOpt ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4'))} gap-2.5`;
       const submitRow = document.getElementById('op-choice-submit-row');
       if (submitRow) submitRow.className = grid.className; // v3.9.3：「確認作答」左右對齊最後一個選項
       grid.innerHTML = isText
@@ -10442,7 +10443,7 @@
             let v = String(seg.v);
             const nextIsAns = isAnsSeg(segs[i + 1]);
             if (nextIsAns && /＝\s*$/.test(v)) { v = v.replace(/\s*＝\s*$/, ''); eqPending = true; } // 「＝」移到答案格那一組
-            if (v.trim()) (tail || out).push(`<span class="whitespace-nowrap">${escSeg(v)}</span>`);
+            if (v.trim()) v.trim().split(/\s+(?=[＋－])/).forEach((x) => (tail || out).push(`<span class="whitespace-nowrap">${escSeg(x)}</span>`)); // v5.0.8：長算式放不下時從「＋」「－」換行
             continue;
           }
           let unit = '';
@@ -10468,15 +10469,24 @@
               const out = [];
               const r = new RegExp(reSrc, 'g');
               let last = 0, mt;
-              while ((mt = r.exec(s))) { out.push(textHtml(s.slice(last, mt.index))); out.push(slotHtml(Math.min(n, 1))); n += 1; last = mt.index + mt[0].length; }
+              while ((mt = r.exec(s))) {
+                out.push(textHtml(s.slice(last, mt.index)));
+                last = mt.index + mt[0].length;
+                // v5.0.8：（　）和後面的單位（最多 2 個字）、標點放在一起，換行時單位和標點不會單獨跑到下一行開頭
+                const tail = (s.slice(last).match(/^[^\s\d（(，,；;。？?！!、：:]{0,2}[，,；;。？?！!、：:]?/) || [''])[0];
+                out.push(`<span class="whitespace-nowrap">${slotHtml(Math.min(n, 1))}${textHtml(tail)}</span>`);
+                n += 1; last += tail.length; r.lastIndex = last;
+              }
               out.push(textHtml(s.slice(last)));
               return out.join('');
             };
             const firstSlot = src.search(new RegExp(reSrc));
-            if (firstSlot >= 0 && /[：:]\s*$/.test(src.slice(0, firstSlot))) {
+            const colonAt = firstSlot >= 0 ? Math.max(src.lastIndexOf("：", firstSlot), src.lastIndexOf(":", firstSlot)) : -1;
+            const seqAt = colonAt >= 0 && (/^[：:]\s*$/.test(src.slice(colonAt, firstSlot)) || /[→＞＜]/.test(src.slice(colonAt, firstSlot))) ? colonAt + 1 : -1; // v5.0.8：冒號後面先接分數、箭頭的也一樣換行
+            if (seqAt > 0) {
               // v4.8.6：「按照順序填填看：」這類題目：冒號前的說明自己一行，後面的算式（有箭頭）換到下一行整段呈現，不從中間切斷
-              parts.push(textHtml(src.slice(0, firstSlot)));
-              parts.push(`<span class="block whitespace-nowrap" data-fit-row="1">${fillHtml(src.slice(firstSlot))}</span>`);
+              parts.push(textHtml(src.slice(0, seqAt)));
+              parts.push(`<span class="block max-w-full" data-fit-row="1">${fillHtml(src.slice(seqAt).trim())}</span>`);
             } else {
               // v4.9.0：有（　）的那一句（用，；。切開）整句放同一行，放不下就整句換到下一行，不從句子中間斷開
               const clauses = src.match(/[^，,；;。？?！!]+[，,；;。？?！!]*|[，,；;。？?！!]+/g) || [src];
@@ -10489,9 +10499,9 @@
                 if (!hasSlot(c) && i > 0 && !isPunct(c) && nextC !== undefined && hasSlot(nextC)) return; // 留給下一句一起放
                 if (hasSlot(c)) {
                   if (i > 1 && prev && !hasSlot(prev) && !isPunct(prev)) {
-                    parts.push(`<span class="inline-block whitespace-nowrap" data-fit-row="1" data-fit-group="1"><span class="inline-block whitespace-nowrap" data-fit-sub="1">${textHtml(prev)}</span><span class="inline-block whitespace-nowrap" data-fit-sub="1">${fillHtml(c)}</span></span>`);
+                    parts.push(`<span class="inline-block max-w-full"><span class="inline-block max-w-full">${textHtml(prev)}</span><span class="inline-block max-w-full">${fillHtml(c)}</span></span>`);
                   } else {
-                    parts.push(`<span class="inline-block whitespace-nowrap" data-fit-row="1">${fillHtml(c)}</span>`);
+                    parts.push(`<span class="inline-block max-w-full">${fillHtml(c)}</span>`);
                   }
                 } else parts.push(textHtml(c));
               });
@@ -10500,14 +10510,14 @@
             parts.push(textHtml(m.lead ? `${m.lead} ` : ''));
             segs.forEach((s) => parts.push(isAnsSeg(s) ? slotHtml(Number(s.bi) || 0) : textHtml(s.v)));
           }
-          leadEl.className = 'pt-0.5 text-2xl sm:text-3xl font-black text-slate-800 leading-[2.4]';
+          leadEl.className = 'min-w-0 flex-1 break-words pt-0.5 text-2xl sm:text-3xl font-black text-slate-800 leading-[2.4]'; // v5.0.8：題目寬度不超過題目框
           leadEl.dataset.inlineFill = '1';
           leadEl.innerHTML = parts.join('');
           fitFracSeqRow(leadEl); // v4.8.6
           rowEl.innerHTML = '';
           rowEl.classList.add('hidden');
         } else {
-          if (leadEl && leadEl.dataset.inlineFill) { leadEl.className = 'pt-0.5 text-lg sm:text-xl font-black text-slate-700 leading-relaxed'; leadEl.classList.toggle('hidden', !m.lead); delete leadEl.dataset.inlineFill; }
+          if (leadEl && leadEl.dataset.inlineFill) { leadEl.className = 'min-w-0 flex-1 break-words pt-0.5 text-lg sm:text-xl font-black text-slate-700 leading-relaxed'; leadEl.classList.toggle('hidden', !m.lead); delete leadEl.dataset.inlineFill; }
           rowEl.classList.remove('hidden');
         }
       }
@@ -10526,41 +10536,17 @@
       }
     }
 
-    // v4.8.6：換到下一行的算式放不下時，整行等比例縮小到剛好放得下（最小 50%），不從中間切斷；還是放不下才換行
+    // v5.0.8：有（　）的句子放不下就自動換行（只靠版面樣式，不必量寬度），任何平板、橫向或直向都看得到整題。
+    //   只有「按照順序填填看：」的算式，差一點點就能放一行時才稍微縮小（最小 75%）；就算縮小沒有生效，也一樣會換行。
     function fitFracSeqRow(root) {
-      const run = () => { // v4.9.0：每一句有（　）的句子都各自檢查
+      const run = () => {
         if (!root) return;
-        const box = root.parentElement || root; // 題目段落在 flex 裡會被撐寬，要用外層實際可用的寬度
-        root.querySelectorAll('[data-fit-row],[data-fit-sub]').forEach((el) => {
-          el.style.zoom = '';
-          el.classList.add('whitespace-nowrap');
-          if (el.dataset.fitGroup) { el.classList.remove('block'); el.classList.add('inline-block'); }
-        });
-        const cs = getComputedStyle(box);
-        const bx = box.getBoundingClientRect();
-        const have = Math.min(box.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0),
-          bx.right - (parseFloat(cs.paddingRight) || 0) - root.getBoundingClientRect().left) - 4; // v4.9.0：從題目文字的起點量到框的右邊（前面有題號圓圈）
-        const fitOne = (el) => {
-          const need = el.scrollWidth;
-          if (!have || need <= have + 1) return;
-          const z = have / need;
-          if (z >= 0.5) el.style.zoom = String(Math.floor(z * 1000) / 1000);
-          else el.classList.remove('whitespace-nowrap');
-        };
-        const groups = [...root.querySelectorAll('[data-fit-group]')];
-        const splitAll = !!have && groups.some((g) => have / g.scrollWidth < 0.7); // 有一組縮太小，全部一起拆開，版面才一致
         root.querySelectorAll('[data-fit-row]').forEach((el) => {
-          if (el.dataset.fitGroup) {
-            const need = el.scrollWidth;
-            if (!have || (!splitAll && need <= have + 1)) return;
-            if (!splitAll) { el.style.zoom = String(Math.floor(have / need * 1000) / 1000); return; }
-            // v4.9.1：條件句＋（　）句縮太小時，改成兩句分開：條件句從新的一行開頭，兩句各自整句不斷開
-            el.classList.remove('whitespace-nowrap', 'inline-block');
-            el.classList.add('block');
-            el.querySelectorAll('[data-fit-sub]').forEach(fitOne);
-            return;
-          }
-          fitOne(el);
+          el.style.zoom = '';
+          el.style.whiteSpace = 'nowrap';
+          const have = el.clientWidth, need = el.scrollWidth;
+          el.style.whiteSpace = ''; // 量完一定要恢復可以換行
+          if (have > 0 && need > have + 1 && have / need >= 0.75) el.style.zoom = String(Math.floor(have / need * 990) / 1000);
         });
       };
       requestAnimationFrame(run);
