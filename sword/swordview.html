@@ -1,0 +1,23 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>寶劍預覽 1.0.0</title><style>
+*{box-sizing:border-box}body{margin:0;background:#080910;color:#fff9e7;font:16px system-ui,"Microsoft JhengHei",sans-serif}
+main{width:min(100%,1280px);margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 14px max(24px,env(safe-area-inset-bottom))}
+h1{margin:4px 0 14px;font-size:26px;color:#ffdb8b}h1 small{font-size:14px;color:#aab3d0;font-weight:normal;margin-left:10px}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(calc(50% - 7px),210px),1fr));gap:14px}
+.card{display:block;color:inherit;text-decoration:none;border:1px solid #d1ac69;border-radius:8px;overflow:hidden;background:#0b1023}
+.card:hover,.card:focus-visible{border-color:#ffdf86;box-shadow:0 0 0 2px #ffdf86;outline:0}
+.pic{position:relative;aspect-ratio:1/1.9;background:#100e16;overflow:hidden}.pic img{display:block;width:100%;height:100%;object-fit:cover}
+.pic p{position:absolute;inset:0;margin:0;display:grid;place-items:center;color:#aab3d0}
+.cap{padding:10px 12px 12px;border-top:1px solid #d1ac69}.cap span{display:inline-block;font-weight:bold;font-size:14px;color:#ffe4a5;background:#1a2442;border:1px solid #8e7858;border-radius:6px;padding:2px 9px}.cap b{display:block;margin-top:7px;font-size:18px;line-height:1.35}
+.card:hover .cap span{background:#6b4624}#msg{color:#aab3d0;font-size:17px;line-height:1.7}#msg:empty{display:none}
+@media(max-width:640px){h1 small{display:block;margin:4px 0 0}.cap b{font-size:16px}}</style></head><body>
+<main><h1>寶劍預覽 1.0.0<small id="n"></small></h1><div id="msg" role="status">寶劍清單載入中…</div><div id="list"></div></main><script>
+// 清單在同資料夾的 swords.js、預覽圖在 thumb/，都由「上傳武器.sh」依 sword 資料夾裡的寶劍自動產生；新增寶劍不用改這個檔
+const BASE=/^https?:$/.test(location.protocol)?'':'https://teach2026.github.io/data/sword/',$=i=>document.getElementById(i);
+function show(){const S=(window.SWORDS||[]).slice().sort((a,b)=>a.id.localeCompare(b.id));if(!S.length)return fail();
+$('msg').textContent='';$('n').textContent=`共 ${S.length} 把，點選寶劍開啟 3D 檢視`;
+for(const s of S){const a=document.createElement('a'),p=document.createElement('div'),m=new Image,c=document.createElement('div'),i=document.createElement('span'),b=document.createElement('b');
+a.className='card';a.href=BASE+`sword${s.id}.html`;p.className='pic';m.loading='lazy';m.alt=`${s.name}預覽圖`;m.onerror=()=>{const t=document.createElement('p');t.textContent='預覽圖無法載入';m.replaceWith(t)};m.src=BASE+`thumb/sword${s.id}.webp?v=${s.v}`;
+c.className='cap';i.textContent=s.id;b.textContent=s.name;p.append(m);c.append(i,b);a.append(p,c);$('list').append(a)}}
+function fail(){$('msg').textContent='無法載入寶劍清單，請確認網路連線後重新整理。'}
+const j=document.createElement('script');j.src=BASE+'swords.js?t='+Date.now();j.onload=show;j.onerror=fail;document.head.append(j);
+</script></body></html>
