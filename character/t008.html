@@ -1,0 +1,528 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>火焰騎士 1.0.2</title><style>*{box-sizing:border-box}body{margin:0;background:#080910;color:#fff9e7;font:16px system-ui,"Microsoft JhengHei";min-height:100dvh;display:grid;place-items:center;user-select:none}
+main{width:min(100vw,128dvh);container-type:inline-size;padding:.6cqw}canvas{width:100%;display:block;border:1px solid #d1ac69;border-radius:8px 8px 0 0;aspect-ratio:16/9;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+#bar{border:1px solid #d1ac69;border-top:0;border-radius:0 0 8px 8px;background:#0b1023;padding:.9cqw;display:flex;flex-wrap:wrap;gap:.7cqw 1.6cqw;align-items:center}
+.set{display:flex;gap:.5cqw;align-items:center}.set span{color:#ffdb8b;font-weight:bold;font-size:max(12px,1.15cqw)}
+button{font:inherit;font-weight:bold;color:#ffe4a5;background:#1a2442;border:1px solid #8e7858;border-radius:6px;cursor:pointer;padding:.5cqw 1cqw;font-size:max(13px,1.2cqw)}
+button:hover{background:#6b4624}button[aria-pressed=true]{background:#784128;border-color:#ffdf86;box-shadow:0 0 0 2px #ffdf86}button:focus-visible{outline:2px solid #fff}button:disabled{opacity:.45;cursor:default}
+.set[hidden]{display:none}#acts{flex-basis:100%;display:flex;flex-wrap:wrap;gap:.6cqw 1.6cqw}#acts .set{flex-wrap:wrap}#tip{margin-left:auto;color:#aab3d0;font-size:max(11px,1.05cqw)}</style>
+<main><canvas id="view" width="2560" height="1440"></canvas><div id="bar">
+<div id="acts"></div>
+<div class="set" data-k="ang"><span>視角</span><button data-v="front">正面</button><button data-v="fl">左前</button><button data-v="left">朝左</button><button data-v="bl">左後</button><button data-v="back">背面</button><button data-v="br">右後</button><button data-v="right">朝右</button><button data-v="fr">右前</button><button id="spin" aria-pressed="false">自動旋轉</button></div>
+<div class="set" data-k="way" id="wayset"><span>方向</span><button data-v="up">往上</button><button data-v="down">往下</button></div>
+<div class="set" data-k="num"><span>播放</span><button data-v="flow">流暢</button><button data-v="six">6 格</button></div>
+<div class="set" data-k="spd"><span>速度</span><button data-v="slow">慢</button><button data-v="mid">中</button><button data-v="fast">快</button><button id="pause" aria-pressed="false">暫停</button><button id="next">下一格</button></div>
+<div class="set" data-k="bg"><span>背景</span><button data-v="night">深色</button><button data-v="light">淺色</button><button data-v="none">透明</button></div>
+<div class="set"><button id="zin" aria-label="放大">＋</button><button id="zout" aria-label="縮小">－</button><button id="reset">還原</button><button id="shoe" aria-pressed="false">鞋子特寫</button><button id="lamp" aria-pressed="false">開燈</button><button id="lampgo" aria-pressed="false">移動燈光</button><button id="props" aria-pressed="true">道具特效</button><button id="save">存成 6 格圖</button></div>
+<div id="tip"></div></div></main>
+<script>
+const $=s=>document.querySelector(s),cv=$('#view'),c=cv.getContext('2d'),W=2560,H=1440
+const st={act:'stand',ang:'fr',way:'up',num:'flow',spd:'mid',bg:'night'},CYC={slow:1300,mid:950,fast:680},YAW={front:0,fl:-45,left:-90,bl:-135,back:180,br:135,right:90,fr:45},ANG={front:'正面',fl:'左前',left:'朝左',bl:'左後',back:'背面',br:'右後',right:'朝右',fr:'右前'}
+let phase=0,rise=0,paused=false,yaw=45,goal=45,pitch=4,zoom=1,spinOn=false,last=0
+// ── 向量與矩陣（3×4，欄優先存成 mat4）──
+const D=Math.PI/180,{sin,cos,PI,min,max,sqrt,abs}=Math,add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k],sub=(a,b)=>add(a,b,-1),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],len=a=>sqrt(dot(a,a)),nor=a=>{let l=len(a)||1;return[a[0]/l,a[1]/l,a[2]/l]},mixv=(a,b,t)=>add(a,sub(b,a),t),ease=t=>t*t*(3-2*t)
+const I3=[1,0,0,0,1,0,0,0,1]   /* 3×3，欄優先 */,m3=(a,b)=>{let r=[];for(let j=0;j<3;j++)for(let i=0;i<3;i++)r.push(a[i]*b[j*3]+a[i+3]*b[j*3+1]+a[i+6]*b[j*3+2]);return r},mv=(m,v)=>[m[0]*v[0]+m[3]*v[1]+m[6]*v[2],m[1]*v[0]+m[4]*v[1]+m[7]*v[2],m[2]*v[0]+m[5]*v[1]+m[8]*v[2]]
+const rx=a=>[1,0,0,0,cos(a),sin(a),0,-sin(a),cos(a)],ry=a=>[cos(a),0,-sin(a),0,1,0,sin(a),0,cos(a)],rz=a=>[cos(a),sin(a),0,-sin(a),cos(a),0,0,0,1]
+const basis=(d,h)=>{let k=cross(d,h);return[...d,...h,...k]},tr3=m=>[m[0],m[3],m[6],m[1],m[4],m[7],m[2],m[5],m[8]]
+// ── 骨架：關節在定稿圖上的位置（像素）→ 公尺比例 ──
+const P=(x,y,z)=>[(x-517)/1000,(1497-y)/1000,z/1000],flip=v=>[-v[0],v[1],v[2]]
+let EP=[.55,.60,.020];// 肩章：開始抬的角度、跟隨比例、上移
+let OA=[1.2,1,.8,.069,0];// 換手：手指、指尖、拇指張開角度，手離開的橫移與前後
+const J={root:P(517,950,0),chest:P(517,930,0),head:P(517,592,0),crown:P(517,200,-24),clavR:P(425,655,0),shR:P(367,690,-16),elR:P(367,850,-16),haR:P(367,1010,-16),fiR:P(367,1014,-16),wrR:P(367,978,-16),gcR:P(402.9,1033.0,-14.7),kgR:P(378.0,1053.3,-15.0),tgR:P(378.0,1015.0,11.0),ftR:P(416.4,1061.2,-15.0),hipR:P(448,965,-8),knR:P(454,1165,-24),anR:P(454,1405,-30),baR:P(454,1480,72)};for(let k in J){if(/^(clav|sh|el|ha|fi|wr|gc|kg|tg|ft)R/.test(k)){J[k][1]-=.14;J[k][0]-=.035}if(/^(hip|kn|an|ba)R/.test(k))J[k][0]=k[0]==='h'?-.150:k[0]==='k'?-.165:-.180}J.head=[0,.70,0];for(let k in J)if(k.endsWith('R'))J[k.slice(0,-1)+'L']=flip(J[k])
+const pt=(b,p)=>add(mv(b.r,sub(p,b.o)),b.t),B=(r,o,t)=>({r,o,t}),child=(b,o,r)=>B(m3(b.r,r),o,pt(b,o))
+// 兩節反向關節：由根部、目標點、兩節長度與彎曲方向求出中間關節
+function ik(A,T,l1,l2,pole){let v=sub(T,A),d=min(len(v),(l1+l2)*.998);d=max(d,abs(l1-l2)*1.05);let x=nor(v),p=nor(add(pole,x,-dot(pole,x))),a=(l1*l1-l2*l2+d*d)/(2*d),h=sqrt(max(0,l1*l1-a*a)),K=add(add(A,x,a),p,h),E=add(A,x,d);return{K,E,u:nor(sub(K,A)),f:nor(sub(E,K)),n:cross(x,p)}}
+const seg=(o,e,d,h,t)=>B(m3(basis(d,h),tr3(basis(nor(sub(e,o)),nor(add([1,0,0],nor(sub(e,o)),-nor(sub(e,o))[0]))))),o,t)
+const orth=(h,d)=>nor(add(h,d,-dot(h,d)))
+function limb(S,A,T,pole,leg){let o=leg?J['hip'+S]:J['sh'+S],k=leg?J['kn'+S]:J['el'+S],e=leg?J['an'+S]:J['ha'+S],q=ik(A,T,len(sub(k,o)),len(sub(e,k)),pole),h=leg?[-q.n[0],-q.n[1],-q.n[2]]:q.n;return{up:seg(o,k,q.u,orth(h,q.u),A),lo:seg(k,e,q.f,orth(h,q.f),q.K),E:q.E,h}}
+// ── 動作 ──  p 為一個循環 0～1；p=0 左腳著地，p=.5 右腳著地，與 2D 步態圖的六格順序相同
+let CL=[0,.265,.083,3,.25,1,.045,.25],CB=[.07,.205,-.172,3,.25,1,.45]  // 爬繩：前腳、後腳的位置（橫、高、離繩）、膝蓋朝向、（骨盆前移）、腳踝下壓
+const STRIDE=.60,LIFT=.30   // 走完半個循環前進的距離；爬繩半個循環上升的一半距離
+const NK=0;// 脖子縮短：頭往下移的量
+function headOn(q,r){let h=child(q,J.head,r);h.t=add(h.t,mv(q.r,[0,-NK,0]));return h}
+// 空手的手指：放鬆微彎，比手臂慢半拍；往前擺稍微彎起、往後擺稍微張開。小指側動得多也晚一點，拇指只輕輕動
+// 每根手指三個角度：指根彎曲、指尖彎曲、前後飄
+const FA=[.14,.17,.21,.24,.07];function fingerK(act,p){let K=fingerK0(act,p);if(act==='stand'||act==='walk')for(let k=0;k<5;k++){K[k*3]=(k>3?.12:.46)+K[k*3]*.10;K[k*3+1]=(k>3?.20:1.12)+K[k*3+1]*.10;K[k*3+2]*=0}return K}function fingerK0(act,p){let t=2*PI*p,wk=act==='walk',a=t+.35,m=wk?1:.16,o=[];for(let k=0;k<5;k++){let g=k>3?.30:.45+.17*k,A=FA[k]*m,j=wk&&k<4?.030*cos(2*t-.6-.3*k):0,op=.5-.5*cos(a-g);o.push((k>3?0:.05)+A*cos(a-g)+j,(k>3?0:.10)+1.15*A*cos(a-g-.5)+j*1.3,k>3?0:-.075*m*sin(a-.35-.10*k)+[-.045,-.012,.018,.060][k]*op*m)}return o}
+let fgB=null;function fingerPts(K){let{at,i:I,w:Wt,c}=MODEL.fg,s=fgB.s,d=fgB.d,rot=(v,a,o)=>{let x=v[0]-o[0],y=v[1]-o[1],q=cos(a),w=sin(a);return[o[0]+x*q-y*w,o[1]+x*w+y*q,v[2]]},rox=(v,a,o)=>{let y=v[1]-o[1],z=v[2]-o[2],q=cos(a),w=sin(a);return[v[0],o[1]+y*q-z*w,o[2]+y*w+z*q]},O=[0,0,0]
+for(let n=0;n<I.length;n++){let k=n*12,P0=[s[k],s[k+1],s[k+2]],N0=[s[k+3],s[k+4],s[k+5]],P=P0,N=N0;for(let f=0;f<5;f++){let w1=Wt[n*10+f],w2=Wt[n*10+f+5];if(w1<.004)continue;let a2=K[f*3+1]*w2,a1=K[f*3]*w1,a3=K[f*3+2]*w1;P=add(P,sub(rox(rot(rot(P0,a2,c[f][1]),a1,c[f][0]),a3,c[f][0]),P0));N=add(N,sub(rox(rot(rot(N0,a2,O),a1,O),a3,O),N0))}d[k]=P[0];d[k+1]=P[1];d[k+2]=P[2];N=nor(N);d[k+3]=N[0];d[k+4]=N[1];d[k+5]=N[2]}return d}
+function pose0(act,p){if(ACT[act].f||ACT[act].keys)return poseX(act,p,{...ACT[act],wr:1},staffOv(act,p));let SR=m3(rz(-.13),m3(ry(-.55),rx(.12))),SA=()=>mv(m3(b[1].r,SR),[0,1,0]);let b=[],t=2*PI*p,up=[0,0,0],R
+if(act==='walk'){let bob=-.027*cos(2*t+.60)-.030,yw=.10*cos(t);b[0]=B(m3(ry(yw),rz(.025*sin(t))),J.root,add(J.root,[.010*sin(t),bob,0]));b[1]=child(b[0],J.chest,m3(ry(-yw*2.1),m3(rx(.065+.015*cos(2*t)),rz(-.03*sin(t)))));b[2]=headOn(b[1],m3(ry(yw*1.1),m3(rx(-.03+.03*cos(2*t+.5)),rz(.035*sin(t-.7)))))
+// 腳跟抬起時以前掌為支點：前掌平貼地面不滑動，鞋子在腳掌關節彎曲
+let hv=a=>[.017+.075*cos(a)+.102*sin(a),.102-.102*cos(a)+.075*sin(a)],TB=.28,tip=a=>{let r=(1-TB)*max(0,a);return max(0,.006*cos(r)+.082*sin(r)-.017,.014*cos(r)+.056*sin(r)-.017)},Z0=.232;
+// 腳跟抬多高由腿長決定：後腿快拉直時腳跟才離地，膝蓋不會被頂彎
+let up_=(S,k,H)=>{let lo=0,hi=1.1,z=Z0-STRIDE*k;for(let n=0;n<18;n++){let a=(lo+hi)/2,h=hv(a);if(Math.hypot(H[1]-h[0]-tip(a),H[2]-z-h[1],H[0]-(S==='R'?-.165:.165))>.4375)lo=a;else hi=a}return k<.25?0:lo<1e-4?0:lo}
+let PU=up_('L',1,pt(B(m3(ry(-.10),I3),J.root,add(J.root,[0,-.027*cos(.60)-.030,0])),J.hipL)),ZE=Z0-STRIDE+hv(PU)[1];
+let foot=(S,q)=>{q=(q%1+1)%1;let x=(S==='R'?-1:1)*.165,z,y=0,pi,fx=0;if(q<.5){let k=q*2;pi=k<.2?-.30*(1-k/.2):up_(S,k,pt(b[0],J['hip'+S]));z=Z0-STRIDE*k+(pi>0?hv(pi)[1]:0);fx=max(0,pi)}else{let k=(q-.5)*2;z=ZE+(Z0-ZE)*ease(k**1.16)-.02*sin(PI*k);y=.262*sin(PI*k**1.30)**1.2;pi=PU*(1-ease(min(1,k*1.5)))+.42*sin(PI*min(1,k*1.35))**1.5-.30*ease(max(0,k*2-1));fx=PU*(1-ease(min(1,k*2.2)))}y+=pi>0?hv(pi)[0]:.092*cos(pi)+.055*sin(-pi);y+=pi>0?tip(fx):0;return[[x,y,z],pi,fx*TB]}
+for(let S of ['R','L']){let[T,pi,fx]=foot(S,S==='L'?p:p+.5),i=S==='R'?11:14,A=pt(b[0],J['hip'+S]),q=limb(S,A,T,[S==='R'?-.12:.12,0,1],1);b[i]=q.up;b[i+1]=q.lo;if(((S==='L'?p:p+.5)%1+1)%1>=.5){let d=mv(q.lo.r,[0,-1,0]),e=Math.atan2(-d[2],-d[1])-pi-.07;if(e>0)pi+=e*e/(e+.10)*ease(min(1,((((S==='L'?p:p+.5)%1+1)%1-.5)*7)))}b[i+2]=B(rx(pi),J['an'+S],q.E);b['x'+S]=fx}
+let A=pt(b[1],J.shR);restR(b,act,p);A=pt(b[1],J.shL);{let f=-cos(t+.35),g=-cos(t-.05),k=(1+f)/2;SR=m3(rz(-.24-.05*(1-g)),m3(ry(-.60),rx(.12-.30*g)));gripTo('L',A,add(A,mv(b[1].r,[.030-.010*k,-.165+.015*k+.008*cos(2*t),.190+.022*f])),mv(b[1].r,[0,1,0]),[.5,-.6,-1],0)}}
+else if(act==='climb'){let L=LIFT,Rz=.215,osc=q=>L*(q-.045*sin(4*PI*q)/1),rel=q=>{q=(q%1+1)%1;if(q<.5)return[-osc(q),0];let k=(q-.5)*2;return[-L/2+L/2*ease(k),sin(PI*k)]}
+let side=sin(t);b[0]=B(m3(rz(.05*side),rx(.10)),J.root,add(J.root,[.012*side,.0,CL[6]]));b[1]=child(b[0],J.chest,m3(rx(-.19+.03*cos(2*t)),m3(rz(-.09*side),ry(.10*side))));b[2]=headOn(b[1],m3(rx(-.40+.03*cos(2*t)),m3(ry(.06*side),rz(.05*side))))
+for(let S of ['R','L']){let s=S==='R'?-1:1,q=p+(S==='R'?0:.5),[y,o]=rel(q),A=pt(b[1],add(J['sh'+S],[-s*.022,.02+.02*o,.03]));gripTo(S,A,[s*OA[3]*o*o,.770+y,Rz+OA[4]*o*o],[0,1,0],GP(s),min(1,o*2.2))
+// 雙腿交叉纏繩：右腳從繩子前面跨到左邊，左腳從後面跨到右邊；兩腳一起夾繩（相對繩子不動）、再一起往上收
+let fr=S==='R',u=(2*p%1+1)%1,hold=.6,fy=u<hold?-osc(u/2):-osc(hold/2)*(1-ease((u-hold)/(1-hold))),tk=u<hold?0:sin(PI*(u-hold)/(1-hold)),i=fr?11:14,Ah=pt(b[0],J['hip'+S]),C=fr?CL:CB,q2=limb(S,Ah,[-s*C[0],C[1]+fy,Rz+C[2]+(fr?.012:-.010)*tk],[s*C[3],C[4],C[5]],1);b[i]=q2.up;b[i+1]=q2.lo;b[i+2]=child(q2.lo,J['an'+S],m3(ry(-s*.35),rx(fr?C[7]:C[6])))}}
+else{let br=.004*sin(t);b[0]=B(I3,J.root,add(J.root,[0,-.004,0]));b[1]=child(b[0],J.chest,rx(br*2));b[2]=headOn(b[1],m3(rx(-br*3),rz(.02*sin(t))));for(let S of ['R','L']){let s=S==='R'?-1:1,i=S==='R'?11:14,q=limb(S,pt(b[0],J['hip'+S]),add(J['an'+S],[0,0,0]),[s*.1,0,1],1);b[i]=q.up;b[i+1]=q.lo;b[i+2]=B(ry(s*.12),J['an'+S],q.E)}
+let A=pt(b[1],J.shR);restR(b,act,p);A=pt(b[1],J.shL);gripTo('L',A,add(A,[.030,-.165+br,.190]),[0,1,0],[.5,-.6,-1],0)}
+// 把 a 方向轉到 b 方向的最小旋轉
+function align(a,b){let v=cross(a,b),c=dot(a,b),k=1/(1+c),[x,y,z]=v;return[1-k*(y*y+z*z),z+k*x*y,-y+k*x*z,-z+k*x*y,1-k*(x*x+z*z),x+k*y*z,y+k*x*z,-x+k*y*z,1-k*(x*x+y*y)]}
+// 握住：讓手掌圈住的中心剛好落在 G，圈的方向對準 ax；open 為手指張開程度
+function GP(s){return[s,-.35,-.1]}function gripTo(S,A,G,ax,pole,open){b['op'+S]=open;let i=S==='R'?3:7,s=S==='R'?-1:1,T=G,q,H;for(let n=0;n<9;n++){q=limb(S,A,T,pole,0);H=B(m3(align(nor(mv(q.lo.r,[0,0,1])),ax),q.lo.r),J['wr'+S],pt(q.lo,J['wr'+S]));if(n<8)T=add(T,sub(G,pt(H,J['gc'+S])))}
+{let e=m3(tr3(q.lo.r),H.r),tw=Math.atan2(e[2]-e[6],e[0]+e[8]);b[i+1]=q.up;b[i+2]=child(q.lo,J['el'+S],ry(-tw*.68));b[i+3]=H}{let k=child(H,J['kg'+S],rz(s*open*OA[0]));b[S==='R'?21:22]=k;b[S==='R'?25:26]=child(k,J['ft'+S],rz(s*open*OA[1]))}b[S==='R'?23:24]=child(H,J['tg'+S],rz(-s*open*OA[2]));// 肩章跟著上臂抬：上臂離開身側超過約 30 度後，肩章繞肩關節往同一方向轉
+let dl=nor(mv(tr3(b[1].r),sub(pt(q.up,J['el'+S]),A))),th=Math.acos(max(-1,min(1,-dl[1]))),fi=max(0,th-EP[0])*EP[1],hz=Math.hypot(dl[0],dl[2])||1,dn=[dl[0]/hz*sin(fi),-cos(fi),dl[2]/hz*sin(fi)];b[i]=B(m3(b[1].r,align([0,-1,0],dn)),J['sh'+S],A);b[i].t=add(A,mv(b[1].r,[0,EP[2]*fi,0]))}
+function arm(S,A,T,pole,fist){let i=S==='R'?3:7,s=S==='R'?-1:1,q=limb(S,A,T,pole,0);b[i+1]=q.up;b[i+2]=q.lo;b[i+3]=child(q.lo,J['fi'+S],rz(-s*fist*2.15));let lift=max(0,min(1.2,(T[1]-A[1]+.10)*3))*.45;b[i]=child(b[1],J['clav'+S],rz(s*lift));b[i].t=add(b[i].t,[0,lift*.02,0]);if(S==='L')b.g={E:q.E,h:q.h,f:q.lo}}
+if(act==='climb')b[17]=B(m3(b[1].r,m3(ry(PI),rz(-.62))),[0,0,0],pt(b[1],P(500,760,-168)));else b[17]=B(m3(b[1].r,SR),[0,0,0],add(pt(b[10],J.gcL),SA().map(v=>v*.026)));if(!b[21])b[21]=b[23]=b[25]=b[6]
+for(let S of ['R','L']){let r=S==='R';b[r?19:20]=child(b[r?13:16],J['ba'+S],rx(-(b['x'+S]||0)))}
+return b}
+// ── 1.0.0 擴充動作 ──
+// 每個動作一筆：g 分類、name 名稱、cyc 週期倍率、back 權杖背在背後、go 地面移動量、cape 披風、eye 閉眼、cell 存圖格子的寬、高、腳底離下緣幾點、view 畫面縮放
+// 單次動作用 keys（關鍵影格，0～1），連續動作用 f（每個時間點的姿勢）；兩種都交給 poseX 換算成骨架
+// 姿勢欄位：r 骨盆[前傾,轉,側傾,x,y,z] c 胸 h 頭 fR/fL 腳[往外,離地,前後,腳尖下壓,外八] kR/kL 膝蓋朝向 aR/aL 手（從肩膀算起，往外,上,前） wR/wL 手的定點 pR/pL 手肘朝向 s 權杖角度 o 手張開[右,左] m 手掌轉向的程度 w 整個人翻轉
+const lim01=x=>x<0?0:x>1?1:x,quad=(bk,md,fw,g)=>md.map((m,i)=>m+(fw[i]-bk[i])/2*g+((fw[i]+bk[i])/2-m)*g*g)
+const HANG=[.090,-.298,.03],PX0={r:[0,0,0,0,-.004,0],c:[0,0,0],h:[0,0,0],fR:[.063,0,-.030,0,.12],fL:[.063,0,-.030,0,.12],kR:[.12,0,1],kL:[.12,0,1],aR:HANG,pR:[.3,0,-1],aL:[.030,-.165,.190],pL:[.5,-.6,-1],s:[-.13,-.55,.12],o:[0,0],m:[0,0],w:[0,0,0,0,0,0]},PX1={...PX0,aL:HANG,pL:[.3,0,-1],o:[.35,.35]}
+// 走動的腳步：q 為這隻腳的進度，前 u 的時間踩在地上往後移，其餘抬起往前跨
+function stepF(q,{d,u,z,h,a=.35},rev){q=(q%1+1)%1;if(rev)q=(1-q)%1;let L=d*u;if(q<u){let k=q/u;return[0,z-L*k,rev?0:-.16*max(0,1-k/.2)]}let k=(q-u)/(1-u);return[h*sin(PI*k)**1.2,z-L*(1-ease(k)),a*sin(PI*min(1,k*1.3))**1.5*(rev?.5:1)-(rev?0:.16*ease(max(0,k*2-1)))]}
+// 跑步的抬腿：離地 → 腳跟往臀部踢 → 膝蓋往前頂 → 小腿往前甩 → 著地
+const RUN={u:.34,d:1.70,z:.19},RSW=[[0,{f:[0,.19-.578,1.0]}],[.20,{f:[.15,-.46,1.45]}],[.42,{f:[.27,-.27,1.30]}],[.64,{f:[.31,.09,.50]}],[.84,{f:[.15,.33,-.12]}],[1,{f:[0,.19,-.28]}]]
+function runF(q){q=(q%1+1)%1;if(q<RUN.u){let k=q/RUN.u;return[0,RUN.z-RUN.d*q,k<.25?-.28*(1-k/.25):1.0*ease(max(0,(k-.42)/.58))]}return keyAt(RSW,(q-RUN.u)/(1-RUN.u)).f}
+const FT=(x,[l,z,a],y=.08)=>[x,l,z,a,y]
+const CR={r:[.36,0,0,0,-.205,-.045],c:[.20,0,0],h:[-.44,0,0],fR:[.085,0,.005,.12,.34],fL:[.085,0,.005,.12,.34],kR:[.62,0,1],kL:[.62,0,1]}
+const CRATE=(at,size,r)=>({k:'box',at,size,r}),grow=(p,a,b)=>ease(lim01((p-a)/(b-a)))
+const ACT={
+stand:{g:'move',name:'站立',cell:[640,768,26],cyc:3,am:.18},walk:{g:'move',name:'走路',cell:[640,768,26],cyc:1,am:1,go:p=>p*2*STRIDE},
+run:{g:'move',name:'跑步',cell:[1024,768,26],cyc:.66,back:1,am:1.3,wk:1,go:p=>p*RUN.d,cape:()=>[.80,1.7,1],mouth:p=>1+.12*cos(4*PI*p),f:p=>{let t=2*PI*p,e=cos(t),l=cos(2*(t-2*PI*.17));
+return{r:[.21,-.20*e,.05*sin(t),.012*sin(t),-.034-.040*l,0],c:[.15+.03*l,.50*e,-.05*sin(t)],h:[-.28-.03*l,-.27*e,.02*sin(t)],fL:FT(.048,runF(p)),fR:FT(.048,runF(p+.5)),
+aR:quad([.085,-.085,-.215],[.080,-.205,.03],[-.030,.065,.235],e),aL:quad([.085,-.085,-.215],[.080,-.205,.03],[-.030,.065,.235],-e),pR:[.45,-.35,-1],pL:[.45,-.35,-1],o:[.12,.12]}}},
+sneak:{g:'move',name:'蹲走',cell:[768,768,30],cyc:1.5,back:1,am:.4,go:p=>p*.68,cape:()=>[.05,.5,.8],f:p=>{let t=2*PI*p,e=cos(t+.5),S={d:.68,u:.60,z:.20,h:.085};
+return{r:[.36,-.10*e,.04*sin(t),.018*sin(t),-.165+.012*cos(2*t),-.03],c:[.20,.20*e,-.03*sin(t)],h:[-.46,-.10*e+.30*sin(t),0],fL:FT(.075,stepF(p,S),.16),fR:FT(.075,stepF(p+.5,S),.16),kR:[.40,0,1],kL:[.40,0,1],
+aR:[.03,-.12+.03*e,.20+.045*e],aL:[.03,-.12-.03*e,.20-.045*e],pR:[.75,-.8,-.5],pL:[.75,-.8,-.5],o:[.45,.45]}}},
+climb:{g:'move',name:'爬繩子',cell:[640,768,26],cyc:1.5,back:1,am:.5},
+swim:{g:'move',name:'游泳',cell:[1024,768,26],cyc:2,back:1,am:.6,water:1,go:p=>p*1.02+.05*sin(2*PI*p),cape:()=>[.02,1.3,.7],mouth:()=>.62,K:[[0,{fR:[.05,.02,-.05,1.15,.05],aR:[-.075,.285,.10],pR:[.8,0,.7],kR:[.2,0,1]}],[.18,{fR:[.05,.02,-.06,1.15,.05],aR:[-.06,.285,.10],pR:[.8,0,.7],kR:[.2,0,1]}],[.42,{fR:[.06,.07,-.05,1.0,.1],aR:[.235,.10,.10],pR:[.8,.2,.4],kR:[.5,0,1]}],[.60,{fR:[.10,.20,-.03,.7,.5],aR:[.03,-.09,.17],pR:[1,-.6,.1],kR:[1,0,.8]}],[.74,{fR:[.21,.13,-.02,.1,.8],aR:[-.06,.07,.21],pR:[1,-.3,.4],kR:[1,0,.7]}],[.88,{fR:[.13,.03,-.05,.9,.3],aR:[-.075,.24,.14],pR:[.8,0,.7],kR:[.5,0,1]}],[1,{fR:[.05,.02,-.05,1.15,.05],aR:[-.075,.285,.10],pR:[.8,0,.7],kR:[.2,0,1]}]],
+f:p=>{let q=keyAt(ACT.swim.K,p),t=2*PI*p;return{...q,fL:q.fR,aL:q.aR,pL:q.pR,kL:q.kR,r:[0,0,0,0,-.004,0],c:[-.10-.08*sin(t-1),0,0],h:[-.62-.10*sin(t-1),0,0],o:[.8,.8],w:[1.38+.08*sin(t-1),0,0,0,.20+.03*sin(t),-.12]}}},
+roll:{g:'move',name:'翻滾',cell:[1024,1024,64],cyc:1.7,back:1,am:.3,ground:1,sh:1.3,cape:p=>p>.16&&p<.74?[-.03,.2,.15]:[.12,.5,.7],go:p=>1.02*ease(lim01((p-.12)/.66)),eye:p=>p>.24&&p<.62?3:0,keys:(()=>{let T={r:[.55,0,0,0,-.17,0],c:[.62,0,0],h:[.42,0,0],fR:[.06,.11,.06,.35,.1],fL:[.06,.11,.06,.35,.1],kR:[.3,0,1],kL:[.3,0,1],aR:[.03,-.20,.20],aL:[.03,-.20,.20],pR:[.9,-.2,-.3],pL:[.9,-.2,-.3]};
+return[[0,{}],[.14,{...CR,aR:[0,-.20,.22],aL:[0,-.20,.22],pR:[.6,-.4,-.6],pL:[.6,-.4,-.6]}],[.24,{...T,r:[.6,0,0,0,-.12,0],aR:[.02,-.10,.27],aL:[.02,-.10,.27],w:[.75,0,0,0,0,0]}],[.36,{...T,w:[2.2,0,0,0,0,0]}],[.50,{...T,w:[3.9,0,0,0,0,0]}],[.64,{...T,w:[5.5,0,0,0,0,0]}],[.74,{...CR,aR:[.06,-.14,.20],aL:[.06,-.14,.20],w:[2*PI,0,0,0,0,0]}],[.90,{w:[2*PI,0,0,0,0,0]}],[1,{w:[2*PI,0,0,0,0,0]}]]})()},
+crouch:{g:'pose',name:'蹲下',cell:[768,768,48],cyc:3,am:.12,cape:()=>[-.02,.16,.8],keys:[[0,{}],[.18,CR],[.34,{...CR,r:[.38,0,0,0,-.212,-.045]}],[.5,{...CR,h:[-.42,.22,0]}],[.66,{...CR,r:[.38,0,0,0,-.212,-.045],h:[-.42,-.22,0]}],[.80,CR],[1,{}]]},
+jump:{g:'pose',name:'跳高',cell:[1024,1024,44],cyc:1.75,view:.86,back:1,am:.5,hop:[.32,.72,.42],cape:p=>p<.30?[-.03,.2,.7]:p<.5?[-.03,.3,.3]:p<.74?[.72,1.3,1]:[.05,.5,.9],mouth:p=>p>.3&&p<.72?1.1:.9,keys:(()=>{let D={...CR,aR:[.07,-.17,-.20],aL:[.07,-.17,-.20],pR:[.3,.3,-1],pL:[.3,.3,-1],h:[-.50,0,0],o:[.2,.2]},U={r:[-.03,0,0,0,.045,0],c:[-.10,0,0],h:[-.20,0,0],fR:[.063,0,-.05,.85,.08],fL:[.063,0,-.05,.85,.08],aR:[.16,.262,.06],aL:[.16,.262,.06],pR:[.7,0,.7],pL:[.7,0,.7],o:[.3,.3]};
+return[[0,{}],[.10,{...CR,r:[.2,0,0,0,-.11,-.03],aR:[.09,-.26,-.10],aL:[.09,-.26,-.10]}],[.20,D],[.25,D],[.32,U],[.40,{...U,r:[0,0,0,0,-.004,0],fR:[.063,.0,-.08,1.1,.08],fL:[.063,.0,-.08,1.1,.08]}],[.52,{...U,r:[.10,0,0,0,-.004,0],h:[-.15,0,0],fR:[.075,.15,-.10,.85,.15],fL:[.075,.15,-.10,.85,.15],kR:[.3,0,1],kL:[.3,0,1],aR:[.16,.20,.08],aL:[.16,.20,.08]}],[.64,{r:[.06,0,0,0,-.01,0],h:[.12,0,0],fR:[.075,.03,.0,.45,.15],fL:[.075,.03,.0,.45,.15],aR:[.25,.03,.08],aL:[.25,.03,.08],pR:[.3,-.5,-.8],pL:[.3,-.5,-.8],o:[.8,.8]}],[.72,{r:[.10,0,0,0,-.03,0],h:[.05,0,0],fR:[.08,0,.0,.15,.2],fL:[.08,0,.0,.15,.2],aR:[.24,-.05,.09],aL:[.24,-.05,.09],pR:[.3,-.5,-.8],pL:[.3,-.5,-.8],o:[.8,.8]}],[.80,{...CR,aR:[.12,-.17,.14],aL:[.12,-.17,.14],pR:[.6,-.4,-.8],pL:[.6,-.4,-.8]}],[.94,{}],[1,{}]]})()},
+leap:{g:'pose',name:'跳遠',cell:[1024,1024,64],cyc:1.6,back:1,am:.9,hop:[.28,.70,.30],go:p=>1.36*lim01((p-.24)/.48),cape:p=>p<.26?[.0,.2,.7]:p<.72?[.72,1.6,1]:[.10,.6,.9],mouth:p=>p>.28&&p<.7?1.1:.9,keys:(()=>{let D={...CR,r:[.46,0,0,0,-.19,-.02],aR:[.07,-.15,-.21],aL:[.07,-.15,-.21],pR:[.3,.3,-1],pL:[.3,.3,-1],h:[-.5,0,0],o:[.2,.2]};
+return[[0,{}],[.16,D],[.20,D],[.28,{r:[.30,0,0,0,-.01,.05],c:[.05,0,0],h:[-.32,0,0],fR:[.06,0,-.22,1.0,.05],fL:[.06,.10,.02,.5,.05],aR:[.05,.20,.19],aL:[.10,.10,.23],pR:[.7,-.3,.5],pL:[.7,-.3,.5]}],[.40,{r:[.12,0,0,0,-.01,0],c:[.02,.12,0],h:[-.18,0,0],fL:[.06,.20,.26,.0,.05],fR:[.06,.13,-.33,1.3,.05],aR:[.10,.16,.20],aL:[.24,.05,-.05],pR:[.7,-.3,.5],pL:[.4,-.3,-.8]}],[.52,{r:[.18,0,0,0,-.01,0],c:[.10,.05,0],h:[-.24,0,0],fL:[.07,.21,.28,-.15,.05],fR:[.07,.18,.02,.7,.05],aR:[.12,.10,.24],aL:[.14,.10,.22],pR:[.7,-.5,.2],pL:[.7,-.5,.2]}],[.64,{r:[.24,0,0,0,-.05,-.05],c:[.15,0,0],h:[-.30,0,0],fL:[.075,.07,.22,-.25,.1],fR:[.075,.07,.21,-.25,.1],aR:[.10,-.02,.27],aL:[.10,-.02,.27],pR:[.6,-.7,-.2],pL:[.6,-.7,-.2]}],[.70,{r:[.28,0,0,0,-.09,-.07],c:[.18,0,0],h:[-.32,0,0],fL:[.08,0,.12,-.10,.15],fR:[.08,0,.11,-.10,.15],kR:[.3,0,1],kL:[.3,0,1],aR:[.10,-.05,.26],aL:[.10,-.05,.26],pR:[.6,-.7,-.4],pL:[.6,-.7,-.4]}],[.79,{...CR,fR:[.085,0,.03,.0,.3],fL:[.085,0,.03,.0,.3],aR:[.08,-.14,.20],aL:[.08,-.14,.20],pR:[.6,-.4,-.8],pL:[.6,-.4,-.8]}],[.95,{}],[1,{}]]})()},
+sit:{g:'pose',name:'坐下',cell:[768,768,40],cyc:3.6,am:.12,cape:()=>[-.03,.12,.6],block:[.21,.262,-.27,.07],prop:()=>[CRATE([0,.13,-.10],[.42,.26,.34])],keys:(()=>{let F={fR:[.063,0,.17,0,.12],fL:[.063,0,.17,0,.12]},A={...F,r:[0,0,0,0,-.004,.20]},Z={...F,r:[.02,0,0,0,-.185,-.005],c:[.04,0,0],h:[-.04,0,0],kR:[.18,0,1],kL:[.18,0,1],aR:[.0,-.215,.17],pR:[.6,0,-1],aL:[.03,-.07,.20]};
+return[[0,A],[.12,{...F,r:[.52,0,0,0,-.11,.08],c:[.10,0,0],h:[-.42,0,0],aR:[.04,-.23,.14],kR:[.18,0,1],kL:[.18,0,1]}],[.22,Z],[.36,{...Z,fR:[.063,.07,.27,-.25,.1],h:[-.04,.15,.05]}],[.46,{...Z,fL:[.063,.07,.27,-.25,.1],h:[-.04,-.10,-.05]}],[.56,{...Z,fR:[.063,.07,.27,-.25,.1],h:[-.04,.10,.05]}],[.66,{...Z,fL:[.063,.07,.27,-.25,.1],h:[-.04,-.10,-.05]}],[.76,Z],[.87,{...F,r:[.52,0,0,0,-.11,.08],c:[.10,0,0],h:[-.42,0,0],aR:[.04,-.23,.14],kR:[.18,0,1],kL:[.18,0,1]}],[1,A]]})()},
+push:{g:'use',name:'推物體',cell:[1024,768,100],cyc:1.7,back:1,pw:1,am:.5,h:'palm',go:p=>p*.51,cape:()=>[.03,.5,.8],mouth:()=>.72,prop:()=>[CRATE([0,.34,.640],[.68,.68,.68])],f:p=>{let t=2*PI*p,l=cos(2*t-.8),e=cos(t),S={d:.51,u:.64,z:-.01,h:.065,a:.5};
+return{r:[.54,-.07*e,.03*sin(t),.010*sin(t),-.115-.010*l,-.150+.008*l],c:[.10,.08*e,-.02*sin(t)],h:[-.42+.02*l,0,.02*sin(t)],fL:FT(.075,stepF(p,S)),fR:FT(.075,stepF(p+.5,S)),kR:[.25,0,1],kL:[.25,0,1],wR:[.115,.525,.324],wL:[.115,.525,.324],pR:[.9,-.7,-.2],pL:[.9,-.7,-.2],o:[1.15,1.15],m:[1,1]}}},
+pull:{g:'use',name:'拉物體',cell:[1024,768,100],cyc:1.7,back:1,am:.5,h:'bar',go:p=>-p*.51,cape:()=>[-.02,.5,.9],mouth:()=>.72,prop:()=>[CRATE([0,.30,.60],[.60,.60,.60]),{k:'bar',at:[0,.56,.19],size:[.34,.028,.028]},{k:'bar',at:[-.155,.56,.245],size:[.026,.026,.11]},{k:'bar',at:[.155,.56,.245],size:[.026,.026,.11]}],f:p=>{let t=2*PI*p,l=cos(2*t+.8),e=cos(t),S={d:.51,u:.64,z:.245,h:.06,a:.2};
+return{r:[-.25,.06*e,.03*sin(t),.010*sin(t),-.125-.010*l,-.095+.010*l],c:[-.06,-.07*e,0],h:[.20,0,.02*sin(t)],fL:FT(.075,stepF(p,S,1)),fR:FT(.075,stepF(p+.5,S,1)),kR:[.25,0,1],kL:[.25,0,1],wR:[.085,.56,.19],wL:[.085,.56,.19],pR:[.8,-.7,-.2],pL:[.8,-.7,-.2],o:[0,0],m:[1,1]}}},
+carry:{g:'use',name:'搬東西',cell:[768,768,30],cyc:1.25,back:1,am:.6,go:p=>p*.68,cape:()=>[.10,.7,.9],mouth:()=>.8,prop:(p,b)=>[CRATE(pt(b[1],[0,.575,.310]),[.32,.25,.27],b[1].r)],f:p=>{let t=2*PI*p,l=cos(2*t+.6),e=cos(t),S={d:.68,u:.60,z:.19,h:.085,a:.55};
+return{r:[-.07,-.08*e,.03*sin(t),.012*sin(t),-.040-.014*l,0],c:[-.05,.09*e,-.03*sin(t)],h:[.02,0,.03*sin(t-.6)],fL:FT(.068,stepF(p,S)),fR:FT(.068,stepF(p+.5,S)),aR:[.035,-.175,.245],aL:[.035,-.175,.245],pR:[.5,-.4,-1],pL:[.5,-.4,-1],o:[.75,.75]}}},
+pick:{g:'use',name:'撿東西',cell:[768,768,60],cyc:2.9,am:.12,grab:1,cape:()=>[-.02,.2,.8],prop:(p,b)=>{let G=palmAt(poseW('pick',.32),HN(),.02),H=palmAt(b,HN(),.02),k=grow(p,.30,.33),q=p>.93?1-grow(p,.93,.98):grow(p,0,.05);return[{k:'gem',at:p<.31?add(G,[0,.012*sin(p*30)*(1-grow(p,.2,.3)),0]):add(H,[0,.040*grow(p,.42,.55),0]),size:[.085*q,.12*q,.085*q],r:ry(p*14)}]},fx:(p,F)=>{if(p>.52&&p<.93)F.rays(palmAt(F.b,HN(),.02),.24*grow(p,.52,.60)*(1-grow(p,.86,.93)),'#8fe9ff')},
+keys:(()=>{let D={...CR,r:[.62,.10,0,0,-.20,-.06],c:[.42,.20,0],h:[-.55,0,0],aR:[.0,-.13,.285],pR:[.8,-.2,-.5],aL:[.10,-.05,.17],o:[.7,0]},U={c:[-.06,0,0],h:[-.14,-.26,.10],aR:[.215,.150,.165],pR:[.9,-.2,.3],o:[.55,0]};return[[0,{o:[.3,0]}],[.10,{r:[.15,0,0,0,-.05,0],h:[.10,-.05,0],o:[.4,0]}],[.28,D],[.36,{...D,o:[.25,0]}],[.55,U],[.70,{...U,h:[-.18,-.12,.02]}],[.86,U],[1,{o:[.3,0]}]]})()},
+throw:{g:'use',name:'投擲',cell:[1024,768,30],cyc:1.8,am:.4,grab:1,cape:()=>[.06,.6,.8],prop:(p,b)=>{let G=palmAt(poseW('throw',.47),HN(),.05),k=(p-.47)/.26,q=p<.47?1:p<.73?1-ease(lim01((k-.75)/.25)):grow(p,.86,.95),at=p>=.47&&p<.73?[G[0]*(1-k*.5),G[1]+.42*k-.62*k*k,G[2]+1.5*k]:palmAt(b,HN(),.05);return[{k:'ball',at,size:[.155*q,.155*q,.155*q],r:rx(p*22)}]},
+keys:(()=>{let H={r:[0,0,0,0,-.02,0],aR:[.02,-.13,.20],pR:[.6,-.8,-.4],o:[.62,0]},W={r:[-.10,-.32,0,0,-.05,-.05],c:[-.10,-.42,-.10],h:[.05,.60,0],fL:[.07,.10,.08,-.1,.1],fR:[.07,0,-.08,0,.5],aR:[.13,.13,-.13],pR:[1,-.2,-.2],aL:[.02,-.02,.25],o:[.62,0]},R={r:[.24,.26,0,0,-.075,.05],c:[.20,.42,.06],h:[-.25,-.50,0],fL:[.07,0,.16,0,.1],fR:[.07,0,-.20,.45,.3],aR:[.02,.10,.28],pR:[1,-.4,0],aL:[.13,-.13,.12],o:[1.1,0]};
+return[[0,H],[.12,H],[.32,W],[.38,W],[.47,R],[.56,{...R,r:[.34,.32,0,0,-.09,.06],c:[.34,.50,.08],h:[-.42,-.58,0],aR:[-.10,-.16,.22],o:[.7,0]}],[.68,{...R,r:[.30,.28,0,0,-.08,.05],c:[.28,.42,.06],h:[-.36,-.50,0],aR:[-.08,-.18,.20],o:[.6,0]}],[.88,H],[1,H]]})()},
+wave:{g:'use',name:'揮手',cell:[768,768,26],cyc:2,am:.18,h:'palm',mouth:p=>1.05+.08*cos(4*PI*p),f:p=>{let t=2*PI*p,e=sin(3*t),br=sin(t);return{r:[0,0,.02*e,0,-.004,0],c:[-.02,.05,-.05],h:[-.03+.01*br,-.06,-.09+.03*e],aR:[.225+.045*e,.130-.018*abs(e),.13],pR:[1,-.8,-.1],m:[1,0],pa:-.12+.42*e,o:[1,0]}}},
+bow:{g:'use',name:'鞠躬',cell:[768,768,26],cyc:2.7,am:.14,cape:()=>[-.03,.2,.6],keys:(()=>{let G={aR:[-.115,-.115,.155],pR:[1,-.5,.1],aL:[.10,-.08,.17]},Z={...G,r:[.42,0,0,0,-.035,-.06],c:[.34,0,0],h:[.12,0,0],fR:[.063,0,-.12,.2,.25],kR:[.2,0,1]};return[[0,{}],[.16,{...G,h:[-.05,0,0]}],[.38,Z],[.62,{...Z,r:[.44,0,0,0,-.036,-.06]}],[.82,{...G,h:[-.06,0,0]}],[1,{}]]})()},
+slash:{g:'fight',name:'盾牌揮擊',cell:[768,768,40],cyc:1.35,am:.6,cape:p=>p>.3&&p<.6?[.42,1.4,1]:[.08,.6,.8],mouth:p=>p>.28&&p<.6?1.15:.8,fx:(p,F)=>F.trail(p,.30,.47),keys:(()=>{let G={r:[.06,.15,0,0,-.05,-.01],c:[.04,.10,0],h:[-.08,-.22,0],fL:[.08,0,.07,0,.15],fR:[.08,0,-.12,.15,.4],aL:[.02,-.03,.22],s:[-.1,-.35,.15],aR:[.07,-.17,.15],pR:[.8,-.4,-.8]},U={...G,r:[-.10,.30,0,0,-.03,-.06],c:[-.14,.48,-.06],h:[.06,-.70,0],fL:[.08,.09,.10,-.1,.1],aL:[.11,.165,.0],pL:[1,-.1,.1],s:[-.25,0,-.95],aR:[-.02,-.06,.25],pR:[1,-.8,-.2]},X={...G,r:[.26,-.24,0,0,-.10,.07],c:[.24,-.46,.05],h:[-.34,.60,0],fL:[.08,0,.21,0,.1],fR:[.08,0,-.22,.45,.35],kL:[.25,0,1],aL:[-.10,-.10,.265],pL:[1,-.5,-.2],s:[.35,0,1.45],aR:[.12,-.16,-.12],pR:[.6,0,-1]};
+return[[0,G],[.10,G],[.27,U],[.32,U],[.40,{...X,r:[.18,-.05,0,0,-.08,.05],c:[.10,-.05,0],h:[-.20,.08,0],aL:[.02,.11,.25],s:[0,0,.45]}],[.47,X],[.62,{...X,r:[.28,-.26,0,0,-.105,.07]}],[.85,G],[1,G]]})()},
+cast:{g:'fight',name:'施展法術',cell:[768,768,26],cyc:2.4,am:.5,h:'palm',cape:p=>p>.22&&p<.86?[.26,1.7,1]:[0,.4,.7],mouth:p=>p>.45&&p<.8?1.15:.78,fx:(p,F)=>F.magic(p),keys:(()=>{let A={r:[.02,.05,0,0,-.04,0],c:[.06,0,0],h:[.12,0,0],fR:[.075,0,-.06,0,.25],fL:[.075,0,.02,0,.15],aL:[-.03,-.06,.21],s:[-.05,-.2,.05],aR:[-.03,-.12,.20],pR:[1,-.7,-.2],m:[.4,0]},U={r:[-.06,0,0,0,-.015,0],c:[-.12,-.10,0],h:[-.10,.06,0],fR:[.08,0,-.10,0,.3],fL:[.08,0,.05,0,.15],aL:[.075,.215,.12],pL:[1,-.3,.4],s:[-.18,0,.12],aR:[.13,-.03,.23],pR:[.9,-.8,-.2],m:[.7,0]};
+return[[0,{}],[.18,A],[.26,A],[.42,U],[.52,{...U,r:[.10,.10,0,0,-.04,.03],c:[.05,.10,0],h:[-.18,-.12,0],aL:[.065,.225,.13],aR:[.02,.03,.295],m:[1,0]}],[.78,{...U,r:[.11,.10,0,0,-.042,.03],c:[.05,.10,0],h:[-.18,-.12,0],aL:[.065,.225,.13],aR:[.02,.03,.295],m:[1,0]}],[1,{}]]})()},
+guard:{g:'fight',name:'防禦',cell:[768,768,52],cyc:2.2,am:.2,h:'palm',cape:p=>p>.42&&p<.62?[.30,1.2,1]:[.02,.3,.8],mouth:()=>.7,fx:(p,F)=>F.shield(p),keys:(()=>{let Z={r:[.10,.12,0,0,-.085,-.01],c:[.12,.08,0],h:[-.10,-.18,0],fL:[.085,0,.09,0,.2],fR:[.085,0,-.13,.10,.45],kR:[.35,0,1],kL:[.3,0,1],aL:[-.055,-.015,.235],pL:[1,-.9,-.1],s:[.62,0,.10],aR:[.015,-.03,.275],pR:[1,-.7,-.2],m:[1,0]};return[[0,{}],[.16,Z],[.42,{...Z,r:[.12,.12,0,0,-.09,-.01]}],[.47,{...Z,r:[-.04,.12,0,0,-.10,-.075],c:[.02,.08,0],h:[.02,-.18,0],aL:[-.055,-.02,.205],aR:[.02,-.04,.22]}],[.60,Z],[.80,Z],[1,{}]]})()},
+hurt:{g:'fight',name:'受傷',cell:[768,832,90],cyc:1.5,am:.6,cape:p=>p>.08&&p<.4?[-.035,1,.2]:[.05,.6,.8],eye:p=>p>.10&&p<.62?3:0,mouth:p=>p<.6?1.2:.8,fx:(p,F)=>F.hit(p),keys:(()=>{let Z={r:[-.30,-.14,0,0,-.055,-.13],c:[-.20,-.22,.08],h:[.42,.12,-.14],fL:[.075,.12,.13,-.35,.15],fR:[.085,0,-.20,.05,.35],kR:[.3,0,1],aR:[.215,.075,.170],pR:[.9,-.5,.1],aL:[.20,-.03,.14],pL:[.5,-.8,-.5],s:[-.65,0,.1]};return[[0,{}],[.07,{}],[.18,Z],[.30,{...Z,r:[-.24,-.10,0,0,-.065,-.14],fL:[.075,.04,.04,-.2,.15]}],[.48,{r:[.34,0,0,0,-.12,-.10],c:[.26,0,0],h:[.10,0,.06],fL:[.085,0,-.02,0,.2],fR:[.085,0,-.17,.15,.35],kR:[.4,0,1],kL:[.4,0,1],aR:[-.08,-.17,.145],pR:[1,-.3,-.4],aL:[.06,-.10,.17]}],[.66,{r:[.28,0,0,0,-.10,-.07],c:[.20,0,0],h:[-.05,0,-.05],fL:[.08,0,-.02,0,.2],fR:[.08,0,-.13,.1,.3],kR:[.3,0,1],kL:[.3,0,1],aR:[-.07,-.17,.145],pR:[1,-.3,-.4],aL:[.06,-.10,.17]}],[.90,{}],[1,{}]]})()},
+ko:{g:'fight',name:'倒下',cell:[1280,1024,190],cyc:3.2,am:.12,ground:1,sh:2.1,cape:()=>[-.03,.1,.3],eye:p=>p>.12?3:0,mouth:p=>p<.35?1.2:.75,fx:(p,F)=>{if(p>.42)F.stars(p)},keys:(()=>{let L={r:[0,0,0,0,-.004,0],c:[-.03,0,0],h:[.10,.18,0],fR:[.10,.0,-.02,.45,.40],fL:[.085,.05,.06,.35,.25],kL:[.25,0,1],aR:[.215,-.17,-.02],pR:[.2,.2,-1],aL:[.225,-.13,.02],pL:[.3,.2,-1],s:[-1.2,0,.05]};return[[0,{}],[.06,{}],[.15,{r:[-.22,0,0,0,-.05,-.10],c:[-.16,0,0],h:[.34,0,.1],fL:[.08,.09,.08,-.3,.15],aR:[.23,-.02,.08],pR:[.3,-.6,-.8],aL:[.20,-.02,.14],s:[-.6,0,.1]}],[.24,{...L,r:[-.10,0,0,0,-.10,-.05],h:[.45,0,0],kR:[.3,0,1],aR:[.22,.04,.14],aL:[.21,.02,.15],w:[-.70,0,0,0,0,.22]}],[.34,{...L,h:[.30,0,0],aR:[.23,-.02,.10],aL:[.22,0,.10],w:[-1.42,0,0,0,0,.42]}],[.385,{...L,w:[-1.42,0,0,0,.045,.44]}],[.43,{...L,w:[-1.50,0,0,0,0,.44]}],[1,{...L,h:[.10,.22,0],w:[-1.50,0,0,0,0,.44]}]]})()},
+win:{g:'fight',name:'勝利歡呼',cell:[768,1024,26],cyc:1.25,am:.7,grab:1,hop:[.26,.72,.17],cape:p=>p<.28?[.05,.4,.8]:p<.5?[-.03,.3,.4]:p<.74?[.42,1.2,1]:[.1,.7,.9],mouth:()=>1.18,fx:(p,F)=>F.confetti(p),keys:(()=>{let D={r:[.20,0,0,0,-.12,-.03],c:[.10,0,0],h:[-.26,0,0],fR:[.08,0,-.02,0,.25],fL:[.08,0,-.02,0,.25],kR:[.4,0,1],kL:[.4,0,1],aR:[.09,-.06,.20],pR:[1,-.8,-.2],aL:[.09,-.05,.20],o:[0,0]},U={r:[-.04,0,.03,0,.02,0],c:[-.12,0,0],h:[-.16,0,.07],aR:[.175,.255,.05],pR:[1,0,.4],aL:[.165,.250,.05],pL:[1,0,.5],s:[-.22,0,.0],fR:[.063,0,-.05,.7,.1],fL:[.063,0,-.05,.7,.1]};return[[0,D],[.14,{...D,r:[.24,0,0,0,-.145,-.03]}],[.26,U],[.48,{...U,r:[0,0,.05,0,-.004,0],fR:[.075,.17,-.14,1.1,.1],fL:[.07,.06,-.02,.8,.1],kR:[.3,0,1]}],[.72,{...U,r:[.03,0,0,0,-.02,0],fR:[.075,0,-.02,.25,.2],fL:[.075,0,-.02,.25,.2]}],[.86,{...D,r:[.14,0,0,0,-.10,-.02],aR:[.13,.10,.18],aL:[.12,.10,.18]}],[1,D]]})()}}
+const AGRP={move:'移動',pose:'蹲跳坐',use:'互動',fight:'戰鬥'},isGrab=X=>X.back||X.grab
+// 關鍵影格之間用單調三次曲線連接：速度連續，也不會衝過頭
+function keyAt(K,p){let n=K.length,i=0;while(i<n-2&&p>=K[i+1][0])i++;let a=K[i],b=K[i+1],h=b[0]-a[0],u=lim01((p-a[0])/h),z=K[i-1],y=K[i+2],o={},B0=K.base||PX0,sl=(d0,d1,h0,h1)=>d0*d1<=0?0:(h0+h1)*3/((2*h1+h0)/d0+(h1+2*h0)/d1);
+for(let k of K.ch||(K.ch=[...new Set(K.flatMap(q=>Object.keys(q[1])))])){let g=q=>q[1][k]||B0[k],A=g(a),C=g(b),Z=z&&g(z),Y=y&&g(y);o[k]=A.map((v,j)=>{let d=(C[j]-v)/h,m0=Z?sl((v-Z[j])/(a[0]-z[0]),d,a[0]-z[0],h):0,m1=Y?sl(d,(Y[j]-C[j])/(y[0]-b[0]),h,y[0]-b[0]):0,u2=u*u,u3=u2*u;return v*(2*u3-3*u2+1)+C[j]*(3*u2-2*u3)+h*(m0*(u3-2*u2+u)+m1*(u3-u2))})}return o}
+function align(a,b){let v=cross(a,b),c=dot(a,b),k=1/(1+c),[x,y,z]=v;return[1-k*(y*y+z*z),z+k*x*y,-y+k*x*z,-z+k*x*y,1-k*(x*x+z*z),x+k*y*z,y+k*x*z,-x+k*y*z,1-k*(x*x+y*y)]}
+// 旋轉只做一部分（k=0 不轉，k=1 全轉）
+function rpow(R,k){if(k>=1)return R;let c=max(-1,min(1,(R[0]+R[4]+R[8]-1)/2)),a=Math.acos(c);if(a<1e-4||k<=0)return I3;let x=nor([R[5]-R[7],R[6]-R[2],R[1]-R[3]]),t=a*k,C=cos(t),s=sin(t),v=1-C,[p,q,r]=x;return[C+p*p*v,r*s+p*q*v,-q*s+p*r*v,-r*s+p*q*v,C+q*q*v,p*s+q*r*v,q*s+p*r*v,-p*s+q*r*v,C+r*r*v]}
+// 腳：離地 0 時腳掌貼地；腿不夠長時自動踮起腳跟
+const hvX=a=>[.017+.075*cos(a)+.102*sin(a),.102-.102*cos(a)+.075*sin(a)],tipX=a=>max(0,.006*cos(a)+.082*sin(a)-.017,.014*cos(a)+.056*sin(a)-.017)
+function footX(b,S,f,k){let s=S==='R'?-1:1,[x,l,z,a,y]=f,A=pt(b[0],J['hip'+S]),g=max(0,1-l/.06),at=a=>{let u=a>0?hvX(a):[.092*cos(a)+.055*sin(-a),0];return[s*(x+.107+sin(y)*u[1]),l+u[0]+(a>0?tipX(a*(1-.28*g)):0),z+cos(y)*u[1]]};
+if(l<.03&&z<.06&&len(sub(at(a),A))>.4375){let lo=max(0,a),hi=1.15;for(let n=0;n<14;n++){let m=(lo+hi)/2;if(len(sub(at(m),A))>.4375)lo=m;else hi=m}a=hi}
+let q=limb(S,A,at(a),mv(ry(Math.atan2(b[0].r[6],b[0].r[8])),[s*k[0],k[1],k[2]]),1),i=S==='R'?11:14;b[i]=q.up;b[i+1]=q.lo;b[i+2]=B(m3(ry(s*y),rx(a)),J['an'+S],q.E);b[S==='R'?19:20]=child(b[i+2],J['ba'+S],rx(-max(0,a)*.28*g))}
+// 持劍的手腕：先轉前臂讓拇指側朝向劍的方向，手腕再彎一點點；超過人體範圍的角度不勉強，由手臂姿勢配合。WL：往小指側、往拇指側最多彎多少，前臂最多轉多少
+let WL=[.75,.35,1.35];function wristTo(N,ax){let v=mv(tr3(N),ax),e=Math.asin(max(-1,min(1,-v[1])));return m3(N,m3(ry(max(-WL[2],min(WL[2],Math.atan2(v[0],v[2])))),rx(max(-WL[1],min(WL[0],e)))))}
+// 掌心朝前時，手掌往後彎不超過人體範圍
+function palmTo(N,R,m){let u=mv(N,[0,-1,0]),d=mv(R,[0,-1,0]),a=Math.acos(max(-1,min(1,dot(u,d))));return a<=m?R:m3(rpow(align(d,u),1-m/a),R)}
+// 手：mode 為 palm（掌心朝前）、bar（握橫桿）、staff（握權杖）或不指定（順著前臂）
+function handX(b,S,q,X){let r=S==='R',s=r?-1:1,i=r?3:7,A=pt(b[1],J['sh'+S]),lc=a=>[s*a[0],a[1],a[2]],w=q['w'+S],mode=!r&&!X.back?'staff':(r||X.back)&&X.h,free=r&&!isGrab(X),G=w?lc(w):clr(b,S,add(A,mv(b[1].r,lc(q['a'+S])))),T=G,pole=mv(b[1].r,lc(q['p'+S])),op=q.o[r?0:1],m=mode==='staff'?1:q.m[r?0:1],L,H,R,ax=mode==='staff'?mv(b[1].r,[0,1,0]):mode==='bar'?[-s,0,0]:null;
+for(let n=0;n<9;n++){L=limb(S,A,T,pole,0);let N=L.lo.r;if(free)N=m3(N,rz(.258));R=ax&&X.wr&&mode==='staff'?wristTo(N,ax):ax?m3(rpow(align(nor(mv(N,[0,0,1])),ax),m),N):mode==='palm'&&m>0?m3(rpow(m3(m3(m3(X.pw?I3:b[1].r,rz(s*-(q.pa||0))),[0,0,-s,0,-1,0,-s,0,0]),tr3(N)),m),N):N;if(mode==='palm')R=palmTo(L.lo.r,R,q.lim||.98);H=B(R,J['wr'+S],pt(L.lo,J['wr'+S]));if(!ax)break;if(n<8)T=add(T,sub(G,pt(H,J['gc'+S])),m)}
+let e=m3(tr3(L.lo.r),H.r),tw=m3(tr3(align([0,1,0],nor([e[3],max(-.9,e[4]),e[5]]))),e),an=Math.atan2(-tw[2],tw[0]);b[i+1]=L.up;b[i+2]=child(L.lo,J['el'+S],ry(max(-1.3,min(1.3,an))*.68));
+if(free){b[6]=B(R,J.fiR,pt(L.lo,J.fiR));for(let n of [21,23,25])b[n]=b[6]}else{b[i+3]=H;b['op'+S]=op;let k=child(H,J['kg'+S],rz(s*op*OA[0]));b[r?21:22]=k;b[r?25:26]=child(k,J['ft'+S],rz(s*op*OA[1]));b[r?23:24]=child(H,J['tg'+S],rz(-s*op*OA[2]))}
+let dl=nor(mv(tr3(b[1].r),sub(pt(L.up,J['el'+S]),A))),th=Math.acos(max(-1,min(1,-dl[1]))),fi=max(0,th-EP[0])*EP[1],hz=Math.hypot(dl[0],dl[2])||1;b[i]=B(m3(b[1].r,align([0,-1,0],[dl[0]/hz*sin(fi),-cos(fi),dl[2]/hz*sin(fi)])),J['sh'+S],add(A,mv(b[1].r,[0,EP[2]*fi,0])))}
+const eul=a=>m3(ry(a[1]),m3(rx(a[0]),rz(a[2])))
+function poseX(act,p,X=ACT[act],ov,base){p=((p%1)+1)%1;let B0=base||(X.back?PX1:PX0);if(X.keys)X.keys.base=B0;let q={...B0,...(X.f?X.f(p):keyAt(X.keys,p))},b=[],w=q.w,h=0;if(ov)ov(q);
+b[0]=B(eul(q.r),J.root,add(J.root,q.r.slice(3)));b[1]=child(b[0],J.chest,eul(q.c));b[2]=headOn(b[1],eul(q.h));footX(b,'R',q.fR,q.kR);footX(b,'L',q.fL,q.kL);
+b.SR=m3(rz(q.s[0]),m3(ry(q.s[1]),rx(q.s[2])));handX(b,'L',q,X);handX(b,'R',q,X);
+if(X.back)b[17]=B(m3(b[1].r,m3(ry(PI),rz(-.62))),[0,0,0],pt(b[1],P(500,760,-168)));else{let r=m3(b[1].r,b.SR);b[17]=B(r,[0,0,0],add(pt(b[10],J.gcL),mv(r,[0,.026,0])))}
+// 身體前傾時，披風下半部受重力往下垂
+b.cr=m3(ry(q.r[1]),rx(q.r[0]>0?q.r[0]*.30:q.r[0]*.55));
+if(X.hop){let[a,e,H]=X.hop,u=(p-a)/(e-a);if(u>0&&u<1)h=4*H*u*(1-u)}b.hop=h;
+if(X.ground||h||w.some(v=>v)){let r=m3(ry(w[1]),m3(rx(w[0]),rz(w[2]))),pv=[0,.42,0],t=add(sub(pv,mv(r,pv)),w.slice(3));if(X.ground)t[1]+=-lowest(b,r,t)+max(0,w[4]);t[1]+=h;b.W={r,t}}return b}
+const swOn=()=>null,swHeld=()=>false,HN=()=>'R';
+const SF=(()=>{let G={aL:[.02,-.03,.225],pL:[.58,-.70,-.41]},S={aL:[-.13,-.185,.234],pL:[.78,-.52,-.33]},U={aL:[.085,.186,.255],pL:[.89,-.25,.35]},Z={aL:[-.050,-.028,.248],pL:[.97,-.20,-.12]},H={aL:[.208,-.068,.159],pL:[.48,-.76,-.44]},V={aL:[.24,.140,.190],pL:[.93,-.34,.05]},W={aL:[.09,-.05,.20]},F={aL:[.267,-.189,-.004],pL:[.10,-.27,-.95]};
+return{slash:{K:[[0,G],[.10,G],[.19,{aL:[.25,.05,.13],pL:[.95,-.3,0]}],[.27,{aL:[.133,.174,.066],pL:[.94,-.12,.32]}],[.32,{aL:[.133,.174,.066],pL:[.94,-.12,.32]}],[.40,{aL:[.035,.073,.315],pL:[.96,-.22,.18]}],[.47,S],[.62,S],[.85,G],[1,G]]},
+cast:{K:[[0,{}],[.18,{aL:[-.03,-.06,.21]}],[.26,{aL:[-.03,-.06,.21]}],[.42,U],[.78,U],[1,{}]]},
+guard:{K:[[0,{}],[.16,Z],[.42,Z],[.47,{...Z,aL:[-.046,-.041,.214]}],[.60,Z],[.80,Z],[1,{}]]},
+hurt:{K:[[0,{}],[.07,{}],[.18,H],[.30,H],[.48,{aL:[.06,-.10,.17]}],[.66,{aL:[.06,-.10,.17]}],[.90,{}],[1,{}]]},
+ko:{K:[[0,{}],[.06,{}],[.15,H],[.24,{aL:[.235,-.05,.21],pL:[.2,-.78,-.55]}],[.34,{aL:[.258,-.11,.13],pL:[.12,-.45,-.88]}],[.43,F],[1,F]]},
+win:{K:[[0,W],[.14,W],[.26,V],[.72,V],[.86,{aL:[.147,.065,.221],pL:[.61,-.6,-.51]}],[1,W]]},
+push:{f:q=>{q.wR=q.wL=[.135,.505,.275];q.pR=q.pL=[.5,-1,-.2];q.lim=.98}}}})()
+function staffOv(act,p){let Z=SF[act];if(!Z)return null;p=((p%1)+1)%1;return q=>{if(Z.f)return Z.f(q);Z.K.base=PX0;Object.assign(q,keyAt(Z.K,p))}}
+const cellOf=act=>{let[w,h,m]=ACT[act].cell||[512,768,26];return swOn()?[max(w,swHeld(act)?1024:768),h,m]:[w,h,m]}
+// ── 道具：木箱、把手、球、寶石 ──
+let propOn=true
+function propInit(){let k=document.createElement('canvas');k.width=k.height=1024;let g=k.getContext('2d'),r=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};r(0,0,1024,1024,'#8a5a30');
+for(let i=0;i<5;i++){let y=i*102;r(400,y,512,103,['#b98049','#ad7540','#c08850','#b0783f','#ba824a'][i]);r(400,y,512,5,'#6d4422');g.strokeStyle='#8f5d2f88';g.lineWidth=4;for(let j=0;j<3;j++){g.beginPath();g.moveTo(400,y+26+j*26);g.bezierCurveTo(560,y+14+j*30,740,y+40+j*22,912,y+24+j*27);g.stroke()}}
+g.save();g.beginPath();g.rect(400,0,512,512);g.clip();for(let[w,c]of[[86,'#6d4422'],[72,'#cf9a5e']]){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(400,512);g.lineTo(912,0);g.stroke()}for(let[o,c]of[[70,'#6d4422'],[62,'#d8a468']]){r(400,0,512,o,c);r(400,512-o,512,o,c);r(400,0,o,512,c);r(912-o,0,o,512,c)}for(let x of [432,880])for(let y of [32,480]){g.fillStyle='#7c5a34';g.beginPath();g.arc(x,y,15,0,7);g.fill();g.fillStyle='#ffe09a';g.beginPath();g.arc(x-3,y-3,9,0,7);g.fill()}g.restore()
+let q=g.createLinearGradient(0,0,0,128);q.addColorStop(0,'#ffe9a3');q.addColorStop(.5,'#e2ab3e');q.addColorStop(1,'#a56f1d');g.fillStyle=q;g.fillRect(924,0,100,128);r(400,520,512,504,'#e0473f');r(400,735,512,74,'#fff3d6');r(400,728,512,8,'#8e2320');r(400,808,512,8,'#8e2320');
+q=g.createLinearGradient(0,200,0,328);q.addColorStop(0,'#e6fdff');q.addColorStop(.45,'#4fc6f5');q.addColorStop(1,'#1c5fc4');g.fillStyle=q;g.fillRect(924,200,100,128);
+let t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,k);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+let mk=(v,i)=>{let a=gl.createBuffer(),e=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,a);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,e);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(i),gl.STATIC_DRAW);return{v:a,i:e,n:i.length}},
+box=(X,Y,w,h)=>{let v=[],i=[];for(let[n,u,e]of[[[0,0,1],[1,0,0],[0,1,0]],[[0,0,-1],[-1,0,0],[0,1,0]],[[1,0,0],[0,0,-1],[0,1,0]],[[-1,0,0],[0,0,1],[0,1,0]],[[0,1,0],[1,0,0],[0,0,-1]],[[0,-1,0],[1,0,0],[0,0,1]]]){let o=v.length/11;for(let[a,c]of[[-1,-1],[1,-1],[1,1],[-1,1]])v.push(...n.map((m,k)=>(m+u[k]*a+e[k]*c)/2),...n,(X+w*(a+1)/2)/1024,(Y+h*(1-c)/2)/1024,0,0,0);i.push(o,o+1,o+2,o,o+2,o+3)}return mk(v,i)},
+ball=(N,M,X,Y,w,h,flat)=>{let v=[],i=[],V=(a,e)=>{let y=cos(PI*e/M),s=sin(PI*e/M),t=2*PI*a/N;return[s*sin(t),y,s*cos(t)]};for(let e=0;e<M;e++)for(let a=0;a<N;a++){let Q=[[a,e+1],[a+1,e+1],[a+1,e],[a,e]],m=flat&&nor(Q.map(z=>V(...z)).reduce((x,y)=>add(x,y))),o=v.length/11;for(let z of Q){let u=V(...z);v.push(...u.map(x=>x/2),...(m||u),(X+w*z[0]/N)/1024,(Y+h*z[1]/M)/1024,0,0,0)}i.push(o,o+1,o+2,o,o+2,o+3)}return mk(v,i)};
+G.prop={t,box:box(402,2,508,508),bar:box(934,8,80,112),ball:ball(24,14,404,524,504,496),gem:ball(6,2,934,208,80,112,1)}}
+function propDraw(X,p,b,use,both,tri){if(!propOn||!X.prop)return;if(!G.prop)propInit();gl.bindTexture(gl.TEXTURE_2D,G.prop.t);
+for(let o of X.prop(p,b)){if(o.size[0]<.004)continue;let g=G.prop[o.k],r=o.r||I3,F=new Float32Array(NB*16);for(let i=0;i<NB;i++)F.set([r[0]*o.size[0],r[1]*o.size[0],r[2]*o.size[0],0,r[3]*o.size[1],r[4]*o.size[1],r[5]*o.size[1],0,r[6]*o.size[2],r[7]*o.size[2],r[8]*o.size[2],0,...o.at,1],i*16);gl.uniformMatrix4fv(G.M,false,F);use(g.v,g.i,44);both(()=>tri(g.n))}gl.bindTexture(gl.TEXTURE_2D,G.tx)}
+// ── 特效：畫在人物上面的光（攻擊軌跡、魔法、護盾、星星）──
+function fxOf(act,p,b,pr,u){let glow=(q,r,col,a=1)=>{let[x,y]=pr(q),R=r*u,g=c.createRadialGradient(x,y,0,x,y,R);g.addColorStop(0,'#fffffff0');g.addColorStop(.25,col+'c0');g.addColorStop(1,col+'00');c.globalAlpha=a;c.fillStyle=g;c.beginPath();c.arc(x,y,R,0,7);c.fill();c.globalAlpha=1},
+star=(x,y,r,col,n=4,rot=0,k=.32)=>{c.fillStyle=col;c.beginPath();for(let i=0;i<n*2;i++){let a=rot+i*PI/n,R=i%2?r*k:r;c.lineTo(x+sin(a)*R,y-cos(a)*R)}c.closePath();c.fill()},ring=(o,r,n=60)=>{c.beginPath();for(let i=0;i<=n;i++){let a=i/n*2*PI;c.lineTo(...pr([o[0]+r*sin(a),o[1],o[2]+r*cos(a)]))}},tipOf=(b,y)=>pt(b[17],[0,-y*1.08,0]);
+return{b,rays(q,r,col){if(r<.01)return;let[x,y]=pr(q);c.save();c.globalCompositeOperation='lighter';for(let i=0;i<8;i++){let a=i*PI/4+p*5,w=.10;c.fillStyle=col+'40';c.beginPath();c.moveTo(x,y);c.lineTo(x+sin(a-w)*r*u,y-cos(a-w)*r*u);c.lineTo(x+sin(a+w)*r*u,y-cos(a+w)*r*u);c.fill()}c.restore();for(let i=0;i<5;i++){let a=i*1.257+p*9,R=r*u*(.6+.3*sin(p*40+i*2));star(x+sin(a)*R,y-cos(a)*R,.018*u,'#fff')}},
+trail(p,a,e){let k=min(p,e),fade=p>e?1-lim01((p-e)/.12):1;if(p<a||fade<=0)return;let s=max(a,k-.13),A=[],N=14;for(let i=0;i<=N;i++){let q=poseW(act,s+(k-s)*i/N);A.push([pr(tipOf(q,.27)),pr(tipOf(q,.10))])}c.save();c.globalCompositeOperation='lighter';for(let i=0;i<N;i++){c.globalAlpha=fade*.75*((i+1)/N)**1.4;c.fillStyle='#ffd666';c.beginPath();for(let q of [A[i][0],A[i+1][0],A[i+1][1],A[i][1]])c.lineTo(...q);c.fill();c.strokeStyle='#fffbe0';c.lineWidth=.010*u;c.beginPath();c.moveTo(...A[i][0]);c.lineTo(...A[i+1][0]);c.stroke()}c.restore()},
+magic(p){let k=grow(p,.20,.45)*(1-grow(p,.80,.95));if(k<=0)return;let T=tipOf(b,.23);c.save();c.globalCompositeOperation='lighter';glow(T,(.13+.02*sin(p*60))*k,'#ff9a3c',k);let z=grow(p,.45,.54)*(1-grow(p,.78,.88));glow(T,.30*z,'#ff6a2a',.8*z);let[x,y]=pr(T);for(let i=0;i<9;i++){let a=i*.7+p*12,R=(.10+.10*((i*.37+p*3)%1))*u*k;star(x+sin(a)*R,y-cos(a)*R,.017*u*k,'#fff0c0')}
+for(let i=0;i<10;i++){let q=(i*.317+p*2.2)%1,a=i*2.4;let[m,n]=pr([.42*sin(a),q*1.1,.42*cos(a)]);c.globalAlpha=k*sin(PI*q);star(m,n,.016*u,'#ffc46a')}c.restore()},
+shield(p){let k=grow(p,.12,.22)*(1-grow(p,.78,.92));if(k<=0)return;let h=p>.42?1-lim01((p-.42)/.16):0,o=mixv(palmAt(b,HN()),pt(b[1],[0,.68,.30]),.5),[x,y]=pr(add(o,[0,0,.06])),R=.40*u*(.9+.1*k)*(1+.05*h),g=c.createRadialGradient(x,y,R*.2,x,y,R);c.save();c.globalAlpha=k;g.addColorStop(0,'#8fd0ff14');g.addColorStop(.75,'#7fc4ff38');g.addColorStop(1,h>0?'#ffffffc0':'#c9ecff90');c.fillStyle=g;c.beginPath();for(let i=0;i<6;i++)c.lineTo(x+sin(i*PI/3)*R,y-cos(i*PI/3)*R);c.closePath();c.fill();c.strokeStyle='#e6f7ff';c.lineWidth=.010*u;c.lineJoin='round';c.stroke();c.lineWidth=.004*u;c.beginPath();for(let i=0;i<7;i++)c.lineTo(x+sin(i*PI/3)*R*.8,y-cos(i*PI/3)*R*.8);c.stroke();if(h>0)for(let i=0;i<8;i++){let a=i*PI/4+.3,d=R*(.3+.8*(1-h));c.globalAlpha=h;star(x+sin(a)*d,y-cos(a)*d,.04*u*h,'#fff7c8')}c.restore()},
+hit(p){let k=lim01((p-.06)/.20);if(k<=0||k>=1)return;let[x,y]=pr(pt(b[1],[0,.72,.22])),R=(.10+.20*k)*u;c.globalAlpha=1-k*k;star(x,y,R,'#ff8a3c',8,.2,.45);star(x,y,R*.62,'#fff3b0',8,.2,.45);c.globalAlpha=1},
+stars(p){let k=grow(p,.42,.48),o=pt(b[2],[0,1.02,.06]);for(let i=0;i<4;i++){let a=i*PI/2+p*16;let[x,y]=pr([o[0]+.20*sin(a),o[1]+.36,o[2]+.20*cos(a)]);star(x,y,.040*u*k,'#a8741c',5,p*8,.45);star(x,y,.031*u*k,'#ffd84d',5,p*8,.45)}},
+confetti(p){for(let i=0;i<26;i++){let q=(p+i*.383)%1,a=i*2.4,R=.18+.5*((i*.618)%1),[x,y]=pr([R*sin(a),1.75-1.7*q,R*cos(a)*.6]);c.save();c.translate(x+sin(q*9+i)*.02*u,y);c.rotate(q*8+i);c.globalAlpha=.9*min(1,4*q,4*(1-q));c.fillStyle=['#ffd84d','#ff7a8a','#7fd0ff','#9be37a','#c9a2ff'][i%5];c.fillRect(-.018*u,-.010*u,.036*u,.020*u*abs(cos(q*14+i))+3);c.restore()}}}}
+// 水中：藍色水光與往上冒的氣泡
+function waterBack(){let g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,'#7fe0ff66');g.addColorStop(.5,'#2f8fd055');g.addColorStop(1,'#0b3f8a77');c.fillStyle=g;c.fillRect(0,0,W,H);c.save();c.globalCompositeOperation='lighter';for(let i=0;i<6;i++){let x=W*(.1+.17*i)+80*sin(faceT*.0004+i);c.fillStyle='#bff0ff12';c.beginPath();c.moveTo(x,0);c.lineTo(x+120+30*i%90,0);c.lineTo(x-160,H);c.lineTo(x-420,H);c.fill()}c.restore()}
+const TAU=2*PI,dg=PI/180;
+function pchip(X,Y){let n=X.length,h=[],d=[],m=[];for(let i=0;i<n-1;i++){h[i]=X[i+1]-X[i];d[i]=(Y[i+1]-Y[i])/h[i]}m[0]=d[0];m[n-1]=d[n-2];for(let i=1;i<n-1;i++)m[i]=d[i-1]*d[i]<=0?0:3*(h[i-1]+h[i])/((2*h[i]+h[i-1])/d[i-1]+(h[i]+2*h[i-1])/d[i]);
+return x=>{if(x<=X[0])return Y[0];if(x>=X[n-1])return Y[n-1];let i=0;while(x>X[i+1])i++;let t=(x-X[i])/h[i],t2=t*t,t3=t2*t;return Y[i]*(2*t3-3*t2+1)+Y[i+1]*(3*t2-2*t3)+h[i]*(m[i]*(t3-2*t2+t)+m[i+1]*(t3-t2))}}
+const smooth=(a,b,x)=>{let t=max(0,min(1,(x-a)/(b-a)));return t*t*(3-2*t)},gs=(x,c,w)=>Math.exp(-(((x-c)/w)**2)),wrapA=a=>{a%=TAU;return a>PI?a-TAU:a<-PI?a+TAU:a};
+function bubbles(pr,u,b){let m=pr(pt(b[2],[0,1.0,.24]));for(let i=0;i<16;i++){let q=(faceT*.00028*(1+.3*(i%3))+i*.371)%1,n=i<7,x=(n?m[0]:W*((i*.137+.08)%1))+sin(q*9+i)*.03*u,y=n?m[1]-q*.8*u:H*(1.05-1.1*q),r=(.008+.012*((i*.53)%1))*u*(n?.6+.6*q:1);c.globalAlpha=.75*min(1,5*q,5*(1-q));c.fillStyle='#d8f6ff40';c.strokeStyle='#e8fbff';c.lineWidth=.004*u;c.beginPath();c.arc(x,y,r,0,7);c.fill();c.stroke();c.fillStyle='#fff';c.beginPath();c.arc(x-r*.35,y-r*.35,r*.2,0,7);c.fill()}c.globalAlpha=1}
+// ═══ 火焰騎士 外形：網頁開啟時當場建模 ═══ 1 公尺＝定稿圖 1000 像素；+x＝人物左手（盾牌側）
+let SV=[],SI=[],GRP=[];
+const VS=15,C={st:[.385,.305,.30],std:[.22,.175,.19],stl:[.66,.545,.515],sw:[.77,.60,.51],go:[.89,.565,.17],gd:[.60,.35,.10],re:[.80,.17,.17],red:[.42,.07,.09],fur:[.96,.775,.67],le:[.52,.29,.16],led:[.28,.15,.09],dk:[.10,.045,.03],wd:[.36,.24,.18]};
+const mulv=(v,k)=>[v[0]*k,v[1]*k,v[2]*k],mc=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t),seq=(n,f)=>Array.from({length:n+1},(_,i)=>f(i/n));
+const vtx=(p,n,c,a,uv,b,k)=>SV.push(...p,...n,c[0]*a,c[1]*a,c[2]*a,uv[0],uv[1],b[0],b[1]||0,b[2]||0,k);
+// 網格：f(u,v)→座標；c 顏色、k 材質、b 骨頭、ao 明暗、out 朝外參考
+function gridM(nu,nv,f,o){let base=SV.length/VS,w=nu+1,Pt=[],N=[],s=0,cen=[];for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++)Pt.push(f(i/nu,j/nv));let G=(i,j)=>Pt[j*w+i];
+for(let j=0;j<=nv;j++){let c=[0,0,0];for(let i=0;i<nu;i++)c=add(c,G(i,j),1/nu);cen.push(c)}
+for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){let D_=J_=>o.closed?sub(G(i<nu?i+1:1,J_),G(i?i-1:nu-1,J_)):sub(G(min(nu,i+1),J_),G(max(0,i-1),J_)),du=D_(j),dv=sub(G(i,min(nv,j+1)),G(i,max(0,j-1)));if(len(du)<1e-5)du=D_(j+(j<nv/2?1:-1));let n=nor(cross(du,dv));N.push(n);s+=dot(n,o.out?o.out(G(i,j)):sub(G(i,j),cen[j]))}
+if(o.flat){s=0;N.forEach(n=>s+=dot(n,o.flat))}let fl=(s<0)!==!!o.flip;for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){let k=j*w+i,u=i/nu,v=j/nv,p=Pt[k],n=o.nf?o.nf(p):fl?mulv(N[k],-1):N[k],b=typeof o.b==='function'?o.b(p,u,v):[o.b],c=typeof o.c==='function'?o.c(u,v,p):o.c;vtx(p,n,c,o.ao?o.ao(u,v,p):1,o.uv?o.uv(u,v,p):[0,0],b,o.k||0)}
+for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){let a=base+j*w+i,b=a+1,c=a+w,d=c+1;SI.push(...(fl?[a,d,b,a,c,d]:[a,b,d,a,d,c]))}}
+function tubeM(ps,rad,o,n=8){let L=ps.length-1,X0=null,ax=ps.map((p,i)=>{let a=o.loop?ps[(i+1)%L]:ps[min(L,i+1)],b=o.loop?ps[(i-1+L)%L]:ps[max(0,i-1)],t=nor(sub(a,b)),r=o.up||X0||(abs(t[1])<.9?[0,1,0]:[1,0,0]);r=nor(add(r,t,-dot(r,t)));X0=r;return[r,cross(t,r)]});
+gridM(n,L,(u,v)=>{let i=Math.round(v*L),[a,b]=ax[i],r=typeof rad==='function'?rad(i/L):rad,q=Array.isArray(r)?r:[r,r];return add(add(ps[i],a,q[0]*cos(TAU*u)),b,q[1]*sin(TAU*u))},{closed:1,...o})}
+function crs(pts,n){let g=i=>pts[max(0,min(pts.length-1,i))];return seq(n,t=>{let x=t*(pts.length-1),i=min(pts.length-2,Math.floor(x)),u=x-i,[a,b,c_,d]=[g(i-1),g(i),g(i+1),g(i+2)];return b.map((_,k)=>.5*(2*b[k]+(c_[k]-a[k])*u+(2*a[k]-5*b[k]+4*c_[k]-d[k])*u*u+(3*b[k]-a[k]-3*c_[k]+d[k])*u**3))})}
+function ballM(c,r,o,n=10){let R=Array.isArray(r)?r:[r,r,r];gridM(n,n>>1,(u,v)=>{let e=PI*v,a=TAU*u;return[c[0]+R[0]*sin(e)*sin(a),c[1]+R[1]*cos(e),c[2]+R[2]*sin(e)*cos(a)]},{closed:1,...o})}
+const GO_={k:2,c:C.go},PA={k:1,c:C.stl};
+const rivet=(p,b,r=.0085)=>ballM(p,r,{...GO_,b},8);
+// 曲面工具：S(φ,y,e) → 座標；plate 有厚度的甲片、edge 沿曲面的鑲邊、scroll 捲草刻紋
+function plate(S,a0,a1,lo,hi,e,o,nu=40,nv=6,th=.012){let L=nv+2;gridM(nu,L,(u,v)=>{let a=a0+(a1-a0)*u,j=Math.round(v*L),l=lo(a),h=hi(a),q=lim01((j-1)/nv);return S(a,l+(h-l)*q,typeof e==='function'?(j===0||j===L?e(a,q)-th:e(a,q)):e-(j===0||j===L?th:0))},{k:1,c:C.st,closed:a1-a0>TAU-.01,ao:(u,v)=>.74+.26*smooth(0,.35,v)+.06*smooth(.6,1,v),...o})}
+const edge=(S,f,a0,a1,e,r,o,n=40)=>tubeM(seq(n,t=>{let a=a0+(a1-a0)*t;return S(a,f(a),e)}),r,{...GO_,loop:a1-a0>TAU-.01,...o},7);
+const SCR={s:[[[0,0],[.35,.18],[.72,.02],[.80,-.32],[.52,-.50],[.28,-.34],[.40,-.18]],[[0,0],[-.35,-.12],[-.66,.06],[-.70,.36],[-.44,.48],[-.26,.34],[-.36,.22]]],c:[[[-.45,-.45],[-.60,0],[-.35,.45],[.10,.50],[.38,.22],[.25,-.05],[.02,.05]]],l:[[[-.5,-.2],[-.1,.12],[.3,.10],[.6,-.15]]],d:[[[0,.35],[.12,0],[0,-.35]]]};
+function scroll(S,a,y,sz,rad,o={}){let mx=o.mx||1,R_=o.rot||0,cr=cos(R_),sr=sin(R_);for(let P_ of SCR[o.t||'s']){let q=crs(P_,14),W_=.150*sz*(o.w||1);let pt_=(x,z)=>S(a+mx*(x*cr-z*sr)*sz/rad,y+(x*sr+z*cr)*sz,(o.e||0)+.0022);
+gridM(1,14,(u,v)=>{let i=Math.round(v*14),A=q[max(0,i-1)],B_=q[min(14,i+1)],d=[B_[0]-A[0],B_[1]-A[1]],l=Math.hypot(...d)||1,w=W_/sz*sin(PI*(.06+.90*v))**.7*(u-.5)*2*.5;return pt_(q[i][0]-d[1]/l*w,q[i][1]+d[0]/l*w)},{k:6,c:C.sw,b:o.b,out:p=>sub(p,S(a,y,-.08))})}}
+// 切面星形：後面墊深色底板，尖角墨線不會斷
+function starM(c,tips,val,dep,o){let n=tips.length*2,rr=i=>i%2?val:tips[i/2],P2=(i,k=0)=>{i=(i+n)%n;let a=i*TAU/n,r=rr(i)+k*(i%2?1:2);return add(c,[sin(a)*r,cos(a)*r*(o.sy||1),0])},m=add(c,[0,0,dep]);
+for(let i=0;i<n;i++){let a=P2(i),b=P2(i+1),N=nor(cross(sub(b,m),sub(a,m)));if(N[2]<0)N=mulv(N,-1);let e=SV.length/VS,sh=i%2?.74:1.12;for(let p of[m,a,b])vtx(p,N,o.c||C.go,sh,[0,0],[o.b],9);SI.push(e,e+2,e+1)}
+let e=SV.length/VS,z=[0,0,-.002];vtx(add(c,z),[0,0,1],C.dk,.6,[0,0],[o.b],8);for(let i=0;i<n;i++)vtx(add(P2(i,o.ink||.0045),z),[0,0,1],C.dk,.6,[0,0],[o.b],8);for(let i=0;i<n;i++)SI.push(e,e+1+(i+1)%n,e+1+i)}
+
+// ── 頭盔曲面 ──
+const HYs=[.70,.74,.80,.87,.95,1.02,1.08,1.12,1.14],hW=pchip(HYs,[.135,.172,.208,.225,.227,.207,.160,.100,0]),hF=pchip(HYs,[.10,.145,.170,.182,.182,.168,.130,.080,0]),hB=pchip(HYs,[.10,.150,.188,.204,.204,.188,.146,.090,0]);
+const HS=(a,y,e=0)=>{let s=sin(a),k=cos(a),up=smooth(1.0,1.14,y);return[(hW(y)+e)*s,y+e*up*.8,((k>0?hF(y):hB(y))+e)*k-.012]};
+const VSf=(a,y,e=0)=>{let s=sin(a),k=cos(a),rg=max(0,1-abs(a)/1.0);return[(hW(min(y,1.0))+.004+e)*s*(1-.10*rg*0),y,(hF(min(y,.98))+.004+e*.8+.016*rg)*max(0,k)+(k<0?(hB(y)+e)*k:0)-.012]};
+const TYs=[.38,.46,.52,.60,.66,.72],tW=pchip(TYs,[.165,.158,.158,.176,.165,.11]),tF=pchip(TYs,[.120,.118,.128,.152,.128,.09]),tB=pchip(TYs,[.115,.112,.118,.125,.112,.08]);
+const TS=(a,y,e=0)=>{let k=cos(a);return[(tW(y)+e)*sin(a),y,((k>0?tF(y):tB(y))+e+(k>0?.010*max(0,1-abs(a)/.5):0))*k-.006]};
+const ring=(cx,cz,rf,kz=1)=>(a,y,e=0)=>{let r=typeof rf==='function'?rf(y):rf;return[cx+(r+e)*sin(a),y,cz+(r*kz+e)*cos(a)]};
+
+function buildAll(){
+// 頭盔
+let hb={b:2};gridM(56,26,(u,v)=>{let a=wrapA(TAU*u),y=.70+.44*v;return HS(a,y,-.060*(1-smooth(.85,1.12,abs(a)))*smooth(.76,.80,y)*(1-smooth(.98,1.02,y)))},{closed:1,k:1,c:C.st,b:2,ao:(u,v)=>.42+.60*smooth(.10,.34,v),out:p=>sub(p,[0,.9,0])});
+// 頭盔上的接縫、後方金帶
+for(let a of[PI*.72,PI,PI*1.28])tubeM(seq(22,t=>HS(a,.74+.36*t,.001)),.0032,{...PA,c:C.sw,b:2},6);
+edge(HS,()=>.955,1.62,TAU-1.62,.004,[.0085,.006],{b:2},44);edge(HS,()=>.955,1.62,TAU-1.62,.002,[.014,.004],{b:2,k:1,c:C.std},44);
+for(let[a,y]of[[PI,.955],[PI,1.075],[PI,.85],[PI*.72,.955],[PI*1.28,.955]])rivet(HS(a,y,.008),2,.0105);
+for(let s of[1,-1]){scroll(HS,s*1.38,1.040,.105,.20,{b:2,mx:s});scroll(HS,s*2.15,1.030,.095,.19,{b:2,mx:-s});scroll(HS,s*2.35,.885,.075,.2,{b:2,mx:s,t:'c'});scroll(HS,s*2.0,.86,.05,.2,{b:2,mx:s,t:'l'});rivet(HS(s*2.15,.985,.004),2,.009)}
+// 臉部：深色凹面、發光眼縫
+gridM(40,10,(u,v)=>VSf(-1.05+2.1*u,.765+.27*v,-.026),{k:8,c:C.dk,b:2,out:()=>[0,0,1]});
+for(let[x,h,w,y]of[[0,.084,.0185,.900],[.063,.060,.0145,.900],[-.063,.060,.0145,.900],[.122,.042,.0095,.895],[-.122,.042,.0095,.895]]){let a=Math.asin(x/.222),q=(r,z)=>(u,v)=>{let t=TAU*u;return VSf(a+(w*r)*v*sin(t)/.215,y+(h+w*(r-1))*v*cos(t),z)};
+gridM(20,3,q(1.55,-.0215),{closed:1,k:3,c:[.95,.33,.03],b:42,out:()=>[0,0,1]});gridM(20,3,q(1,-.0185),{closed:1,k:3,c:(u,v)=>mc([1,.90,.38],[1,.66,.08],v),b:42,out:()=>[0,0,1]})}
+// 下顎甲：上緣鋸齒；下緣 W 形（中央下尖、兩側折起再折下），往前凸出、底下是深色頸部
+{let ln_=(X,Y)=>x=>{let i=0;while(i<X.length-2&&x>X[i+1])i++;return Y[i]+(Y[i+1]-Y[i])*lim01((x-X[i])/(X[i+1]-X[i]))},jh=ln_([0,.046,.077,.102,.134,.156,.167,.173,.24],[.785,.826,.801,.842,.815,.834,.885,.955,.965]),jb=ln_([0,.064,.135,.185,.215,.24],[.737,.776,.750,.785,.850,.885]),wx=a=>abs(sin(a))*.225,jl=a=>jb(wx(a)),hi=a=>max(jh(wx(a)),jl(a)+.02),A=1.36;
+const JS=(a,y,e=0)=>{let q=VSf(a,max(y,.80),e+.007*smooth(.86,.76,y)+.007*max(0,1-abs(abs(wx(a))-.064)/.05)*0);q[1]=y;q[2]+=.012*max(0,1-abs(a)/.30)*smooth(.84,.76,y);return q};
+plate(JS,-A,A,jl,hi,0,{b:2,c:mc(C.st,C.stl,.18),out:p=>[p[0],0,p[2]+.05]},100,5,.020);
+edge(JS,hi,-1.02,1.02,.001,[.0062,.0055],{b:2,...PA},84);edge(JS,a=>jl(a)+.004,-A,A,.002,[.0092,.0055],{b:2,...PA},72);edge(JS,a=>jl(a)-.005,-A,A,-.001,.0034,{b:2},56);tubeM(seq(6,t=>JS(0,.740+.044*t,.003)),.0048,{b:2,...PA},6);
+for(let s of[1,-1]){scroll(JS,s*.60,.788,.034,.21,{b:2,mx:s,t:'c'});scroll(JS,s*.98,.835,.042,.22,{b:2,mx:s});rivet(JS(s*.135,.782,.003),2,.0068)}}
+// 眉甲
+{let A=1.30,t=a=>.30*abs(sin(a))+.70*(1-cos(a)),hi=a=>1.078-.112*t(a),lo=a=>1.002-.092*t(a),e=a=>.014+.006*max(0,1-abs(a)/.9);plate(VSf,-A,A,lo,hi,e,{b:2,c:mc(C.st,C.stl,.22),out:p=>[p[0],0,p[2]+.05]},64,5,.022);
+for(let f of[hi,lo])tubeM(seq(64,k=>{let a=-A+2*A*k;return VSf(a,f(a),e(a))}),.0062,{...PA,b:2},7);tubeM(seq(6,k=>VSf(0,1.004+.074*k,.024)),.0055,{...PA,b:2},6);
+for(let s of[1,-1]){scroll((a,y,q)=>VSf(a,y,q+e(a)),s*.44,1.005,.060,.215,{b:2,mx:s,rot:-.35});scroll((a,y,q)=>VSf(a,y,q+e(a)),s*1.02,.955,.034,.215,{b:2,mx:s,t:'l',rot:-.3});rivet(VSf(s*.21,1.020,.027),2,.0105);rivet(VSf(s*.86,.952,.020),2,.0095);rivet(VSf(s*1.12,.940,.018),2,.0065)}}
+// 耳盤
+for(let s of[1,-1]){let c=[s*.226,.945,-.016],dk=(r,x)=>(u,v)=>[c[0]+s*x(v),c[1]+r(v)*cos(TAU*u),c[2]+r(v)*sin(TAU*u)],ot={closed:1,b:2,flat:[s,0,0]};
+gridM(32,3,dk(v=>.066-.008*v,v=>-.02+.042*v),{closed:1,b:2,...GO_});gridM(32,2,dk(v=>.058-.013*v,v=>.022-.002*v),{...ot,...GO_});gridM(32,3,dk(v=>.046*(1-v),v=>.012+.004*v),{...ot,k:1,c:C.std});edge((a,y,e)=>[c[0]+s*.022,c[1]+.060*cos(a),c[2]+.060*sin(a)],()=>0,0,TAU,0,.0065,{b:2},32);
+let m=[c[0]+s*.046,c[1],c[2]],q=[[0,.036],[.031,0],[0,-.036],[-.031,0]].map(([z,y])=>[c[0]+s*.020,c[1]+y,c[2]+z]);for(let i=0;i<4;i++){let a=q[i],b=q[(i+1)%4],N=nor(cross(sub(a,m),sub(b,m)));if(N[0]*s<0)N=mulv(N,-1);let e=SV.length/VS;for(let p of[m,a,b])vtx(p,N,C.go,[.72,1.0,1.18,.9][i],[0,0],[2],9);SI.push(e,e+1,e+2,e,e+2,e+1)}}
+// 頭頂火焰座
+{let r=pchip([1.092,1.110,1.125,1.140],[.152,.138,.118,.098]),K=(a,y,e=0)=>{let k=cos(a);return[(r(y)+e)*sin(a)*.98,y+.014*max(0,1-abs(wrapA(a))/.7)*(y>1.115?1:.3),(r(y)*.96+e)*k-.014]};plate(K,0,TAU,()=>1.092,()=>1.138,.002,{b:2,c:mc(C.st,C.stl,.15)},40,4);edge(K,()=>1.097,0,TAU,.004,.0065,{b:2},40);edge(K,()=>1.138,0,TAU,.002,.0065,{b:2},40);for(let i=0;i<10;i++)rivet(K((i+.5)*TAU/10,1.117,.004),2,.0072);gridM(24,2,(u,v)=>[.094*(1-v)*sin(TAU*u),1.136,.090*(1-v)*cos(TAU*u)-.014],{closed:1,k:3,c:[1,.75,.15],b:2,out:()=>[0,1,0]})}
+// 脖子、頸甲
+gridM(24,3,(u,v)=>[.095*sin(TAU*u),.66+.10*v,.085*cos(TAU*u)-.010],{closed:1,k:1,c:C.std,b:p=>[1,2,smooth(.68,.74,p[1])],ao:()=>.6});
+{let G_=(a,y,e=0)=>{let r=.112+.06*(.715-y)/.09;return[(r+e)*sin(a),y,(r*.98+e+.016*max(0,1-abs(a)/.4))*cos(a)-.008]},lo=a=>.628+.030*smooth(0,1.0,abs(wrapA(a))),hi=a=>.704+.010*smooth(0,.8,abs(wrapA(a)));plate(G_,-PI,PI,lo,hi,0,{b:1,c:mc(C.st,C.stl,.2)},48,4);edge(G_,lo,-PI,PI,.002,.0058,{...PA,b:1},48);edge(G_,hi,-PI,PI,.002,.0058,{...PA,b:1},48);tubeM(seq(5,t=>G_(0,.630+.074*t,.002)),.0045,{...PA,b:1},6);for(let s of[1,-1])scroll(G_,s*.42,.672,.034,.14,{b:1,mx:s})}
+// 軀幹、胸甲
+gridM(48,12,(u,v)=>TS(TAU*u,.40+.29*v),{closed:1,k:1,c:C.st,b:p=>[0,1,smooth(.44,.52,p[1])],ao:(u,v)=>.62+.25*v});
+{let lo=a=>.572-.050*smooth(0,1.2,abs(a)),A=1.62;plate(TS,-A,A,lo,()=>.672,.014,{b:1,c:mc(C.st,C.stl,.08),out:p=>[p[0],0,p[2]+.05]},50,6);edge(TS,lo,-A,A,.016,.0062,{...PA,b:1},50);tubeM(seq(8,t=>TS(0,.574+.07*t,.017)),.0045,{...PA,b:1},6);let l2=a=>.512-.012*abs(a);plate(TS,-A,A,l2,()=>.56,.006,{b:1,out:p=>[p[0],0,p[2]+.05]},40,3);edge(TS,l2,-A,A,.008,.0055,{b:1},40);for(let s of[1,-1]){scroll(TS,s*.50,.610,.062,.16,{b:1,mx:s,e:.014});scroll(TS,s*1.05,.60,.05,.17,{b:1,mx:-s,e:.014,t:'c'});scroll(TS,s*.95,.535,.036,.16,{b:1,mx:s,e:.006,t:'c'})}}
+// 腰帶與扣環
+{let bt=(u,v)=>{let q=v*2-1;return TS(TAU*u,.476+.032*q,.017-.006*q*q)};gridM(48,5,bt,{closed:1,k:0,c:C.le,b:0,ao:(u,v)=>.72+.3*sin(PI*v)});for(let y of[.446,.506])edge(TS,()=>y,0,TAU,.013,.0042,{k:0,c:C.led,b:0},48);for(let i=0;i<14;i++){let a=(i+.5)*TAU/14;if(abs(wrapA(a))>.35)rivet(TS(a,.476,.019),0,.0078)}
+let z=TS(0,.476,.030)[2],q=[[-.048,.040],[.048,.040],[.048,-.040],[-.048,-.040]],R_=[];for(let i=0;i<4;i++){let a=q[i],b=q[(i+1)%4];for(let k=0;k<6;k++){let t=k/6;R_.push([a[0]+(b[0]-a[0])*t,.476+a[1]+(b[1]-a[1])*t,z])}}R_.push(R_[0]);tubeM(R_,[.0085,.0085],{...GO_,b:0,loop:1,up:[0,0,1]},8);tubeM([[-.046,.476,z+.004],[-.015,.476,z+.010],[.010,.476,z+.004]],.0052,{...GO_,b:0},8);for(let s of[1,-1])tubeM(seq(4,t=>TS(s*.55,.440+.072*t,.024)),[.005,.013],{...GO_,k:0,c:C.le,b:0,up:[0,0,1]},8)}
+// 前垂旗布
+{let W_=.088,bw=(p,u,v)=>[0,18,smooth(.0,.35,v)],F_=(x,y)=>[x,y,.146-.10*(x*x)/.02*.25+.012*smooth(.45,.2,y)],bot=x=>{let t=abs(x)/W_;return .165+(t<.38?.055*t/.38:t<.62?.055-.022*(t-.38)/.24:.033+.030*(t-.62)/.38)};
+let T_=(s_,e,o)=>gridM(24,12,(u,v)=>{let x=(u*2-1)*W_*s_,b=bot(x)+(1-s_)*.16;let p=F_(x,.455+(b-.455)*v);p[2]+=e;return p},{b:bw,out:()=>[0,0,1],...o});T_(1,0,{k:2,c:C.go,ao:(u,v)=>.95-.15*v});T_(.80,.004,{k:0,c:C.re,ao:(u,v)=>.86-.25*(1-smooth(0,.15,v))});T_(1,-.008,{k:0,c:C.red,flip:1});
+let c=F_(0,.345);c[2]+=.008;starM(c,[.070,.050,.060,.050,.080,.050,.060,.050],.026,.010,{b:18});ballM(add(c,[0,0,.006]),[.022,.022,.012],{...GO_,b:18},14);for(let s of[1,-1]){let q=F_(s*.052,.252);q[2]+=.008;starM(q,[.014,.013,.013,.013,.013],.006,.004,{b:18,ink:.002})}}
+// 腿：裙甲三層、膝甲、脛甲、靴
+for(let s of[1,-1]){let hp=s>0?14:11,kn=hp+1,an=hp+2,ba=s>0?20:19,cx=s*.150,L_=pchip([.09,.13,.20,.26,.30,.36,.40,.46],[.058,.063,.074,.077,.080,.084,.066,.012]),LS=(a,y,e=0)=>{let r=L_(y),x=cx+s*.030*smooth(.40,.12,y);return[x+(r+e)*sin(a),y,(r*1.05+e)*cos(a)-.020]};
+gridM(28,20,(u,v)=>LS(TAU*u,.085+.37*v),{closed:1,k:1,c:C.st,b:p=>[kn,hp,smooth(.24,.34,p[1])],ao:(u,v)=>.88-.34*smooth(.34,.62,v)});
+const LY=[[.040,.124,.456,.372,.340,.336],[.097,.121,.338,.291,.246,.250],[.098,.117,.266,.222,.178,.186]];
+{let K=J['kn'+(s>0?'L':'R')];ballM([cx,K[1],K[2]],[.094,.092,.097],{k:1,c:mc(C.st,C.stl,.12),b:()=>[hp,kn,.5]},14)}/* 膝蓋：彎腿時填滿甲片開口 */
+LY.forEach(([r1,r0,y1,yf,ys,yb],i)=>{let X=cx+s*.004*i,wv=i?.010:.004,lo=a=>{let k=cos(a);return(k>0?ys+(yf-ys)*k**1.25:ys+(yb-ys)*k*k)-wv*s*sin(a)},hi=a=>i?lo(a)+(y1-yf)+.006*(1-cos(a)):y1,Q=(a,y,e=0)=>{let h=hi(a),t=lim01((h-y)/(h-lo(a))),r=r1+(r0-r1)*(i?t**.85:sin(PI/2*t)**.9)+.010*sin(PI*t)*(i?1:.6),rg=.013*max(0,1-abs(wrapA(a))/.42)*(i?1:t),dx=i?0:-s*.030*(1-t)**2;return[X+dx+(r+e)*sin(a)*(sin(a)*s<0?.95:1),y,(r*1.02+e)*cos(a)-.012+rg]},
+W=i===2?()=>[hp,kn,.60]:i?()=>[0,hp,.86]:()=>[0,hp,.36];plate(Q,0,TAU,lo,hi,0,{b:W,c:mc(C.st,C.stl,.10),ao:(u,v)=>.66+.42*smooth(0,.55,v)-.10*smooth(.75,1,v)},30,5,.026);
+edge(Q,a=>lo(a)+.004,0,TAU,.002,[.0088,.0052],{b:W},28);if(i){edge(Q,hi,0,TAU,.001,.0048,{b:W,...PA},24);tubeM(seq(6,t=>Q(0,yf+.012+(y1-yf-.012)*t,.001)),[.0062,.0036],{b:W,...PA,up:[1,0,0]},6)}
+for(let a of i?[.86,-.80]:[.75]){let y=lo(s*a)+(i?.030:.034);ballM(Q(s*a,y,.007),.0085,{...GO_,b:W},8)}});
+// 膝甲（下緣金邊尖角）、脛甲：中央棱線與兩側護片
+{let lo=a=>.132+.066*min(1,abs(a)/1.1),A=1.5;plate(LS,-A,A,lo,()=>.245,.014,{b:kn,c:mc(C.st,C.stl,.12),out:p=>[p[0]-cx,0,p[2]+.05]},30,4,.014);edge(LS,lo,-A,A,.017,[.0085,.0055],{b:kn},36);tubeM(seq(5,t=>LS(0,.092+.034*t,.006)),[.006,.004],{...PA,b:kn,up:[1,0,0]},6);
+for(let q of[1,-1]){let g=x=>q*(.62+1.75*x),lp=a=>.090,hp_=a=>{let x=(q*a-.62)/1.75;return .125+.085*sin(PI/2*min(1,x*2.2))};plate((a,y,e)=>LS(a,y,e),q*.62,q*2.37,lp,hp_,.007,{b:kn,out:p=>[p[0]-cx,0,p[2]+.02]},10,3,.010);}}
+edge(LS,a=>.088+.014*cos(2*a),0,TAU,.013,[.0115,.0065],{b:kn},32);rivet(LS(s*1.35,.082,.020),kn,.0145);
+// 靴：後跟圓、前掌最寬、鞋底兩塊
+let fx=s*.180,bw=pchip([-.115,-.10,-.06,0,.06,.11,.135,.150],[0,.040,.060,.062,.074,.072,.048,0]),bh=pchip([-.115,-.09,-.05,0,.05,.10,.135,.150],[.050,.092,.112,.108,.082,.066,.046,.020]);
+let fb=p=>[an,ba,smooth(.02,.075,p[2])];gridM(26,22,(u,v)=>{let z=-.115+.265*(.5-.5*cos(PI*v)),a=TAU*u,w=bw(z),h=bh(z),c=cos(a),sx=sin(a);return[fx+w*Math.sign(sx)*abs(sx)**.85,.016+(c>0?h*c**.9:.0),z]},{closed:1,k:1,c:mc(C.st,C.stl,.10),b:fb,ao:(u,v)=>.80+.2*max(0,cos(TAU*u)),out:p=>sub(p,[fx,.04,p[2]])});
+let sole=(z0,z1,y0,e)=>gridM(28,3,(u,v)=>{let a=TAU*u,zc=(z0+z1)/2,zr=(z1-z0)/2,z=zc-zr*cos(a),w=max(.004,bw(max(-.113,min(.148,z*.985)))+e)*min(1,abs(sin(a))*7);return v<.99?[fx+Math.sign(sin(a))*w,y0+.022*v,z]:[fx+Math.sign(sin(a))*w*.8,y0+.022,z]},{closed:1,k:1,c:mc(C.std,C.go,.16),b:fb,out:p=>[p[0]-fx,0,p[2]-(z0+z1)/2]});sole(-.121,-.030,.002,.008);sole(-.018,.157,.002,.008);
+for(let[z0,z1]of[[-.119,-.030],[-.018,.154]])gridM(20,1,(u,v)=>{let a=TAU*u,z=(z0+z1)/2-(z1-z0)/2*cos(a),w=(bw(max(-.113,min(.148,z*.985)))+.004)*min(1,abs(sin(a))*7);return[fx+Math.sign(sin(a))*w*(1-v),.002,(z0+z1)/2+(z-(z0+z1)/2)*(1-v)]},{closed:1,k:0,c:C.led,b:fb,out:()=>[0,-1,0]});
+
+// 鞋底上緣金線
+for(let[z0,z1]of[[-.121,-.030],[-.018,.157]])tubeM(seq(19,t=>{let a=TAU*t,zc=(z0+z1)/2,z=zc-(z1-z0)/2*cos(a),w=(bw(max(-.113,min(.148,z*.985)))+.008)*min(1,abs(sin(a))*7);return[fx+Math.sign(sin(a))*w,.024,z]}),.0034,{...GO_,b:fb,loop:1},4);
+// 靴面亮紋
+for(let q of[-.4,.15,.6])tubeM(seq(6,t=>{let z=.02+.10*t,a=q*(1-.3*t),w=bw(z),h=bh(z);return[fx+w*Math.sign(sin(a))*abs(sin(a))**.85,.018+h*cos(a)**.9,z]}),t=>.0028*sin(PI*(.1+.8*t)),{k:6,c:C.sw,b:fb},5)}
+// 手臂、肩甲
+for(let s of[1,-1]){let U=s>0?8:4,F=U+1,Hd=U+2,cl=U-1,x=J['sh'+(s>0?'L':'R')][0],z=-.016,eY=J.elR[1],wY=J.wrR[1],aR=pchip([.36,.385,.42,.47,eY,.55,.60,.66,.70],[.052,.050,.055,.063,.060,.060,.066,.068,.03]),AS=ring(x,z,aR,1.02),bb=p=>[F,U,smooth(eY-.045,eY+.045,p[1])];
+gridM(26,26,(u,v)=>AS(TAU*u,.37+.33*v),{closed:1,k:1,c:C.st,b:bb,ao:(u,v)=>.86-.14*v});
+// 肩甲兩層
+[[.722,.612,.086,.094,cl],[.655,.565,.076,.083,U]].forEach(([y1,y0,r1,r0,b],i)=>{let Q=(a,y,e=0)=>{let t=lim01((y1-y)/(y1-y0)),r=i?r1+(r0-r1)*t:r0*sqrt(max(0,1-(1-t)**2.4));return[x+(r+e)*sin(a),y,z+(r*1.04+e)*cos(a)]};plate(Q,0,TAU,()=>y0,()=>y1,0,{b,c:mc(C.st,C.stl,.08),out:p=>[p[0]-x,.02,p[2]-z]},30,6,.008);edge(Q,()=>y0,0,TAU,.003,.0068,{b},30)});
+edge(AS,()=>eY+.018,0,TAU,.006,.0075,{b:bb},26);edge(AS,()=>eY-.022,0,TAU,.007,.0080,{b:bb},26);
+plate(AS,0,TAU,()=>.412,()=>eY-.03,.007,{b:F,c:mc(C.st,C.stl,.10)},26,4,.006);edge(AS,()=>.412,0,TAU,.010,.0070,{b:F},26);edge(AS,()=>.374,0,TAU,.009,.0075,{b:F},26);for(let i=0;i<6;i++)rivet(AS(i*TAU/6+.3,.393,.004),F,.0080);
+scroll(AS,s*1.35,.447,.036,.066,{b:F,e:.007,mx:s,t:'c'});scroll(AS,s*.45,.447,.036,.066,{b:F,e:.007,mx:-s,t:'c'});scroll(AS,s*2.3,.447,.034,.066,{b:F,e:.007,mx:s});
+// 手甲：手掌、四指兩節、拇指
+let hy=J.haR[1],g={k:1,c:mc(C.st,C.std,.25)};ballM([x-s*.002,hy+.004,z+.002],[.030,.040,.050],{...g,b:Hd},14);let fb=s>0?30:21;
+for(let f=0;f<4;f++){let zz=z+[.0385,.0135,-.0115,-.0355][f],r=[.0148,.0155,.0150,.0132][f],L1=[.036,.040,.038,.031][f],y0=hy-.024;tubeM(seq(6,t=>[x+s*.004,y0+.008-(L1+.008)*t,zz]),t=>r*sqrt(max(.02,1-(2*t-1)**6)),{...g,b:fb+f*2},10);tubeM(seq(6,t=>[x+s*.004,y0-L1+.006-(L1*.95+.004)*t,zz]),t=>r*.95*sqrt(max(.02,1-(2*t-1)**4)),{...g,b:fb+f*2+1},10);ballM([x+s*.014,y0+.006,zz],[.010,.012,.012],{...g,c:mc(C.st,C.stl,.3),b:Hd},8)}
+tubeM(crs([[x-s*.010,hy+.016,z+.040],[x-s*.026,hy-.006,z+.052],[x-s*.034,hy-.034,z+.046]],8),t=>.0155*sqrt(max(.03,1-(2*t-1)**6)),{...g,b:fb+8},10)}
+buildShield();GRP.push(SI.length);buildFur();GRP.push(SI.length);MODEL.body=SV.length/VS;buildFlame();GRP.push(SI.length)}
+// 指根與指節的位置，和上面建模時相同
+const FJ=S=>{let s=S==='R'?-1:1,x=J['sh'+S][0],z=-.016,hy=J.haR[1];return[0,1,2,3].map(f=>{let zz=z+[.0385,.0135,-.0115,-.0355][f],L1=[.036,.040,.038,.031][f];return[[x+s*.004,hy-.024,zz],[x+s*.004,hy-.024-L1,zz]]})};
+
+// ── 盾牌：區域座標 z 朝外、原點在握把 ──
+// 盾面是外凸的淺碗形：中央最高、越靠邊越往後收，邊緣最薄
+const shF=r=>.050-.066*r**2.2;
+const SHC=[.055,-.040,.060],SHR=[.188,.238];
+function buildShield(){let b=17,[cx,cy,cz]=SHC,E=(r,a,z)=>[cx+SHR[0]*r*sin(a),cy+SHR[1]*r*cos(a),cz+z],o={closed:1,b,out:()=>[0,0,1]};
+gridM(56,6,(u,v)=>E(.80*v,TAU*u,shF(.80*v)),{...o,k:1,c:C.st,ao:(u,v)=>1-.35*smooth(.8,1,v)});
+let pr=[[.79,-.002],[.80,.006],[.83,.0085],[.91,.0065],[.97,.003],[1.0,-.002],[.975,-.006],[.90,-.008]].map(([r,z])=>[r,shF(r)+z]);gridM(64,pr.length-1,(u,v)=>{let q=pr[Math.round(v*(pr.length-1))];return E(q[0],TAU*u,q[1])},{closed:1,b,...GO_,out:p=>{let r=Math.hypot((p[0]-cx)/SHR[0],(p[1]-cy)/SHR[1]);return[(p[0]-cx)*.6,(p[1]-cy)*.6,p[2]-cz-shF(r)>-.004?1:-1]}});
+for(let r of[.81,.985])tubeM(seq(64,t=>E(r,TAU*t,shF(r)+(r>.9?.0005:.007))),r=>.0042,{...GO_,b,loop:1},7);for(let i=0;i<16;i++)rivet(E(.895,(i+.5)*TAU/16,shF(.895)+.007),b,.0105);
+for(let i=0;i<14;i++){let a=i*2.4,r=.36+.34*((i*.618)%1),p=E(r,a,0);scroll((A,y,e)=>{let X=cx+A,Y=y,q=min(1,Math.hypot((X-cx)/SHR[0],(Y-cy)/SHR[1])/.8);return[X,Y,cz+shF(q*.8)+e]},p[0]-cx,p[1],.030,1,{b,t:i%3?'c':'l',rot:a})}
+let c=[cx,cy,cz+shF(0)+.0085],s0=SV.length;starM(c,[.158,.090,.112,.090,.128,.092,.114,.092,.166,.092,.114,.092,.128,.090,.112,.090],.049,.022,{b,ink:.005});for(let k=s0;k<SV.length;k+=VS)SV[k+2]+=shF(Math.hypot((SV[k]-cx)/SHR[0],(SV[k+1]-cy)/SHR[1]))-shF(0);/* 太陽尖角貼著弧面 */gridM(40,6,(u,v)=>{let e=v*PI/2;return[c[0]+.050*sin(e)*sin(TAU*u),c[1]+.050*sin(e)*cos(TAU*u),c[2]+.002+.025*cos(e)]},{closed:1,b,...GO_,out:p=>sub(p,c)});tubeM(seq(28,t=>[c[0]+.050*sin(TAU*t),c[1]+.050*cos(TAU*t),c[2]+.005]),.005,{...GO_,b,loop:1},7);
+// 背面：木板、皮帶、握把
+gridM(48,4,(u,v)=>E(.93*v,TAU*u,shF(.93*v)-.010),{closed:1,b,k:0,c:(u,v,p)=>mulv(C.wd,.80+.35*abs(sin((p[0]-cx)*95))**.3),out:()=>[0,0,-1]});tubeM(seq(6,t=>[0,-.065+.13*t,0]),[.0115,.0115],{k:0,c:C.le,b},10);for(let y of[-.062,.062])tubeM([[0,y,-.002],[0,y,.020],[0,y,.080]],.0095,{...GO_,b},8);for(let y of[-.07,.03])tubeM(seq(8,t=>[cx-.155+.31*t,cy+y,cz+shF(Math.hypot((-.155+.31*t)/SHR[0],y/SHR[1]))-.014]),[.016,.004],{k:0,c:C.le,b,up:[0,1,0]},8)}
+
+// ── 毛領：一片一片的毛束，由頸邊往外往下疊 ──
+const FA_=124*dg;function furS(a,v,e=0){let s=sin(a),k=cos(a),fr=smooth(1.45,2.16,abs(a)),r=pchipF.r(v)-.10*fr*v,y=pchipF.y(v)-.075*fr*(1-v)-.03*(1-fr)*(1-abs(s))*0,sag=.018*(1-abs(s))*v-.085*smooth(1.35,2.16,abs(a))*v;return[(r*1.0+e*.8)*s,y-sag+e*.6,-(k>0?(r*.80+e*.8):(r*.60+e*.8))*k-.012]}
+const pchipF={r:pchip([0,.15,.35,.6,.85,1],[.160,.205,.265,.322,.352,.362]),y:pchip([0,.15,.35,.6,.85,1],[.775,.803,.785,.735,.690,.665])};
+function rnd(i){let x=Math.sin(i*127.1+11.7)*43758.5453;return x-Math.floor(x)}
+// 毛束像羽葉，由頸後與扣飾往肩外放射：上層翹起、中層水平、下層下垂
+function buildFur(){gridM(44,6,(u,v)=>furS((u*2-1)*FA_,v*.92,-.006),{k:4,c:C.fur,b:1,ao:()=>.74,out:p=>sub(p,[0,.68,0])});gridM(40,4,(u,v)=>{let a=(u*2-1)*FA_,p=furS(a,.92-.86*v,-.012-.022*min(1,v*3));return[p[0],p[1]-.012*min(1,v*3),p[2]]},{k:4,c:C.red,b:1,ao:()=>.7,flip:1,out:p=>sub(p,[0,.68,0])});
+let id=0;[[.95,26,-54],[.79,27,-36],[.63,25,-18],[.48,23,-3],[.35,22,10],[.23,20,25],[.11,16,40]].forEach(([v0,n,th],r)=>{for(let i=0;i<n;i++){id++;let a=((i+.5+(r%2?.25:-.25)+.4*(rnd(id)-.5))/n*2-1)*FA_,m=abs(a),sg=Math.sign(a)||1,v=max(.03,min(1,v0+.10*(rnd(id+40)-.5))),e=(th+26*(rnd(id+77)-.5))*D,ce=smooth(0,.80,m);
+if(th<20)e=e*ce-88*D*(1-ce);if(th>20&&m<(th>30?.55:.24))continue;let P0=furS(a,v,0),du=sub(furS(a+.02,v),furS(a-.02,v)),dv=sub(furS(a,min(1,v+.03)),furS(a,max(0,v-.03))),N=nor(cross(du,dv));if(dot(N,sub(P0,[0,.68,0]))<0)N=mulv(N,-1);
+let H=nor([sg,0,-.62*smooth(.75,1.2,m)*(1-1.15*smooth(1.35,1.75,m))]),d=add(mulv(H,cos(e)),[0,sin(e),0]),k=dot(d,N);let kk=.20-.16*smooth(1.6,1.95,m);if(k<kk)d=add(d,N,kk-k);d=add(d,[0,0,1],-max(0,d[2])*smooth(1.6,1.95,m));d=nor(d);
+let L=(.122+.036*rnd(id+500))*(e<-.6?.85:1)*(m>1.9?.80:1)*(th>20?.85:1),w=(.034+.008*rnd(id+900))*(1-.42*smooth(1.75,2.1,m)),tn=.95+.10*rnd(id+31),P1=add(P0,N,.006+.016*(1-v)),ps=seq(8,t=>{let p=add(add(P1,d,L*t),[0,(e>-.4?-.034:.014)*t*t,0]);p=add(p,N,.018*sin(PI*min(1,t*1.1))+.016*t*t);if(p[1]>.69){let hw=hW(min(p[1],1))+.012+w*.35,hz=(p[2]>0?hF:hB)(min(p[1],1))+.012+w*.35,q=Math.hypot(p[0]/hw,(p[2]+.012)/hz);if(q<1&&q>.01){p[0]/=q;p[2]=(p[2]+.012)/q-.012}}return p});
+let Nf=nor(add(N,[0,0,1.3*smooth(1.25,1.7,m)])),B_=nor(cross(d,Nf));tubeM(ps,t=>{let q=t<.36?.42+.58*sin(t/.36*PI/2):max(0,1-((t-.36)/.64)**1.7);return[max(.0008,w*.46*q),max(.0008,w*q)]},{k:4,c:C.fur,b:1,up:Nf,ao:(u,t)=>tn*(.50+.58*smooth(.05,.6,t))*(sin(TAU*u)*B_[1]+.25*cos(TAU*u)<-.12?.56:1.05)},6)}})
+// 扣飾與金繩
+for(let s of[1,-1]){let c=[s*.138,.655,.128],n=nor([s*.45,.15,1]),X=nor(cross([0,1,0],n)),Y=cross(n,X),D_=(x,y,z)=>add(add(add(c,X,x),Y,y),n,z),oo={closed:1,b:1,out:()=>n};gridM(28,2,(u,v)=>D_(.036*sin(TAU*u),.036*cos(TAU*u),-.02+.026*v),{closed:1,b:1,...GO_});gridM(28,3,(u,v)=>D_(.034*(1-v)*sin(TAU*u),.034*(1-v)*cos(TAU*u),.005),{...oo,k:1,c:C.wd});tubeM(seq(28,t=>D_(.034*sin(TAU*t),.034*cos(TAU*t),.007)),.0058,{...GO_,b:1,loop:1},7);
+let m=D_(0,0,.017);for(let i=0;i<16;i++){let P_=k=>{let a=k*TAU/16,r=k%2?.0105:.027;return D_(sin(a)*r,cos(a)*r,.007)},a=P_(i),b=P_(i+1),N=nor(cross(sub(b,m),sub(a,m)));if(dot(N,n)<0)N=mulv(N,-1);let e=SV.length/VS;for(let p of[m,a,b])vtx(p,N,C.go,i%2?.78:1.15,[0,0],[1],9);SI.push(e,e+2,e+1)}}
+let rp=crs([[-.108,.648,.150],[-.055,.628,.170],[0,.622,.184],[.055,.632,.172],[.108,.652,.150]],40);for(let k of[0,1])tubeM(rp.map((p,i)=>add(p,[0,.0045*cos(i*.9+k*PI),.0045*sin(i*.9+k*PI)])),.0062,{...GO_,b:1,ao:()=>k?1:.85},6)}
+
+// ── 火焰羽飾：主體往人物左後方飄，外圍火舌捲起；中心黃、外圍紅 ──
+// 每條火舌：[路徑, 粗細, 色溫]；最後幾筆是內焰（黃）
+const FLT=[
+[[[.00,1.15,-.03],[.05,1.22,-.06],[.16,1.235,-.11],[.27,1.185,-.17],[.345,1.08,-.21],[.350,.975,-.22],[.325,.905,-.22],[.360,.868,-.22],[.405,.885,-.215],[.415,.925,-.21]],.066,.50],
+[[[.02,1.15,-.02],[.04,1.25,-.03],[.12,1.325,-.06],[.215,1.345,-.09],[.285,1.325,-.12],[.335,1.250,-.13]],.060,.50],
+[[[.05,1.16,-.05],[.16,1.215,-.11],[.27,1.205,-.17],[.355,1.245,-.20],[.430,1.220,-.21],[.455,1.140,-.21]],.056,.48],
+[[[.04,1.15,-.05],[.14,1.15,-.12],[.215,1.09,-.17],[.250,1.01,-.19],[.235,.965,-.19],[.265,.945,-.19],[.295,.975,-.185]],.062,.14],
+[[[-.01,1.15,-.01],[-.045,1.235,-.01],[-.035,1.305,-.01],[.015,1.345,-.02],[.065,1.325,-.03],[.070,1.300,-.03]],.066,.55],
+[[[-.03,1.15,.00],[-.09,1.185,.01],[-.155,1.215,.02],[-.170,1.262,.02],[-.130,1.297,.01],[-.090,1.285,.01]],.058,.42],
+[[[-.04,1.15,.01],[-.12,1.155,.03],[-.190,1.170,.04],[-.215,1.125,.045],[-.195,1.085,.045]],.050,.18],
+[[[.00,1.15,.02],[.0,1.180,.075],[.01,1.205,.135],[.02,1.245,.165],[.03,1.275,.145],[.03,1.275,.118]],.036,.40],
+[[[.02,1.15,-.07],[.05,1.175,-.14],[.09,1.150,-.21],[.10,1.09,-.25],[.10,1.050,-.275],[.10,1.062,-.315]],.062,.16],
+[[[.02,1.15,-.05],[.05,1.235,-.12],[.09,1.260,-.20],[.10,1.235,-.27],[.10,1.265,-.315],[.10,1.305,-.300]],.066,.46],
+[[[.01,1.15,-.02],[.02,1.26,-.05],[.05,1.335,-.11],[.06,1.355,-.18],[.06,1.395,-.225],[.05,1.415,-.200]],.068,.50],
+[[[.0,1.15,.0],[-.01,1.25,.03],[.02,1.320,.02],[.03,1.375,-.03],[.03,1.385,-.07]],.056,.50],
+[[[.0,1.14,.04],[.0,1.20,.066],[.05,1.255,.050],[.13,1.270,.0],[.21,1.235,-.06]],.044,1.5],
+[[[.02,1.14,.0],[.09,1.20,.0],[.18,1.205,-.055],[.26,1.13,-.115]],.040,1.5],
+[[[-.02,1.14,.02],[-.05,1.20,.05],[-.05,1.255,.045]],.036,1.5],
+[[[.0,1.14,-.06],[.01,1.21,-.14],[.03,1.235,-.225]],.050,1.5],
+[[[-.03,1.14,-.04],[-.05,1.20,-.09],[-.04,1.23,-.16]],.040,1.5]];
+function buildFlame(){FLT.forEach(([P_,r,h],n)=>{let ps=crs(P_.map(([x,y,z])=>[x,1.15+(y-1.15)*(y>1.15?.90:1),z]),30),core=h>1;tubeM(ps,t=>{let q=t<.18?.66+.34*sin(t/.18*PI/2):core?1-smooth(.35,1.02,t):(1-.55*smooth(.25,.72,t))*(1-smooth(.62,1.03,t)**1.2),w=max(.0012,r*q);return[w,w*.80]},{k:5,b:(p,u,v)=>{let t=lim01(max(0,Math.hypot(p[0],p[1]-1.13,p[2])/.42));return t<.33?[2,39,t*3]:t<.66?[39,40,t*3-1]:[40,41,min(1,t*3-2)]},uv:(u,v)=>[v,n*.37],
+c:(u,v)=>{let w=sin(TAU*u*2+v*5+n*1.7)*.7+.5*sin(TAU*u*4-v*7+n*2.3);return[(core?1.30-.75*v**2+.10*w:h+.36-.80*v+.44*w*(.5+.5*v))*.5+.25,0,0]}},20)})}
+// 毛領、火焰只描最外圈；火焰的墨線是深紅色
+// ── 火焰騎士：姿勢 ──
+const inv=(b,q)=>add(mv(tr3(b.r),sub(q,b.t)),b.o),sst=(a,b,x)=>ease(lim01((x-a)/(b-a)));
+const lerpT=(T,V,y)=>{let n=T.length;if(y<=T[0])return V[0];for(let i=1;i<n;i++)if(y<=T[i])return V[i-1]+(V[i]-V[i-1])*(y-T[i-1])/(T[i]-T[i-1]);return V[n-1]};
+const yawOf=r=>Math.atan2(r[6],r[8]);
+// 手避開裙甲、軀幹與頭盔
+function clr(b,S,G){let q=inv(b[1],G),out=(x,z,rx,rz)=>{let e=Math.hypot(x/rx,z/rz);return e<1&&e>1e-4?[x/e,z/e]:[x,z]};if(q[1]<.70){let r=lerpT([.2,.38,.46,.60],[.30,.27,.19,.18],q[1]),[x,z]=out(q[0],q[2],r+.045,lerpT([.2,.38,.46,.60],[.16,.15,.13,.16],q[1])+.045);q=[x,q[1],z]}
+let w=pt(b[1],q),h=inv(b[2],w);if(h[1]>.66&&h[1]<1.2){let[x,z]=out(h[0],h[2],.31,.30);w=pt(b[2],[x,h[1],z])}return w}
+function restR(b,act,p){let t=2*PI*p,w=act==='walk',e=cos(t+.25),q=w?{aR:quad([.075,-.270,-.130],[.085,-.290,.015],[.050,-.245,.160],e),pR:[.45,-.1,-1],o:[.35,0],m:[0,0]}:{aR:[.100,-.292,.045+.003*sin(t)],pR:[.6,-.1,-1],o:[.35,0],m:[0,0]};handX(b,'R',q,{h:0});b.opR=w?.72+.10*sin(t):.70}
+const pose=(act,p)=>pose0(act,p);
+let lowV=null;function lowest(b,r,t){if(!lowV){lowV=[];for(let k=0;k<MODEL.body*VS;k+=VS*3)if(![17,18].includes(SV[k+11]))lowV.push([[SV[k],SV[k+1],SV[k+2]],SV[k+11],SV[k+12],SV[k+13]])}let m=9;for(let[v,i,j,w]of lowV){let B_=b[i]||b[i<30?6:10],q=pt(B_,v);if(w>.01&&b[j])q=mixv(q,pt(b[j],v),w);m=min(m,r[1]*q[0]+r[4]*q[1]+r[7]*q[2]+t[1])}return m}
+// 盾牌：握把在左手，盾面朝前並稍微往外；手舉高時跟著前臂方向。兩手有事時背在披風外面
+function shieldBone(b,act,p){let X=ACT[act],c=b[1];if(X.back){let k=act==='roll'?max(.001,1-sst(.10,.18,p)*(1-sst(.82,.92,p))):1,z=backZ(act),r=m3(c.r,m3(rx(.10+z*.25),ry(PI)));return B(r.map(v=>v*k),[0,0,0],pt(c,[-SHC[0]*-1,.47,-.20-z]))}
+let G=pt(b[10],J.gcL),f=mv(b[9].r,[0,-1,0]),fw=mv(c.r,nor([.30,0,1])),lift=sst(-.35,.45,f[1]),n=nor(add(mulv(fw,1-.35*lift),f,.30+.45*lift)),u=mv(c.r,[0,1,0]);if(n[2]<-.2&&act!=='ko')n=nor([n[0],n[1],.1]);u=nor(add(u,n,-dot(u,n)));let r=[...cross(u,n),...u,...n];if(act==='slash'){let k=sst(.27,.42,p)*(1-sst(.62,.85,p));r=m3(r,rz(-.25*k))}return B(r,[0,0,0],G)}
+let BZ={};const X_BK={swim:.10};function backZ(act){if(BZ[act]!=null)return BZ[act];let A=simOf(act),m=0;for(let f=0;f<SNF;f+=2){let b=poseS(act,f/SNF),n=0;for(let k=0;k<SNP;k++){let o=f*SNP*3+k*3,q=inv(b[1],[A[o],A[o+1],A[o+2]]);if(Math.hypot(q[0],q[1]-.43)<.20)n=max(n,-q[2]-.20)}m+=n*2/SNF}return BZ[act]=min(X_BK[act]||.20,m+.030)}
+// 手指：每根兩節、彎曲程度略有不同；op 0 握緊、1 張開
+function fingerBones(b,S,op){let H=b[S==='R'?6:10],s=S==='R'?-1:1,o=S==='R'?21:30,c=1-min(1,op/1.15);FJ(S).forEach(([p,q],f)=>{let k=child(H,p,rz(-s*(.16+.03*f+c*(1.22-.04*f)+(c<.5?.05*f:0))));b[o+f*2]=k;b[o+f*2+1]=child(k,q,rz(-s*(.24+.04*f+c*(1.45-.05*f))))});b[o+8]=child(H,[J['sh'+S][0]-s*.010,J.haR[1]+.016,.024],m3(rz(-s*(.15+.45*c)),rx(.25*c)))}
+let PLS={};
+function poseS(act,p){let b=pose(act,p),W=b.W,o=b;fingerBones(o,'R',b.opR==null?.6:b.opR);fingerBones(o,'L',b.opL==null?0:b.opL);
+// 旗布：跟著抬高的大腿往前
+let th=0;for(let[i,S]of[[11,'R'],[14,'L']]){let d=mv(m3(tr3(b[0].r),b[i].r),[0,-1,0]);th=max(th,Math.atan2(d[2],-d[1]))}b[18]=child(b[0],[0,.455,.13],rx(-min(1.35,max(-.02,th*.92))));
+b[42]=b[2];b[17]=b[17]||b[10];for(let i of[39,40,41])b[i]=b[2];b[25]=b[25]||b[6];
+if(W){o=b.map(q=>B(m3(W.r,q.r),q.o,add(mv(W.r,q.t),W.t)));o.hop=b.hop}o.W=W;o.act=act;o.p=p;o.raw=b;return o}
+// 左腿抬高時不可刺穿盾牌：腿超出盾背多少，盾就沿盾面方向往外推多少
+let legV=null;const legP={};function legClear(o,act,p){if(!legV){legV=[];for(let k=0;k<MODEL.body*VS;k+=VS*5){let i=SV[k+11],j=SV[k+12];if([14,15].includes(i)||(j===14&&SV[k+13]>.3))legV.push([[SV[k],SV[k+1],SV[k+2]],i,j,SV[k+13]])}}
+let q=o[17],C_=pt(q,SHC),n=nor([q.r[6],q.r[7],q.r[8]]),m=0;for(let[v,i,j,w]of legV){let P_=pt(o[i],v);if(w>.01)P_=mixv(P_,pt(o[j],v),w);let d=sub(P_,C_),h=dot(d,n);if(h<-.035||h>.25)continue;let R_=len(add(d,n,-h));m=max(m,(h+.035)*(1-smooth(.17,.24,R_)))}
+legP[act]=max(legP[act]||0,m);if(m<=0)return;
+let A=pt(o[8],J.shL),E0=pt(o[8],J.elL),W0=pt(o[9],J.wrL),K=ik(A,add(W0,n,m),len(sub(J.elL,J.shL)),len(sub(J.wrL,J.elL)),sub(E0,A)),dl=sub(K.E,W0),R1=turn(nor(sub(E0,A)),nor(sub(K.K,A))),R2=turn(nor(sub(W0,E0)),nor(sub(K.E,K.K)));
+o[8]=B(m3(R1,o[8].r),o[8].o,add(A,mv(R1,sub(o[8].t,A))));o[9]=B(m3(R2,o[9].r),o[9].o,add(K.K,mv(R2,sub(o[9].t,E0))));for(let i of[10,30,31,32,33,34,35,36,37,38])o[i]=B(o[i].r,o[i].o,add(o[i].t,dl));
+q.t=add(add(q.t,dl),n,max(0,min(.03,m-dot(dl,n))))}
+// 把方向 a 轉到方向 b 的最小旋轉
+function turn(a,b){let v=cross(a,b),c=dot(a,b),k=1/(1+max(-.99,c)),[x,y,z]=v;return[c+x*x*k,z+x*y*k,-y+x*z*k,-z+x*y*k,c+y*y*k,x+y*z*k,y+x*z*k,-x+y*z*k,c+z*z*k]}
+function poseW(act,p){let o=poseS(act,p),X=ACT[act],b=o.raw,W=o.W,s=shieldBone(b,act,p);o[17]=W?B(m3(W.r,s.r),s.o,add(mv(W.r,s.t),W.t)):s;if(!X.back)legClear(o,act,p);{/* 盾牌不插進地面 */let q=o[17],C_=pt(q,SHC),lo=C_[1]-Math.hypot(q.r[1]*SHR[0],q.r[4]*SHR[1])-.03*abs(q.r[7]);if(lo<.012&&len([q.r[0],q.r[1],q.r[2]])>.5)q.t=add(q.t,[0,.012-lo,0]);if(len([q.r[0],q.r[1],q.r[2]])<.05)q.t=[0,-60,0]}
+// 火焰羽飾：三節，隨前進速度與頭的晃動往後飄
+let am=X.am||.2,sp=X.go&&!X.water?min(1.2,abs((X.go(min(1,p+.02))-X.go(max(0,p-.02)))/.04/(X.cyc*.95))/2.2):0,t=2*PI*p,a=.05*sin(t-.6)*am-.20*sp,c=.05*am*sin(2*t+.5)+.10*sp;for(let k=0;k<3;k++)o[39+k]=child(k?o[38+k]:o[2],[[0,1.13,-.03],[.12,1.25,-.09],[.25,1.17,-.17]][k],m3(rx(a*(1+.3*k)+.02*sin(faceT*.004-k)),rz(c*.5+.025*sin(faceT*.0033-k*1.1))).map(v=>k?v:v*(.12+.88*smooth(-.75,.05,o[2].r[4]))));/* 頭朝下時火焰壓扁，不穿進地面 */
+let E=X.eye?X.eye(p):0,n=(faceT%2300)/2300,bl=E?.16:n>.95?max(.12,abs(n-.975)/.025):1,H=o[2];o[42]=B(H.r.map((v,i)=>i>2&&i<6?v*bl:v),[0,.9,0],pt(H,[0,.9,0]));o.ek=bl;return o}
+const palmAt=(b,S,k=0)=>{let s=S==='R'?-1:1,H=b[S==='R'?6:10];return pt(H,add(J['gc'+S],[-s*k,-.012,0]))};
+
+// ── 披風：第一次播放某個動作時，先把整個動作的布料算好 24 格，之後取中間值 ──
+const CG=[29,14],SNF=24,SNP=CG[0]*CG[1],cX=pchip([0,.12,.35,.7,1],[.185,.300,.375,.430,.485]),cZ=pchip([0,.12,.35,.7,1],[.135,.225,.280,.365,.480]),cA=pchip([0,.12,.30,.55,1],[2.45,2.15,1.78,1.55,1.42]);
+function capeR(u,v){let s=(u-.5)*2,a=s*cA(v),k=cos(a),hem=.585-.085*abs(s)**2.2-.030*k*0;return[sin(a)*cX(v),.700-hem*v-.012*sin(PI*min(1,v*4))*0,(k>0?-k*cZ(v):-k*(.110+.05*v))-.012]}
+// 細摺：由領口往下越來越深；背後兩肩之間另有 U 形垂墜
+function capeF(u,v){let s=(u-.5)*2,A=abs(s),q=v**.75,ed=smooth(0,.05,u)*smooth(0,.05,1-u),x=s*(1-.10*v),p=21*x+1.6*sin(3.2*s+.6)+.5*sin(9*s),U=v+1.75*s*s+.035*sin(7*s+1),uf=smooth(.50,.22,A)*smooth(.06,.16,v)*(1-smooth(.62,.92,U)),ph=U*43+.7*sin(U*11),sw=smooth(.25,.55,A)*(1-smooth(.30,.62,v)),ps=(v*1.15-A*.9)*24;
+let cr=z=>{let w=.5+.5*sin(z);return w**.7},f=cr(p)*2-1+.22*sin(2.3*p+1),g_=cr(ph),g2=sin(ps),dn=z=>(.5-.5*sin(z))**2.6;return[(.034*f*q*(.35+.65*ed)*(1-.85*uf)*(1-.5*sw)+.020*uf*g_+.011*sw*g2)*(1+.35*smooth(.85,1,v)),
+1.04-.72*dn(p+.35)*q*(1-.85*uf)*(1-.5*sw)-.66*uf*dn(ph+.5)-.30*sw*smooth(.1,1,-g2)-.42*(1-smooth(.10,.34,v))]}
+const RC=[];for(let j=0;j<CG[1];j++)for(let i=0;i<CG[0];i++)RC.push(capeR(i/(CG[0]-1),j/(CG[1]-1)));
+const CC=(()=>{let o=[],[w,h]=CG,ad=(a,b,k)=>o.push([a*3,b*3,len(sub(RC[a],RC[b])),k*.5]);for(let j=0;j<h;j++)for(let i=0;i<w;i++){let a=j*w+i;if(i<w-1)ad(a,a+1,.9);if(j<h-1)ad(a,a+w,.9);if(i<w-1&&j<h-1){ad(a,a+w+1,.4);ad(a+1,a+w,.4)}if(j<h-2)ad(a,a+2*w,.3)}return o})();
+let SIM={};const simOf=act=>SIM[act]||(SIM[act]=bakeCape(act));
+function bakeCape(act){let X=ACT[act],T=.95*X.cyc,ns=max(2,Math.ceil(T/SNF/.016)),dt=T/SNF/ns,n=SNP,P_=new Float64Array(n*3),V=new Float64Array(n*3),Q=new Float64Array(n*3),rec=new Float32Array(SNF*n*3),first=true,wt=!!X.water;
+let goV=p=>X.go?((X.go(min(1,p+.01))-X.go(max(0,p-.01)))/(min(1,p+.01)-max(0,p-.01)))/T:0;
+let step=p=>{let b=poseS(act,p),W=b.W,c=b[1],raw=b.raw[1],y=yawOf(raw.r),up=mv(ry(-y),mv(raw.r,[0,1,0])),gr=m3(ry(y),m3(rx(.35*Math.atan2(up[2],up[1])),rz(-.35*Math.atan2(up[0],up[1])))),R=W?m3(W.r,gr):gr,O=pt(c,[0,.70,0]),soft=W?max(.3,abs(R[4])):1,vz=-goV(p),dr=Math.exp(-(wt?6:3.4)*dt),
+sg=(i,a,j,e,r)=>{let A=pt(b[i],a),d=sub(pt(b[j],e),A);return[A,d,dot(d,d)||1e-9,r]},L=[sg(0,[0,.40,-.01],1,[0,.62,0],.150)];
+for(let[u,S]of[[11,'R'],[14,'L']])L.push(sg(u,J['hip'+S],u,J['kn'+S],.135),sg(u+1,J['kn'+S],u+1,J['an'+S],.095));for(let[u,S]of[[4,'R'],[8,'L']])L.push(sg(u,J['sh'+S],u,J['el'+S],.088),sg(u+1,J['el'+S],u+2,J['gc'+S],.078));
+if(first){RC.forEach((q,k)=>P_.set(add(mv(R,sub(q,[0,.70,0])),O),k*3));first=false}Q.set(P_);
+for(let k=0;k<n;k++){let o=k*3,v=Math.floor(k/CG[0])/(CG[1]-1);if(k<CG[0]){P_.set(pt(c,RC[k]),o);continue}for(let e=0;e<3;e++){let w=e===2?vz*.55:0,x=w+(V[o+e]-w)*dr;if(e===1)x-=(wt?.5:4.2)*dt;P_[o+e]+=x*dt}let a=(.045+.5*(1-v)**4)*soft,r=add(mv(R,sub(RC[k],[0,.70,0])),O);for(let e=0;e<3;e++)P_[o+e]+=(r[e]-P_[o+e])*a}
+for(let it=0;it<3;it++){for(let[a,b_,l,k]of CC){let x=P_[b_]-P_[a],y_=P_[b_+1]-P_[a+1],z=P_[b_+2]-P_[a+2],d=sqrt(x*x+y_*y_+z*z)||1e-6,f=(d-l)/d*k,fa=a<CG[0]*3?0:f,fb=b_<CG[0]*3?0:f;P_[a]+=x*fa;P_[a+1]+=y_*fa;P_[a+2]+=z*fa;P_[b_]-=x*fb;P_[b_+1]-=y_*fb;P_[b_+2]-=z*fb}}
+let bl=X.block;for(let k=CG[0];k<n;k++){let o=k*3;for(let[a,d,l,r]of L){let x=P_[o]-a[0],y_=P_[o+1]-a[1],z=P_[o+2]-a[2],t=lim01((x*d[0]+y_*d[1]+z*d[2])/l);x-=d[0]*t;y_-=d[1]*t;z-=d[2]*t;let q=sqrt(x*x+y_*y_+z*z);if(q<r){let f=(r-q)/(q||1);P_[o]+=x*f;P_[o+1]+=y_*f;P_[o+2]+=z*f}}
+if(bl&&P_[o+1]<bl[1]+.01&&abs(P_[o])<bl[0]+.02&&P_[o+2]>bl[2]-.02&&P_[o+2]<bl[3])P_[o+2]=bl[2]-.02;if(P_[o+1]<.012)P_[o+1]=.012;
+let m=1.9*dt*(X.go?1.5:1),dx=P_[o]-Q[o],dy=P_[o+1]-Q[o+1],dz=P_[o+2]-Q[o+2],l=sqrt(dx*dx+dy*dy+dz*dz);if(l>m){let f=m/l;P_[o]=Q[o]+dx*f;P_[o+1]=Q[o+1]+dy*f;P_[o+2]=Q[o+2]+dz*f}for(let e=0;e<3;e++)V[o+e]=(P_[o+e]-Q[o+e])/dt}};
+for(let i=0;i<30;i++)step(0);for(let lp=act==='ko'?1:0;lp<2;lp++)for(let f=0;f<SNF;f++){if(lp)rec.set(P_,f*n*3);for(let s=1;s<=ns;s++)step(min(.99999,(f+s/ns)/SNF))}
+// 首尾相接：最後幾格漸漸併回第一格
+if(act!=='ko'){let e=n*3,dl=new Float32Array(e);for(let i=0;i<e;i++)dl[i]=rec[i]-P_[i];for(let f=0;f<SNF;f++){let k=(f/SNF)**2;for(let i=0;i<e;i++)rec[f*e+i]+=dl[i]*k}}return rec}
+let liveP=null,liveV=null,liveA='',liveT=0;
+function simAt(act,p){let A=simOf(act),n=SNP*3,x=((p%1)+1)%1*SNF,end=act==='ko',i=Math.floor(x)%SNF,k=x-Math.floor(x),w=j=>end?max(0,min(SNF-1,j)):(j+SNF)%SNF,a=w(i-1)*n,b=w(i)*n,c_=w(i+1)*n,d=w(i+2)*n,o=new Float32Array(n),[wa,wb,wc,wd]=cub(k);for(let j=0;j<n;j++)o[j]=A[a+j]*wa+A[b+j]*wb+A[c_+j]*wc+A[d+j]*wd;return o}
+const cub=k=>{let k2=k*k,k3=k2*k;return[(-k+2*k2-k3)/2,(2-5*k2+3*k3)/2,(k+4*k2-3*k3)/2,(-k2+k3)/2]};
+function simLive(act,p,dt){let S_=simAt(act,p);if(liveA!==act||!liveP){if(liveP&&liveA){liveV=liveP.map((v,i)=>v-S_[i]);liveT=0}else liveV=null;liveA=act}if(liveV){liveT+=dt/1000;let k=Math.exp(-4.2*liveT)*cos(6*liveT);if(liveT>1.3)liveV=null;else for(let i=0;i<S_.length;i++)S_[i]+=liveV[i]*k}liveP=S_.slice();return S_}
+const CN=[180,72],CW_=CN[0]+1,CH_=CN[1]+1,CT={};
+function clothInit(){let f=(n,s)=>seq(n,t=>{let x=t*(s-1),a=min(s-2,Math.floor(x));return[[a-1,a,a+1,a+2].map(q=>max(0,min(s-1,q))),cub(x-a)]});CT.u=f(CN[0],CG[0]);CT.v=f(CN[1],CG[1]);CT.f=[];CT.ix=[];for(let j=0;j<CH_;j++)for(let i=0;i<CW_;i++)CT.f.push(capeF(i/CN[0],j/CN[1]));for(let j=0;j<CN[1];j++)for(let i=0;i<CN[0];i++){let a=j*CW_+i;CT.ix.push(...(i<CN[0]/2?[a,a+1,a+CW_,a+1,a+CW_+1,a+CW_]:[a,a+CW_+1,a+CW_,a,a+1,a+CW_+1]))}CT.d=new Float32Array(CW_*CH_*VS);for(let k=0;k<CW_*CH_;k++){let o=k*VS;CT.d[o+9]=(k%CW_)/CN[0];CT.d[o+10]=Math.floor(k/CW_)/CN[1];CT.d[o+14]=7;for(let e=0;e<3;e++)CT.d[o+6+e]=max(.22,CT.f[k][1])}}
+function cloth(S_){let w=CW_,h=CH_,su=CG[0],T=new Float32Array(CG[1]*w*3),P_=new Float32Array(w*h*3),N=new Float32Array(w*h*3),d=CT.d;for(let j=0;j<CG[1];j++)for(let i=0;i<w;i++){let[ix,k]=CT.u[i];for(let c=0;c<3;c++){let s=0;for(let e=0;e<4;e++)s+=S_[(j*su+ix[e])*3+c]*k[e];T[(j*w+i)*3+c]=s}}
+for(let j=0;j<h;j++){let[jx,k]=CT.v[j];for(let i=0;i<w*3;i++){let s=0;for(let e=0;e<4;e++)s+=T[jx[e]*w*3+i]*k[e];P_[j*w*3+i]=s}}
+let nrm=()=>{for(let j=0;j<h;j++)for(let i=0;i<w;i++){let a=(j*w+min(w-1,i+1))*3,b=(j*w+max(0,i-1))*3,c=(min(h-1,j+1)*w+i)*3,e=(max(0,j-1)*w+i)*3,ux=P_[a]-P_[b],uy=P_[a+1]-P_[b+1],uz=P_[a+2]-P_[b+2],vx=P_[c]-P_[e],vy=P_[c+1]-P_[e+1],vz=P_[c+2]-P_[e+2],x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx,l=1/(sqrt(x*x+y*y+z*z)||1),q=(j*w+i)*3;N[q]=x*l;N[q+1]=y*l;N[q+2]=z*l}};
+nrm();for(let k=0;k<w*h;k++)for(let c=0;c<3;c++)P_[k*3+c]+=N[k*3+c]*CT.f[k][0];for(let k=0;k<w*h;k++)if(P_[k*3+1]<.006)P_[k*3+1]=.006;nrm();for(let k=0;k<w*h;k++)for(let c=0;c<3;c++){d[k*VS+c]=P_[k*3+c];d[k*VS+3+c]=N[k*3+c]}gl.bindBuffer(gl.ARRAY_BUFFER,CT.b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.DYNAMIC_DRAW)}
+
+// ── 貼圖：披風（金邊與捲草）、碎片紋理 ──
+function capeTex(){let k=document.createElement('canvas'),W_=k.width=2048,H_=k.height=1024,g=k.getContext('2d');g.fillStyle='#c22628';g.fillRect(0,0,W_,H_);for(let i=0;i<150;i++){let x=rnd(i)*W_,w=8+30*rnd(i+300);g.fillStyle=i%2?'#7d121c20':'#ff6a5018';g.beginPath();g.moveTo(x,H_*.1);g.quadraticCurveTo(x+w,H_*.6,x+w*.6,H_);g.lineTo(x-w*.4,H_);g.quadraticCurveTo(x-w*.2,H_*.6,x,H_*.1);g.fill()}
+let go='#ea9a2c',dk='#a3591a';let band=(y,h,c)=>{g.fillStyle=c;g.fillRect(0,y,W_,h)};band(H_-34,34,dk);band(H_-31,27,go);band(H_-24,7,'#ffc95c');
+// 捲草：一組一組左右對稱
+let orn=(x,s,m)=>{g.save();g.translate(x,H_-40);g.scale(m*s,s);g.lineCap='round';for(let[c,w]of[[dk,11],[go,8]]){g.strokeStyle=c;g.fillStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(0,0);g.bezierCurveTo(30,-60,85,-62,92,-30);g.bezierCurveTo(94,-8,62,-8,64,-28);g.stroke();g.beginPath();g.moveTo(40,-42);g.bezierCurveTo(50,-85,20,-100,8,-84);g.stroke();g.beginPath();g.moveTo(92,-30);g.bezierCurveTo(120,-10,150,-20,150,-46);g.bezierCurveTo(148,-62,128,-58,130,-44);g.stroke();g.beginPath();g.moveTo(104,-22);g.quadraticCurveTo(108,-52,124,-66);g.stroke()}g.restore()},fl=(x,s)=>{g.save();g.translate(x,H_-36);g.scale(s,s);for(let[c,e]of[[dk,3],[go,0]]){g.fillStyle=c;for(let r of[-.75,0,.75]){g.save();g.rotate(r);let h=r?62:92;g.beginPath();g.moveTo(0,4);g.quadraticCurveTo(-17-e,-h*.55,0,-h-e*2);g.quadraticCurveTo(17+e,-h*.55,0,4);g.fill();g.restore()}}g.restore()};
+for(let i=0;i<7;i++){let x=W_*(i+.5)/7,big=i%3===0?1.25:1;fl(x,big*.95);orn(x+16,big*.72,1);orn(x-16,big*.72,-1)}
+for(let m of[1,-1]){g.save();if(m<0){g.translate(W_,0);g.scale(-1,1)}g.translate(20,H_-150);g.rotate(-PI/2+.12);g.translate(0,-(H_-40));orn(0,.9,1);g.restore()}
+return k}
+function noiseTex(){let n=256,k=document.createElement('canvas');k.width=k.height=n;let g=k.getContext('2d'),I=g.createImageData(n,n),c=16,m=n/c,h=(x,y,z)=>rnd(((x%c+c)%c)*37+((y%c+c)%c)*911+z*5003);for(let y=0;y<n;y++)for(let x=0;x<n;x++){let a=9,b=9,t=0,X=Math.floor(x/m),Y=Math.floor(y/m);for(let j=-1;j<2;j++)for(let i=-1;i<2;i++){let u=(X+i+h(X+i,Y+j,1))*m-x,v=(Y+j+h(X+i,Y+j,2))*m-y,d=sqrt(u*u+v*v)/m;if(d<a){b=a;a=d;t=h(X+i,Y+j,3)}else if(d<b)b=d}let v=128+52*(t-.5)*2*.8+(b-a<.09?-26:0),o=(y*n+x)*4;I.data[o]=I.data[o+1]=I.data[o+2]=max(0,min(255,v));I.data[o+3]=255}g.putImageData(I,0,0);return k}
+
+// ── 繪圖 ──
+const gc=document.createElement('canvas'),GLO={stencil:true,antialias:true,alpha:true,premultipliedAlpha:true,preserveDrawingBuffer:true},gl=gc.getContext('webgl2',GLO)||gc.getContext('webgl',GLO);let ready=false,G={};const NB=43,MODEL={};
+function boot(){const sh=(t,s)=>{let o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(o));return o};let pr=gl.createProgram();
+gl.attachShader(pr,sh(gl.VERTEX_SHADER,`attribute vec3 p,n,co,bw;attribute vec2 uv;attribute float am;uniform mat4 M[${NB}],VP;uniform float ol,ft;uniform vec2 so;varying vec3 vn,vp,vf,vm,vc;varying vec2 vu;varying float vk;
+void main(){vf=p;vm=n;vk=am;vc=co;vu=uv;mat4 m=M[int(bw.x+.5)]*(1.-bw.z)+M[int(bw.y+.5)]*bw.z;vec3 q0=p,N=normalize(mat3(m)*n);if(am>4.5&&am<5.5){float a=uv.x*uv.x;q0+=a*vec3(.016*sin(ft*5.+uv.x*7.+uv.y*17.),.014*sin(ft*6.3-uv.x*6.+uv.y*11.),.014*sin(ft*4.4-uv.x*8.+uv.y*5.));}
+float hs=am>5.5&&am<6.5||am>7.5||am>2.5&&am<3.5?0.:am>1.5&&am<2.5?.78:1.;vec4 q=m*vec4(q0,1.);gl_Position=VP*vec4(q.xyz+N*(ol<0.?0.:ol)*hs,1.);gl_Position.xy+=so*gl_Position.w;vp=q.xyz;vn=N;}`));
+gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision highp float;varying vec3 vn,vp,vf,vm,vc;varying vec2 vu;varying float vk;uniform sampler2D T,DT;uniform vec3 L,E,OC,gp;uniform float ol,two,ek,ft;uniform vec4 lp;
+float dt(vec2 q){return texture2D(DT,q).r*2.;}
+void main(){vec3 n=normalize(vn),k=vc;float ao=1.;bool bk=false;if(!gl_FrontFacing){n=-n;bk=two>.5;}if(abs(ol)>0.){gl_FragColor=vec4(OC,1.);return;}
+if(vk>6.5&&vk<7.5){ao=vc.r;k=texture2D(T,vu).rgb*(bk?.84:1.);if(bk)ao=mix(ao,1.,.35);if(!bk&&k.r-k.b>.5&&k.g>.33)ao=mix(ao,1.,.45);k*=ao;}
+float d=dot(n,L),r=1.-max(0.,dot(n,E));vec3 H=normalize(L+E),a=abs(normalize(vm));a=pow(a,vec3(4.));a/=a.x+a.y+a.z;vec3 f=vf*6.5;float g=vk>6.5&&vk<7.5?dt(vu*vec2(6.,4.)):dt(f.zy)*a.x+dt(f.xz)*a.y+dt(f.xy)*a.z;float s=max(0.,dot(n,H));
+if(vk<.5||vk>6.5&&vk<7.5)k*=mix(1.,g,.17)*mix(vec3(.40,.28,.34),vec3(1.12,1.06,1.02),smoothstep(-.55,.80,d));
+else if(vk<1.5||vk>5.5&&vk<6.5){float o=smoothstep(-.35,.75,d);k*=mix(1.,g,.42)*mix(vec3(.34,.29,.32),vec3(1.14,1.10,1.06),o);k+=vec3(.95,.80,.72)*(.24*smoothstep(.93,.99,s)+.07*smoothstep(.65,.95,s))*(vk>5.?.4:1.)*mix(1.,g,.5);k+=vec3(.42,.30,.28)*pow(r,3.)*.30;}
+else if(vk<2.5||vk>8.5){float o=smoothstep(-.30,.70,d);bool fc=vk>8.5;k*=mix(1.,g,.12)*mix(fc?vec3(.66,.52,.40):vec3(.50,.36,.26),fc?vec3(1.12,1.14,1.1):vec3(1.12,1.14,1.05),o);k+=vec3(1.,.85,.42)*(.50*smoothstep(.93,.99,s)+.16*smoothstep(.70,.95,s))*(fc?.5:1.);k*=1.-.25*r*r*r;}
+else if(vk<3.5){k*=.90+.12*sin(ft*7.+vf.y*20.);}
+else if(vk<4.5)k*=mix(1.,g,.09)*mix(vec3(.80,.64,.56),vec3(1.05,1.05,1.05),smoothstep(-.55,.60,d));
+else if(vk<5.5){float t=(vc.r-.25)*2.,h=.022;k=mix(vec3(.56,.075,.05),vec3(.80,.165,.055),smoothstep(-.02-h,-.02+h,t));k=mix(k,vec3(.97,.40,.035),smoothstep(.36-h,.36+h,t));k=mix(k,vec3(1.,.60,.08),smoothstep(.66-h,.66+h,t));k=mix(k,vec3(1.,.83,.25),smoothstep(.94-h,.94+h,t));float q=fract(vu.x*2.2-ft*.9+vu.y*3.);k*=mix(1.,g,.14)*(.88+.14*smoothstep(-.5,.5,d));k+=vec3(.06,.035,.0)*smoothstep(.0,.3,q)*smoothstep(.6,.3,q);}
+// 火焰的暖光只照到頭盔上緣與毛領
+if(vk<2.5||vk>5.5&&vk<6.5){vec3 v=gp-vp;float q=dot(v,v);v=normalize(v);k+=k*vec3(1.1,.55,.12)*max(0.,dot(n,v))*.030/(.030+q);}
+if(lp.w>.5){vec3 v=lp.xyz-vp;float q=dot(v,v),z=1./(1.+1.6*q);v=normalize(v);if(vk<2.5||vk>3.5)k*=1.+vec3(.62,.54,.40)*z*max(0.,dot(n,v));if(vk>.5&&vk<2.5){float w=max(0.,dot(reflect(-E,n),v));k=mix(k,vec3(1.,.98,.90),min(1.,(.9*smoothstep(.93,.98,w)+.35*pow(w,8.))*(.45+z)));}}gl_FragColor=vec4(min(k,1.),1.);}`));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pr));gl.useProgram(pr);
+G={pr,at:[['p',3,0],['n',3,12],['co',3,24],['uv',2,36],['bw',3,44],['am',1,56]].map(([n,c,o])=>[gl.getAttribLocation(pr,n),c,o])};for(let n of['M','VP','ol','ft','L','E','T','DT','two','lp','gp','ek','OC','so'])G[n]=gl.getUniformLocation(pr,n);
+const buf=(t,d)=>{let b=gl.createBuffer();gl.bindBuffer(t,b);gl.bufferData(t,d,gl.STATIC_DRAW);return b};buildAll();MODEL.nv=SV.length/VS;if(MODEL.nv>65535)throw Error('頂點超過 '+MODEL.nv);MODEL.nt=SI.length/3;G.v=buf(gl.ARRAY_BUFFER,new Float32Array(SV));G.i=buf(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(SI));clothInit();CT.b=gl.createBuffer();CT.i=buf(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(CT.ix));
+let tex=im=>{let tx=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);let an=gl.getExtension('EXT_texture_filter_anisotropic');if(an)gl.texParameterf(gl.TEXTURE_2D,an.TEXTURE_MAX_ANISOTROPY_EXT,8);return tx};gl.activeTexture(gl.TEXTURE1);tex(noiseTex());gl.uniform1i(G.DT,1);gl.activeTexture(gl.TEXTURE0);G.tx=tex(capeTex());gl.uniform1i(G.T,0);
+let v=[],ix=[];SV.length&&0;let sv=SV,si=SI;SV=v;SI=ix;for(let s=0;s<34;s++)gridM(14,3,(u,q)=>{let a=TAU*u,r=.0155+.0022*sin(2*a+q*TAU);return[r*sin(a),(s+q)*.09-.7,r*cos(a)]},{closed:1,c:(u,q)=>mulv([.78,.60,.38],.72+.35*sin(2*TAU*u+q*TAU)),b:0});G.rope={seg:.09,n:ix.length};G.rope.v=buf(gl.ARRAY_BUFFER,new Float32Array(v));G.rope.i=buf(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(ix));SV=sv;SI=si}
+// 展示用的燈：位置以鏡頭為準，轉動人物時燈留在原處
+let shoeCam=false,lamp=false,lampGo=false,lampT=0;const lampV=()=>{let a=.75-(1-cos(lampT))*.75;return shoeCam?[.27*sin(a),-.42,.42*cos(a)]:[.75*sin(a),.12,.75*cos(a)]},lampP=cam=>add(mv(tr3(cam.R),lampV()),[0,.7,0])
+const mul4=(a,b)=>{let r=new Float32Array(16);for(let j=0;j<4;j++)for(let i=0;i<4;i++)for(let k=0;k<4;k++)r[j*4+i]+=a[k*4+i]*b[j*4+k];return r}
+// 鏡頭：u 為每公尺幾點，(cx,cy) 為腳底中心在畫面的位置；遠近感很淡，接近 2D 圖
+const DIST=7;function camera(w,h,u,cx,cy,yw,pt_){let a=yw*D,e=pt_*D,R=m3(rx(e),ry(a)),k=u*DIST,mid=.7,V=new Float32Array([R[0],R[1],R[2],0,R[3],R[4],R[5],0,R[6],R[7],R[8],0,-R[3]*mid,-R[4]*mid,-R[5]*mid-DIST,1]),n=3,f=12,ox=cx/w*2-1,oy=1-(cy-u*mid*cos(e))/h*2;return{R,u,VP:mul4(new Float32Array([2*k/w,0,0,0,0,2*k/h,0,0,-ox,-oy,(n+f)/(n-f),-1,0,0,2*n*f/(n-f),0]),V)}}
+const project=(q,w,h,p)=>{let m=q.VP,x=m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],y=m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],z=m[3]*p[0]+m[7]*p[1]+m[11]*p[2]+m[15];return[(x/z+1)/2*w,(1-y/z)/2*h]}
+const OLW=.0066;
+function render(act,p,up,w,h,cam,live){if(gc.width!==w||gc.height!==h){gc.width=w;gc.height=h}gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.useProgram(G.pr);cam.VPx=2*cam.u/w;cam.VPy=2*cam.u/h;let X=ACT[act],b=poseW(act,p),F=new Float32Array(NB*16),S_=live!=null?simLive(act,p,live):simAt(act,p);cloth(S_);
+for(let i=0;i<NB;i++){let{r,o,t}=b[i],e=sub(t,mv(r,o));F.set([r[0],r[1],r[2],0,r[3],r[4],r[5],0,r[6],r[7],r[8],0,...e,1],i*16)}
+let iv=tr3(cam.R),one=new Float32Array(NB*16);for(let i=0;i<NB;i++)for(let k of[0,5,10,15])one[i*16+k]=1;gl.uniformMatrix4fv(G.VP,false,cam.VP);gl.uniform3fv(G.L,mv(iv,nor([-.42,.80,.62])));gl.uniform3fv(G.E,mv(iv,[0,0,1]));gl.uniform3fv(G.gp,pt(b[2],[.04,1.27,-.05]));gl.uniform1f(G.ek,b.ek||1);gl.uniform1f(G.ft,faceT*.001);gl.uniform4f(G.lp,...lampP(cam),lamp?1:0);gl.uniform1f(G.two,0);
+const ink=c=>gl.uniform3fv(G.OC,c),BK=[.045,.026,.028],use=(v,i,s=60)=>{gl.bindBuffer(gl.ARRAY_BUFFER,v);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,i);for(let[l,c,o]of G.at){if(s===60){gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,c,gl.FLOAT,false,60,o)}else{let q=o===0||o===12?o:o===36?24:o===44?32:-1;if(q<0){gl.disableVertexAttribArray(l);gl.vertexAttrib3f(l,...(o===56?[7,0,0]:[1,1,1]))}else{gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,c,gl.FLOAT,false,44,q)}}}},tri=(n,o=0)=>gl.drawElements(gl.TRIANGLES,n,gl.UNSIGNED_SHORT,o*2),
+both=f=>{gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);gl.uniform1f(G.ol,0);f();gl.cullFace(gl.FRONT);gl.uniform1f(G.ol,OLW);f();gl.uniform1f(G.ol,0);gl.disable(gl.CULL_FACE)};
+gl.uniformMatrix4fv(G.M,false,F);use(G.v,G.i);let[g1,g2,g3]=GRP;ink(BK);both(()=>tri(g1));
+// 毛領與火焰：只描最外圈，毛束之間不畫黑線
+gl.enable(gl.STENCIL_TEST);[[g1,g2,BK,OLW],[g2,g3,[.30,.035,.03],OLW*1.05]].forEach(([a,e,c,w_],i)=>{gl.disable(gl.CULL_FACE);gl.stencilFunc(gl.ALWAYS,i+1,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);tri(e-a,a);ink(c);gl.uniform1f(G.ol,-1);gl.stencilFunc(gl.NOTEQUAL,i+1,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);for(let k=0;k<10;k++){let q=k*PI/5;gl.uniform2f(G.so,sin(q)*w_*cam.VPx,cos(q)*w_*cam.VPy);tri(e-a,a)}gl.uniform2f(G.so,0,0);gl.uniform1f(G.ol,0)});gl.disable(gl.STENCIL_TEST);gl.disable(gl.CULL_FACE);
+// 披風：頂點已是世界座標
+gl.uniformMatrix4fv(G.M,false,one);use(CT.b,CT.i);gl.uniform1f(G.two,1);tri(CT.ix.length);gl.uniform1f(G.two,0);ink(BK);gl.enable(gl.CULL_FACE);gl.uniform1f(G.ol,OLW);gl.cullFace(gl.FRONT);tri(CT.ix.length);gl.uniform1f(G.ol,-OLW);gl.uniform1f(G.ol,0);gl.disable(gl.CULL_FACE);
+if(act==='climb'){let y=-((up%G.rope.seg)+G.rope.seg)%G.rope.seg;for(let i=0;i<NB;i++){one[i*16+13]=y;one[i*16+14]=.215}gl.uniformMatrix4fv(G.M,false,one);use(G.rope.v,G.rope.i);both(()=>tri(G.rope.n))}
+propDraw(X,p,b,use,both,tri);return b}
+// ── 畫面 ──
+function backdrop(){c.clearRect(0,0,W,H);if(st.bg==='none'){for(let y=0;y<H;y+=40)for(let x=0;x<W;x+=40){c.fillStyle=(x+y)/40%2?'#c9ced6':'#eef0f3';c.fillRect(x,y,40,40)}return}
+let g=c.createRadialGradient(W/2,H*.48,100,W/2,H*.5,W*.62);if(st.bg==='night'){g.addColorStop(0,'#3d4a78');g.addColorStop(1,'#10142a')}else{g.addColorStop(0,'#fffaf0');g.addColorStop(1,'#d9cdb8')}c.fillStyle=g;c.fillRect(0,0,W,H)}
+const near=()=>{let a=((yaw%360)+540)%360-180;return Object.keys(YAW).reduce((m,k)=>{let d=k=>abs(((a-YAW[k]+540)%360)-180);return d(k)<d(m)?k:m},'front')},step6=p=>st.num==='six'?(Math.floor(p*6+1e-6)%6)/6:p
+const upOf=p=>LIFT*(p-.045*sin(4*PI*p))
+let faceT=0,liveDt=0;
+function draw(){let p=step6(phase),S=1440,sc=shoeCam&&st.act!=='climb',u=690*zoom*(sc?3:ACT[st.act].view||1),X=W/2,cy=st.act==='climb'?H/2+u*.72:sc?H*.80+(u-2070)*.10:H/2+u*.80-10,SW=sc?W:S,cam=camera(SW,S,u,SW/2,cy,yaw,pitch),ink=st.bg==='night'?'#ffffff':'#5a4526',ox=X-SW/2
+backdrop();c.save();let AC=ACT[st.act];if(AC.water&&propOn&&st.bg!=='none')waterBack();let up=st.act==='climb'?rise+upOf(p):0
+if(st.bg!=='none'){c.lineWidth=3;if(st.act==='climb'){c.strokeStyle=st.bg==='night'?'#ffffff12':'#7a62381c';let q=.24*u,o=(up*u)%(q*2);c.beginPath();for(let i=-3;i<H/q+3;i++){let y=i*q+o;c.moveTo(0,y);c.lineTo(W,y);for(let x=(i%2?q:0);x<W+q;x+=q*2){c.moveTo(x,y);c.lineTo(x,y+q)}}c.stroke()}
+else{let pr=(x,z)=>{let q=project(cam,SW,S,[x,0,z]);return[q[0]+ox,q[1]]},o=AC.go?((AC.go(phase)%.17)+.17)%.17:0,R=.92;for(let i=-6;i<7;i++)for(let k of [0,1]){let a=i*.17-(k?0:o);if(abs(a)>=R)continue;let r=sqrt(R*R-a*a),A=k?pr(a,-r):pr(-r,a),Z=k?pr(a,r):pr(r,a);c.globalAlpha=.16*(1-abs(a)/R);c.strokeStyle=ink;c.beginPath();c.moveTo(...A);c.lineTo(...Z);c.stroke()}c.globalAlpha=1
+let sb=ready?poseW(st.act,p):null,blob=(x,z,r,a)=>{let e=pr(x,z),g=c.createRadialGradient(0,0,0,0,0,r);c.save();c.globalAlpha=a;c.translate(...e);c.scale(1,max(.10,sin(pitch*D)));g.addColorStop(0,'#000a');g.addColorStop(1,'#0000');c.fillStyle=g;c.beginPath();c.arc(0,0,r,0,7);c.fill();c.restore()};if(!AC.water)blob(0,sb&&!AC.ground?sb[0].t[2]*.7:0,.21*u*(AC.sh||1)*(1-.8*(sb&&sb.hop||0)),1-1.3*(sb&&sb.hop||0));if(ready&&propOn&&AC.prop)for(let o of AC.prop(p,sb))blob(o.at[0],o.at[2],o.size[0]*(o.k==='box'?.78:.7)*u,max(.15,1-1.2*max(0,o.at[1]-o.size[1]/2)))}}
+if(ready){let b=render(st.act,p,up,SW,S,cam,liveDt);c.drawImage(gc,ox,0);if(propOn){let pr=q=>{let v=project(cam,SW,S,q);return[v[0]+ox,v[1]]};if(AC.fx)AC.fx(p,fxOf(st.act,p,b,pr,u));if(AC.water)bubbles(pr,u,b)}}
+if(lamp){let q=project(cam,SW,S,lampP(cam)),x=q[0]+ox,y=q[1],R=(sc?.10:.30)*u,g=c.createRadialGradient(x,y,0,x,y,R);g.addColorStop(0,'#fff3c8d0');g.addColorStop(.12,'#ffe49a80');g.addColorStop(1,'#ffd97000');c.fillStyle=g;c.beginPath();c.arc(x,y,R,0,7);c.fill();c.fillStyle='#fffdf0';c.strokeStyle='#d9b875';c.lineWidth=3;c.beginPath();c.arc(x,y,(sc?.010:.030)*u,0,7);c.fill();c.stroke()}
+c.restore();if(ready)$('#tip').textContent='拖曳轉動・滾輪縮放・'+Math.round(zoom*100)+'%'
+for(let s of document.querySelectorAll('.set[data-k]'))for(let b of s.querySelectorAll('[data-v]'))b.setAttribute('aria-pressed',s.dataset.k==='ang'?!spinOn&&abs(((goal-YAW[b.dataset.v]+540)%360+360)%360-180)<1:st[s.dataset.k]===b.dataset.v)
+$('#wayset').hidden=st.act!=='climb';$('#spin').setAttribute('aria-pressed',spinOn);$('#shoe').disabled=st.act==='climb';$('#shoe').setAttribute('aria-pressed',sc);$('#lamp').setAttribute('aria-pressed',lamp);$('#lamp').textContent=lamp?'關燈':'開燈';$('#lampgo').disabled=!lamp;$('#lampgo').setAttribute('aria-pressed',lamp&&lampGo);$('#props').setAttribute('aria-pressed',propOn);$('#pause').setAttribute('aria-pressed',paused);$('#pause').textContent=paused?'繼續':'暫停'}
+function advance(d){let q=phase+d;if(q>=1){q-=1;rise+=LIFT}if(q<0){q+=1;rise-=LIFT}phase=q}
+function tick(t){let dt=min(100,t-last);last=t;if(!paused)advance(dt/CYC[st.spd]/ACT[st.act].cyc*(st.act==='climb'&&st.way==='down'?-1:1));if(lamp&&lampGo)lampT+=dt*.0014;if(!paused){faceT+=dt;liveDt=min(dt,50)}else{liveDt=0;if(liveA!==st.act)liveP=liveV=null}if(spinOn)yaw=goal=yaw-dt*.045;else if(!grab)yaw+=(goal-yaw)*min(1,dt/110);draw();requestAnimationFrame(tick)}
+$('#acts').innerHTML=Object.keys(AGRP).map(g=>'<div class="set" data-k="act"><span>'+AGRP[g]+'</span>'+Object.keys(ACT).filter(k=>ACT[k].g===g).map(k=>'<button data-v="'+k+'">'+ACT[k].name+'</button>').join('')+'</div>').join('');
+for(let s of document.querySelectorAll('.set[data-k]'))s.onclick=e=>{let v=e.target.dataset.v;if(!v)return;if(s.dataset.k==='ang'){spinOn=false;pitch=4;yaw=((yaw%360)+540)%360-180;goal=yaw+((YAW[v]-yaw+540)%360+360)%360-180}else st[s.dataset.k]=v;if(s.dataset.k==='act')phase=0;draw()}
+$('#spin').onclick=e=>{e.stopPropagation();spinOn=!spinOn;goal=yaw;draw()};$('#pause').onclick=e=>{e.stopPropagation();paused=!paused;draw()};$('#next').onclick=e=>{e.stopPropagation();paused=true;phase=Math.floor(phase*6+1e-6)/6;advance(st.act==='climb'&&st.way==='down'?-1/6:1/6);phase=Math.round(phase*6)%6/6;draw()}
+$('#shoe').onclick=()=>{shoeCam=!shoeCam;zoom=1;draw()};$('#props').onclick=()=>{propOn=!propOn;draw()};$('#lamp').onclick=()=>{lamp=!lamp;draw()};$('#lampgo').onclick=()=>{lampGo=!lampGo;draw()};const zoomTo=z=>{zoom=max(.6,min(3,z));draw()};$('#zin').onclick=()=>zoomTo(zoom*1.25);$('#zout').onclick=()=>zoomTo(zoom/1.25);$('#reset').onclick=()=>{zoom=1;shoeCam=false;pitch=4;spinOn=false;yaw=((yaw%360)+540)%360-180;goal=45;draw()}
+cv.addEventListener('wheel',e=>{e.preventDefault();zoomTo(zoom*Math.exp(-e.deltaY*.0012))},{passive:false})
+let grab=null,fingers=new Map,gap=0;cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);fingers.set(e.pointerId,[e.clientX,e.clientY]);gap=0;spinOn=false;grab=e.pointerId}
+cv.onpointermove=e=>{let o=fingers.get(e.pointerId);if(!o)return;fingers.set(e.pointerId,[e.clientX,e.clientY]);if(fingers.size===2){let[a,b]=[...fingers.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)zoomTo(zoom*d/gap);gap=d;return}yaw+=(e.clientX-o[0])*.45;goal=yaw;pitch=max(-12,min(55,pitch+(e.clientY-o[1])*.25))}
+cv.onpointerup=cv.onpointercancel=e=>{fingers.delete(e.pointerId);if(!fingers.size)grab=null;gap=0}
+// 存圖：目前視角的 6 格，每格 512×768、透明背景，腳底位置與 2D 步態圖相同，可直接放進遊戲；跳高、揮杖等較大的動作用較大的格子（ACT 的 cell），人物比例不變
+function sheet(){let k=document.createElement('canvas');let[w,h,bs]=cellOf(st.act);k.width=w*6;k.height=h;let g=k.getContext('2d'),a=st.act==='climb',cam=camera(w*2,h*2,a?760:912,w,a?1270:h*2-bs*2,yaw,pitch);for(let i=0;i<6;i++){render(st.act,i/6,upOf(i/6),w*2,h*2,cam);g.drawImage(gc,i*w,0,w,h)}return k}
+$('#save').onclick=async()=>{if(!ready)return;let k=sheet(),b=await new Promise(r=>k.toBlob(r)),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='火焰騎士_'+$('#acts [data-v='+st.act+']').textContent+'_'+ANG[near()]+'_6格.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000);draw()}
+gc.addEventListener('webglcontextlost',e=>{e.preventDefault();$('#tip').textContent='3D 畫面中斷，請重新開啟程式'})
+const load=s=>new Promise((ok,no)=>{let m=new Image;m.onload=()=>ok(m);m.onerror=no;m.src=s})
+try{if(!gl)throw Error('no webgl');boot();ready=true;draw();last=performance.now();requestAnimationFrame(tick)}catch(e){ready=false;console.error(e);$('#tip').textContent=gl?'模型載入失敗，請重新開啟程式':'這台裝置或瀏覽器不支援 3D 畫面'}
+</script></html>
