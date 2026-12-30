@@ -682,6 +682,18 @@
     }
     @media (min-width: 640px) { .hdr-btn { width: 6.125rem; font-size: 0.875rem; line-height: 1.25rem; } }
     .hdr-btn:active { transform: scale(0.98); }
+    /* v5.1.9：選完難易度，「指派任務」「鎖定指派」外框閃爍，提醒可以派題 */
+    @keyframes assignReadyBlink { 0%, 100% { box-shadow: 0 0 0 3px #fff; } 50% { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0); } }
+    .hdr-btn.assign-ready { animation: assignReadyBlink 1s ease-in-out infinite; }
+    /* v5.1.9：年段→單元→題型→難度：選單由程式打開（才能選完自動跳出下一個），外觀不變 */
+    .menu-chain { cursor: pointer; }
+    .menu-chain > select { pointer-events: none; }
+    .menu-chain:hover > select { background-color: #fffbeb; }
+    #menu-chain-list { position: fixed; z-index: 120; overflow-y: auto; overscroll-behavior: contain; background: #fff; border: 1px solid #fcd34d; border-radius: 0.75rem; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.3); padding: 0.25rem; }
+    #menu-chain-list button { display: block; width: 100%; text-align: left; padding: 0.5rem 0.75rem; border-radius: 0.5rem; font-size: 0.875rem; line-height: 1.25rem; font-weight: 800; color: #1e293b; white-space: nowrap; outline: none; }
+    #menu-chain-list button:hover, #menu-chain-list button:focus-visible { background: #fef3c7; }
+    #menu-chain-list button.on { background: #fbbf24; color: #451a03; }
+    #menu-chain-list button:disabled { color: #cbd5e1; background: none; cursor: not-allowed; }
     /* v5.1.8：「預覽」按鈕遇到缺題庫：紅色閃爍 */
     @keyframes previewNoBankBlink { 0%, 100% { background: #dc2626; color: #fff; } 50% { background: #fff; color: #dc2626; } }
     .hdr-btn.preview-nobank { background: #dc2626; color: #fff; animation: previewNoBankBlink 1s ease-in-out infinite; }
@@ -765,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.1.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1741,7 +1753,7 @@
         <!-- v2.5.2：鎖定指派（指定學生依序完成任務）；v2.5.5：下方加「鎖定清單」按鈕，點開看哪些學生被鎖定、鎖定哪些單元，可以個別取消 -->
         <!-- v2.5.6：「鎖定指派」和左邊「指派題目」對齊；「鎖定清單」按鈕與清單掛在它下方，不撐高這一列 -->
         <div class="hdr-hang-wrap relative inline-flex">
-          <button type="button" onclick="openLockAssignModal()"
+          <button type="button" id="lock-assign-btn" onclick="openLockAssignModal()"
             class="hdr-btn bg-amber-400 hover:bg-amber-300 text-amber-950">
             🔒 鎖定指派<span id="lock-assign-count-badge" style="display:none !important"></span>
           </button>
@@ -6454,6 +6466,7 @@
       if (note.startsWith('✅')) {
         if (ctx.previewSel) { // v5.1.8：從「缺題庫」按鈕匯入 → 匯入後可以直接預覽
           const n = getPreviewItems(ctx.previewSel).length;
+          if (n) setAssignReady(true); // v5.1.9：匯入後可以派題了
           if (n) showBankPrompt('匯入完成！', `${note.replace(/^✅\s*/, '')}。「${ctx.label}」現在有 ${n} 題，要預覽題目嗎？`, ctx, 'preview', '✅');
           else showBankPrompt(`還是沒有「${ctx.label}」的題目`, `${note.replace(/^✅\s*/, '')}。但這份檔案裡沒有這個年段、單元、題型、難度的題目，可以再選其他檔案。`, ctx);
           return;
@@ -18533,6 +18546,7 @@ ${ruleText}
     }
 
     window.openLockAssignModal = function() {
+      setAssignReady(false); // v5.1.9
       migrateAllSubRecords(); // v3.4.2：舊的減法紀錄（沒記年段）＝二上
       lockAssignSelectedSeats = new Set();
       renderLockAssignModal();
@@ -20159,6 +20173,7 @@ ${ruleText}
       btn.textContent = noBank ? '缺題庫' : '👁️ 預覽';
       btn.title = has ? '預覽目前選的單元・題型・難度的題目和答案' : noBank ? '這個單元・題型・難度還沒有題庫，按一下可以匯入' : '這個題型由電腦隨機出題，不用題庫，不能預覽';
       btn.className = `hdr-btn absolute top-full right-0 mt-1.5 z-20 ${has ? 'bg-white/90 hover:bg-white text-emerald-800' : noBank ? 'preview-nobank' : 'bg-slate-300 text-slate-500 cursor-not-allowed'}`;
+      renderAssignReady(); // v5.1.9
     }
     function previewItemHtml(it, n) {
       const h = (s) => fracHtml(escChoiceText(s));
@@ -20224,6 +20239,110 @@ ${ruleText}
       document.getElementById('question-preview-list').innerHTML = '';
       questionPreview = null;
     };
+
+    // ---------- v5.1.9：年段→單元→（幾的乘法）→題型→難度：選完一個，自動跳出右邊下一個 ----------
+    //   瀏覽器內建的選單不能由程式打開（平板尤其不行），所以改用自己的清單；選好後照舊觸發原本選單的 change
+    //   自動往下跳時，只有一個可選的（例如九九乘法只有填充題）直接略過；選「AI類題」會開它自己的視窗，不再往下跳
+    const MENU_CHAIN = ['teacher-grade-select', 'teacher-operation-select', 'teacher-nine-table-select', 'teacher-style-select', 'teacher-difficulty-select'];
+    var menuChainOpenId = '';
+    var assignReady = false; // 選完難易度＝true；按了「指派任務」或「鎖定指派」、或重新選前面的項目＝false
+    function setAssignReady(on) { assignReady = !!on; renderAssignReady(); }
+    function renderAssignReady() {
+      const pv = document.getElementById('question-preview-btn');
+      const on = !!assignReady && !(pv && pv.classList.contains('preview-nobank')); // 缺題庫：只有「缺題庫」閃爍
+      const a = document.getElementById('assign-task-btn');
+      const b = document.getElementById('lock-assign-btn');
+      if (a) a.classList.toggle('assign-ready', on && !isMenuSameAsClassTask()); // 已經是「指派中」就不用再提醒
+      if (b) b.classList.toggle('assign-ready', on);
+    }
+    function closeMenuChain() {
+      menuChainOpenId = '';
+      const box = document.getElementById('menu-chain-list');
+      if (box) box.remove();
+    }
+    function placeMenuChain() {
+      const box = document.getElementById('menu-chain-list');
+      const sel = document.getElementById(menuChainOpenId);
+      if (!box || !sel) return;
+      const r = sel.getBoundingClientRect();
+      if (!r.width || r.bottom < 0 || r.top > window.innerHeight) { closeMenuChain(); return; }
+      const below = window.innerHeight - r.bottom - 12, above = r.top - 12;
+      const up = below < 200 && above > below;
+      box.style.minWidth = `${Math.round(r.width)}px`;
+      box.style.maxHeight = `${Math.max(120, Math.floor(up ? above : below))}px`;
+      box.style.left = `${Math.max(8, Math.min(r.left, document.documentElement.clientWidth - box.offsetWidth - 8))}px`;
+      box.style.top = `${up ? r.top - 4 - box.offsetHeight : r.bottom + 4}px`;
+    }
+    function openMenuChain(id) {
+      closeMenuChain();
+      const sel = document.getElementById(id);
+      if (!sel || isTeacherLockActive()) return;
+      stopWeakestAutoPick(); // 清單開著時，不要自動改選單
+      const box = document.createElement('div');
+      box.id = 'menu-chain-list';
+      box.setAttribute('role', 'listbox');
+      box.setAttribute('aria-label', sel.getAttribute('aria-label') || '');
+      Array.from(sel.options).forEach((o) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = o.textContent;
+        b.disabled = o.disabled;
+        b.setAttribute('role', 'option');
+        b.setAttribute('aria-selected', String(o.value === sel.value));
+        if (o.value === sel.value) b.className = 'on';
+        b.addEventListener('click', () => pickMenuChain(id, o.value));
+        box.appendChild(b);
+      });
+      box.addEventListener('keydown', (e) => {
+        const list = Array.from(box.querySelectorAll('button:not(:disabled)'));
+        const i = list.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const n = list[(i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length];
+          if (n) n.focus();
+        } else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenuChain(); sel.focus({ preventScroll: true }); }
+      });
+      document.body.appendChild(box);
+      menuChainOpenId = id;
+      placeMenuChain();
+      const cur = box.querySelector('button.on:not(:disabled)') || box.querySelector('button:not(:disabled)');
+      if (cur) { cur.focus({ preventScroll: true }); box.scrollTop = Math.max(0, cur.offsetTop - box.clientHeight / 2); }
+    }
+    function pickMenuChain(id, value) {
+      const sel = document.getElementById(id);
+      closeMenuChain();
+      if (!sel || isTeacherLockActive()) return;
+      const last = id === MENU_CHAIN[MENU_CHAIN.length - 1];
+      setAssignReady(false);
+      if (sel.value !== value) { // 選原本那一個：不用重設，直接往下跳
+        sel.value = value;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      if (value === 'ai') return;
+      if (last) { setAssignReady(true); return; }
+      const next = MENU_CHAIN.slice(MENU_CHAIN.indexOf(id) + 1).find((n) => {
+        const s = document.getElementById(n);
+        return s && s.getClientRects().length && Array.from(s.options).filter((o) => !o.disabled).length > 1;
+      });
+      if (next) openMenuChain(next);
+    }
+    MENU_CHAIN.forEach((id) => {
+      const sel = document.getElementById(id);
+      if (!sel || !sel.parentElement) return;
+      sel.parentElement.classList.add('menu-chain');
+      sel.parentElement.addEventListener('click', () => { if (menuChainOpenId === id) closeMenuChain(); else openMenuChain(id); });
+      sel.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openMenuChain(id); }
+      });
+    });
+    document.addEventListener('pointerdown', (e) => { // 點清單外面＝收起來
+      if (!menuChainOpenId || !e.target || !e.target.closest || e.target.closest('#menu-chain-list')) return;
+      const sel = document.getElementById(menuChainOpenId);
+      if (sel && sel.parentElement.contains(e.target)) return;
+      closeMenuChain();
+    }, true);
+    window.addEventListener('scroll', (e) => { if (menuChainOpenId && !(e.target && e.target.id === 'menu-chain-list')) placeMenuChain(); }, true);
+    window.addEventListener('resize', () => { if (menuChainOpenId) placeMenuChain(); });
 
     window.openAssignSettingsModal = function() {
       const chk = document.getElementById('auto-lock-enabled-chk');
@@ -21807,8 +21926,10 @@ ${ruleText}
       btn.textContent = same ? '✓ 指派中' : '» 指派任務';
       btn.title = same ? '目前就是這個任務：再按一次只會補送給還沒收到的學生' : '把選單選的任務派給全班';
       btn.className = same ? 'hdr-btn bg-white/90 hover:bg-white text-emerald-700' : 'hdr-btn bg-emerald-600 hover:bg-emerald-500 text-white';
+      renderAssignReady(); // v5.1.9
     }
     window.onAssignTaskClick = function() {
+      setAssignReady(false); // v5.1.9
       if (isMenuSameAsClassTask()) { // 同一個任務：不出新題，只補送給還沒收到的學生
         showSeatBoardAfterDispatch(); // v3.8.1
         if (BOARD_OPS.includes(getClassTaskInfo().op)) teacherBoardOperation = getClassTaskInfo().op;
@@ -28206,6 +28327,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
     }
 
     function renderLockState() {
+      if (isTeacherLockActive()) closeMenuChain(); // v5.1.9
       const icon = document.getElementById('floatingLockIcon');
       const btn = document.getElementById('floatingTeacherLockBtn');
       if (btn) btn.style.zIndex = isTeacherLockActive() ? '130' : ''; // 鎖住時鎖頭要在所有視窗上面才按得到
