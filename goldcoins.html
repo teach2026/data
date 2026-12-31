@@ -288,7 +288,7 @@
                     <h1 data-hold="title" data-lock-ok title="按住：看獎勵明細" class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.5</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.6</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2491,7 +2491,14 @@
                 // v1.3.0 手機：讚不夠扣時，自動用 1 枚金幣換回 5 個讚再扣；沒有金幣就改用信用卡預借 1 枚
                 // v1.7.7 保底：讚只剩 10 個就先換（金幣也只剩 2 枚時改向信用卡借 1 枚），讓學生保有讚
                 const exch = getAvailableLikes(student) <= FLOOR_LIKES ? coinToLikes(student) : null;
-                if (exch) exch.tp = pendingTrackDepth > 0 ? 1 : 0; // v2.6.5 這枚金幣有沒有記進「金幣未給」（復原時要一致）
+                if (exch) {
+                    exch.tp = 1; // 這枚金幣已記進「金幣未給」（0＝2.6.5 以前沒記，復原時不加回）
+                    if (!pendingTrackDepth) { // v2.6.6 換讚扣掉的金幣也算：還沒給的少給 1 枚，已經給的要收回 1 枚（快速模式由外層統一記）
+                        const p = (pendingCoins[student.id] || 0) - 1;
+                        if (p) pendingCoins[student.id] = p; else { delete pendingCoins[student.id]; delete pendingLocks[student.id]; }
+                        updatePendingBadge();
+                    }
+                }
                 student.badLikes += 1;
                 historyLikes.push({ g: histGroup(), t: Date.now(),
                     studentId: student.id,
