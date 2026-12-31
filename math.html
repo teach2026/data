@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -6627,7 +6627,7 @@
     //   全部用方格圖（每一小格 1 平方公分），不出「長 × 寬」公式（四下才教）
     //   measure.kind：'count' 數方格、'half' 有半格（三角形）的切割拼湊、'calc' 比較兩個圖形／算沒塗色的部分
     //   figure.type＝'cells'：{ w, h, cells:[[x,y]], halves:[[x,y,直角位置 tl|tr|bl|br]], frame }
-    //   figure.type＝'cells2'：{ shapes:[{ label, w, h, cells, halves }] }（兩個圖形並排）
+    //   figure.type＝'cells2'：{ shapes:[{ label, w, h, cells, halves }] }（兩個圖形並排）；v5.2.6：圖形可以再有 peaks（尖三角形）
     // ==========================================
     function areaShapeHasHole(cells, w, h) {
       const filled = new Set(cells.map(([x, y]) => `${x},${y}`));
@@ -6705,8 +6705,45 @@
         halves: hs
       };
     }
-    function areaOfShape(s) { return s.cells.length + (s.halves ? s.halves.length : 0) / 2; }
-    function generateArea3aCandidate(level) {
+    function areaOfShape(s) { return s.cells.length + (s.halves ? s.halves.length : 0) / 2 + (s.peaks || []).reduce((a, p) => a + p[2] * p[3] / 2, 0); }
+    // v5.2.6：跨 2 格高的尖三角形（底 1 格或 2 格，面積＝1 或 2 平方公分）排在方格上面，像皇冠；peaks:[[x,y,w,h,尖端方向 up|down|left|right]]
+    function makeAreaPeakShape(nCells, nPeaks) {
+      const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+      const ws = Array.from({ length: nPeaks }, () => r(1, 2));
+      ws[r(0, nPeaks - 1)] = 1; // 至少 1 個底只有 1 格的尖三角形
+      const maxW = Math.min(7, nCells);
+      let sum = ws.reduce((a, b) => a + b, 0);
+      for (let i = 0; i < ws.length && sum > maxW; i++) if (ws[i] === 2) { ws[i] = 1; sum -= 1; }
+      const W = Math.min(maxW, Math.max(3, sum + (Math.random() < 0.4 ? 1 : 0)));
+      let gap = W - sum; // 三角形之間可以空 1 格
+      let x = 0;
+      let peaks = [];
+      ws.forEach((w, i) => {
+        while (gap > 0 && (Math.random() < 0.4 || (i === ws.length - 1 && Math.random() < 0.5))) { x += 1; gap -= 1; }
+        peaks.push([x, 0, w, 2, 'up']);
+        x += w;
+      });
+      const depth = Array(W).fill(1);
+      let left = nCells - W;
+      for (let guard = 0; left > 0 && guard < 500; guard++) { const c = r(0, W - 1); if (depth[c] < 3) { depth[c] += 1; left -= 1; } }
+      let cells = [];
+      depth.forEach((n, cx) => { for (let k = 0; k < n; k++) cells.push([cx, 2 + k]); });
+      let w = W, h = 2 + Math.max(...depth);
+      if (Math.random() < 0.35) { // 上下顛倒
+        cells = cells.map(([cx, cy]) => [cx, h - 1 - cy]);
+        peaks = peaks.map(([px, py, pw, ph]) => [px, h - py - ph, pw, ph, 'down']);
+      }
+      if (W <= 5 && Math.random() < 0.3) { // 轉成橫的
+        cells = cells.map(([cx, cy]) => [cy, cx]);
+        peaks = peaks.map(([px, py, pw, ph, dir]) => [py, px, ph, pw, dir === 'up' ? 'left' : 'right']);
+        const tmp = w; w = h; h = tmp;
+      }
+      return { w, h, cells, halves: [], peaks };
+    }
+    // v5.2.6：面積題由易到難。step＝這個任務的第幾題（0 起算）：前 6 題包含這個難度的每一種題型，要數的格子和三角形一題比一題多；第 7 題起維持最多的程度、題型輪流
+    function getRampStep(q) { return Math.max(0, Number(q && q.rampStep) || 0); }
+    function nextRampStep(q) { return Math.max(0, (Number.isFinite(q && q.rampStep) ? q.rampStep : 0) + 1); }
+    function generateArea3aCandidate(level, step = 0) {
       const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
       const T = (v) => ({ t: 'text', v: String(v) });
       const A = (p) => ({ t: 'ans', p });
@@ -6719,21 +6756,22 @@
         segments: ansSeg,
         answers: { a: areaOfShape(shape) }
       });
-      const halfShape = (nMin, nMax, hMin, hMax, maxW, maxH) => {
-        for (let i = 0; i < 20; i++) {
-          const s = addAreaHalves(makeAreaPolyomino(r(nMin, nMax), maxW, maxH), r(hMin, hMax) * 2);
-          if (s.halves.length >= 2 && s.w <= maxW + 2 && s.h <= maxH + 2) return s;
-        }
-        return addAreaHalves(makeAreaRect(3, 2), 2);
+      const half = (nMin, nMax, triangles, maxW, maxH) => { // 整格＋半格三角形
+        const lead = level === 'medium' ? `${LEAD}2 個半格（三角形）可以拼成 1 格。綠色圖形的面積是多少？` : `${LEAD}綠色圖形的面積是多少？`;
+        return one(halfShape(r(nMin, nMax), triangles, maxW, maxH), 'half', lead);
       };
-      const compare = (mk, askSum) => {
-        let a, b;
-        for (let i = 0; i < 30; i++) {
-          a = mk(); b = mk();
-          const d = Math.abs(areaOfShape(a) - areaOfShape(b));
-          if (askSum ? true : (d >= 1 && d <= 6)) break;
+      const halfShape = (n, triangles, maxW, maxH) => {
+        for (let i = 0; i < 60; i++) {
+          const s = addAreaHalves(makeAreaPolyomino(n, maxW, maxH), triangles);
+          if (s.halves.length === triangles && s.w <= maxW + 2 && s.h <= maxH + 2) return s;
         }
-        if (!askSum && areaOfShape(a) === areaOfShape(b)) b = makeAreaPolyomino(b.cells.length + 1, 5, 4);
+        return addAreaHalves(makeAreaPolyomino(n, maxW, maxH), triangles);
+      };
+      const peak = (nMin, nMax, pMin, pMax) => one(makeAreaPeakShape(r(nMin, nMax), r(pMin, pMax)), 'half', `${LEAD}綠色圖形的面積是多少？`); // v5.2.6：尖三角形
+      const rect = (list) => { const [a, b] = list[r(0, list.length - 1)]; return one(makeAreaRect(a, b), 'count', `${LEAD}綠色長方形的面積是多少？`); };
+      const poly = (nMin, nMax) => one(makeAreaPolyomino(r(nMin, nMax), 5, 4), 'count', `${LEAD}綠色圖形的面積是多少？`);
+      const compare = (a, b, askSum) => {
+        if (Math.random() < 0.5) { const t = a; a = b; b = t; }
         const sa = areaOfShape(a), sb = areaOfShape(b);
         return {
           kind: 'calc',
@@ -6745,32 +6783,45 @@
           answers: { a: askSum ? sa + sb : Math.abs(sa - sb) }
         };
       };
-
-      if (level === 'easy') {
-        if (Math.random() < 0.4) return one(makeAreaRect(r(2, 6), r(2, 4)), 'count', `${LEAD}綠色長方形的面積是多少？`);
-        return one(makeAreaPolyomino(r(5, 12), 5, 4), 'count', `${LEAD}綠色圖形的面積是多少？`);
-      }
-      if (level === 'medium') {
-        const p = Math.random();
-        if (p < 0.45) return one(halfShape(4, 10, 1, 2, 5, 4), 'half', `${LEAD}2 個半格（三角形）可以拼成 1 格。綠色圖形的面積是多少？`);
-        if (p < 0.85) return compare(() => makeAreaPolyomino(r(6, 13), 5, 4), false);
-        return compare(() => makeAreaPolyomino(r(5, 10), 4, 4), true);
-      }
-      const p = Math.random();
-      if (p < 0.35) return one(halfShape(8, 15, 2, 4, 6, 4), 'half', `${LEAD}綠色圖形的面積是多少？`);
-      if (p < 0.7) return compare(() => halfShape(5, 11, 1, 2, 5, 4), false);
-      const fw = r(5, 7), fh = r(4, 5);
-      const shaded = makeAreaPolyomino(r(Math.ceil(fw * fh * 0.3), Math.floor(fw * fh * 0.55)), fw, fh);
-      const ox = r(0, fw - shaded.w), oy = r(0, fh - shaded.h);
-      return {
-        kind: 'calc',
-        lead: `下圖是一張方格紙，每一小格都是 1 平方公分，綠色是塗了顏色的部分。沒有塗顏色的部分，面積是多少？`,
-        figure: { type: 'cells', frame: true, w: fw, h: fh, cells: shaded.cells.map(([x, y]) => [x + ox, y + oy]), halves: [] },
-        segments: ansSeg,
-        answers: { a: fw * fh - shaded.cells.length }
+      const split = (tMin, tMax, dMax) => { // 兩個圖形一共幾格 → 分成相差 1～dMax 格的兩份
+        const total = r(tMin, tMax);
+        const ds = [];
+        for (let d = 1; d <= dMax; d++) if ((total + d) % 2 === 0 && (total - d) / 2 >= 3) ds.push(d);
+        const d = ds.length ? ds[r(0, ds.length - 1)] : (total % 2 || 2);
+        return [(total + d) / 2, (total - d) / 2];
       };
+      const two = (tMin, tMax, askSum) => { const [a, b] = split(tMin, tMax, 4); return compare(makeAreaPolyomino(a, 5, 4), makeAreaPolyomino(b, 5, 4), askSum); };
+      const twoHalf = (tMin, tMax) => { const [a, b] = split(tMin, tMax, 4); return compare(halfShape(a, 2, 5, 4), halfShape(b, 2, 5, 4), false); };
+      const open = (fw, fh, bMin, bMax) => { // 沒塗色的部分有 bMin～bMax 格
+        const shaded = makeAreaPolyomino(fw * fh - r(bMin, bMax), fw, fh);
+        const ox = r(0, fw - shaded.w), oy = r(0, fh - shaded.h);
+        return {
+          kind: 'calc',
+          lead: `下圖是一張方格紙，每一小格都是 1 平方公分，綠色是塗了顏色的部分。沒有塗顏色的部分，面積是多少？`,
+          figure: { type: 'cells', frame: true, w: fw, h: fh, cells: shaded.cells.map(([x, y]) => [x + ox, y + oy]), halves: [] },
+          segments: ansSeg,
+          answers: { a: fw * fh - shaded.cells.length }
+        };
+      };
+      // 每一列：前 6 個是第 1～6 題（由易到難、每種題型都有）；later 是第 7 題以後輪流出的
+      const PLAN = {
+        easy: {
+          first: [() => rect([[2, 2], [3, 2], [2, 3]]), () => poly(6, 7), () => rect([[4, 2], [2, 4], [3, 3]]), () => poly(9, 10), () => rect([[5, 2], [4, 3], [3, 4], [6, 2]]), () => poly(12, 13)],
+          later: [() => rect([[5, 3], [4, 4], [6, 3], [5, 4], [6, 4]]), () => poly(13, 14)]
+        },
+        medium: {
+          first: [() => half(3, 4, 2, 4, 3), () => two(8, 9, false), () => two(10, 11, true), () => half(8, 8, 4, 5, 4), () => two(13, 14, false), () => two(15, 16, true)],
+          later: [() => half(12, 13, 4, 5, 4), () => two(16, 20, false), () => two(16, 20, true)]
+        },
+        hard: {
+          first: [() => half(4, 5, 2, 4, 3), () => peak(5, 6, 2, 2), () => open(5, 4, 9, 10), () => half(7, 8, 4, 5, 4), () => peak(10, 11, 3, 4), () => twoHalf(12, 13)],
+          later: [() => half(12, 14, 6, 6, 4), () => peak(13, 14, 4, 5), () => open(7, 5, 18, 21), () => twoHalf(15, 18)]
+        }
+      };
+      const plan = PLAN[level] || PLAN.easy;
+      const n = Math.max(0, Math.floor(Number(step) || 0));
+      return n < plan.first.length ? plan.first[n]() : plan.later[(n - plan.first.length) % plan.later.length]();
     }
-
     // ---------- v4.7.0：三上分數填充題題庫（Excel 匯入；欄位：題號、題目、答案1、答案2、難易度） ----------
     //   題目裡的（　）最多 2 個；答案寫「9 分之 1」（分數）或「2」（整數）。匯入後歸在 op＝'fracfill'（不跟分數選擇題混在一起）。
     //   題庫會存到雲端頻道，學生平板也收得到，所以學生「挑戰下一題」也從題庫出題；沒有這個難度的題目時用內建題目。
@@ -6849,7 +6900,7 @@
       const fracAns = (unit, d, n) => ({ kind: 'calc', segments: [FR, T(unit)], answers: { a: d, b: n } });
       const numAns = (unit, n) => ({ kind: 'calc', segments: [{ t: 'ans', p: 'a' }, T(unit)], answers: { a: n } });
       const [box, thing, mw, verb] = P(BOX);
-      const kind = r(0, 4);
+      const kind = /^k\d$/.test(rampForceType) ? Number(rampForceType.slice(1)) : r(0, 4); // v5.2.6
       if (level === 'easy') { // 1 個是幾分之 1 盒
         const d = r(3, 10);
         if (kind === 0) return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，平分給 ${d} 個人，一個人分到 1 ${mw}，是幾${box}${thing}？`, answers: { a: d, b: 1 } };
@@ -6877,7 +6928,7 @@
       return { ...numAns(mw, d - a - b), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb}「${F(d, a)}」${box}，${w2}${verb}「${F(d, b)}」${box}，還剩下幾${mw}？` };
     }
 
-    function generateMeasureCandidate(op, difficulty) {
+    function generateMeasureCandidate(op, difficulty, rampStep = 0) {
       const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
       const T = (v) => ({ t: 'text', v: String(v) });
       const A = (p) => ({ t: 'ans', p });
@@ -6915,7 +6966,7 @@
         };
       }
 
-      if (op === 'area') return generateArea3aCandidate(level); // v4.5.2：三上面積改成方格圖（數方格、半格拼湊、比較）
+      if (op === 'area') return generateArea3aCandidate(level, rampStep); // v5.2.6：由易到難；v4.5.2：三上面積改成方格圖（數方格、半格拼湊、比較）
       if (op === 'area_formula') { // v4.5.2：以下「長 × 寬」題目是四下（周長與面積）的內容，三上不出；保留給之後四下單元使用
         if (level === 'easy') {
           if (Math.random() < 0.3) {
@@ -7025,9 +7076,9 @@
       let cand = null;
       let displayText = '';
       for (let i = 0; i < 12; i++) {
-        cand = generateMeasureCandidate(op, difficulty);
+        cand = generateMeasureCandidate(op, difficulty, options.rampStep);
         displayText = cand.bankUid ? cand.lead : (cand.lead ? `${cand.lead} ` : '') + buildMeasureDisplayText(cand.segments); // v4.7.0：題庫題目的（　）就在題目裡
-        if (displayText !== avoidText) break;
+        if (op === 'area' || displayText !== avoidText) break; // v5.2.6：面積題的圖每次都不同，題目文字一樣沒關係
       }
       const idPrefix = isExtra ? `extra_${op}` : `class_${op}`;
       return {
@@ -7227,7 +7278,7 @@
     }
     function pickSub2ByRule(tier, avoidA, avoidB) {
       const pools = getSub2Pools();
-      const weights = SUB2_TIER_WEIGHTS[tier] || SUB2_TIER_WEIGHTS.medium;
+      const weights = rampWeights(SUB2_TIER_WEIGHTS[tier] || SUB2_TIER_WEIGHTS.medium);
       const total = weights.reduce((s, w) => s + w[1], 0);
       let r = Math.random() * total;
       let order = weights.map((w) => w[0]);
@@ -7348,7 +7399,7 @@
       return true;
     }
     function pickSub3ByRule(tier, avoidA, avoidB) {
-      const weights = SUB3_TIER_WEIGHTS[tier] || SUB3_TIER_WEIGHTS.medium;
+      const weights = rampWeights(SUB3_TIER_WEIGHTS[tier] || SUB3_TIER_WEIGHTS.medium);
       const first = pickWeightedKey(weights);
       const order = [first, ...weights.map((w) => w[0]).filter((x) => x !== first)];
       const avoidMeta = avoidA && avoidB ? classifySub3(avoidA, avoidB) : null;
@@ -7446,7 +7497,7 @@
       return true;
     }
     function pickSubG2ByRule(tier, avoidA, avoidB) {
-      const weights = SUBG2_TIER_WEIGHTS[tier] || SUBG2_TIER_WEIGHTS.medium;
+      const weights = rampWeights(SUBG2_TIER_WEIGHTS[tier] || SUBG2_TIER_WEIGHTS.medium);
       const first = pickWeightedKey(weights);
       const order = [first, ...weights.map((w) => w[0]).filter((x) => x !== first)];
       const avoidMeta = avoidA && avoidB ? classifySubG2(avoidA, avoidB) : null;
@@ -7707,7 +7758,7 @@
     }
     function pickDiv3b2ByRule(tier, avoidA, avoidD) {
       const pools = getDiv3b2Pools();
-      const weights = DIV3B2_TIER_WEIGHTS[tier] || DIV3B2_TIER_WEIGHTS.medium;
+      const weights = rampWeights(DIV3B2_TIER_WEIGHTS[tier] || DIV3B2_TIER_WEIGHTS.medium);
       const first = pickWeightedKey(weights);
       const order = [first];
       let rest = weights.filter((w) => w[0] !== first);
@@ -7827,7 +7878,7 @@
     }
     function pickDiv3aByRule(tier, avoidA, avoidD) {
       const pools = getDiv3aPools();
-      const weights = DIV3A_TIER_WEIGHTS[tier] || DIV3A_TIER_WEIGHTS.medium;
+      const weights = rampWeights(DIV3A_TIER_WEIGHTS[tier] || DIV3A_TIER_WEIGHTS.medium);
       const first = pickWeightedKey(weights);
       const order = [first]; // 過不了防呆時，剩下的子題型也依權重決定先後
       let rest = weights.filter((w) => w[0] !== first);
@@ -7926,7 +7977,7 @@
     }
     function pickMul3aByRule(tier, avoidA, avoidB) {
       const pools = getMul3aPools();
-      const weights = MUL3A_TIER_WEIGHTS[tier] || MUL3A_TIER_WEIGHTS.medium;
+      const weights = rampWeights(MUL3A_TIER_WEIGHTS[tier] || MUL3A_TIER_WEIGHTS.medium);
       const first = pickWeightedKey(weights);
       const order = [first];
       let rest = weights.filter((w) => w[0] !== first);
@@ -7982,7 +8033,131 @@
       if (mul3aHistory.length > 20) mul3aHistory = mul3aHistory.slice(-20);
       return { dividend: pick.A, divisor: pick.b, quotient: pick.ans, mul3Type: pick.subtype };
     }
+    // ==================== v5.2.6：電腦命題「六題一輪」：前 6 題由易到難、包含這個難度的每一種題型；第 7 題起每 6 題也都包含各種題型 ====================
+    //   rampStep＝這個任務的第幾題（0 起算）；沒有給 rampStep 時照原本的方式隨機出題。
+    //   面積有自己的安排（generateArea3aCandidate）；匯入題庫的題目照題庫順序，不受影響。
+    var rampForceType = ''; // 指定規則出題要用的子題型
+    function rampWeights(weights) {
+      const f = rampForceType ? weights.filter((w) => w[0] === rampForceType) : [];
+      return f.length ? f : weights;
+    }
+    const RAMP_RULE_ORDER = { // 各規則的子題型，由易到難
+      sub2Type: [['TRIVIAL', 'E2', 'E1'], ['M3a', 'M2', 'M1'], ['H3', 'H1', 'H2', 'H4']],
+      sub3Type: [['G3H4', 'G3H3', 'G3H1', 'G3H2']],
+      subG2Type: [['G2ET', 'G2E3', 'G2E2', 'G2E1'], ['G2M1', 'G2M2'], ['G2H1', 'G2H2', 'G2H3', 'G2H4', 'G2H5']],
+      div3aType: [['E1', 'E2'], ['M2', 'M3', 'M1'], ['H2', 'H1', 'H3', 'H4']],
+      div3b2Type: [['E1', 'E2'], ['M1', 'M2'], ['H1', 'H2', 'H3', 'H4']],
+      mul3Type: [['E1', 'E2'], ['M1', 'M2'], ['H1', 'H2b', 'H2a', 'H3', 'H2c']]
+    };
+    function rampSpread(types) { return [0, 1, 2, 3, 4, 5].map((i) => types[Math.floor(i * Math.min(6, types.length) / 6)]); } // 6 題平均分給各題型，照順序
+    function getRampPlan(q, difficulty, options) { // 看試出的一題是哪一種命題規則，決定題型順序；match(題目, 題型)＝是不是這一種
+      const lv = difficulty === 'medium' || difficulty === 'hard' ? difficulty : 'easy';
+      const nums = (String(q.questionText || '').match(/\d+/g) || []).map(Number);
+      const mk = (types, match) => ({ seq: rampSpread(types), match });
+      if (q.nineTable) { // 九九乘法：先求積，再出「□ × 3 ＝ 12」這種缺項題（比例照九九乘法分級規則）
+        const rev = lv === 'hard' ? 2 : (lv === 'medium' && q.nineTableMode === 'mix') ? 1 : 0;
+        return { seq: [0, 1, 2, 3, 4, 5].map((i) => (i >= 6 - rev ? 'R' : 'P')), match: (x, k) => (x.fillBlank === 'product') === (k === 'P') };
+      }
+      for (const field of Object.keys(RAMP_RULE_ORDER)) {
+        if (!q[field]) continue;
+        const ty = /TRIVIAL/.test(q[field]) ? 'TRIVIAL' : q[field];
+        const types = RAMP_RULE_ORDER[field].find((l) => l.includes(ty));
+        if (types) return { seq: rampSpread(types), forced: true, match: (x, k) => (/TRIVIAL/.test(x[field]) ? 'TRIVIAL' : x[field]) === k };
+      }
+      const op = q.operation;
+      if (op === 'frac') return { seq: rampSpread({ easy: ['k1', 'k0', 'k2', 'k4', 'k3'], medium: ['k4', 'k0', 'k2', 'k1', 'k3'], hard: ['k0', 'k2', 'k1', 'k3', 'k4'] }[lv]), forced: true, match: () => true };
+      if (op === 'len' || op === 'cap') {
+        const full = op === 'len' ? 10 : 1000;
+        const N = (x) => (String(x.questionText || '').match(/\d+/g) || []).map(Number);
+        const small = (x) => new RegExp(`^\\d+ ${op === 'len' ? '毫米' : '毫升'}`).test(String(x.questionText || ''));
+        if (lv === 'hard') {
+          const kind = (x) => { const n = N(x); if (n.length < 4) return 'W'; return String(x.questionText).includes('＋') ? (n[1] + n[3] >= full ? 'A1' : 'A0') : (n[1] < n[3] ? 'S1' : 'S0'); };
+          return mk(op === 'len' ? ['A0', 'S0', 'A1', 'S1'] : ['A0', 'S0', 'A1', 'W', 'S1'], (x, k) => kind(x) === k);
+        }
+        if (lv === 'medium') return mk(op === 'len' ? ['B', 'R'] : ['B', 'R', 'Z'], (x, k) => (small(x) ? 'R' : op === 'cap' && N(x)[1] < 100 ? 'Z' : 'B') === k);
+        return mk(op === 'len' ? ['A', 'B'] : ['A', 'R', 'B'], (x, k) => (small(x) ? 'R' : N(x).length > 1 ? 'B' : 'A') === k);
+      }
+      const D = (n, k) => Math.floor(Number(n) / 10 ** k) % 10;
+      const carries = (x) => { let c = 0, n = 0; for (let k = 0; k < 4; k++) { c = D(x.dividend, k) + D(x.divisor, k) + c >= 10 ? 1 : 0; n += c; } return n; };
+      const borrows = (x) => { let c = 0, n = 0; for (let k = 0; k < 4; k++) { c = D(x.dividend, k) - c - D(x.divisor, k) < 0 ? 1 : 0; n += c; } return n; };
+      if (op === 'add') {
+        if (['3a', '3b'].includes(q.addGrade)) return mk(['c2', 'c3'], (x, k) => (carries(x) >= 3 ? 'c3' : 'c2') === k);
+        if (q.addGrade === '2b') {
+          if (lv === 'medium') return mk(['ones', 'tens'], (x, k) => (D(x.dividend, 0) + D(x.divisor, 0) >= 10 ? 'ones' : 'tens') === k);
+          return mk(['short', 'long'], (x, k) => (x.divisor < (lv === 'easy' ? 10 : 100) ? 'short' : 'long') === k);
+        }
+        if (lv === 'medium') return mk(['one', 'plain', 'carry'], (x, k) => (x.divisor < 10 ? 'one' : D(x.dividend, 0) + D(x.divisor, 0) >= 10 ? 'carry' : 'plain') === k);
+        if (lv === 'hard') return mk(['c1', 'c2'], (x, k) => (D(x.dividend, 0) + D(x.divisor, 0) >= 10 ? 'c2' : 'c1') === k);
+      }
+      if (op === 'sub') {
+        if (q.sub4) { // 三上四位數減法
+          const kind = (x) => (lv === 'hard' && D(x.dividend, 2) === 0 ? 'zero' : borrows(x) >= 3 ? 'b3' : 'b2');
+          return mk(lv === 'hard' ? ['b2', 'b3', 'zero'] : ['b2', 'b3'], (x, k) => kind(x) === k);
+        }
+        if (Number(q.dividend) >= 100) { // 三上應用題的三位數
+          if (lv === 'medium') return mk(['ones', 'tens'], (x, k) => (D(x.dividend, 0) < D(x.divisor, 0) ? 'ones' : 'tens') === k);
+          if (lv === 'hard') return mk(['two', 'zero'], (x, k) => (D(x.dividend, 1) === 0 ? 'zero' : 'two') === k);
+        } else if (lv === 'medium') return mk(['plain', 'borrow'], (x, k) => (borrows(x) ? 'borrow' : 'plain') === k);
+      }
+      if (op === 'mul' && lv !== 'easy') return mk(['plain', 'carry'], (x, k) => (D(x.dividend, 0) * x.divisor >= 10 ? 'carry' : 'plain') === k);
+      if (op === 'div') { // 除法應用題：平分（整除）→ 最多可以裝幾袋 → 最少要幾輛車
+        const types = lv === 'hard' && q.gradeTrack !== '3b' ? ['most', 'least'] : ['exact', 'most', 'least'];
+        return mk(types, (x, k) => (Number(x.remainder) === 0) === (k === 'exact'));
+      }
+      return mk(['all'], () => true);
+    }
+    function getRampLoad(q) { // 同一種題型裡，數字越大越後面出
+      if (q.operation === 'frac') return Number((String(q.questionText || '').match(/\d+/) || [0])[0]);
+      if (q.operation === 'len' || q.operation === 'cap') return (String(q.questionText || '').match(/\d+/g) || []).reduce((a, b) => a + Number(b), 0);
+      if (q.operation === 'mul') return Number(q.quotient) || 0;
+      if (q.operation === 'div') return (Number(q.dividend) || 0) + (Number(q.divisor) || 0) * 3;
+      return (Number(q.dividend) || 0) + (Number(q.divisor) || 0);
+    }
+    function pickRampQuestion(difficulty, index, options, step) {
+      const save = () => ({ a: sub2History.slice(), b: sub3History.slice(), c: subG2History.slice(), d: div3b2History.slice(), e: div3aHistory.slice(), f: mul3aHistory.slice(), g: timesRecentKeys.slice(), h: timesLastPair });
+      const load = (s) => { sub2History = s.a.slice(); sub3History = s.b.slice(); subG2History = s.c.slice(); div3b2History = s.d.slice(); div3aHistory = s.e.slice(); mul3aHistory = s.f.slice(); timesRecentKeys = s.g.slice(); timesLastPair = s.h; };
+      const start = save(); // 試出很多題再挑一題；沒挑中的不能留在「最近出過」的紀錄裡
+      const draw = (force) => {
+        load(start);
+        rampForceType = force || '';
+        try { const q = generateQuestionRaw(difficulty, index, options); return { q, after: save(), v: getRampLoad(q) }; } finally { rampForceType = ''; }
+      };
+      const probe = draw('');
+      const plan = getRampPlan(probe.q, difficulty, options);
+      const type = step < 6 ? plan.seq[step] : plan.seq[[0, 3, 1, 4, 2, 5][step % 6]]; // 第 7 題起題型交錯，每 6 題仍包含全部題型
+      const list = [];
+      const t0 = Date.now();
+      for (let i = 0; i < (plan.forced ? 24 : 400) && list.length < 24 && (Date.now() - t0 < 120 || !list.length); i++) {
+        const c = draw(plan.forced ? type : '');
+        if (plan.match(c.q, type)) list.push(c);
+      }
+      if (!list.length) list.push(probe);
+      list.sort((a, b) => a.v - b.v);
+      let pick;
+      if (step >= 6) pick = list[Math.floor(list.length * (1 + Math.random()) / 2)]; // 已經做過 6 題：用數字較大的那一半
+      else {
+        const left = plan.seq.slice(step).filter((k) => k === type).length; // 前 6 題裡，這一種題型還有幾題
+        const prev = options.rampPrev;
+        const bigger = prev && prev.rampType === type && !prev.rampEasier ? list.filter((c) => c.v > prev.rampLoad) : list;
+        pick = bigger.length ? bigger[Math.floor(Math.random() * bigger.length / left)] : list[list.length - 1];
+      }
+      load(pick.after);
+      pick.q.rampType = type;
+      pick.q.rampLoad = pick.v;
+      return pick.q;
+    }
     function generateQuestion(difficulty = 'easy', index = 1, options = {}) {
+      if (options.rampStep === undefined || options.rampStep === null) return generateQuestionRaw(difficulty, index, options);
+      const step = Math.max(0, Math.floor(Number(options.rampStep) || 0));
+      const lv = difficulty === 'medium' || difficulty === 'hard' ? difficulty : 'easy';
+      const own = options.operation === 'area' || (options.operation === 'frac' && getFracFillBankItems(lv).length); // 面積自己排；分數填充題有匯入題庫就用題庫
+      let q = null;
+      if (!own) { try { q = pickRampQuestion(difficulty, index, options, step); } catch (e) { console.warn('pickRampQuestion', e); } }
+      if (!q) q = generateQuestionRaw(difficulty, index, { ...options, rampStep: step });
+      q.rampStep = step;
+      return q;
+    }
+    function generateQuestionRaw(difficulty = 'easy', index = 1, options = {}) {
       if (options.operation === 'frac') return generateMeasureQuestion('frac', difficulty, index, options); // v4.6.3：分數填充題
       if (options.operation === TIMES_OP) return generateTimesQuestion(difficulty, index, options); // v2.7.8
       const operation = ALL_OPS.includes(options.operation)
@@ -8561,13 +8736,21 @@
     }
 
     function generateEasierQuestionFrom(prevQ, avgScore = 50, slowResponse = false) {
+      const nq = generateEasierQuestionRaw(prevQ, avgScore, slowResponse);
+      if (nq) { // v5.2.6：換掉的那一種題型，下一題還會再出現；連續換幾次也不會倒退
+        nq.rampStep = prevQ && prevQ.rampEasier ? prevQ.rampStep : getRampStep(prevQ) - 1;
+        nq.rampEasier = true;
+      }
+      return nq;
+    }
+    function generateEasierQuestionRaw(prevQ, avgScore, slowResponse) {
       // v2.0.9：題庫應用題換簡單題：從題庫低一級難度（已是簡單就同級）接著出下一題
       if ((isWordGridQuestion(prevQ) || (prevQ && prevQ.isOpChoice)) && Array.isArray(prevQ.bankPool) && prevQ.bankPool.length && prevQ.bankScope) {
         const seat = getStudentSeat();
         const idx = Math.max(0, BANK_DIFF_ORDER.indexOf(prevQ.difficulty));
         const order = BANK_DIFF_ORDER.slice(0, idx === 0 ? 1 : idx).reverse();
         for (const d of order) {
-          const picked = pickStudentBankEntry(seat, prevQ, d);
+          const picked = pickStudentBankEntry(seat, prevQ, d, Math.min(1, getRampStep(prevQ)));
           if (picked) return buildStudentBankQuestion(prevQ, picked.entry, d);
         }
       }
@@ -8599,11 +8782,12 @@
       }
       if (prevQ && prevQ.nineTable) { // v2.7.8：九九乘法換題：同一個幾的乘法、簡單
         extraQuestionCounter += 1;
-        return generateQuestion('easy', extraQuestionCounter, { operation: TIMES_OP, gradeTrack: prevQ.unitGrade, nineTable: prevQ.nineTableMode || prevQ.nineTable, isExtra: true, avoidDividend: prevQ.dividend, avoidDivisor: prevQ.divisor });
+        return generateQuestion('easy', extraQuestionCounter, { rampStep: Math.min(1, getRampStep(prevQ)), operation: TIMES_OP, gradeTrack: prevQ.unitGrade, nineTable: prevQ.nineTableMode || prevQ.nineTable, isExtra: true, avoidDividend: prevQ.dividend, avoidDivisor: prevQ.divisor });
       }
       if (isArithmeticQuestion(prevQ) || isMeasureQuestion(prevQ)) {
         extraQuestionCounter += 1;
         return generateQuestion('easy', extraQuestionCounter, {
+          rampStep: Math.min(1, getRampStep(prevQ)), // v5.2.6：換簡單題＝數字小、格子少的題目
           operation: (prevQ && prevQ.isOpChoice) ? getChoiceCategory(prevQ) : getQuestionOperation(prevQ), // v2.1.9；v2.3.9 容量選擇題
           gradeTrack: getQuestionOperation(prevQ) === 'sub' ? getQuestionSubGrade(prevQ) : (prevQ && (prevQ.mulGrade || prevQ.addGrade)) || undefined, // v3.4.2；v3.6.1 三上乘法換題也依三上乘法規則
           isExtra: true,
@@ -8614,6 +8798,7 @@
       if (isTrack3b(prevQ)) {
         extraQuestionCounter += 1;
         return generateQuestion('easy', extraQuestionCounter, {
+          rampStep: Math.min(1, getRampStep(prevQ)),
           operation: 'div',
           gradeTrack: '3b',
           isExtra: true,
@@ -10427,6 +10612,23 @@
                 : [[px, py], [px, py + u], [px + u, py + u]];
           out += `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" fill="${FILL}" stroke="${EDGE}" stroke-width="1.5"/>`;
         });
+        (s.peaks || []).forEach(([bx, by, bw, bh, dir]) => { // v5.2.6：尖三角形；裡面的格線也要看得到
+          const px = x0 + (bx + pad) * unit, py = oy + (by + pad) * unit, W = bw * unit, H = bh * unit;
+          const pts = dir === 'down' ? [[px, py], [px + W, py], [px + W / 2, py + H]]
+            : dir === 'left' ? [[px + W, py], [px + W, py + H], [px, py + H / 2]]
+              : dir === 'right' ? [[px, py], [px, py + H], [px + W, py + H / 2]]
+                : [[px, py + H], [px + W, py + H], [px + W / 2, py]];
+          const upright = dir === 'up' || dir === 'down';
+          const base = upright ? bw : bh, tall = upright ? bh : bw;
+          const ln = (x1, y1, x2, y2) => { out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${EDGE}" stroke-width="1" stroke-opacity="0.55"/>`; };
+          out += `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" fill="${FILL}" stroke="${EDGE}" stroke-width="1.5" stroke-linejoin="round"/>`;
+          for (let k = 1; k < tall; k++) { // 離尖端 k 格的格線，寬度＝底 × k ÷ 高
+            const hw = base * unit * k / tall / 2;
+            if (upright) { const y = dir === 'up' ? py + k * unit : py + H - k * unit; ln(px + W / 2 - hw, y, px + W / 2 + hw, y); }
+            else { const x = dir === 'left' ? px + k * unit : px + W - k * unit; ln(x, py + H / 2 - hw, x, py + H / 2 + hw); }
+          }
+          if (base === 2) { if (upright) ln(px + W / 2, py, px + W / 2, py + H); else ln(px, py + H / 2, px + W, py + H / 2); }
+        });
         if (fig.frame) out += `<rect x="${x0}" y="${oy}" width="${gw * unit}" height="${gh * unit}" fill="none" stroke="#334155" stroke-width="2.5"/>`;
         if (s.label) out += `<text x="${x0 + gw * unit / 2}" y="${oy - 9}" text-anchor="middle" font-size="18" font-weight="800" fill="#334155">${s.label}</text>`;
         x0 += gw * unit + gapCells * unit;
@@ -10625,6 +10827,7 @@
             ? '💡 1 公升 = 1000 毫升'
             : op === 'frac'
             ? '💡 把一整盒（一整袋）看成 1 個整體：裡面一共有幾個，分母就是幾；拿了幾個，分子就是幾' // v4.6.3
+            : (q.measure && q.measure.figure && (q.measure.figure.peaks || []).length) ? '💡 每一小格是 1 平方公分；尖尖的三角形，用長方形框起來，三角形剛好是長方形的一半' // v5.2.6
             : '💡 每一小格是 1 平方公分；2 個半格（三角形）合起來是 1 平方公分'; // v4.5.2：三上不教長 × 寬
       }
     }
@@ -11036,7 +11239,7 @@
       }
       if (track === '3b') {
         if (!classQuestion3b) {
-          classQuestion3b = generateQuestion(currentDifficulty, 1, { operation: 'div', gradeTrack: '3b', isExtra: false });
+          classQuestion3b = generateQuestion(currentDifficulty, 1, { rampStep: 0, operation: 'div', gradeTrack: '3b', isExtra: false });
         }
         loadQuestionForStudent(classQuestion3b, { autoStart: !!getStudentSeat() });
         showToast(is3bTwoDigitQ(classQuestion3b) ? '📘 已切換至「三下：2位數 ÷ 1位數」除法練習' : '📘 已切換至「三下：3位數 ÷ 1位數」除法練習');
@@ -13293,7 +13496,8 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
             } else if (errors.quotientError) diagLines.push('「幾分之幾盒」的分子是幾，就是幾個。先把每個人的個數算出來，再加起來或從全部減掉喔！');
           } else if (mOp === 'area') { // v4.5.2：三上面積（方格圖）
             if (errors.quotientError) diagLines.push('數方格的結果不正確。可以一排一排數，數過的格子做個記號，就不會漏數或重複數喔！');
-            if (errors.multError) diagLines.push('有半格（三角形）的地方，要 2 個半格合成 1 平方公分。先數整格，再數半格有幾個喔！');
+            if (errors.multError && ((activeQuestion.measure && activeQuestion.measure.figure && activeQuestion.measure.figure.peaks) || []).length) diagLines.push('尖尖的三角形不是整格。用長方形把它框起來，三角形剛好是長方形的一半：框 2 格就是 1 平方公分，框 4 格就是 2 平方公分。先數整格，再加上三角形喔！'); // v5.2.6
+            else if (errors.multError) diagLines.push('有半格（三角形）的地方，要 2 個半格合成 1 平方公分。先數整格，再數半格有幾個喔！');
             if (errors.subError) diagLines.push('先分別數出每個部分的面積，再比較或相減（相加）喔！');
           } else {
           if (errors.quotientError) diagLines.push(`單位換算或面積計算不正確，${tip}`);
@@ -13529,7 +13733,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       // v2.0.9：題庫應用題：依學生作答情況選難度，從題庫接著出這個學生還沒做過的下一題
       if ((isWordGridQuestion(prevQ) || (prevQ && prevQ.isOpChoice)) && Array.isArray(prevQ.bankPool) && prevQ.bankPool.length && prevQ.bankScope) {
         const { target, raised } = chooseStudentBankDifficulty(seat, prevQ);
-        const picked = pickStudentBankEntry(seat, prevQ, target);
+        const picked = pickStudentBankEntry(seat, prevQ, target, nextRampStep(prevQ));
         if (picked) {
           const nq = buildStudentBankQuestion(prevQ, picked.entry, target);
           loadQuestionForStudent(nq, { autoStart: true });
@@ -13598,7 +13802,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
 
       if (prevQ.nineTable) { // v2.7.8：九九乘法：下一題維持老師派的幾的乘法與難度
         extraQuestionCounter += 1;
-        const nq = generateQuestion(prevQ.difficulty || 'medium', extraQuestionCounter, { operation: TIMES_OP, gradeTrack: prevQ.unitGrade, nineTable: prevQ.nineTableMode || prevQ.nineTable, isExtra: true, avoidDividend: prevQ.dividend, avoidDivisor: prevQ.divisor });
+        const nq = generateQuestion(prevQ.difficulty || 'medium', extraQuestionCounter, { rampStep: nextRampStep(prevQ), rampPrev: prevQ, operation: TIMES_OP, gradeTrack: prevQ.unitGrade, nineTable: prevQ.nineTableMode || prevQ.nineTable, isExtra: true, avoidDividend: prevQ.dividend, avoidDivisor: prevQ.divisor });
         loadQuestionForStudent(nq, { autoStart: true });
         showToast('✨ 繼續挑戰九九乘法新題目！');
         return;
@@ -13611,6 +13815,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         const nextDiff = getTeacherDifficultyOf(prevQ); // v3.5.4：換過簡單題後，下一題也回到老師派的難度
         const nextArithQ = generateQuestion(nextDiff, extraQuestionCounter, {
           operation: op,
+          rampStep: nextRampStep(prevQ), rampPrev: prevQ, // v5.2.6
           gradeTrack: op === 'sub' ? getQuestionSubGrade(prevQ) : (prevQ.mulGrade || prevQ.addGrade || undefined), // v3.6.1：三上乘法下一題也依三上乘法規則；v3.4.2：減法下一題維持同年段（二上二位數／三上三位數）
           isExtra: true,
           avoidDividend: prevQ.dividend,
@@ -13627,6 +13832,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         extraQuestionCounter += 1;
         const nextDiff = getTeacherDifficultyOf(prevQ); // v3.5.4：維持老師派的難度，不因連續答對升級
         const newQ3b = generateQuestion(nextDiff, extraQuestionCounter, {
+          rampStep: nextRampStep(prevQ), rampPrev: prevQ, // v5.2.6
           operation: 'div',
           gradeTrack: '3b',
           isExtra: true,
@@ -13686,7 +13892,9 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       else if (['hard', 'master', 'grandmaster'].includes(targetRank)) diff = 'hard';
 
       extraQuestionCounter += 1;
+      const climbing = targetIdx < teacherIdx; // v5.2.6：換過簡單題、還在爬回老師難度時不算進六題一輪
       const newQ = generateQuestion(diff, extraQuestionCounter, {
+        ...(climbing ? {} : { rampStep: nextRampStep(prevQ), rampPrev: prevQ }),
         operation: 'div',
         gradeTrack: '3a',
         isExtra: true,
@@ -13696,6 +13904,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         prevQuestion: prevQ,
         preventDrop: true
       });
+      if (climbing) { newQ.rampStep = prevQ && Number.isFinite(prevQ.rampStep) ? prevQ.rampStep : 0; newQ.rampEasier = true; }
       newQ.rankPerfectRun = nextRankRun;
       newQ.teacherDifficulty = teacherDiv; // v3.5.4
 
@@ -15995,7 +16204,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
 
     // 內建應用題模板（沒有 Gemini 金鑰或 AI 出題失敗時使用；答案由程式計算，一定正確）
     // v2.5.1：句型、人名、物品改成「內建＋老師匯入的素材」一起隨機挑
-    function buildTemplateWordProblem(op, a, b) {
+    function buildTemplateWordProblem(op, a, b, divMode = '') { // v5.2.6：divMode＝指定除法的問法（exact 平分／most 最多／least 最少）
       const names = getWordNamePool();
       const n1 = pickOne(names);
       const n2 = pickOne(names.filter((n) => n !== n1));
@@ -16005,7 +16214,8 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         const mode = op === 'div' ? (ans.remainder ? '' : 'exact') : '';
         const cands = [...BUILTIN_WORD_TEMPLATES, ...loadWordMaterials().templates].filter((t) => t && t.op === op && t.text
           && (op !== 'div' || (mode === 'exact' ? t.mode === 'exact' : (t.mode === 'most' || t.mode === 'least'))));
-        const tpl = pickOne(cands);
+        const modeCands = divMode && op === 'div' ? cands.filter((t) => t.mode === divMode) : [];
+        const tpl = pickOne(modeCands.length ? modeCands : cands);
         if (tpl) {
           const text = fillWordTemplate(tpl.text, { 人名1: n1, 人名2: n2, 物品: it.item, 單位: it.unit, a, b });
           const unit = tpl.ansUnit || it.unit;
@@ -16063,13 +16273,14 @@ ${ruleText}
 
     // 長度、面積、容量的應用題（需要 Gemini 出題）
     // v4.5.2：三上面積應用題（內建，不用 AI；答案由程式計算）。只用「數 1 平方公分的格子」與「2 個半格合成 1 格」，不用長 × 寬公式
-    function buildAreaWordProblem3a(difficulty) {
-      const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+    function buildAreaWordProblem3a(difficulty, step = 0) { // v5.2.6：step＝第幾題（0 起算），兩種題型輪流、數字由小到大
+      const st = Math.max(0, Math.min(6, Number(step) || 0));
+      const r = (a, b) => Math.min(b, a + Math.floor((b - a + 1) * (st + Math.random()) / 7)); // 把範圍分成 7 段，第 1 題用最小的一段
       const names = getWordNamePool();
       const n1 = pickOne(names);
       const n2 = pickOne(names.filter((n) => n !== n1)) || n1;
       const level = (difficulty === 'medium' || difficulty === 'hard') ? difficulty : 'easy';
-      const pick = Math.random();
+      const pick = st % 2;
       if (level === 'easy') {
         if (pick < 0.5) {
           const a = r(6, 25), b = r(5, 20);
@@ -16091,7 +16302,7 @@ ${ruleText}
         return { text: `一張 1 平方公分的正方形色紙，沿著對角線剪成 2 個一樣大的三角形。${n1}剪了 ${k} 張這樣的色紙，再用剪出來的全部三角形（不重疊）拼成一個新圖形，新圖形的面積是多少平方公分？`, answer: String(k), unit: '平方公分', solution: `${k} 張色紙剪成 ${k * 2} 個三角形，2 個三角形 ＝ 1 平方公分，${k * 2} ÷ 2 ＝ ${k}（平方公分）；剪開再拼，面積不變` };
       }
       let a, h, b;
-      do { a = r(6, 14); h = r(1, 4) * 2; b = r(6, 18); } while (a + h / 2 === b);
+      a = r(6, 14); h = r(1, 4) * 2; b = Math.max(4, r(6, 18) + (Math.random() < 0.5 ? -1 : 1) * Math.floor(Math.random() * 5)); if (a + h / 2 === b) b += 1;
       const sa = a + h / 2;
       return { text: `甲圖形由 ${a} 個 1 平方公分的正方形和 ${h} 個半格三角形拼成；乙圖形由 ${b} 個 1 平方公分的正方形拼成。面積比較大的圖形，比另一個大多少平方公分？`, answer: String(Math.abs(sa - b)), unit: '平方公分', solution: `甲 ＝ ${a} ＋ ${h / 2} ＝ ${sa}，乙 ＝ ${b}，${Math.max(sa, b)} － ${Math.min(sa, b)} ＝ ${Math.abs(sa - b)}（平方公分）` };
     }
@@ -16100,7 +16311,7 @@ ${ruleText}
       const seen = new Set([avoidText]);
       const out = [];
       for (let i = 0; i < count * 8 && out.length < count; i++) {
-        const w = buildAreaWordProblem3a(difficulty);
+        const w = buildAreaWordProblem3a(difficulty, out.length + 1); // v5.2.6：接在第 1 題後面，由易到難
         if (seen.has(w.text)) continue;
         seen.add(w.text);
         out.push({ question: w.text, answer: w.answer, unit: w.unit, solution: w.solution });
@@ -16128,15 +16339,17 @@ ${ruleText}
     }
 
     // 學生按「下一題」用的應用題（加減乘除：同難度的新數字＋內建模板，答案一定正確）
-    function buildWordProblemPool(op, difficulty, count = 6, grade = teacherGradeTrack) { // v3.4.2：可指定年段
+    function buildWordProblemPool(op, difficulty, count = 6, grade = teacherGradeTrack, stepOf = (i) => i + 1) { // v5.2.6：stepOf＝第幾題的程度（預設接在第 1 題後面，由易到難） // v3.4.2：可指定年段
       const pool = [];
       const seen = new Set();
+      let last = null;
       for (let i = 0; i < count * 4 && pool.length < count; i++) {
-        const nq = generateQuestion(difficulty, i + 1, { operation: op, gradeTrack: grade, isExtra: true, legacySub2: true }); // v3.4.8：應用題數字維持原樣
+        const nq = generateQuestion(difficulty, i + 1, { rampStep: stepOf(pool.length), rampPrev: last, operation: op, gradeTrack: grade, isExtra: true, legacySub2: true }); // v3.4.8：應用題數字維持原樣
         const key = `${nq.dividend}_${nq.divisor}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const t = buildTemplateWordProblem(op, nq.dividend, nq.divisor);
+        last = nq;
+        const t = buildTemplateWordProblem(op, nq.dividend, nq.divisor, nq.rampType);
         pool.push({ question: t.text, answer: String(t.answer), unit: t.unit, solution: t.solution });
       }
       return pool;
@@ -16184,7 +16397,7 @@ ${ruleText}
     function buildMixWordProblemPool(difficulty, history = []) {
       const byOp = {};
       MIX_CHOICES.forEach((o) => {
-        byOp[o] = buildWordProblemPool(o, difficulty, 3, o === 'sub' ? '2a' : teacherGradeTrack).map((it) => ({ ...it, answer: OPERATION_LABELS[o], unit: '', solution: '', choice: o }));
+        byOp[o] = buildWordProblemPool(o, difficulty, 3, o === 'sub' ? '2a' : teacherGradeTrack, (i) => i * 2).map((it) => ({ ...it, answer: OPERATION_LABELS[o], unit: '', solution: '', choice: o }));
       });
       const total = MIX_CHOICES.reduce((s, o) => s + byOp[o].length, 0);
       for (let tries = 0; tries < 300; tries++) {
@@ -16203,6 +16416,8 @@ ${ruleText}
         if (seq.length < total) continue;
         const ops = seq.map((it) => it.choice);
         const n = ops.length;
+        const withPrev = [...(history || []).slice(-1), ...ops]; // v5.2.6：連同老師派的第 1 題，任何連續 6 題都要有加減乘除
+        if (tries < 200 && withPrev.some((_, i) => i + 6 <= withPrev.length && new Set(withPrev.slice(i, i + 6)).size < 4)) continue;
         if (n >= 3 && (!isMixOpAllowed(ops[0], [ops[n - 2], ops[n - 1]]) || !isMixOpAllowed(ops[1], [ops[n - 1], ops[0]]))) continue;
         return seq;
       }
@@ -16722,7 +16937,21 @@ ${ruleText}
         out.push({ op, grade: '3a', difficulty: diff, no, question: t.q, answer: String(opts.indexOf(right) + 1), options: opts,
           uid: `bi-3a-${op}-${diff}-${no}-${hashBankText(t.q + right)}`, builtin: true, k: t.k || 'card1', h: t.h || '' });
       }
+      // v5.2.6：每 6 題一輪、六種題型都有；同一輪裡由易到難排列（專屬編號不變，作答紀錄才對得上）
+      out.sort((a, b) => (Math.floor((a.no - 1) / 6) - Math.floor((b.no - 1) / 6)) || (getBuiltinKindRank(a.uid) - getBuiltinKindRank(b.uid)));
+      out.forEach((it, i) => { it.no = i + 1; });
       return out;
+    }
+    // v5.2.6：內建選擇題六種題型（出題函式裡的 kind 0～5）由易到難的順序
+    const BUILTIN_KIND_ORDER = {
+      num: { easy: [1, 0, 2, 5, 3, 4], medium: [3, 2, 4, 1, 0, 5], hard: [4, 0, 5, 1, 3, 2] },
+      frac: { easy: [2, 0, 1, 3, 5, 4], medium: [1, 5, 0, 4, 2, 3], hard: [4, 0, 3, 5, 2, 1] },
+      ang: { easy: [0, 1, 2, 5, 4, 3], medium: [3, 4, 0, 5, 1, 2], hard: [5, 0, 1, 3, 4, 2] }
+    };
+    function getBuiltinKindRank(uid) { // 專屬編號 bi-3a-單元-難度-原題號-指紋 → 這一種題型排第幾（0 最簡單）；不是內建題目回傳 -1
+      const m = String(uid || '').match(/^bi-3a-(\w+)-(easy|medium|hard)-(\d+)-/);
+      if (!m || !BUILTIN_KIND_ORDER[m[1]]) return -1;
+      return BUILTIN_KIND_ORDER[m[1]][m[2]].indexOf((Number(m[3]) - 1) % 6);
     }
     // ---------- 10000以內的數（康軒三上第 1 單元） ----------
     function genNumChoice(diff) {
@@ -16927,6 +17156,17 @@ ${ruleText}
       const p = prog[key] && typeof prog[key] === 'object' ? prog[key] : { lastNo: 0, done: [] };
       const done = new Set(Array.isArray(p.done) ? p.done : []);
       const lastNo = Number(p.lastNo) || 0;
+      if (matches[0].builtin) { // v5.2.6：內建選擇題：老師派的第 1 題一律用最簡單的那一種題型；都派過就從頭輪
+        const firsts = matches.filter((it) => getBuiltinKindRank(it.uid) === 0);
+        let pick0 = firsts.find((it) => !done.has(it.uid));
+        if (!pick0) { firsts.forEach((it) => done.delete(it.uid)); pick0 = firsts[0]; }
+        if (pick0) {
+          done.add(pick0.uid);
+          prog[key] = { lastNo: pick0.no, done: Array.from(done) };
+          saveBankProgress(prog);
+          return { item: pick0, matches };
+        }
+      }
       const item = matches.find((it) => it.no > lastNo && !done.has(it.uid)) || matches.find((it) => !done.has(it.uid));
       if (!item) return { item: null, matches, exhausted: true };
       done.add(item.uid);
@@ -17012,12 +17252,17 @@ ${ruleText}
     }
 
     // v2.0.9：從題庫挑這個學生在指定難度的下一題（題號＋1、沒做過的優先；都做過就從頭再練）
-    function pickStudentBankEntry(seat, q, diff) {
+    function pickStudentBankEntry(seat, q, diff, step = null) { // v5.2.6：step＝這個任務的第幾題（內建選擇題照題型順序出）
       const pool = (Array.isArray(q && q.bankPool) ? q.bankPool : []).filter((c) => c && c.d === diff && c.q);
       if (!pool.length) return null;
       pool.sort((a, b) => a.n - b.n);
       const { done, lastNo } = getStudentBankProgress(seat, q.bankScope, diff);
       const skip = new Set([q.wordBankUid]);
+      if (step !== null && getBuiltinKindRank(pool[0].u) >= 0) {
+        const kinds = pool.filter((x) => getBuiltinKindRank(x.u) === Math.max(0, step) % 6 && !skip.has(x.u));
+        const c0 = kinds.find((x) => !done.has(x.u)) || (kinds.length ? kinds[Math.floor(Math.random() * kinds.length)] : null);
+        if (c0) return { entry: { ...compactBankToPoolEntry(c0), rampStep: Math.max(0, step) }, restarted: done.has(c0.u) && pool.every((x) => done.has(x.u)), total: pool.length };
+      }
       let c = pool.find((x) => x.n > lastNo && !done.has(x.u) && !skip.has(x.u))
         || pool.find((x) => !done.has(x.u) && !skip.has(x.u));
       let restarted = false;
@@ -17083,6 +17328,8 @@ ${ruleText}
         gradeTrack: 'ai_general',
         createdAt: nowTs
       };
+      if (Number.isFinite(entry.rampStep)) nq.rampStep = entry.rampStep; else delete nq.rampStep; // v5.2.6
+      delete nq.rampEasier;
       delete nq.confirmCode;
       delete nq.dispatchSeq;
       delete nq.dispatchedAt;
@@ -17125,7 +17372,8 @@ ${ruleText}
           wordBankNo: last ? (Number(last.bankNo) || 0) : cq.wordBankNo
         };
         const { target } = chooseStudentBankDifficulty(seat, prevQ);
-        const picked = pickStudentBankEntry(seat, prevQ, target);
+        const rampDone = bankRecs.filter((r) => (Number(r.attempts[0].timestamp) || 0) >= (Number(cq.dispatchedAt) || 0)).length; // v5.2.6：這次任務已經做了幾題
+        const picked = pickStudentBankEntry(seat, prevQ, target, Math.max(1, rampDone));
         if (!picked) return;
         const nq = buildStudentBankQuestion(prevQ, picked.entry, target);
         loadQuestionForStudent(nq, { autoStart: true });
@@ -17798,7 +18046,7 @@ ${ruleText}
           // v2.1.8：「四則」沒有題庫時：隨機選加減乘除其中一種，請 Gemini（或內建範本）寫成應用題
           // v2.4.8：依前兩題（老師上一次派的四則題）避開違規的算法
           const rndOp = pickMixOp(mixPrevHistory);
-          const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: rndOp === 'sub' ? '2a' : teacherGradeTrack, isExtra: false, legacySub2: true }); // v3.4.2：四則的數字維持原樣
+          const baseQ = generateQuestion(difficulty, 1, { rampStep: 0, operation: rndOp, gradeTrack: rndOp === 'sub' ? '2a' : teacherGradeTrack, isExtra: false, legacySub2: true }); // v3.4.2：四則的數字維持原樣
           if (hasGemini) {
             showToast('🤖 Gemini 正在出四則應用題…');
             made = await generateWordProblemWithGemini(rndOp, baseQ.dividend, baseQ.divisor);
@@ -17819,8 +18067,9 @@ ${ruleText}
           }
         } else {
           const baseQ = generateQuestion(difficulty, 1, {
+            rampStep: 0, // v5.2.6
             operation: op,
-            gradeTrack: teacherGradeTrack, legacyMul: true, // v3.6.1：應用題的乘法數字維持原樣；v19.1：沒有題庫時，內建應用題也依年段選單出數字
+            gradeTrack: teacherGradeTrack, legacyMul: true, legacySub2: true, // v5.2.6：和後面的題目用一樣的數字範圍； v3.6.1：應用題的乘法數字維持原樣；v19.1：沒有題庫時，內建應用題也依年段選單出數字
             isExtra: false,
             avoidDividend: classQuestion ? classQuestion.dividend : 0,
             avoidDivisor: classQuestion ? classQuestion.divisor : 0
@@ -17871,7 +18120,7 @@ ${ruleText}
         const targetId = wordQ.id;
         // v4.5.2：面積：沒有金鑰或 AI 失敗時，用內建三上面積應用題當「下一題」類題
         const builtinAreaPool = () => (op === 'area' ? buildAreaWordPool(difficulty, made.text) : []);
-        const areaRule = op === 'area' ? '範圍（三年級上學期）：只用 1 平方公分的方格數面積、2 個半格合成 1 格的切割拼湊；還沒學長 × 寬公式，不可以要求用長 × 寬計算。' : '';
+        const areaRule = op === 'area' ? '範圍（三年級上學期）：只用 1 平方公分的方格數面積、2 個半格合成 1 格的切割拼湊；還沒學長 × 寬公式，不可以要求用長 × 寬計算。題目要由簡單排到較難：前面的格數和三角形少，越後面越多。' : '';
         ((op === 'area' && !hasGemini)
           ? Promise.resolve(builtinAreaPool())
           : generateAiExtraPoolWithGemini(made.text, made.text, { difficulty: 'same', extraRule: areaRule })
@@ -17916,7 +18165,7 @@ ${ruleText}
         // v2.0.9：題庫出題時，備用題改成接在這題後面的題號（不再隨機）
         extraPool: bankPick
           ? bankPick.matches.filter((it) => it.no > bankPick.item.no).concat(bankPick.matches.filter((it) => it.no < bankPick.item.no)).slice(0, 10).map(bankItemToPoolEntry)
-          : (isMeasureOp ? (op === 'area' ? buildAreaWordPool(difficulty, made.text) : []) : (op === MIX_OP ? buildMixWordProblemPool(difficulty, [...mixPrevHistory, made.choice]) : buildWordProblemPool(op, difficulty))),
+          : (isMeasureOp ? (op === 'area' ? buildAreaWordPool(difficulty, made.text) : []) : (op === MIX_OP ? buildMixWordProblemPool(difficulty, [...mixPrevHistory, made.choice]) : buildWordProblemPool(op, difficulty, 6, grade))),
         opHistory: op === MIX_OP && !bankPick ? mixPrevHistory : [], // v2.4.8：這題之前的兩題四則算法
         fromWordBank: !!bankPick,
         bankPlusOne: bankPick ? !!made.plusOne : null, // v20.3：題庫標示這題要不要＋1（AI 出題時沒有標示）
@@ -18530,11 +18779,11 @@ ${ruleText}
         return { error: `長度、面積、容量的應用題要有題庫才能鎖定指派（題庫裡沒有「${WORD_BANK_GRADE_LABEL[grade] || grade}・${OPERATION_LABELS[op]}・${DIFFICULTY_LABELS[difficulty]}」），可以改用「計算題」。` };
       } else if (op === MIX_OP) {
         const rndOp = pickMixOp([]);
-        const baseQ = generateQuestion(difficulty, 1, { operation: rndOp, gradeTrack: rndOp === 'sub' ? '2a' : grade, isExtra: true, legacySub2: true }); // v3.4.2
+        const baseQ = generateQuestion(difficulty, 1, { rampStep: 0, operation: rndOp, gradeTrack: rndOp === 'sub' ? '2a' : grade, isExtra: true, legacySub2: true }); // v3.4.2
         made = buildTemplateWordProblem(rndOp, baseQ.dividend, baseQ.divisor);
         made.choice = rndOp;
       } else {
-        const baseQ = generateQuestion(difficulty, 1, { operation: op, gradeTrack: grade, isExtra: true, legacyMul: true }); // v3.6.1：應用題的乘法數字維持原樣
+        const baseQ = generateQuestion(difficulty, 1, { rampStep: 0, operation: op, gradeTrack: grade, isExtra: true, legacyMul: true, legacySub2: true }); // v5.2.6：第 1 題的數字範圍和後面的題目一樣； // v3.6.1：應用題的乘法數字維持原樣
         made = buildTemplateWordProblem(op, baseQ.dividend, baseQ.divisor);
         made.dividend = baseQ.dividend;
         made.divisor = baseQ.divisor;
@@ -19711,7 +19960,12 @@ ${ruleText}
         try { const p = getStudentBankProgress(seat, seed.bankScope, diff); done = p.done || done; lastNo = Number(p.lastNo) || 0; } catch (e) {}
       }
       const fresh = pool.filter((c) => !done.has(c.u));
-      const order = [...fresh.filter((c) => (Number(c.n) || 0) > lastNo), ...fresh.filter((c) => (Number(c.n) || 0) <= lastNo), ...pool.filter((c) => done.has(c.u))];
+      let order = [...fresh.filter((c) => (Number(c.n) || 0) > lastNo), ...fresh.filter((c) => (Number(c.n) || 0) <= lastNo), ...pool.filter((c) => done.has(c.u))];
+      if (pool.length && getBuiltinKindRank(pool[0].u) >= 0) { // v5.2.6：縮短時六種題型平均留下
+        const seenKind = {};
+        order = order.map((c, i) => { const k = getBuiltinKindRank(c.u); seenKind[k] = (seenKind[k] || 0) + 1; return { c, i, round: seenKind[k] }; })
+          .sort((a, b) => (a.round - b.round) || (a.i - b.i)).map((x) => x.c);
+      }
       const picked = order.slice(0, keep).sort((a, b) => (Number(a.n) || 0) - (Number(b.n) || 0));
       const out = { ...seed, bankPool: picked };
       // v4.3.4：備用題（extraPool，只在換簡單題等找不到題庫題目時才用，輪流出、不會用完）統一留 6 題，配合過關要做的 6 題
@@ -20494,9 +20748,12 @@ ${ruleText}
       const sameTask = !!(prevQ && prevQ.lockId === lock.lockId && (Number(prevQ.lockTaskIdx) || 0) === idx);
       const nowTs = Date.now();
       let q = null;
+      let rampStep = 0; // v5.2.6：由易到難：這一段已經做了幾題（沒過關重新挑戰時從第 1 題的簡單程度開始）
+      { const tp = computeLockProgress(seat, lock).tasks[idx]; rampStep = tp ? (tp.mech ? tp.segN : tp.total) || 0 : 0; }
       if (t.style === 'calc') {
         extraQuestionCounter += 1;
         q = generateQuestion(t.difficulty, extraQuestionCounter, {
+          rampStep, rampPrev: sameTask ? prevQ : null,
           operation: t.op,
           gradeTrack: t.grade,
           nineTable: t.table, // v2.7.8
@@ -20508,7 +20765,7 @@ ${ruleText}
         const base = sameTask ? hydrateBuiltinPool(prevQ) : hydrateBuiltinPool({ ...t.seed, wordBankUid: '' });
         // 題庫：接著出這位學生在這個難度還沒做過的題目
         if (Array.isArray(base.bankPool) && base.bankPool.length && base.bankScope) {
-          const picked = pickStudentBankEntry(seat, base, t.difficulty);
+          const picked = pickStudentBankEntry(seat, base, t.difficulty, rampStep);
           if (picked) q = buildStudentBankQuestion(base, picked.entry, t.difficulty);
         }
         if (!q && !sameTask) {
@@ -21113,11 +21370,11 @@ ${ruleText}
       let q = null;
       if (!e.tpl) {
         extraQuestionCounter += 1;
-        q = generateQuestion(s.difficulty, extraQuestionCounter, { operation: s.op, gradeTrack: s.grade, nineTable: s.table, isExtra: true });
+        q = generateQuestion(s.difficulty, extraQuestionCounter, { rampStep: 0, operation: s.op, gradeTrack: s.grade, nineTable: s.table, isExtra: true });
       } else {
         const base = hydrateBuiltinPool(stripFreeTemplate(e.tpl));
         if (Array.isArray(base.bankPool) && base.bankPool.length && base.bankScope) {
-          const picked = pickStudentBankEntry(seat, base, s.difficulty);
+          const picked = pickStudentBankEntry(seat, base, s.difficulty, 0);
           if (picked) q = buildStudentBankQuestion(base, picked.entry, s.difficulty);
         }
         if (!q) { extraQuestionCounter += 1; q = { ...base, id: `free_${nowTs}_${Math.random().toString(36).slice(2, 7)}`, index: extraQuestionCounter, createdAt: nowTs }; }
@@ -21745,6 +22002,7 @@ ${ruleText}
       }
 
       const newQ = generateQuestion(currentDifficulty, nextIdx, {
+        rampStep: 0, // v5.2.6：每次指派都從第 1 題（最簡單的題型）開始
         operation: currentOperation,
         gradeTrack: teacherGradeTrack, // v18.9：依教師端年段選單出題
         nineTable: teacherNineTable, // v2.7.8：九九乘法選的「幾的乘法」
