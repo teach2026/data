@@ -288,7 +288,7 @@
                     <h1 data-hold="title" data-lock-ok title="按住：看獎勵明細" class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.4</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.5</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2389,6 +2389,80 @@
             renderMobileView();
         }
 
+        // 按讚加到學生身上：有負債就先存起來抵債；回傳抵債紀錄（沒有負債＝null）
+        function applyGoodLike(student, delta) {
+            if (!((student.borrowedCoins || 0) > 0)) { student.goodLikes += delta; return null; }
+            const repay = { prev: { goodLikes: student.goodLikes, repayLikes: student.repayLikes || 0, borrowedCoins: student.borrowedCoins, earnedCoins: student.earnedCoins || 0, repaidMsg: !!student.repaidMsg }, n: 0 };
+            student.repayLikes = (student.repayLikes || 0) + delta;
+            while (student.repayLikes >= 5 && student.borrowedCoins > 0) { student.repayLikes -= 5; student.borrowedCoins -= 1; student.earnedCoins = (student.earnedCoins || 0) + 1; repay.n++; } // v2.5.1 5 讚換到的 1 枚要算進「獲得」，否則還債時可用金幣會跟著少 1 枚
+            if (student.borrowedCoins === 0 && student.repayLikes > 0) { student.goodLikes += student.repayLikes; student.repayLikes = 0; } // 還清：多的讚還給學生
+            if (repay.n) markRepaid(student);
+            return repay;
+        }
+        // ===== v2.6.5 復原只退回「那次操作造成的變動」：不管先復原按讚區還是金幣區，結果都一樣 =====
+        // 做法：同一位學生在它之後的操作先退掉 → 復原這一次 → 之後的操作再照順序加回來（還債多少重新計算）
+        function opTakeBack(s, h) {
+            const add = (f, n) => { s[f] = (s[f] || 0) + n; };
+            if (h.type === 'good' && h.repay) {
+                const p = h.repay.prev, t = { goodLikes: p.goodLikes, repayLikes: p.repayLikes, borrowedCoins: p.borrowedCoins, earnedCoins: p.earnedCoins };
+                applyGoodLike(t, h.delta); // 用當時的數字重算一次，得到這次造成的變動
+                ['goodLikes', 'repayLikes', 'borrowedCoins', 'earnedCoins'].forEach(f => add(f, p[f] - t[f]));
+                if (h.repay.n && !p.repaidMsg) delete s.repaidMsg;
+            } else if (h.type === 'good') add('goodLikes', -h.delta);
+            else if (h.type === 'bad') {
+                add('badLikes', -h.delta);
+                if (h.exch) { add('goodLikes', -5); add('deductedCoins', -1); if (h.exch.borrowed) add('borrowedCoins', -1); }
+            } else if (h.type === 'earn') { add('earnedCoins', -h.coinsDelta); add('borrowedCoins', h.repaid || 0); }
+            else if (h.type === 'convert') { add('convertedLikes', -h.likesConsumed); add('goodLikes', h.likesConsumed); add('earnedCoins', -h.coinsAdded); add('borrowedCoins', h.repaid || 0); }
+            else if (h.type === 'deduct') { add('deductedCoins', -h.coinsDelta); if (h.borrow) add('borrowedCoins', -1); }
+            else if (h.type === 'borrow') add('borrowedCoins', -h.coinsDelta);
+            else if (h.type === 'redeem') add('redeemedCoins', -h.coinsDelta);
+            else if (h.type === 'offset') add('borrowedCoins', h.paid ?? 1);
+            else if (h.type === 'offsetEv' && h.d) { add('badLikes', -h.d.bad); add('deductedCoins', -h.d.ded); add('borrowedCoins', -h.d.bor); }
+        }
+        function opPutBack(s, h) {
+            const add = (f, n) => { s[f] = (s[f] || 0) + n; };
+            const pay = n => { const k = Math.max(0, Math.min(s.borrowedCoins || 0, n)); add('borrowedCoins', -k); if (k) markRepaid(s); return k; };
+            if (h.type === 'good') h.repay = applyGoodLike(s, h.delta);
+            else if (h.type === 'bad') {
+                add('badLikes', h.delta);
+                if (h.exch) { add('goodLikes', 5); add('deductedCoins', 1); if (h.exch.borrowed) add('borrowedCoins', 1); }
+            } else if (h.type === 'earn') { add('earnedCoins', h.coinsDelta); h.repaid = pay(h.coinsDelta); }
+            else if (h.type === 'convert') {
+                const k = Math.max(0, Math.min(h.coinsAdded, Math.floor(getAvailableLikes(s) / 5))); // 讚變少了：只換得起的份數
+                if (k < h.coinsAdded) { h.coinsAdded = k; h.likesConsumed = k * 5; }
+                if (!k) { h.repaid = 0; historyCoins = historyCoins.filter(x => x !== h); return; }
+                add('convertedLikes', h.likesConsumed); add('goodLikes', -h.likesConsumed); add('earnedCoins', h.coinsAdded); h.repaid = pay(h.coinsAdded); }
+            else if (h.type === 'deduct') { add('deductedCoins', h.coinsDelta); if (h.borrow) add('borrowedCoins', 1); }
+            else if (h.type === 'borrow') add('borrowedCoins', h.coinsDelta);
+            else if (h.type === 'redeem') add('redeemedCoins', h.coinsDelta);
+            else if (h.type === 'offset') h.paid = pay(1);
+            else if (h.type === 'offsetEv' && h.d) {
+                // 被抵銷的那筆扣分已經復原掉：抵銷也少掉那一份，全部都沒了就一起移除
+                const rec = rewardLog.find(e => e.id === h.logId), live = new Set(rewardLog.map(e => e.id));
+                const lost = rec ? offParts(rec).filter(([id]) => !live.has(id)) : [];
+                if (lost.length) {
+                    const n = lost.reduce((a, x) => a + x[1], 0), o = offsetTake([{ rec, parts: offParts(rec) }], new Set(lost.map(x => x[0])));
+                    rewardLog = rewardLog.filter(e => !o.gone.includes(e.id)).map(e => o.keep.get(e.id) || e);
+                    if (o.gone.length) { historyCoins = historyCoins.filter(x => x !== h); return; }
+                    h.d = Object.assign({}, h.d, rec.ek === 'l' ? { bad: h.d.bad + n } : { ded: h.d.ded + n, pend: Math.max(0, h.d.pend - n) });
+                    h.oldEntries = (h.oldEntries || []).filter(e => live.has(e.id));
+                    h.newIds = (h.newIds || []).filter(id => live.has(id));
+                }
+                add('badLikes', h.d.bad); add('deductedCoins', h.d.ded);
+                const k = pay(-h.d.ded);
+                h.d = Object.assign({}, h.d, { bor: k ? -k : 0 });
+                rewardLog = rewardLog.map(e => e.id === h.logId && e.dd != null && e.dd !== k ? Object.assign({}, e, { dd: k }) : e); // 「恢復扣除」用的還債數量一起更新
+            }
+        }
+        // 同一位學生在 h 之後做的操作（舊到新）；同一瞬間的按讚排在金幣前面
+        function opsAfter(h, zone) {
+            const z0 = zone === 'coins' ? 1 : 0;
+            return [historyLikes, historyCoins].flatMap((list, z) => undoSteps(list).map((e, i) => ({ e, z, i })))
+                .filter(x => x.e !== h && x.e.studentId === h.studentId && ((x.e.t || 0) > (h.t || 0) || ((x.e.t || 0) === (h.t || 0) && x.z > z0)))
+                .sort((a, b) => (a.e.t || 0) - (b.e.t || 0) || a.z - b.z || a.i - b.i).map(x => x.e);
+        }
+
         // 按讚區操作：'good' (好表現+1) | 'bad' (被扣讚+1)
         function handleLikeAction(type, targetId = selectedStudentId) {
             const student = getStudent(targetId);
@@ -2397,17 +2471,8 @@
             if (type === 'good') {
                 const delta = likeValue(student); // 鼓勵卡 1.5 個
                 // v1.7.7 有信用卡負債時：讚先存起來抵債，滿 5 讚還 1 枚
-                let repay = null;
-                if ((student.borrowedCoins || 0) > 0) {
-                    repay = { prev: { goodLikes: student.goodLikes, repayLikes: student.repayLikes || 0, borrowedCoins: student.borrowedCoins, earnedCoins: student.earnedCoins || 0, repaidMsg: !!student.repaidMsg }, n: 0 };
-                    student.repayLikes = (student.repayLikes || 0) + delta;
-                    while (student.repayLikes >= 5 && student.borrowedCoins > 0) { student.repayLikes -= 5; student.borrowedCoins -= 1; student.earnedCoins = (student.earnedCoins || 0) + 1; repay.n++; } // v2.5.1 5 讚換到的 1 枚要算進「獲得」，否則還債時可用金幣會跟著少 1 枚
-                    if (repay.n && !pendingTrackDepth) { const p = (pendingCoins[student.id] || 0) + repay.n; if (p) pendingCoins[student.id] = p; else { delete pendingCoins[student.id]; delete pendingLocks[student.id]; } } // 金幣未給同步（快速模式由外層統一記）
-                    if (student.borrowedCoins === 0 && student.repayLikes > 0) { student.goodLikes += student.repayLikes; student.repayLikes = 0; } // 還清：多的讚還給學生
-                    if (repay.n) markRepaid(student);
-                } else {
-                    student.goodLikes += delta;
-                }
+                const repay = applyGoodLike(student, delta); // v2.6.5 復原時也會用到，改成共用
+                if (repay && repay.n && !pendingTrackDepth) { const p = (pendingCoins[student.id] || 0) + repay.n; if (p) pendingCoins[student.id] = p; else { delete pendingCoins[student.id]; delete pendingLocks[student.id]; } } // 金幣未給同步（快速模式由外層統一記）
                 const logId = addRewardLog(student, 'l', delta);
                 historyLikes.push({ g: histGroup(), t: Date.now(),
                     studentId: student.id,
@@ -2426,6 +2491,7 @@
                 // v1.3.0 手機：讚不夠扣時，自動用 1 枚金幣換回 5 個讚再扣；沒有金幣就改用信用卡預借 1 枚
                 // v1.7.7 保底：讚只剩 10 個就先換（金幣也只剩 2 枚時改向信用卡借 1 枚），讓學生保有讚
                 const exch = getAvailableLikes(student) <= FLOOR_LIKES ? coinToLikes(student) : null;
+                if (exch) exch.tp = pendingTrackDepth > 0 ? 1 : 0; // v2.6.5 這枚金幣有沒有記進「金幣未給」（復原時要一致）
                 student.badLikes += 1;
                 historyLikes.push({ g: histGroup(), t: Date.now(),
                     studentId: student.id,
@@ -2641,8 +2707,7 @@
                 const student = getStudent(lastAction.studentId);
                 if (student) {
                     if (lastAction.type === 'good' && lastAction.repay) { // v1.7.7 抵債的讚：還原當時狀態
-                        Object.assign(student, lastAction.repay.prev);
-                        if (!lastAction.repay.prev.repaidMsg) delete student.repaidMsg;
+                        opTakeBack(student, lastAction); // v2.6.5 只退這次造成的變動
                         removeRewardLog(lastAction.logId);
                     } else if (lastAction.type === 'good') {
                         student.goodLikes = Math.max(0, student.goodLikes - lastAction.delta);
@@ -2650,6 +2715,7 @@
                     } else if (lastAction.type === 'bad') {
                         student.badLikes = Math.max(0, student.badLikes - lastAction.delta);
                         removeRewardLog(lastAction.logId);
+                        if (lastAction.exch && lastAction.exch.tp === 0) { const p = (pendingCoins[student.id] || 0) - 1; if (p) pendingCoins[student.id] = p; else delete pendingCoins[student.id]; } // v2.6.5 當時沒記進「金幣未給」，復原也不加
                         if (lastAction.exch) undoCoinToLikes(student, lastAction.exch); // v1.3.0 一併還原金幣換讚
                     }
                     selectedStudentId = student.id;
@@ -2674,15 +2740,21 @@
                             student.card = lastAction.borrow.prevCard;
                         }
                     } else if (lastAction.type === 'offsetEv') { // v2.1.4 抵銷事件：數字與原本的扣分紀錄全部還原
-                        const sn = lastAction.snap;
-                        student.badLikes = sn.bad; student.deductedCoins = sn.ded; student.borrowedCoins = sn.bor;
+                        const sn = lastAction.snap, d = lastAction.d;
+                        if (d) { // v2.6.5 只退這次造成的變動；扣金幣的部分由外層記到「金幣未給」，這裡只補差額
+                            opTakeBack(student, lastAction);
+                            const p = (pendingCoins[student.id] || 0) - d.pend - d.ded;
+                            if (p) pendingCoins[student.id] = p; else delete pendingCoins[student.id];
+                        } else {
+                            student.badLikes = sn.bad; student.deductedCoins = sn.ded; student.borrowedCoins = sn.bor;
+                            if (sn.pend) pendingCoins[student.id] = sn.pend; else delete pendingCoins[student.id];
+                        }
                         if (sn.rep) student.repaidMsg = true; else delete student.repaidMsg;
-                        if (sn.pend) pendingCoins[student.id] = sn.pend; else delete pendingCoins[student.id];
                         updatePendingBadge();
                         removeRewardLog(lastAction.logId);
                         rewardLog = rewardLog.filter(e => !lastAction.newIds.includes(e.id)).concat((lastAction.oldEntries || []).map(e => Object.assign({}, e))).sort((a, b) => (a.t || 0) - (b.t || 0));
                     } else if (lastAction.type === 'offset') { // v1.7.6 抵銷負債：負債加回 1 枚
-                        student.borrowedCoins = (student.borrowedCoins || 0) + 1;
+                        student.borrowedCoins = (student.borrowedCoins || 0) + (lastAction.paid ?? 1);
                         removeRewardLog(lastAction.logId);
                         if (lastAction.pendAdj) { pendingCoins[student.id] = (pendingCoins[student.id] || 0) - 1; if (!pendingCoins[student.id]) delete pendingCoins[student.id]; updatePendingBadge(); } // v1.8.8 少收的 1 枚加回來
                     } else if (lastAction.type === 'redeem') {
@@ -5981,6 +6053,14 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             return _arSave.apply(this, args);
         };
         const _arUndo = undoZoneAction;
+        const undoWithReplay = trackPendingCoins(function (zone, last) { // v2.6.5
+            const s = getStudent(last.studentId), later = s ? opsAfter(last, zone) : [];
+            later.slice().reverse().forEach(h => opTakeBack(s, h));
+            try { return _arUndo.call(this, zone); } finally {
+                later.forEach(h => opPutBack(s, h));
+                if (later.length) { saveData(); renderAll(); }
+            }
+        });
         undoZoneAction = withAutoRepayOff(function (zone) {
             const h = zone === 'likes' ? historyLikes : historyCoins;
             const last = undoSteps(h).pop();
@@ -5989,8 +6069,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const rest = []; // 排在後面、屬於別人的自動抵債先拿開，才會剛好退到這次操作
             while (zone === 'coins' && historyCoins.length && historyCoins[historyCoins.length - 1].type === 'autorepay') rest.unshift(historyCoins.pop());
             try {
-                const r = _arUndo.call(this, zone);
-                if (last.type === 'offsetEv' && getStudent(last.studentId)) { // 復原抵銷：「金幣未給」已還原成抵銷前的數字，不能再多扣一次
+                const r = undoWithReplay.call(this, zone, last);
+                if (last.type === 'offsetEv' && !last.d && getStudent(last.studentId)) { // 復原抵銷：「金幣未給」已還原成抵銷前的數字，不能再多扣一次
                     if (last.snap.pend) pendingCoins[last.studentId] = last.snap.pend; else delete pendingCoins[last.studentId];
                     updatePendingBadge();
                     saveData();
@@ -6599,6 +6679,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 rec.dc = ded0 - (s.deductedCoins || 0);
                 rec.dd = (h.snap.bor || 0) - (s.borrowedCoins || 0);
                 rec.dp = (pendingCoins[s.id] || 0) - (h.snap.pend || 0);
+                h.d = { bad: (s.badLikes || 0) - (h.snap.bad || 0), ded: (s.deductedCoins || 0) - (h.snap.ded || 0), bor: (s.borrowedCoins || 0) - (h.snap.bor || 0), pend: rec.dp }; // v2.6.5 這次抵銷造成的變動
                 saveData();
             };
         })();
