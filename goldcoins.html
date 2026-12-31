@@ -288,7 +288,7 @@
                     <h1 data-hold="title" data-lock-ok title="按住：看獎勵明細" class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.0</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.1</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -6261,7 +6261,10 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     <button type="button" data-lock-ok onclick="toggleRemindPin(${i})" title="${g.pin ? '取消置頂' : '置頂，提醒處理'}" class="shrink-0 w-7 h-7 rounded-full text-sm leading-none ${g.pin ? 'bg-rose-200' : 'bg-gray-100 opacity-40 hover:opacity-100'}">📌</button>
                     <span class="flex-1 min-w-0 text-right font-num text-xs font-black text-emerald-700 break-all">${g.nos.slice().sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0)).map(n => escapeHtml(n)).join('、')}號</span>
                     </div>
-                    <div data-remind-reason class="mt-0.5 text-sm font-bold ${g.pin ? 'text-rose-600' : 'text-choco'} break-all">${escapeHtml(String(g.r || '提醒').replace(/^提醒：/, ''))}${minus ? minusAmtText(g) : ''}</div>
+                    <div class="mt-0.5 flex items-end gap-2">
+                    <div data-remind-reason class="flex-1 min-w-0 text-sm font-bold ${g.pin ? 'text-rose-600' : 'text-choco'} break-all">${escapeHtml(String(g.r || '提醒').replace(/^提醒：/, ''))}${minus ? minusAmtText(g) : ''}</div>
+                    ${minus ? '' : `<button type="button" onclick="openRemindHandle(${i})" title="改成扣讚或扣金幣" class="shrink-0 px-2 h-7 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-black whitespace-nowrap">處理</button>`}
+                    </div>
                 </div>`).join('');
             openModal(minus ? `📋 全班${word}事件` : '📋 全班提醒事件',
                 `<p class="text-xs font-bold text-amber-700/80 mb-2">共 ${list.length} 件（${minus ? `只列${word}的紀錄` : '只列沒扣讚、沒扣金幣的提醒'}；置頂的在最上面，其餘新的在上；按住事件或點 📌 可置頂／取消）</p>
@@ -6270,6 +6273,83 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const box = document.getElementById('remind-all-box');
             if (box) box.scrollTop = scroll || 0; // 重新顯示時停在原本捲動的位置
         }
+        // ===== v2.6.1 提醒事件的「處理」：選扣讚、扣幣各幾個，確定後轉成扣讚／扣金幣紀錄（列入統計；原本置頂的繼續置頂）=====
+        let remindHandle = null; // { ids: 提醒明細編號, l: 扣讚數, c: 扣金幣數, top: 清單捲動位置 }
+        function openRemindHandle(i) {
+            if (appLocked) { showToast('🔒 目前已上鎖，無法操作', 'warn'); return; } // 整列可在上鎖時置頂，這顆按鈕不行
+            const g = (window._remindGroups || [])[i];
+            if (!g) return;
+            const live = rewardLog.filter(e => g.ids.includes(e.id) && !Number(e.a) && !e.o && !e.x);
+            if (!live.length) return;
+            remindHandle = { ids: live.map(e => e.id), l: 0, c: 0, top: document.getElementById('remind-all-box')?.scrollTop || 0 };
+            const nos = g.nos.slice().sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
+            const col = (k, icon, word, cls) => `
+                <div class="flex flex-col items-center gap-2">
+                    <button type="button" onclick="addRemindHandle('${k}', 1)" class="w-full btn-bounce py-3 rounded-2xl border-2 text-base font-black shadow-cute-sm flex items-center justify-center gap-1.5 ${cls}"><span class="text-xl">${icon}</span>${word}</button>
+                    <div class="flex items-center gap-2"><span id="remind-handle-${k}" class="min-w-[3rem] text-center font-num text-xl font-black"></span><button type="button" id="remind-handle-${k}-minus" onclick="addRemindHandle('${k}', -1)" title="減 1" class="px-3 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 disabled:opacity-40 text-gray-600 font-num text-sm font-black">-1</button></div>
+                </div>`;
+            openModal('📝 處理提醒事件',
+                `<p class="text-sm font-black text-choco break-all">${nos.map(n => escapeHtml(n)).join('、')}號　${escapeHtml(String(g.r || '提醒').replace(/^提醒：/, ''))}</p>
+                <p class="text-xs font-bold text-amber-700/80 mt-1 mb-3">按一下 +1${nos.length > 1 ? '（每位都扣一樣多）' : ''}；按「確定」後，這件提醒會轉成扣讚或扣金幣紀錄。</p>
+                <div class="grid grid-cols-2 gap-3">${col('l', '👎', '扣讚', 'bg-rose-100 hover:bg-rose-200 border-rose-200 text-rose-700')}${col('c', '<span class="gold-coin coin-x"></span>', '扣幣', 'bg-amber-100 hover:bg-amber-200 border-amber-300 text-amber-800')}</div>`,
+                `<button onclick="closeModal(); renderRemindAll(remindHandle?.top)" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                <button onclick="confirmRemindHandle()" class="btn-bounce px-5 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定</button>`);
+            addRemindHandle('l', 0);
+        }
+        function addRemindHandle(k, d) {
+            if (!remindHandle) return;
+            remindHandle[k] = Math.max(0, remindHandle[k] + d);
+            ['l', 'c'].forEach(x => {
+                const n = remindHandle[x], el = document.getElementById('remind-handle-' + x), b = document.getElementById(`remind-handle-${x}-minus`);
+                if (el) { el.textContent = n ? '+' + n : '0'; el.classList.toggle('text-rose-600', n > 0); el.classList.toggle('text-gray-400', !n); }
+                if (b) b.disabled = !n;
+            });
+        }
+        function confirmRemindHandle() {
+            const h = remindHandle;
+            if (!h) return;
+            if (!h.l && !h.c) { showToast('請先選擇扣讚或扣幣喔！', 'warn'); return; }
+            remindHandle = null;
+            const bySeat = new Map(); // 同一位學生在這件提醒有好幾筆時，只扣一次
+            rewardLog.filter(e => h.ids.includes(e.id) && !Number(e.a) && !e.o && !e.x && getStudent(e.s)).forEach(e => bySeat.set(e.s, (bySeat.get(e.s) || []).concat(e)));
+            if (!bySeat.size) { showToast('這件提醒已經處理過了', 'warn'); renderRemindAll(h.top); return; }
+            const keep = reasonState.value, _rt = recordTime, done = new Set(), nos = [];
+            let reason = '';
+            try {
+                bySeat.forEach((olds, sid) => {
+                    const e = olds[0], had = new Set(rewardLog.map(x => x.id));
+                    const hist = new Set([...historyLikes, ...historyCoins]);
+                    reason = String(e.r || '提醒').replace(/^提醒：/, '') || '提醒';
+                    reasonState.value = reason;
+                    recordTime = () => e.t || Date.now(); // 和提醒列表的「扣讚」「扣金幣」相同：用提醒當時的時間
+                    for (let n = 0; n < h.l; n++) handleLikeAction('bad', sid);
+                    for (let n = 0; n < h.c; n++) handleCoinAction('deduct', sid);
+                    if (e.p) rewardLog.forEach(x => { if (!had.has(x.id) && x.r === reason && Number(x.a) < 0) x.p = e.p; }); // 原本置頂：同樣的順序繼續置頂
+                    [historyLikes, historyCoins].forEach(list => { const first = list.find(x => !hist.has(x)); if (first) first.rm = Object.assign({}, e); }); // 按「復原」時還原這件提醒
+                    olds.forEach(x => done.add(x.id));
+                    nos.push(e.n);
+                });
+            } finally { reasonState.value = keep; recordTime = _rt; }
+            rewardLog = rewardLog.filter(x => !done.has(x.id)).sort((a, b) => (a.t || 0) - (b.t || 0));
+            userActed = true;
+            saveData();
+            renderAll();
+            renderRemindAll(h.top);
+            showToast(`${nos.join('、')}號「${reason}」已改成${[h.l ? `扣 ${h.l} 讚` : '', h.c ? `扣 ${h.c} 枚金幣` : ''].filter(Boolean).join('、')}`, 'success');
+        }
+        // 復原「處理」：扣讚、扣金幣都退回後，原本的提醒也回來
+        const _undoRemindHandle = undoZoneAction;
+        undoZoneAction = function (zone) {
+            const marks = () => [...historyLikes, ...historyCoins].filter(x => x.rm).map(x => x.rm);
+            const before = marks(), r = _undoRemindHandle.call(this, zone), left = new Set(marks().map(e => e.id));
+            const back = before.filter(e => !left.has(e.id) && !rewardLog.some(x => x.id === e.id));
+            if (back.length) {
+                rewardLog = rewardLog.concat(back.map(e => Object.assign({}, e))).sort((a, b) => (a.t || 0) - (b.t || 0));
+                saveData();
+                updatePendingBadge();
+            }
+            return r;
+        };
         // 每人扣幾個（同一人在同一次操作被記多筆時合計）；每人都一樣才顯示，扣 1 個不顯示
         function minusAmtText(g) {
             const per = [...new Set([...g.seats.values()].map(n => n * -Number(g.a)))];
