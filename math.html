@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -18918,6 +18918,12 @@ ${ruleText}
     }
 
     // 刪掉沒有學生在用的任務
+    // v5.2.5：系統自動改的鎖定（自動派充能卡、完成後自動解除、題庫縮短）只比「這台知道的那一版」新一點點；
+    //   老師剛按的指派、解除一定比較新。資料較舊的裝置（例如剛打開的手機）自動處理時，就不會蓋掉另一台剛派的鎖定
+    var lockAutoWrite = false;
+    function nextAutoSeatTs(seatTs, s, hadLock, oldTs) {
+      return (seatTs[s] !== undefined && seatTs[s] !== null ? (Number(seatTs[s]) || 0) : (hadLock ? oldTs : 0)) + 1;
+    }
     function saveLockData(assignments, clearAll) {
       const newTs = Math.max(Date.now(), (Number(teacherSettings.lockUpdatedAt) || 0) + 1);
       { // v3.6.8：有變動（新增、修改、解除）的學生記下這次的時間
@@ -18927,7 +18933,7 @@ ${ruleText}
         const seatTs = { ...getLockSnapshot().lockSeatTs };
         new Set([...Object.keys(oldMem), ...Object.keys(oldSaved), ...Object.keys(assignments)]).forEach((s) => {
           const now = JSON.stringify(assignments[s] || null);
-          if (now !== JSON.stringify(oldMem[s] || null) || now !== JSON.stringify(oldSaved[s] || null)) seatTs[s] = newTs;
+          if (now !== JSON.stringify(oldMem[s] || null) || now !== JSON.stringify(oldSaved[s] || null)) seatTs[s] = lockAutoWrite ? nextAutoSeatTs(seatTs, s, !!oldMem[s], oldTs) : newTs; // v5.2.5
           else if (seatTs[s] === undefined && assignments[s]) seatTs[s] = oldTs;
         });
         if (clearAll) for (let i = 1; i <= 60; i++) seatTs[i] = newTs; // 全部解除：別台電腦有、這台不知道的學生也一起解除
@@ -19730,17 +19736,18 @@ ${ruleText}
       if (n) {
         teacherSettings.lockTasks = next;
         // 這些學生的鎖定資料算「有更新」，其他老師裝置合併時才會採用縮短後的版本
-        const ts = Math.max(Date.now(), (Number(teacherSettings.lockUpdatedAt) || 0) + 1);
+        const oldTs = Number(teacherSettings.lockUpdatedAt) || 0;
         const seatTs = { ...((teacherSettings.lockSeatTs && typeof teacherSettings.lockSeatTs === 'object') ? teacherSettings.lockSeatTs : {}) };
-        touched.forEach((s) => { seatTs[s] = ts; });
+        touched.forEach((s) => { seatTs[s] = nextAutoSeatTs(seatTs, s, true, oldTs); }); // v5.2.5
         teacherSettings.lockSeatTs = seatTs;
       }
       return n;
     }
 
-    function addChargeTaskToSeat(seat, sel, seed, meta) {
+    function addChargeTaskToSeat(seat, sel, seed, meta, failTs = 0) { // v5.2.5：failTs＝沒過的時間；學生平板的時鐘比老師電腦快時，充能卡的時間也要排在它後面
       const s = normLockSeat(seat);
-      const nowTs = Date.now();
+      { const rawNow = getLockAssignments()[s]; if (lockAutoWrite && rawNow && rawNow.lockId && toLockArray(rawNow.taskIds).length && !getSeatLock(s)) return ''; } // v5.2.5：任務內容還沒同步完整，先不動
+      const nowTs = Math.max(Date.now(), (Number(failTs) || 0) + 1);
       const taskId = `lt_${nowTs}_${Math.random().toString(36).slice(2, 7)}`;
       teacherSettings.lockTasks = { ...getLockTasks(), [taskId]: { ...sel, seed: trimLockSeedPool(seed, s) || null, createdAt: nowTs, mech: 2, charge: meta } };
       const all = { ...getLockAssignments() };
@@ -20028,10 +20035,10 @@ ${ruleText}
           return;
         }
         if (pick && auto) {
-          addChargeTaskToSeat(s, pick.sel, seedRes.seed, { layer: layer + 1, parent: tid, track: pick.track, cause: pick.cause || '', reason, from: (t.charge && t.charge.from) || 'card' });
+          addChargeTaskToSeat(s, pick.sel, seedRes.seed, { layer: layer + 1, parent: tid, track: pick.track, cause: pick.cause || '', reason, from: (t.charge && t.charge.from) || 'card' }, tp.lastFail.endTs);
           notes.push(`${who}「${label}」${CARD_FAIL_REASON[reason] || '沒過'} → ⚡ ${getLockTaskLabel(pick.sel)}（第 ${layer + 1} 層${pick.cause ? `・${pick.cause}` : ''}）`);
         } else {
-          setLockHelpEntry(s, tid, { ts: Date.now(), reason, causes: summarizeFailCauses(items),
+          setLockHelpEntry(s, tid, { ts: Math.max(Date.now(), (Number(tp.lastFail.endTs) || 0) + 1), reason, causes: summarizeFailCauses(items),
             sug: pick ? { ...pick.sel, layer: layer + 1, track: pick.track, cause: pick.cause || '' } : null });
           notes.push(pick ? `${who}「${label}」沒過 → 建議補底：${getLockTaskLabel(pick.sel)}` : `🙋 ${who}「${label}」需要老師協助`);
         }
@@ -20061,8 +20068,12 @@ ${ruleText}
           notes.push(`💡 ${who}「${g.info.label}」未達標 → 先看觀念提示卡再挑戰`);
           return;
         }
+        { // v5.2.5：同一次沒達標，另一台老師裝置已經派過充能卡 → 不重複派
+          const curLock = getSeatLock(g.seat);
+          if (pick && curLock && curLock.tasks.some((c) => c && c.charge && c.charge.from === 'free' && c.charge.unitLabel === g.info.label && (Number(c.createdAt) || 0) > f.endTs)) return;
+        }
         if (pick && auto) {
-          addChargeTaskToSeat(g.seat, pick.sel, seedRes.seed, { layer: 1, parent: '', track: pick.track, cause: pick.cause || '', reason: f.reason, from: 'free', unitLabel: g.info.label });
+          addChargeTaskToSeat(g.seat, pick.sel, seedRes.seed, { layer: 1, parent: '', track: pick.track, cause: pick.cause || '', reason: f.reason, from: 'free', unitLabel: g.info.label }, f.endTs);
           notes.push(`${who}「${g.info.label}」${CARD_FAIL_REASON[f.reason] || '未達標'} → ⚡ ${getLockTaskLabel(pick.sel)}（第 1 層${pick.cause ? `・${pick.cause}` : ''}）`);
         } else {
           const list = toLockArray(teacherSettings.chargeSuggest).filter((x) => x && !(normLockSeat(x.seat) === g.seat && x.unitKey === g.info.key));
@@ -20410,9 +20421,16 @@ ${ruleText}
       }
     }
 
+    // v5.2.5：修正：以前這裡誤用沒有定義的 ids，整段自動檢查都沒有執行（不會派充能卡、完成後不會自動解除）
+    var lockTickLastAt = 0, lockTickReadyAt = 0;
     function tickTeacherLockAssignments() {
+      if (currentMode !== 'teacher') return;
+      const tickAt = Date.now();
+      if (!lockTickLastAt || tickAt - lockTickLastAt > 90000) lockTickReadyAt = tickAt + 10000; // 剛打開網頁、手機或電腦剛從休眠回來：先等 10 秒讓雲端資料同步
+      lockTickLastAt = tickAt;
+      if (tickAt < lockTickReadyAt) return;
+      lockAutoWrite = true;
       try {
-        if (currentMode !== 'teacher' || !ids.length) return;
         try { checkChargeAssignments(); } catch (e) { console.warn('checkChargeAssignments', e); } // v3.6.6：取代 v2.7.3 自動鎖定
         try { checkLockPassNotices(); } catch (e) {} // v2.7.9
         const assignments = getLockAssignments();
@@ -20424,7 +20442,11 @@ ${ruleText}
         const next = { ...assignments };
         seats.forEach((s) => {
           const lock = getSeatLock(s);
-          if (!lock) { delete next[s]; changed = true; return; }
+          if (!lock) {
+            const raw = next[s];
+            if (raw && raw.lockId && toLockArray(raw.taskIds).length) return; // v5.2.5：任務內容還沒同步完整，不刪
+            delete next[s]; changed = true; return;
+          }
           const prog = computeLockProgress(s, lock);
           if (prog.allDone && prog.lastTs && nowTs - prog.lastTs > LOCK_AUTO_CLEAR_MS) {
             delete next[s];
@@ -20437,7 +20459,7 @@ ${ruleText}
         }
         const m = document.getElementById('lock-assign-modal');
         if (m && !m.classList.contains('hidden')) renderLockAssignModal();
-      } catch (e) {}
+      } catch (e) { console.warn('tickTeacherLockAssignments', e); } finally { lockAutoWrite = false; }
     }
 
     // ---------- v4.7.8：鎖定任務延續上次還沒送出的題目 ----------
