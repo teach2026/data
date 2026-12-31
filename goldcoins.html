@@ -288,7 +288,7 @@
                     <h1 data-hold="title" data-lock-ok title="按住：看獎勵明細" class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.6</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.7</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5560,9 +5560,13 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 budget[kk] -= take;
                 if (e.k === 'c') {
                     for (let k = 0; k < take; k++) {
+                        const had = (s.deductedCoins || 0) > 0;
                         s.deductedCoins = Math.max(0, (s.deductedCoins || 0) - 1); coins++;
                         if ((s.borrowedCoins || 0) > 0) { s.borrowedCoins -= 1; debt++; markRepaid(s); }
-                        if ((pendingCoins[s.id] || 0) < 0) { pendingCoins[s.id] += 1; if (!pendingCoins[s.id]) { delete pendingCoins[s.id]; delete pendingLocks[s.id]; } }
+                        if (had) { // v2.6.7 退回 1 枚就加回 1 枚：要收回的少收，沒有要收回的改成要給
+                            pendingCoins[s.id] = (pendingCoins[s.id] || 0) + 1;
+                            if (!pendingCoins[s.id]) { delete pendingCoins[s.id]; delete pendingLocks[s.id]; }
+                        }
                     }
                 } else { s.badLikes = Math.max(0, (s.badLikes || 0) - take); likes += take; }
                 const ne = offsetMark(e, take, now);
@@ -6016,7 +6020,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 s.borrowedCoins -= n;        // 這枚金幣直接拿去還信用卡
                 markRepaid(s);
                 const p = pendingCoins[s.id] || 0;
-                const pendAdj = p < 0 ? Math.min(n, -p) : 0; // 金幣未給：要收回的少收
+                const pendAdj = n; // v2.6.7 金幣未給：抵幾枚就加回幾枚（要收回的少收，還沒給的加回來）
                 if (pendAdj) { pendingCoins[s.id] = p + pendAdj; if (!pendingCoins[s.id]) { delete pendingCoins[s.id]; delete pendingLocks[s.id]; } }
                 const logId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
                 rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `${n * 5}讚抵債${n}枚`, k: 'c', a: 0, o: 1, pa: pendAdj, g: histGroup() }); // v2.3.0 pa＝金幣未給少收幾枚（復原抵銷時用）
