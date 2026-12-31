@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.2</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.3</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3416,12 +3416,14 @@
     const FRAC_BANK_TYPE_LABELS = { fracfill: '填充題', fraccalc: '計算題', fracword: '應用題' };
     function isCalcFlowStyle(style) { return style === 'calc' || style === 'fcalc' || style === 'fword'; } // 走計算題出題流程的題型
     function getQuestionStyleCode(q) { return q.isOpChoice ? 'choice' : q.isWordProblem ? 'word' : (q.operation === 'frac' && q.measure && FRAC_STYLE_UI[q.fracType]) ? q.fracType : 'calc'; }
+    // v5.3.3：三上分數不再出「計算題」（分數加減三下才教）；'fcalc' 只留給以前的紀錄和已派出的任務，不能再選
+    function normFracStyle(style) { return style === 'fcalc' ? 'calc' : FRAC_STYLE_UI[style] ? style : ''; }
     var frac3aFillOn = '';
-    try { const v = localStorage.getItem('math_badge_frac3a_fill_v1'); frac3aFillOn = v === '1' ? 'calc' : (FRAC_STYLE_UI[v] ? v : ''); } catch (e) {}
+    try { const v = localStorage.getItem('math_badge_frac3a_fill_v1'); frac3aFillOn = v === '1' ? 'calc' : normFracStyle(v); } catch (e) {}
     function isFrac3aFillUnit(op, grade) { return op === 'frac' && grade === '3a'; }
     function isFrac3aFillNow(op, grade) { return isFrac3aFillUnit(op, grade) && !!frac3aFillOn; }
-    function setFrac3aFill(style) { // '' 或 'calc'／'fcalc'／'fword'
-      frac3aFillOn = FRAC_STYLE_UI[style] ? style : '';
+    function setFrac3aFill(style) { // '' 或 'calc'／'fword'
+      frac3aFillOn = normFracStyle(style);
       try { localStorage.setItem('math_badge_frac3a_fill_v1', frac3aFillOn === 'calc' ? '1' : (frac3aFillOn || '0')); } catch (e) {}
     }
     function getStyleLabel(op, style) { return style === 'fcalc' ? '計算題' : style === 'fword' ? '應用題' : (op === 'frac' && style === 'calc') ? '填充題' : (LOCK_STYLE_LABELS[style] || ''); } // v4.6.3
@@ -14750,7 +14752,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       const capCalcUnit = isCap3aCalcUnit(opValue, teacherGradeTrack); // v4.5.3：三上容量也可以選「計算題」
       const fracFillUnit = isFrac3aFillUnit(opValue, teacherGradeTrack); // v4.6.3：三上分數也可以選「填充題」
       setOptState(choiceOpt, isMix);
-      setOptState(calcOpt, !isMix || capCalcUnit || fracFillUnit); // v5.3.0：三上分數四種題型都可以選
+      setOptState(calcOpt, !isMix || capCalcUnit); // v5.3.3：三上分數沒有計算題（選項變灰）
       setOptState(wordOpt, !isMix || fracFillUnit);
       if (isMix) {
         if (styleBeforeChoiceUnit === null) styleBeforeChoiceUnit = currentQuestionStyle;
@@ -16380,14 +16382,13 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       return currentQuestionStyle;
     }
     window.setQuestionStyle = function(style) {
-      if (isFrac3aFillUnit(currentOperation, teacherGradeTrack) && ['fill', 'choice', 'calc', 'word'].includes(style)) { // v4.6.3：三上分數可選選擇題或填充題；v5.3.0：加計算題、應用題
-        setFrac3aFill({ fill: 'calc', calc: 'fcalc', word: 'fword' }[style] || '');
+      if (isFrac3aFillUnit(currentOperation, teacherGradeTrack) && ['fill', 'choice', 'word'].includes(style)) { // v4.6.3：三上分數可選選擇題或填充題；v5.3.0：加應用題
+        setFrac3aFill({ fill: 'calc', word: 'fword' }[style] || '');
         currentQuestionStyle = frac3aFillOn ? 'calc' : 'word';
         const selF = document.getElementById('teacher-style-select');
         if (selF) selF.value = style;
         updateDifficultyButtonsUI();
-        showToast(style === 'calc' ? '已切換為「計算題」：幾個幾分之一、分數的順序，學生自己填答案，請按「指派任務」派出'
-          : style === 'word' ? '已切換為「應用題」：學生讀完題目，自己填答案，請按「指派任務」派出'
+        showToast(style === 'word' ? '已切換為「應用題」：學生讀完題目，自己填答案，請按「指派任務」派出'
           : style === 'fill'
           ? '已切換為「填充題」：一盒、一袋裡的幾個是幾分之幾盒，學生自己填分母和分子，請按「指派任務」派出'
           : '已切換為「選擇題」：分數選擇題（題目已內建），請按「指派任務」派出');
@@ -17978,6 +17979,16 @@ ${ruleText}
           it.op = FRAC_BANK_OPS[isFill] || FRAC_FILL_BANK_OP;
           it.id = `${it.grade}_${it.op}_${it.no || i + 1}_${i}`;
         }
+        // v5.3.3：三上分數沒有計算題，題庫檔裡的計算題不匯入
+        const fracCalcN = items.filter((it) => it.op === FRAC_BANK_OPS.fcalc).length;
+        if (fracCalcN) {
+          for (let i = items.length - 1; i >= 0; i--) if (items[i].op === FRAC_BANK_OPS.fcalc) items.splice(i, 1);
+          skipped += fracCalcN;
+          if (!items.length) {
+            renderWordBankSettings(`⚠️「${file.name}」沒有匯入：三上分數沒有計算題（分數加減三下才教），請改匯入選擇題、填充題或應用題的題庫`);
+            return;
+          }
+        }
         const groupsInFile = new Set(items.map((it) => `${it.grade}|${it.op}`));
         // v2.1.8：「四則」題庫的答案要是加法／減法／乘法／除法（或 ＋ − × ÷），看不懂的列略過
         for (let i = items.length - 1; i >= 0; i--) {
@@ -19253,6 +19264,7 @@ ${ruleText}
     function getLockTaskBlockReason(sel) { // 回傳 '' ＝可以鎖定；否則回傳 { text, needBank }
       const { op, grade, style, difficulty } = sel;
       if (!BANK_OPS.includes(op) || op === 'ai') return { text: 'AI類題不能鎖定指派，請改選加、減、乘、除等單元', needBank: false };
+      if (style === 'fcalc') return { text: '三上分數已經沒有計算題，請改選其他題型', needBank: false }; // v5.3.3
       if (isCalcFlowStyle(style)) return '';
       if (getWordBankMatches(op, grade, difficulty).length) return '';
       if ((isChoiceOnlyUnit(op, grade) && op !== MIX_OP) || (MEASURE_OPS.includes(op) && op !== 'area')) return { text: '此部分沒有題庫', needBank: true }; // v4.5.2：面積有內建應用題
