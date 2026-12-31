@@ -288,7 +288,7 @@
                     <h1 data-hold="title" data-lock-ok title="按住：看獎勵明細" class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.7</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.8</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -6540,11 +6540,11 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             }
             return r;
         };
-        // 每人扣幾個（同一人在同一次操作被記多筆時合計）；每人都一樣才顯示，扣 1 個不顯示
+        // 每人扣幾個（同一人在同一次操作被記多筆時合計）；每人都一樣才顯示，扣 1 個不顯示；v2.6.8 只有一人時不寫「每人」
         function minusAmtText(g) {
             const per = [...new Set([...g.seats.values()].map(n => n * -Number(g.a)))];
-            const t = per.length === 1 ? (per[0] === 1 ? '' : `每人 -${fmtNum(per[0])}`) : sortedSeats(g.seats).map(([no, n]) => `${no}號 -${fmtNum(n * -Number(g.a))}`).join('、');
-            return t ? `<span class="ml-1 text-xs font-black text-rose-600">（${escapeHtml(t)}）</span>` : '';
+            const t = per.length === 1 ? (per[0] === 1 ? '' : `${g.seats.size > 1 ? '每人 ' : ''}-${fmtNum(per[0])}`) : sortedSeats(g.seats).map(([no, n]) => `${no}號 -${fmtNum(n * -Number(g.a))}`).join('、');
+            return t ? `<span class="ml-1 text-xs font-black text-rose-600${per.length === 1 ? ' whitespace-nowrap' : ''}">（${escapeHtml(t)}）</span>` : '';
         }
 
         // ===== v2.5.8 按住 0.5 秒的動作（有 data-hold 的地方共用；手指滑動就不算）=====
