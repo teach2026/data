@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -6973,7 +6973,7 @@
       const fracAns = (unit, d, n) => ({ kind: 'calc', segments: [FR, T(unit)], answers: { a: d, b: n } });
       const numAns = (unit, n) => ({ kind: 'calc', segments: [{ t: 'ans', p: 'a' }, T(unit)], answers: { a: n } });
       const [box, thing, mw, verb] = P(BOX);
-      const kind = /^k\d$/.test(rampForceType) ? Number(rampForceType.slice(1)) : (fracType === 'fword' && level === 'hard') ? P([1, 2, 4]) : r(0, 4); // v5.2.6；v5.3.0：應用題不出分數加法
+      const kind = /^k\d$/.test(rampForceType) ? Number(rampForceType.slice(1)) : r(0, 4); // v5.2.6
       if (level === 'easy') { // 1 個是幾分之 1 盒
         const d = r(3, 10);
         if (kind === 0) return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，平分給 ${d} 個人，一個人分到 1 ${mw}，是幾${box}${thing}？`, answers: { a: d, b: 1 } };
@@ -6990,14 +6990,14 @@
         if (kind === 3) { const w = P(WHO); return { ...numAns(mw, d - n), lead: `一${box}${thing}有 ${d} ${mw}，${w}${verb}「${F(d, n)}」${box}，還剩下幾${mw}？` }; }
         return { ...fracAns(`${box}`), lead: `一${box}${thing}有 ${d} ${mw}，「${F(d, 1)}」${box}是 1 ${mw}，${n} ${mw}是幾${box}？`, answers: { a: d, b: n } };
       }
-      // hard：兩個人合起來、剩下、分數和個數混在一起
+      // hard：先後拿走、剩下、分數和個數混在一起（v5.3.1：不出「兩人一共是幾分之幾盒」，分數加法三下才教）
       const d = r(6, 12);
       const a = r(1, d - 3), b = r(1, d - 2 - a);
       const [w1, w2] = two();
-      if (kind === 0) return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb} ${a} ${mw}，${w2}${verb} ${b} ${mw}，兩人一共${verb}幾${box}${thing}？`, answers: { a: d, b: a + b } };
+      if (kind === 0) return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，${w1}先${verb} ${a} ${mw}，${w2}再${verb} ${b} ${mw}。${w2}${verb}幾${box}${thing}？`, answers: { a: d, b } };
       if (kind === 1) return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb} ${a} ${mw}，${w2}${verb} ${b} ${mw}，還剩下幾${box}${thing}？`, answers: { a: d, b: d - a - b } };
       if (kind === 2) return { ...numAns(mw, a + b), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb}「${F(d, a)}」${box}，${w2}${verb} ${b} ${mw}，兩人一共${verb}幾${mw}？` };
-      if (kind === 3) return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb}「${F(d, a)}」${box}，${w2}${verb} ${b} ${mw}，兩人一共${verb}幾${box}${thing}？`, answers: { a: d, b: a + b } };
+      if (kind === 3) return { ...fracAns(`${box}${thing}`), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb}「${F(d, a)}」${box}，${w2}${verb} ${b} ${mw}，還剩下幾${box}${thing}？`, answers: { a: d, b: d - a - b } };
       return { ...numAns(mw, d - a - b), lead: `一${box}${thing}有 ${d} ${mw}，${w1}${verb}「${F(d, a)}」${box}，${w2}${verb}「${F(d, b)}」${box}，還剩下幾${mw}？` };
     }
 
@@ -17376,7 +17376,7 @@ ${ruleText}
           if (kind === 1) { const dd = P([6, 8, 10, 12]); const m = R(1, dd - 1); return { q: `1 盒巧克力有 ${dd} 顆，把這 1 盒看成 1 個整體，${m} 顆是幾分之幾盒？`, a: F(dd, m), w: [F(m, dd), F(dd, dd - m), F(dd, 1), F(dd + m, m)], k: 'card1', h: '1 盒有幾顆，就是平分成幾份（分母）；拿了幾顆，就是分子。' }; }
           if (kind === 2) { if (d - 1 < 4) return null; const s = new Set(); while (s.size < 4) s.add(R(1, d - 1)); const arr = Array.from(s); const big = rng() < 0.5; const ans = big ? Math.max(...arr) : Math.min(...arr); return { q: `下面哪一個分數${big ? '最大' : '最小'}？`, a: F(d, ans), w: arr.filter((x) => x !== ans).map((x) => F(d, x)), k: 'card3', h: '分母一樣時，比分子：分子越大的分數越大。' }; }
           if (kind === 3) { const a = R(1, d - 1); return { q: `「${F(d, a)}」再加上幾個「${F(d, 1)}」，就是 1 個？`, a: d - a, w: [a, d, d - a + 1, d - a - 1].filter((x) => x > 0), k: 'card4', h: `「${F(d, d)}」就是 1 個；算算看還差幾個「${F(d, 1)}」。` }; }
-          if (kind === 4) { const [t, u] = P(things); const a = R(1, d - 2), b = R(1, d - 1 - a); return { q: `1 個${t}平分成 ${d} ${u}，哥哥吃了 ${a} ${u}，妹妹吃了 ${b} ${u}，兩人一共吃了幾分之幾個？`, a: F(d, a + b), w: [F(d * 2, a + b), F(d, d - a - b), F(a + b, d), F(d, a * b)], k: 'card4', h: '兩人吃的份數合起來是分子；分母還是平分的份數。' }; }
+          if (kind === 4) { const [t, u] = P(things); const a = R(1, d - 2), b = R(1, d - 1 - a); return { q: `1 個${t}平分成 ${d} ${u}，哥哥先吃了 ${a} ${u}，妹妹再吃了 ${b} ${u}，妹妹吃了幾分之幾個？`, a: F(d, b), w: [F(d - a, b), F(d, a + b), F(b, d), F(d, d - b), F(d, b + 1)], k: 'card1', h: `不管先吃掉幾${u}，原來都是平分成 ${d} ${u}，所以分母還是 ${d}；妹妹吃了幾${u}，分子就是幾。` }; } // v5.3.1：原本是「兩人一共吃了幾分之幾」（分數加法，三下才教）
           return { q: `「${F(d, d)}」和下面哪一個一樣大？`, a: '1 個', w: [`${d} 個`, F(d, 1), '0 個', F(1, d)], k: 'card4', h: `平分成 ${d} 份，${d} 份全部都拿，就是 1 個完整的。` };
         }
         // hard
@@ -17387,7 +17387,7 @@ ${ruleText}
         if (kind === 3) { const dd = R(8, 12); return { q: `「${F(dd, 1)}、${F(dd, 3)}、${F(dd, 5)}」，下一個分數是多少？`, a: F(dd, 7), w: [F(dd, 6), F(dd + 2, 7), F(7, dd), F(dd, 9)], k: 'card4', h: '分母不變，看分子：1、3、5，每次多 2。' }; }
         if (kind === 4) return { q: `一條 1 公尺長的繩子，平分成 ${d} 段，${n} 段是幾分之幾公尺？`, a: `${F(d, n)} 公尺`, w: [`${F(n, d)} 公尺`, `${n} 公尺`, `${F(d, d - n)} 公尺`, `${F(d, 1)} 公尺`], k: 'card1', h: '1 公尺平分成幾段，分母就是幾；取了幾段，分子就是幾。' };
         const a = R(1, d - 3), b = R(1, d - 2 - a);
-        return { q: `1 個西瓜平分成 ${d} 片，爸爸吃了「${F(d, a)}」個，我吃了「${F(d, b)}」個，一共吃了幾分之幾個？`, a: F(d, a + b), w: [F(d * 2, a + b), F(d, d - a - b), F(d + d, a * b || 1), F(a + b, d)], k: 'card4', h: '分母一樣的分數合起來：分母不變，分子相加。' };
+        return { q: `1 盒麻糬有 ${d} 個，爸爸吃了 ${a} 個，媽媽吃了「${F(d, b)}」盒，誰吃得比較多？`, a: a === b ? '一樣多' : a > b ? '爸爸' : '媽媽', w: ['爸爸', '媽媽', '一樣多', '不能比較'], k: 'card3', h: `先換成一樣的說法：「${F(d, b)}」盒就是 ${b} 個，再和 ${a} 個比一比。` }; // v5.3.1：原本是「一共吃了幾分之幾」（分數加法，三下才教）
       };
     }
     // ---------- 角（康軒三上第 5 單元：角的構成、比較、直角／銳角／鈍角、正方形和長方形） ----------
