@@ -288,7 +288,7 @@
                     <h1 data-hold="title" data-lock-ok title="按住：看獎勵明細" class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.3</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.4</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -2562,10 +2562,22 @@
             }
             return window._histGroupId;
         }
-        const UNDO_TYPE_LABEL = { good: '按讚 +1', bad: '扣讚 -1', earn: '加金幣 +1', deduct: '扣金幣 -1', redeem: '兌換 -1 幣', convert: '讚換金幣', borrow: '信用卡預借' };
+        const UNDO_TYPE_LABEL = { good: '按讚 +1', bad: '扣讚 -1', earn: '加金幣 +1', deduct: '扣金幣 -1', redeem: '兌換 -1 幣', convert: '讚換金幣', borrow: '信用卡預借', offsetEv: '抵銷', offset: '抵銷' };
+        // v2.6.4 自動抵債不算單獨一次操作：跟著引起它的那次操作（同一位學生在它之前最近的一次）一起復原
+        const undoSteps = list => list.filter(e => e.type !== 'autorepay');
+        function undoRepayText(es) {
+            const all = undoSteps([...historyLikes, ...historyCoins]);
+            const n = historyCoins.filter(h => h.type === 'autorepay').reduce((sum, h) => {
+                let by = null;
+                all.forEach(e => { if (e.studentId === h.studentId && (e.t || 0) <= (h.t || 0) && (!by || (e.t || 0) >= (by.t || 0))) by = e; });
+                return by && es.includes(by) ? sum + (h.n || 0) : sum;
+            }, 0);
+            return n ? `（含自動抵債 ${n} 枚）` : '';
+        }
         function undoGroupsOf(list) {
             const groups = [];
             list.forEach((e, i) => {
+                if (e.type === 'autorepay') return;
                 const last = groups[groups.length - 1];
                 if (last && e.g !== undefined && last.g === e.g) last.items.push(i);
                 else groups.push({ g: e.g, items: [i] });
@@ -2574,14 +2586,14 @@
         }
         function openUndoPicker(zone) {
             const list = zone === 'coins' ? historyCoins : historyLikes;
-            if (!list.length) return;
+            if (!undoSteps(list).length) return;
             const groups = undoGroupsOf(list);
             const rows = groups.map((gr, gi) => {
                 const es = gr.items.map(i => list[i]);
                 const types = {};
                 es.forEach(e => { const k = UNDO_TYPE_LABEL[e.type] || '操作'; types[k] = (types[k] || 0) + 1; });
                 const nos = [...new Set(es.map(e => (getStudent(e.studentId) || {}).no).filter(Boolean))];
-                const what = Object.entries(types).map(([k, n]) => n > 1 ? `${k} ×${n}` : k).join('、');
+                const what = Object.entries(types).map(([k, n]) => n > 1 ? `${k} ×${n}` : k).join('、') + undoRepayText(es);
                 const t = es[0].t ? new Date(es[0].t).toTimeString().slice(0, 5) : '';
                 return { gi, html: `<button onclick="undoToGroup('${zone}', ${gi})" class="w-full text-left px-3 py-2.5 rounded-2xl bg-white hover:bg-amber-50 border-2 border-amber-200 shadow-cute-sm">
                     <div class="flex items-center gap-2"><span class="font-num text-xs font-bold text-amber-500">${t}</span><span class="font-black text-choco text-sm">${escapeHtml(what)}</span></div>
@@ -2614,7 +2626,7 @@
             const list = zone === 'coins' ? historyCoins : historyLikes;
             const groups = undoGroupsOf(list);
             if (!groups[gi]) return;
-            const n = list.length - groups[gi].items[0];
+            const n = groups.slice(gi).reduce((sum, g) => sum + g.items.length, 0); // v2.6.4 只算選到的操作，不把自動抵債算進去
             const nGroups = groups.length - gi;
             closeModal();
             for (let i = 0; i < n; i++) undoZoneAction(zone);
@@ -3063,8 +3075,8 @@
             document.getElementById('undo-likes-badge').textContent = historyLikes.length;
 
             const btnUndoCoins = document.getElementById('btn-undo-coins');
-            btnUndoCoins.disabled = historyCoins.length === 0;
-            document.getElementById('undo-coins-badge').textContent = historyCoins.length;
+            btnUndoCoins.disabled = undoSteps(historyCoins).length === 0;
+            document.getElementById('undo-coins-badge').textContent = undoSteps(historyCoins).length;
             updatePullPanel();
         }
 
@@ -3074,7 +3086,7 @@
         function updatePullPanel() {
             const btn = document.getElementById('pull-undo-btn');
             if (!btn) return;
-            const list = currentMobileZone === 'coins' ? historyCoins : historyLikes;
+            const list = undoSteps(currentMobileZone === 'coins' ? historyCoins : historyLikes);
             btn.disabled = list.length === 0;
             document.getElementById('pull-undo-text').textContent = DEVICE_TYPE !== 'tablet' ? '復原' : currentMobileZone === 'coins' ? '回復金幣區上一步' : '回復按讚區上一步'; // v1.5.7 手機文字精簡
             document.getElementById('pull-undo-badge').textContent = list.length;
@@ -5951,10 +5963,10 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             removeRewardLog(h.logId);
         }
         // 復原時：連同之後自動抵債的部分一起還原（t 不早於 since 的自動抵債）
-        function revertAutoRepaysSince(since) {
+        function revertAutoRepaysSince(since, sids) { // v2.6.4 只退 sids 這些學生的，別人的自動抵債不動
             for (let i = historyCoins.length - 1; i >= 0; i--) {
                 const h = historyCoins[i];
-                if (h.type === 'autorepay' && (h.t || 0) >= since) { revertAutoRepay(h); historyCoins.splice(i, 1); }
+                if (h.type === 'autorepay' && (h.t || 0) >= since && sids.has(h.studentId)) { revertAutoRepay(h); historyCoins.splice(i, 1); }
             }
         }
         function withAutoRepayOff(fn) {
@@ -5971,15 +5983,31 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         const _arUndo = undoZoneAction;
         undoZoneAction = withAutoRepayOff(function (zone) {
             const h = zone === 'likes' ? historyLikes : historyCoins;
-            const last = [...h].reverse().find(x => x.type !== 'autorepay');
-            revertAutoRepaysSince(last ? (last.t || 0) : 0);
-            return _arUndo.call(this, zone);
+            const last = undoSteps(h).pop();
+            if (!last) return;
+            revertAutoRepaysSince(last.t || 0, new Set([last.studentId]));
+            const rest = []; // 排在後面、屬於別人的自動抵債先拿開，才會剛好退到這次操作
+            while (zone === 'coins' && historyCoins.length && historyCoins[historyCoins.length - 1].type === 'autorepay') rest.unshift(historyCoins.pop());
+            try {
+                const r = _arUndo.call(this, zone);
+                if (last.type === 'offsetEv' && getStudent(last.studentId)) { // 復原抵銷：「金幣未給」已還原成抵銷前的數字，不能再多扣一次
+                    if (last.snap.pend) pendingCoins[last.studentId] = last.snap.pend; else delete pendingCoins[last.studentId];
+                    updatePendingBadge();
+                    saveData();
+                }
+                return r;
+            } finally {
+                if (rest.length) { historyCoins.push(...rest); renderAll(); }
+                clearTimeout(undoRepayTimer);
+                undoRepayTimer = setTimeout(() => { if (autoRepayCandidates().length) saveData(); }, 30); // 還有更早的負債、讚也夠：照規則重新抵債
+            }
         });
+        let undoRepayTimer = 0;
         const _arBatch = undoLastBatch;
         undoLastBatch = withAutoRepayOff(function () {
             if (lastBatch) {
-                const ts = [...historyLikes, ...historyCoins].filter(x => x.bid === lastBatch.bid).map(x => x.t || 0);
-                if (ts.length) revertAutoRepaysSince(Math.min(...ts));
+                const es = [...historyLikes, ...historyCoins].filter(x => x.bid === lastBatch.bid);
+                if (es.length) revertAutoRepaysSince(Math.min(...es.map(x => x.t || 0)), new Set(es.map(x => x.studentId)));
             }
             return _arBatch.apply(this, arguments);
         });
