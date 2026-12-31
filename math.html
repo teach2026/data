@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -2872,6 +2872,7 @@
               <span class="block w-10 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-emerald-500"></span>
             </span>
           </label>
+          <button type="button" id="question-preview-again" onclick="makeComputerPreview()" class="hidden px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-300 shadow-xs text-xs font-extrabold text-emerald-900 whitespace-nowrap active:scale-95 transition-all">🔄 換一組</button>
         </div>
         <button type="button" onclick="closeQuestionPreview()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold shrink-0">✕</button>
       </div>
@@ -2935,6 +2936,8 @@
       <p id="center-alert-subtitle" class="w-fit max-w-full mx-auto text-left text-base sm:text-lg font-bold text-slate-600 mt-2.5 leading-relaxed"></p>
       <!-- v3.7.6：沒有題庫時，直接在這裡匯入 -->
       <div id="center-alert-bank-row" class="hidden mt-6 grid grid-cols-2 gap-3">
+        <!-- v5.2.7：電腦出題：隨機產生 12 題給老師看 -->
+        <button type="button" id="center-alert-bank-preview" style="grid-column: 1 / -1" onclick="openComputerPreview()" class="hidden py-3.5 rounded-2xl bg-white hover:bg-emerald-50 active:scale-95 border-2 border-emerald-400 text-emerald-700 font-black text-lg transition-all">👁️ 預覽 12 題</button>
         <button type="button" onclick="closeCenterAlert()" class="py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-black text-lg transition-all">取消</button>
         <button type="button" id="center-alert-bank-go" onclick="onBankPromptGo()" class="py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">📥 匯入題庫檔</button>
       </div>
@@ -6448,6 +6451,7 @@
       bankPromptGo = go || 'import';
       document.getElementById('center-alert-ok').classList.add('hidden');
       document.getElementById('center-alert-bank-row').classList.remove('hidden');
+      document.getElementById('center-alert-bank-preview').classList.toggle('hidden', !(ctx && ctx.computer)); // v5.2.7
       document.getElementById('center-alert-bank-go').textContent = bankPromptGo === 'dispatch' ? '» 指派任務' : bankPromptGo === 'preview' ? '👁️ 預覽題目' : '📥 匯入題庫檔'; // v5.1.8：預覽
     }
     window.onBankPromptGo = function() {
@@ -16642,7 +16646,7 @@ ${ruleText}
     // ===== v3.3.6：鎖定清單、座號設定（最後一號／轉學／隱藏）、老師設定，也同樣「兩台都存＋讀回確認」 =====
     //   改了之後 2 秒內合併成一次存檔（連續改很多項只存一次），存好顯示一則提示；沒存好提示並每 45 秒自動補存。
     //   各自記時間，老師端打開時兩台都讀，比這台電腦新的才用（舊資料不會蓋掉新的）。
-    const SETTINGS_EXCLUDE_KEYS = ['lockAssignments', 'lockTasks', 'lockLast', 'lockSeatTs', 'lockUpdatedAt', 'lockChargeSince', 'chargeSuggest', 'seatMarkLog', 'seatMarkedMap',
+    const SETTINGS_EXCLUDE_KEYS = ['lockAssignments', 'lockTasks', 'lockLast', 'lockSeatTs', 'lockRel', 'lockUpdatedAt', 'lockChargeSince', 'chargeSuggest', 'seatMarkLog', 'seatMarkedMap',
       'seatStatusMap', 'seatGridHiddenMap', 'classLastSeat', 'seatSetupUpdatedAt', 'teacherSessionId', 'enableImportAnimations'];
     function getDurableSettingsSnapshot() { // 老師設定（鎖定、標記、座號設定各有自己的一份，這裡不放）
       const out = {};
@@ -18364,6 +18368,7 @@ ${ruleText}
         lockAssignments: (s.lockAssignments && typeof s.lockAssignments === 'object') ? s.lockAssignments : {},
         lockTasks: (s.lockTasks && typeof s.lockTasks === 'object') ? s.lockTasks : {},
         lockSeatTs: (s.lockSeatTs && typeof s.lockSeatTs === 'object') ? s.lockSeatTs : {}, // v3.6.8：每位學生的鎖定各自記時間
+        lockRel: (s.lockRel && typeof s.lockRel === 'object') ? s.lockRel : {}, // v5.2.7：每位學生最近一次「真的解除」的紀錄
         lockUpdatedAt: Number(s.lockUpdatedAt) || 0,
         lockLast: normLockLast(s.lockLast), // v4.9.8：老師最近一次鎖定指派
         lockChargeSince: Number(s.lockChargeSince) || 0, // v3.6.6：一般作答分段判斷從這個時間開始算
@@ -18377,6 +18382,15 @@ ${ruleText}
       if (t !== undefined && t !== null) return Number(t) || 0;
       return snap.lockAssignments[s] ? (Number(snap.lockUpdatedAt) || 0) : -1; // -1＝這份不知道這位學生
     }
+    // v5.2.7：解除鎖定一定要有「解除紀錄」：lockRel[座號]＝{ ts 解除時間, base 解除的是哪個時間（含）以前的鎖定, why }。
+    //   以前只要某台電腦（或同一台電腦的另一個分頁）的清單裡沒有這位學生、時間又比較新，就當成解除，
+    //   學生做到一半會忽然跳到全班任務，重新登入也回不來。現在沒有解除紀錄的一律當成「那份清單不完整」，保留原本的鎖定。
+    const LOCK_REL_SINCE = 1798699130951; // 這個時間以前的解除還沒有紀錄，照舊採用
+    function pickNewerLockRel(ra, rb) {
+      const out = { ...(ra || {}) };
+      Object.entries(rb || {}).forEach(([s, r]) => { if (r && (!out[s] || (Number(r.base) || 0) > (Number(out[s].base) || 0))) out[s] = r; });
+      return out;
+    }
     function pickNewerLock(a, b) {
       if (!a) return b;
       if (!b) return a;
@@ -18387,7 +18401,8 @@ ${ruleText}
       const older = newer === a ? b : a;
       // 比較舊、又是舊版本（沒有逐人時間）的清單：分不出「已解除」還是「不知道」，照以前的規則不採用
       const lockLast = pickNewerLockLast(a.lockLast, b.lockLast); // v4.9.8
-      if (!Object.keys(older.lockSeatTs).length) return { ...newer, lockLast };
+      const lockRel = pickNewerLockRel(a.lockRel, b.lockRel); // v5.2.7
+      if (!Object.keys(older.lockSeatTs).length) return { ...newer, lockLast, lockRel };
       const lockAssignments = {}, lockTasks = {}, lockSeatTs = {};
       new Set([a, b].flatMap((x) => [...Object.keys(x.lockAssignments), ...Object.keys(x.lockSeatTs)])).forEach((s) => {
         const sa = getLockSeatTime(a, s), sb = getLockSeatTime(b, s);
@@ -18395,13 +18410,17 @@ ${ruleText}
         if (sa !== sb) from = sa > sb ? a : b;
         else from = JSON.stringify(a.lockAssignments[s] || null) >= JSON.stringify(b.lockAssignments[s] || null) ? a : b; // 時間一樣：固定規則，兩台結果才一致
         lockSeatTs[s] = Math.max(sa, sb);
+        { // v5.2.7：比較新的那份沒有這位學生，但不是真的解除 → 保留另一份的鎖定
+          const lost = from === a ? b : a;
+          if (!from.lockAssignments[s] && lost.lockAssignments[s] && Math.max(sa, sb) >= LOCK_REL_SINCE && (Number((lockRel[s] || {}).base) || 0) < Math.min(sa, sb)) from = lost;
+        }
         const asg = from.lockAssignments[s];
         if (!asg) return;
         lockAssignments[s] = asg;
         const other = from === a ? b : a;
         toLockArray(asg.taskIds).forEach((id) => { const t = from.lockTasks[id] || other.lockTasks[id]; if (t) lockTasks[id] = t; });
       });
-      return { ...newer, lockAssignments, lockTasks, lockSeatTs, lockLast };
+      return { ...newer, lockAssignments, lockTasks, lockSeatTs, lockRel, lockLast };
     }
     function sameLockContent(a, b) {
       a = getLockSnapshot(a); b = getLockSnapshot(b);
@@ -18427,6 +18446,7 @@ ${ruleText}
       teacherSettings.lockAssignments = snap.lockAssignments || {};
       teacherSettings.lockTasks = snap.lockTasks || {};
       teacherSettings.lockSeatTs = snap.lockSeatTs || {}; // v3.6.8
+      teacherSettings.lockRel = snap.lockRel || {}; // v5.2.7
       teacherSettings.lockUpdatedAt = Number(snap.lockUpdatedAt) || 0;
       teacherSettings.lockLast = pickNewerLockLast(teacherSettings.lockLast, snap.lockLast); // v4.9.8
       if (Number(snap.lockChargeSince)) teacherSettings.lockChargeSince = Number(snap.lockChargeSince); // v3.6.6
@@ -18461,11 +18481,22 @@ ${ruleText}
     function getSeatLock(seat) {
       if (!seat) return null;
       const a = getLockAssignments()[normLockSeat(seat)];
-      if (!a || !a.lockId || !Array.isArray(a.taskIds) || !a.taskIds.length) return null;
+      const taskIds = a ? toLockArray(a.taskIds) : []; // v5.2.7：雲端可能把清單存成物件
+      if (!a || !a.lockId || !taskIds.length) return null;
       const taskMap = getLockTasks();
-      const tasks = a.taskIds.map((id) => taskMap[id]).filter(Boolean);
-      if (tasks.length !== a.taskIds.length) return null;
-      return { ...a, tasks };
+      const tasks = taskIds.map((id) => taskMap[id]).filter(Boolean);
+      if (tasks.length !== taskIds.length) return null;
+      return { ...a, taskIds, tasks };
+    }
+    // v5.2.7：學生端：鎖定還在，只是任務內容還沒收齊 → 先算鎖定中（最多等 20 秒），並向老師端索取，不要換成全班任務
+    var lockPartial = { id: '', at: 0, askAt: 0 };
+    function isLockPartial(seat) {
+      const raw = seat ? getLockAssignments()[normLockSeat(seat)] : null;
+      if (!raw || !raw.lockId || !toLockArray(raw.taskIds).length || getSeatLock(seat)) { lockPartial.id = ''; return false; }
+      const now = Date.now();
+      if (lockPartial.id !== raw.lockId) lockPartial = { id: raw.lockId, at: now, askAt: 0 };
+      if (now - lockPartial.askAt > 8000) { lockPartial.askAt = now; try { requestTeacherSync(); } catch (e) {} }
+      return now - lockPartial.at < 20000;
     }
     function getLockTaskLabel(t) {
       if (!t) return '';
@@ -18735,7 +18766,8 @@ ${ruleText}
       if (currentMode !== 'student') return false;
       const seat = getStudentSeat();
       const lock = getSeatLock(seat);
-      return !!lock && !computeLockProgress(seat, lock).allDone;
+      if (!lock) return isLockPartial(seat); // v5.2.7
+      return !computeLockProgress(seat, lock).allDone;
     }
 
     function hasStudentTypedAnswer() {
@@ -19176,17 +19208,20 @@ ${ruleText}
     function saveLockData(assignments, clearAll) {
       const newTs = Math.max(Date.now(), (Number(teacherSettings.lockUpdatedAt) || 0) + 1);
       { // v3.6.8：有變動（新增、修改、解除）的學生記下這次的時間
-        const stored = loadLockStore();
-        const oldMem = getLockAssignments(), oldSaved = (stored && stored.lockAssignments) || {};
+        const oldMem = getLockAssignments();
         const oldTs = Number(teacherSettings.lockUpdatedAt) || 0;
         const seatTs = { ...getLockSnapshot().lockSeatTs };
-        new Set([...Object.keys(oldMem), ...Object.keys(oldSaved), ...Object.keys(assignments)]).forEach((s) => {
+        const rel = { ...getLockSnapshot().lockRel };
+        // v5.2.7：只看「這次真的改了誰」。以前還會跟本機存檔比對，另一個分頁剛派的鎖定會被這個分頁當成解除
+        new Set([...Object.keys(oldMem), ...Object.keys(assignments)]).forEach((s) => {
           const now = JSON.stringify(assignments[s] || null);
-          if (now !== JSON.stringify(oldMem[s] || null) || now !== JSON.stringify(oldSaved[s] || null)) seatTs[s] = lockAutoWrite ? nextAutoSeatTs(seatTs, s, !!oldMem[s], oldTs) : newTs; // v5.2.5
+          if (oldMem[s] && !assignments[s]) rel[s] = { ts: Date.now(), base: Math.max(getLockSeatTime(getLockSnapshot(), s), Number((rel[s] || {}).base) || 0), why: lockAutoWrite ? 'done' : 'teacher' };
+          if (now !== JSON.stringify(oldMem[s] || null)) seatTs[s] = lockAutoWrite ? nextAutoSeatTs(seatTs, s, !!oldMem[s], oldTs) : newTs; // v5.2.5
           else if (seatTs[s] === undefined && assignments[s]) seatTs[s] = oldTs;
         });
-        if (clearAll) for (let i = 1; i <= 60; i++) seatTs[i] = newTs; // 全部解除：別台電腦有、這台不知道的學生也一起解除
+        if (clearAll) for (let i = 1; i <= 60; i++) { seatTs[i] = newTs; rel[i] = { ts: newTs, base: newTs, why: 'all' }; } // 全部解除：別台電腦有、這台不知道的學生也一起解除
         teacherSettings.lockSeatTs = seatTs;
+        teacherSettings.lockRel = rel;
       }
       const used = new Set();
       Object.values(assignments).forEach((a) => (a && Array.isArray(a.taskIds) ? a.taskIds : []).forEach((id) => used.add(id)));
@@ -19196,6 +19231,10 @@ ${ruleText}
       teacherSettings.lockTasks = tasks;
       // v2.6.5；v2.8.0：一定比上一版大（老師換另一台時鐘較慢的電腦修改時，才不會被當成舊資料）
       teacherSettings.lockUpdatedAt = newTs;
+      { // v5.2.7：同一台電腦的另一個分頁可能剛存了比較新的鎖定 → 合併，不蓋掉
+        const stored = loadLockStore();
+        if (stored) applyLockSnapshot({ ...pickNewerLock(getLockSnapshot(), stored), lockUpdatedAt: Math.max(newTs, (Number(stored.lockUpdatedAt) || 0) + 1), chargeSuggest: teacherSettings.chargeSuggest, lockChargeSince: teacherSettings.lockChargeSince });
+      }
       saveLockStore(); // v2.6.5：鎖定資料另存一份
       scheduleLockNetworkPush(); // v4.3.3：短時間內連續變動（例如一次幫多位學生加補強任務）合併成一次送出
       markDurableDirty('locks'); // v3.3.6：兩台伺服器都存並確認
@@ -20442,7 +20481,7 @@ ${ruleText}
       const noBank = !has && !byComputer && isPreviewBankable(sel);
       btn.disabled = !has && !noBank && !byComputer; // 只剩「AI類題」不能點
       btn.textContent = noBank ? '缺題庫' : byComputer ? '💻 電腦' : '👁️ 預覽';
-      btn.title = has ? '預覽目前選的單元・題型・難度的題目和答案' : noBank ? '這個單元・題型・難度還沒有題庫，按一下可以匯入' : byComputer ? '沒有題庫，由電腦出題；按一下可以匯入題庫' : 'AI類題不能預覽';
+      btn.title = has ? '預覽目前選的單元・題型・難度的題目和答案' : noBank ? '這個單元・題型・難度還沒有題庫，按一下可以匯入' : byComputer ? '沒有題庫，由電腦出題；按一下可以預覽 12 題或匯入題庫' : 'AI類題不能預覽';
       btn.className = `hdr-btn absolute top-full right-0 mt-1.5 z-20 ${has || byComputer ? 'bg-white/90 hover:bg-white text-emerald-800' : noBank ? 'preview-nobank' : 'bg-slate-300 text-slate-500 cursor-not-allowed'}`;
       renderAssignReady(); // v5.1.9
     }
@@ -20463,6 +20502,7 @@ ${ruleText}
       return `
         <div class="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-left">
           <p class="text-base font-black text-slate-800 font-math leading-relaxed"><span class="text-xs text-slate-400 mr-1.5">第 ${n} 題</span>${qHtml}</p>
+          ${it.fig ? `<div class="mt-2">${it.fig}</div>` : ''}
           ${optsHtml}
           ${ansHtml ? `<p class="pv-answer mt-1.5 text-sm font-black">${ansHtml}</p>` : ''}
         </div>`;
@@ -20489,22 +20529,80 @@ ${ruleText}
         if (byComputer || isPreviewBankable(sel)) { // v5.1.8：缺題庫 → 問要不要匯入（可以取消）；v5.2.2：「電腦」也可以匯入
           const label = getClassTaskLabel(sel);
           const text = !byComputer ? `「${label}」還沒有題庫，要匯入題庫檔（Excel）嗎？匯入後就可以預覽。`
-            : isPreviewBankable(sel) ? `「${label}」還沒有題庫，指派時由電腦出題。要匯入題庫檔（Excel）嗎？匯入後改從題庫出題，也可以預覽。`
-            : `「${label}」固定由電腦隨機出題，不使用題庫。要匯入其他題型的題庫檔（Excel）嗎？`;
-          showBankPrompt(byComputer ? '由電腦出題' : '缺題庫', text, { op: sel.op, grade: sel.grade, difficulty: sel.difficulty, label, previewSel: sel }, 'import', byComputer ? '💻' : '');
+            : isPreviewBankable(sel) ? `「${label}」還沒有題庫，指派時由電腦隨機出題。可以先預覽 12 題看看適不適合，或匯入題庫檔（Excel），匯入後改從題庫出題。`
+            : `「${label}」固定由電腦隨機出題，不使用題庫。可以先預覽 12 題看看適不適合，或匯入其他題型的題庫檔（Excel）。`;
+          showBankPrompt(byComputer ? '由電腦出題' : '缺題庫', text, { op: sel.op, grade: sel.grade, difficulty: sel.difficulty, label, previewSel: sel, computer: byComputer }, 'import', byComputer ? '💻' : '');
         }
         return;
       }
+      showQuestionPreview(sel, items, `共 ${items.length} 題，往下捲可以看全部。`, false);
+    };
+    function showQuestionPreview(sel, items, desc, computer) {
       const list = document.getElementById('question-preview-list');
       document.getElementById('question-preview-title').textContent = getClassTaskLabel(sel);
-      document.getElementById('question-preview-desc').textContent = `共 ${items.length} 題，往下捲可以看全部。`;
+      document.getElementById('question-preview-desc').textContent = desc;
+      document.getElementById('question-preview-again').classList.toggle('hidden', !computer); // v5.2.7
       list.innerHTML = '';
       document.getElementById('question-preview-answer-toggle').checked = false; // v5.1.3：每次打開都先不顯示答案
       toggleQuestionPreviewAnswer(false);
-      questionPreview = { items, shown: 0 };
+      questionPreview = { items, shown: 0, sel };
       document.getElementById('question-preview-modal').classList.remove('hidden');
       list.scrollTop = 0;
       appendPreviewBatch();
+    }
+    // ---------- v5.2.7：電腦出題預覽：照學生作答時的出題方式，隨機產生 12 題給老師看（不派題、不影響任何進度） ----------
+    const COMPUTER_PREVIEW_COUNT = 12;
+    function buildComputerPreviewItems(sel) {
+      const { op, grade, style, difficulty } = sel;
+      const out = [];
+      if (style === 'calc') {
+        let prev = null;
+        for (let i = 0; i < COMPUTER_PREVIEW_COUNT; i++) { // 和鎖定指派、「挑戰下一題」用同一個出題函式
+          const q = generateQuestion(difficulty, i + 1, { rampStep: i, rampPrev: prev, operation: op, gradeTrack: grade, nineTable: sel.table, isExtra: true,
+            avoidDividend: prev ? prev.dividend : 0, avoidDivisor: prev ? prev.divisor : 0 });
+          prev = q;
+          out.push(computerPreviewItem(q));
+        }
+        return out;
+      }
+      const res = buildLockTaskSeed(sel); // 應用題、四則
+      if (!res.seed) return [];
+      const s = res.seed;
+      const rest = op === MIX_OP ? s.extraPool
+        : op === 'area' ? buildAreaWordPool(difficulty, s.questionText, COMPUTER_PREVIEW_COUNT - 1)
+          : buildWordProblemPool(op, difficulty, COMPUTER_PREVIEW_COUNT - 1, grade);
+      if (op === MIX_OP) out.push({ q: s.questionText, a: `用${s.expectedAnswer}`, fills: [] });
+      else out.push({ q: s.questionText, a: `${s.expectedAnswer} ${s.unit || ''}`.trim(), fills: [] });
+      (rest || []).slice(0, COMPUTER_PREVIEW_COUNT - 1).forEach((it) => out.push({ q: it.question, a: op === MIX_OP ? `用${it.answer}` : `${it.answer} ${it.unit || ''}`.trim(), fills: [] }));
+      return out;
+    }
+    function computerPreviewItem(q) {
+      if (q.measure) { // 長度、面積、容量、分數填充題
+        const ans = q.measure.answers || {};
+        const fills = (q.measure.segments || []).filter((s) => s.t === 'ans' || s.t === 'frac').map((s) => (s.t === 'frac' ? `${ans.a} 分之 ${ans.b}` : String(ans[s.p])));
+        return { q: q.questionText, a: fills.join('、'), fills, fig: q.measure.figure ? renderMeasureFigureSvg(q.measure.figure) : '' };
+      }
+      const sym = getQuestionOpSymbol(q);
+      const a = q.dividend, b = q.divisor, c = q.quotient, r = Number(q.remainder) || 0;
+      if (q.fillBlank === 'left') return { q: `（　） ${sym} ${b} ＝ ${c}`, a: String(a), fills: [String(a)] };
+      if (q.fillBlank === 'right') return { q: `${a} ${sym} （　） ＝ ${c}`, a: String(b), fills: [String(b)] };
+      if (getQuestionOperation(q) === 'div' && r > 0) return { q: `${a} ${sym} ${b} ＝ （　）……（　）`, a: `${c}……${r}`, fills: [String(c), String(r)] };
+      return { q: `${a} ${sym} ${b} ＝ （　）`, a: String(c), fills: [String(c)] };
+    }
+    window.openComputerPreview = function() {
+      const sel = bankPromptCtx && bankPromptCtx.previewSel;
+      closeCenterAlert();
+      if (sel) makeComputerPreview(sel);
+    };
+    window.makeComputerPreview = function(sel) { // 「換一組」不帶參數：同一個單元再隨機產生一次
+      sel = sel || (questionPreview && questionPreview.sel);
+      if (!sel) return;
+      const showAns = document.getElementById('question-preview-answer-toggle').checked && !document.getElementById('question-preview-modal').classList.contains('hidden');
+      let items = [];
+      try { items = buildComputerPreviewItems(sel); } catch (e) { console.warn('buildComputerPreviewItems', e); }
+      if (!items.length) { showToast('⚠️ 暫時產生不了題目，請再試一次'); return; }
+      showQuestionPreview(sel, items, `電腦照學生作答時的方式隨機產生 ${items.length} 題：前 6 題由易到難，之後各種題型混合。這是範例，學生實際拿到的數字會不同。`, true);
+      if (showAns) { document.getElementById('question-preview-answer-toggle').checked = true; toggleQuestionPreviewAnswer(true); }
     };
     window.toggleQuestionPreviewAnswer = function(on) {
       document.getElementById('question-preview-list').classList.toggle('show-answer', !!on);
