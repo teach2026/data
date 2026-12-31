@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3780,12 +3780,15 @@
       return MEASURE_OPS.includes(q.operation) || (q.operation === 'frac' && !!q.measure); // v4.6.3：分數填充題沿用量的作答區
     }
 
+    function isOxQ(q) { return !!(q && q.measure && q.measure.ox); } // v5.2.9：三上面積「估估看」：三個敘述選 ○ 或 ✕
+
     function getMeasureAnswerParts(q = activeQuestion) {
       const parts = [];
       if (!q || !q.measure || !q.measure.answers) return parts;
       ['a', 'b', 'c', 'd'].forEach((p) => { // v4.7.0：c、d＝題庫填充題的第 2 個（　）
         const v = q.measure.answers[p];
         if (v === null || v === undefined || v === '') return;
+        if (q.measure.ox) { parts.push({ part: p, value: v === '○' ? '○' : '✕' }); return; } // v5.2.9：估面積：答案是 ○ 或 ✕
         parts.push({ part: p, value: String(Math.max(0, Math.floor(Number(v) || 0))) });
       });
       return parts;
@@ -6657,7 +6660,52 @@
         halves: hs
       };
     }
-    function areaOfShape(s) { return s.cells.length + (s.halves ? s.halves.length : 0) / 2 + (s.peaks || []).reduce((a, p) => a + p[2] * p[3] / 2, 0); }
+    function areaOfShape(s) { return s.cells.length + (s.halves ? s.halves.length : 0) / 2 + (s.peaks || []).reduce((a, p) => a + p[2] * p[3] / 2, 0) + (s.tris || []).reduce((a, [p, m, n]) => a + Math.abs((m[0] - p[0]) * (n[1] - p[1]) - (n[0] - p[0]) * (m[1] - p[1])) / 2, 0); }
+    // v5.2.9：單獨一個大三角形：底 base 格、高 h 格，尖端在底邊的第 k 格上方；tris:[[尖端, 底邊一端, 底邊另一端]]
+    function makeAreaTriangle(base, h, k, dir) {
+      let pts = [[k, 0], [0, h], [base, h]];
+      if (dir === 'down' || dir === 'right') pts = pts.map(([x, y]) => [x, h - y]);
+      const side = dir === 'left' || dir === 'right';
+      if (side) pts = pts.map(([x, y]) => [y, x]);
+      return { w: side ? h : base, h: side ? base : h, cells: [], halves: [], tris: [pts] };
+    }
+    // v5.2.9：估面積用的不規則圖形。題目只記形狀代號和四周留白，畫圖時再算出外框；t＝0～2π
+    const AREA_BLOBS = {
+      heart: { name: '愛心', color: '#f9a8d4', f: (t) => [16 * Math.pow(Math.sin(t), 3), -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))] },
+      egg: { name: '雞蛋', color: '#fcd34d', f: (t) => [Math.cos(t), Math.sin(t) * (1 + 0.18 * Math.cos(t))] },
+      leaf: { name: '葉子', color: '#86efac', f: (t) => [Math.cos(t), Math.pow(Math.abs(Math.sin(t)), 1.4) * (Math.sin(t) < 0 ? -1 : 1)] },
+      puddle: { name: '水窪', color: '#93c5fd', f: (t, p) => { const r = 1 + 0.13 * Math.sin(3 * t + p) + 0.08 * Math.cos(2 * t + p * 2); return [r * Math.cos(t), r * Math.sin(t)]; } },
+      peanut: { name: '花生', color: '#fdba74', f: (t) => { const s = Math.sin(2 * t); const r = Math.sqrt(Math.cos(2 * t) + Math.sqrt(1.5 - s * s)); return [r * Math.cos(t), r * Math.sin(t)]; } }
+    };
+    function getAreaBlobPoints(fig) {
+      const def = AREA_BLOBS[fig.s] || AREA_BLOBS.egg, [l, r, t, b] = fig.m;
+      const raw = Array.from({ length: 90 }, (_, i) => def.f(i / 90 * 2 * Math.PI, Number(fig.p) || 0));
+      const xs = raw.map((q) => q[0]), ys = raw.map((q) => q[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      return raw.map(([x, y]) => [l + (x - x0) / (x1 - x0) * (fig.w - l - r), t + (y - y0) / (y1 - y0) * (fig.h - t - b)]);
+    }
+    function countAreaBlob(fig, strict) { // full＝完整的格子、touch＝圖形碰到的格子；strict：有格子只差一點點就滿／只碰到一點點（看不清楚）就回傳 null
+      const pts = getAreaBlobPoints(fig);
+      const inside = (x, y) => { let on = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) on = !on; } return on; };
+      const full = [];
+      let touch = 0;
+      for (let cy = 0; cy < fig.h; cy++) for (let cx = 0; cx < fig.w; cx++) {
+        let n = 0;
+        for (let a = 0; a < 10; a++) for (let c = 0; c < 10; c++) if (inside(cx + (a + 0.5) / 10, cy + (c + 0.5) / 10)) n += 1;
+        if (strict && ((n > 0 && n < 4) || (n > 96 && n < 100))) return null;
+        if (n === 100) full.push([cx, cy]);
+        if (n > 0) touch += 1;
+      }
+      return { full, touch };
+    }
+    function makeAreaBlob(s, w, h) {
+      const gap = () => Math.round((0.1 + Math.random() * 0.3) * 100) / 100;
+      const roll = () => ({ type: 'blob', s, w, h, m: [gap(), gap(), gap(), gap()], p: Math.round(Math.random() * 628) / 100 });
+      let fig = roll(), cnt = null;
+      for (let i = 0; i < 300 && !cnt; i++) { fig = roll(); cnt = countAreaBlob(fig, true); }
+      cnt = cnt || countAreaBlob(fig, false);
+      return Object.assign(fig, { full: cnt.full.length, touch: cnt.touch });
+    }
     // v5.2.6：跨 2 格高的尖三角形（底 1 格或 2 格，面積＝1 或 2 平方公分）排在方格上面，像皇冠；peaks:[[x,y,w,h,尖端方向 up|down|left|right]]
     function makeAreaPeakShape(nCells, nPeaks) {
       const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -6744,6 +6792,37 @@
       };
       const two = (tMin, tMax, askSum) => { const [a, b] = split(tMin, tMax, 4); return compare(makeAreaPolyomino(a, 5, 4), makeAreaPolyomino(b, 5, 4), askSum); };
       const twoHalf = (tMin, tMax) => { const [a, b] = split(tMin, tMax, 4); return compare(halfShape(a, 2, 5, 4), halfShape(b, 2, 5, 4), false); };
+      const pickOne = (list) => list[r(0, list.length - 1)];
+      const tri = (list, dirs) => { // v5.2.9：單獨一個大三角形；list：[底, 高, 尖端可以在底邊的第幾格上方]
+        const [base, h, ks] = pickOne(list);
+        const q = one(makeAreaTriangle(base, h, pickOne(ks), pickOne(dirs)), 'half', `${LEAD}${level === 'easy' ? '2 個半格（三角形）可以拼成 1 格。' : ''}綠色三角形的面積是多少？`);
+        if (level === 'easy') q.figure.tri45 = true; // 斜邊剛好通過格子的對角線：只有整格和半格
+        return q;
+      };
+      const ANY_DIR = ['up', 'down', 'left', 'right'];
+      const guess = (list) => { // v5.2.9：估估看不規則圖形的面積：三個敘述選 ○ 或 ✕
+        const [s, w, h] = pickOne(list);
+        const fig = makeAreaBlob(s, w, h), I = fig.full, H = fig.touch;
+        // 完整的格子有 I 格 → 面積一定比 I 大；碰到的格子有 H 格 → 面積一定比 H 小。中等：數字離得比較遠；稍難：剛好等於 I、H 或只差一點
+        const lows = level === 'hard' ? [I, Math.max(1, I - r(1, 2))] : [Math.max(2, I - r(2, 3)), Math.max(1, I - r(5, 6))];
+        const highs = level === 'hard' ? [H, H + r(1, 2)] : [H + r(1, 2), H + r(4, 5)];
+        const [l1, l2] = Math.random() < 0.5 ? lows : [lows[1], lows[0]];
+        const [h1, h2] = Math.random() < 0.5 ? highs : [highs[1], highs[0]];
+        const items = pickOne([
+          [[l1, '大', '○'], [l2, '小', '✕'], [h1, '小', '○']],
+          [[l1, '大', '○'], [h2, '大', '✕'], [h1, '小', '○']],
+          [[l1, '大', '○'], [l2, '小', '✕'], [h1, '大', '✕']],
+          [[l1, '小', '✕'], [h2, '大', '✕'], [h1, '小', '○']]
+        ]);
+        for (let i = items.length - 1; i > 0; i--) { const j = r(0, i); const t = items[i]; items[i] = items[j]; items[j] = t; }
+        const segments = [], answers = {};
+        items.forEach(([v, word, ok], i) => {
+          const p = 'abc'[i];
+          segments.push(T('①②③'[i]), A(p), T(`它的面積比 ${v} 平方公分${word}。`));
+          answers[p] = ok;
+        });
+        return { kind: 'est', ox: true, lead: `${LEAD}估估看這個${AREA_BLOBS[s].name}的面積。對的選 ○，錯的選 ✕。`, figure: fig, segments, answers };
+      };
       const open = (fw, fh, bMin, bMax) => { // 沒塗色的部分有 bMin～bMax 格
         const shaded = makeAreaPolyomino(fw * fh - r(bMin, bMax), fw, fh);
         const ox = r(0, fw - shaded.w), oy = r(0, fh - shaded.h);
@@ -6756,18 +6835,19 @@
         };
       };
       // 每一列：前 6 個是第 1～6 題（由易到難、每種題型都有）；later 是第 7 題以後輪流出的
+      // v5.2.9：三種難度都有大三角形（簡單：只有整格和半格；中等：左右對稱、尖端朝上或朝下；稍難：會轉向、尖端不在正中間）；中等、稍難加上「估估看」
       const PLAN = {
         easy: {
-          first: [() => rect([[2, 2], [3, 2], [2, 3]]), () => poly(6, 7), () => rect([[4, 2], [2, 4], [3, 3]]), () => poly(9, 10), () => rect([[5, 2], [4, 3], [3, 4], [6, 2]]), () => poly(12, 13)],
-          later: [() => rect([[5, 3], [4, 4], [6, 3], [5, 4], [6, 4]]), () => poly(13, 14)]
+          first: [() => rect([[2, 2], [3, 2], [2, 3]]), () => poly(6, 7), () => tri([[2, 2, [0, 2]], [4, 2, [2]]], ANY_DIR), () => rect([[5, 2], [4, 3], [3, 4], [6, 2]]), () => poly(11, 13), () => tri([[4, 4, [0, 4]], [6, 3, [3]]], ANY_DIR)],
+          later: [() => rect([[5, 3], [4, 4], [6, 3], [5, 4], [6, 4]]), () => poly(13, 14), () => tri([[4, 4, [0, 4]], [6, 3, [3]]], ANY_DIR)]
         },
         medium: {
-          first: [() => half(3, 4, 2, 4, 3), () => two(8, 9, false), () => two(10, 11, true), () => half(8, 8, 4, 5, 4), () => two(13, 14, false), () => two(15, 16, true)],
-          later: [() => half(12, 13, 4, 5, 4), () => two(16, 20, false), () => two(16, 20, true)]
+          first: [() => half(3, 4, 2, 4, 3), () => tri([[2, 3, [1]], [2, 4, [1]]], ['up', 'down']), () => two(9, 11, false), () => guess([['heart', 7, 5], ['egg', 6, 5], ['leaf', 7, 5]]), () => tri([[4, 3, [2]], [4, 4, [2]]], ['up', 'down']), () => two(13, 15, true)],
+          later: [() => half(12, 13, 4, 5, 4), () => two(16, 20, false), () => guess([['heart', 7, 5], ['egg', 6, 5], ['leaf', 7, 5]]), () => two(16, 20, true), () => tri([[4, 4, [2]], [4, 5, [2]], [6, 4, [3]]], ['up', 'down'])]
         },
         hard: {
-          first: [() => half(4, 5, 2, 4, 3), () => peak(5, 6, 2, 2), () => open(5, 4, 9, 10), () => half(7, 8, 4, 5, 4), () => peak(10, 11, 3, 4), () => twoHalf(12, 13)],
-          later: [() => half(12, 14, 6, 6, 4), () => peak(13, 14, 4, 5), () => open(7, 5, 18, 21), () => twoHalf(15, 18)]
+          first: [() => half(5, 6, 2, 4, 3), () => peak(6, 8, 2, 3), () => tri([[3, 4, [0, 3]], [4, 3, [0, 4]], [4, 4, [1, 3]]], ANY_DIR), () => open(5, 4, 9, 10), () => guess([['heart', 8, 6], ['puddle', 7, 6], ['peanut', 8, 5], ['leaf', 8, 6], ['egg', 7, 6]]), () => twoHalf(12, 13)],
+          later: [() => half(12, 14, 6, 6, 4), () => tri([[5, 4, [1, 2, 3, 4]], [4, 5, [1, 3]], [6, 4, [1, 2, 4, 5]], [6, 5, [2, 4]]], ANY_DIR), () => peak(13, 14, 4, 5), () => guess([['heart', 8, 6], ['puddle', 7, 6], ['peanut', 8, 5], ['leaf', 8, 6], ['egg', 7, 6]]), () => open(7, 5, 18, 21), () => twoHalf(15, 18)]
         }
       };
       const plan = PLAN[level] || PLAN.easy;
@@ -7052,6 +7132,7 @@
           segments: cand.segments,
           answers: { a: cand.answers.a, b: (cand.answers.b === undefined ? null : cand.answers.b), ...(cand.answers.c !== undefined ? { c: cand.answers.c, d: (cand.answers.d === undefined ? null : cand.answers.d) } : {}) }, // v4.7.0：第 2 個（　）
           ...(cand.bankUid ? { bankUid: cand.bankUid, bankNo: cand.bankNo } : {}), // v4.7.0：題庫題目
+          ...(cand.ox ? { ox: true } : {}), // v5.2.9：選 ○ 或 ✕
           ...(cand.vert ? { vert: cand.vert } : {}) // v4.5.5
         },
         isExtra,
@@ -8843,9 +8924,9 @@
         const bWrong = partWrong('b');
         const kind = (q.measure && q.measure.kind) || '';
         const isCalc = kind === 'calc';
-        if (kind === 'count' || kind === 'half') { // v4.5.2：三上面積：數方格錯→卡 2；半格拼湊錯→卡 3（比較／塗色的 calc 題→卡 4）
-          const wrong = aWrong || bWrong;
-          return { copyError: false, quotientError: kind === 'count' && wrong, multError: kind === 'half' && wrong, subError: false };
+        if (kind === 'count' || kind === 'half' || kind === 'est') { // v4.5.2：三上面積：數方格錯→卡 2；半格拼湊錯→卡 3（比較／塗色的 calc 題→卡 4）；v5.2.9：估面積錯→卡 2
+          const wrong = aWrong || bWrong || (kind === 'est' && partWrong('c'));
+          return { copyError: false, quotientError: (kind === 'count' || kind === 'est') && wrong, multError: kind === 'half' && wrong, subError: false };
         }
         if (getQuestionOperation(q) === 'area' && isCalc) return { copyError: false, quotientError: false, multError: false, subError: aWrong || bWrong };
         if (getQuestionOperation(q) === 'frac') { // v4.6.3：分數填充題：分母錯→quotientError、分子錯→multError
@@ -10534,7 +10615,37 @@
     }
 
     // v4.5.2：三上面積方格圖（cells：一個圖形；cells2：甲、乙兩個圖形並排；frame：整張方格紙＋塗色部分）
-    function renderAreaCellsSvg(fig) {
+    // v5.2.9：估面積的不規則圖形；reveal＝答對或公布答案後，把完整的格子塗深並寫出格數
+    function renderAreaBlobSvg(fig, reveal) {
+      const unit = Math.max(20, Math.min(42, Math.floor(340 / Math.max(fig.w, fig.h)))), pad = 6;
+      const W = fig.w * unit, H = fig.h * unit;
+      let out = `<polygon points="${getAreaBlobPoints(fig).map(([x, y]) => `${(pad + x * unit).toFixed(1)},${(pad + y * unit).toFixed(1)}`).join(' ')}" fill="${(AREA_BLOBS[fig.s] || AREA_BLOBS.egg).color}"/>`;
+      if (reveal) countAreaBlob(fig, false).full.forEach(([x, y]) => { out += `<rect x="${pad + x * unit}" y="${pad + y * unit}" width="${unit}" height="${unit}" fill="#334155" fill-opacity="0.35"/>`; });
+      for (let k = 0; k <= fig.w; k++) out += `<line x1="${pad + k * unit}" y1="${pad}" x2="${pad + k * unit}" y2="${pad + H}" stroke="#64748b" stroke-width="1"/>`;
+      for (let k = 0; k <= fig.h; k++) out += `<line x1="${pad}" y1="${pad + k * unit}" x2="${pad + W}" y2="${pad + k * unit}" stroke="#64748b" stroke-width="1"/>`;
+      const svg = `<svg viewBox="0 0 ${W + pad * 2} ${H + pad * 2}" width="${W + pad * 2}" height="${H + pad * 2}" style="max-width:100%;height:auto" aria-hidden="true">${out}</svg>`;
+      return reveal ? areaRevealHtml(svg, `深色的完整格子有 ${fig.full} 格，面積比 ${fig.full} 平方公分大；圖形碰到的格子一共 ${fig.touch} 格，面積比 ${fig.touch} 平方公分小。`) : svg;
+    }
+    function areaRevealHtml(svg, text) {
+      return `<div class="flex flex-col items-center gap-1.5 max-w-full">${svg}<p class="text-sm sm:text-base font-black text-emerald-700 leading-relaxed text-center max-w-md">${text}</p></div>`;
+    }
+    function isAreaRevealOn(q) { // v5.2.9：大三角形、估面積：全對或公布答案後，圖上才出現說明
+      const fig = q && q.measure && q.measure.figure;
+      if (!fig || !(fig.type === 'blob' || (fig.tris || []).length) || !isGraded || q !== activeQuestion) return false;
+      if (correctionsRevealed && !divisionHintOpen) return true;
+      const c = getCorrectAnswerMap(q);
+      return getMeasureCellKeys(q).every((k) => (studentAnswers[k] || '') === c[k]);
+    }
+    function syncAreaReveal() {
+      const q = activeQuestion, el = document.getElementById('ms-figure');
+      const fig = q && q.measure && q.measure.figure;
+      if (!el || !fig || !(fig.type === 'blob' || (fig.tris || []).length)) return;
+      const sig = `${q.id}|${isAreaRevealOn(q) ? 1 : 0}`;
+      if (el.dataset.rv === sig) return;
+      el.dataset.rv = sig;
+      el.innerHTML = renderMeasureFigureSvg(fig, isAreaRevealOn(q));
+    }
+    function renderAreaCellsSvg(fig, reveal) {
       const shapes = fig.type === 'cells2' ? (fig.shapes || []) : [fig];
       if (!shapes.length) return '';
       const pad = fig.frame ? 0 : 1; // 圖形四周多留一圈方格，看起來像方格紙
@@ -10581,18 +10692,38 @@
           }
           if (base === 2) { if (upright) ln(px + W / 2, py, px + W / 2, py + H); else ln(px, py + H / 2, px + W, py + H / 2); }
         });
+        (s.tris || []).forEach((tri) => { // v5.2.9：大三角形：先塗色，再畫裡面的格線
+          const X = (v) => x0 + (v + pad) * unit, Y = (v) => oy + (v + pad) * unit;
+          out += `<polygon points="${tri.map(([x, y]) => `${X(x)},${Y(y)}`).join(' ')}" fill="${FILL}"/>`;
+          const cut = (ax, v) => { // 直線 x＝v（ax 0）或 y＝v（ax 1）在三角形裡的範圍
+            const hits = [];
+            tri.forEach((p, n) => { const q = tri[(n + 1) % 3]; if (p[ax] !== q[ax] && v >= Math.min(p[ax], q[ax]) && v <= Math.max(p[ax], q[ax])) hits.push(p[1 - ax] + (q[1 - ax] - p[1 - ax]) * (v - p[ax]) / (q[ax] - p[ax])); });
+            return hits.length ? [Math.min(...hits), Math.max(...hits)] : [0, 0];
+          };
+          for (let v = 1; v < s.w; v++) { const [a, b] = cut(0, v); if (b > a) out += `<line x1="${X(v)}" y1="${Y(a)}" x2="${X(v)}" y2="${Y(b)}" stroke="${EDGE}" stroke-width="1" stroke-opacity="0.55"/>`; }
+          for (let v = 1; v < s.h; v++) { const [a, b] = cut(1, v); if (b > a) out += `<line x1="${X(a)}" y1="${Y(v)}" x2="${X(b)}" y2="${Y(v)}" stroke="${EDGE}" stroke-width="1" stroke-opacity="0.55"/>`; }
+          out += `<polygon points="${tri.map(([x, y]) => `${X(x)},${Y(y)}`).join(' ')}" fill="none" stroke="${EDGE}" stroke-width="2" stroke-linejoin="round"/>`;
+          if (reveal) { // 用長方形框起來，再從尖端往底邊切開
+            const [p, m, n] = tri, flat = m[1] === n[1];
+            const foot = flat ? [p[0], m[1]] : [m[0], p[1]];
+            out += `<rect x="${X(0)}" y="${Y(0)}" width="${s.w * unit}" height="${s.h * unit}" fill="none" stroke="#e11d48" stroke-width="2" stroke-dasharray="6 4"/>`;
+            if (foot[flat ? 0 : 1] > 0 && foot[flat ? 0 : 1] < (flat ? s.w : s.h)) out += `<line x1="${X(p[0])}" y1="${Y(p[1])}" x2="${X(foot[0])}" y2="${Y(foot[1])}" stroke="#e11d48" stroke-width="2" stroke-dasharray="6 4"/>`;
+          }
+        });
         if (fig.frame) out += `<rect x="${x0}" y="${oy}" width="${gw * unit}" height="${gh * unit}" fill="none" stroke="#334155" stroke-width="2.5"/>`;
         if (s.label) out += `<text x="${x0 + gw * unit / 2}" y="${oy - 9}" text-anchor="middle" font-size="18" font-weight="800" fill="#334155">${s.label}</text>`;
         x0 += gw * unit + gapCells * unit;
       });
       const vbW = x0 - gapCells * unit + padX;
       const vbH = padT + totalH * unit + padB;
-      return `<svg viewBox="0 0 ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="max-width:100%;height:auto" aria-hidden="true">${out}</svg>`;
+      const svg = `<svg viewBox="0 0 ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="max-width:100%;height:auto" aria-hidden="true">${out}</svg>`;
+      return reveal && (fig.tris || []).length ? areaRevealHtml(svg, `紅色虛線的長方形有 ${fig.w * fig.h} 格，三角形剛好是長方形的一半，就是 ${fig.w * fig.h / 2} 平方公分。`) : svg; // v5.2.9
     }
 
-    function renderMeasureFigureSvg(fig) {
+    function renderMeasureFigureSvg(fig, reveal) {
       if (!fig) return '';
-      if (fig.type === 'cells' || fig.type === 'cells2') return renderAreaCellsSvg(fig); // v4.5.2
+      if (fig.type === 'blob') return renderAreaBlobSvg(fig, reveal); // v5.2.9
+      if (fig.type === 'cells' || fig.type === 'cells2') return renderAreaCellsSvg(fig, reveal); // v4.5.2
       const w = Math.max(1, Number(fig.w) || 1);
       const h = Math.max(1, Number(fig.h) || 1);
       const unit = Math.max(14, Math.min(30, Math.floor(260 / Math.max(w, h))));
@@ -10639,7 +10770,9 @@
         leadEl.classList.toggle('hidden', !m.lead);
       }
       if (figEl) {
-        figEl.innerHTML = m.figure ? renderMeasureFigureSvg(m.figure) : '';
+        const rv = isAreaRevealOn(q); // v5.2.9
+        figEl.innerHTML = m.figure ? renderMeasureFigureSvg(m.figure, rv) : '';
+        figEl.dataset.rv = `${q.id}|${rv ? 1 : 0}`;
         figEl.classList.toggle('hidden', !m.figure);
       }
       if (rowEl) {
@@ -10703,6 +10836,11 @@
         }
         if (tail) out.push(`<span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-2 max-w-full">${tail.join('')}</span>`);
         rowEl.innerHTML = `<div class="inline-flex flex-wrap items-center justify-start gap-x-1.5 gap-y-2 max-w-full">${out.join('')}</div>`;
+        if (m.ox) { // v5.2.9：估面積：一個敘述一行，下面兩顆大按鈕 ○、✕
+          const line = (i) => `<div class="flex items-center gap-x-1.5"><span class="shrink-0">${escSeg(segs[i].v)}</span><span class="shrink-0">${ansHtml(segs[i + 1])}</span><span class="min-w-0 text-xl sm:text-2xl leading-snug">${escSeg(segs[i + 2].v)}</span></div>`;
+          const oxBtn = (v, name) => `<button type="button" onclick="inputOxMark('${v}')" aria-label="${name}" class="touch-manipulation h-14 sm:h-16 w-28 sm:w-36 rounded-2xl border-2 bg-white border-slate-200 text-slate-700 text-3xl font-black shadow-sm active:scale-95 transition-all">${v}</button>`;
+          rowEl.innerHTML = `<div class="flex flex-col items-center gap-4 max-w-full"><div class="flex flex-col items-start gap-2.5 max-w-full">${[0, 3, 6].map(line).join('')}</div><div class="relative z-[25] flex items-center justify-center gap-4">${oxBtn('○', '對')}${oxBtn('✕', '錯')}</div></div>`;
+        }
         // v4.7.3：分數填充題：作答的（　）直接放在題目句子裡（不再另外列 ①②），題目字放大到跟作答格子相配
         if (fracFill && leadEl) {
           const textHtml = (s) => { const v = String(s === undefined || s === null ? '' : s); if (!v.trim()) return ''; return `<span>${/\d\s*分之\s*\d/.test(v) ? fracHtml(escChoiceText(v)) : escSeg(v)}</span>`; };
@@ -10779,6 +10917,8 @@
             ? '💡 1 公升 = 1000 毫升'
             : op === 'frac'
             ? '💡 把一整盒（一整袋）看成 1 個整體：裡面一共有幾個，分母就是幾；拿了幾個，分子就是幾' // v4.6.3
+            : isOxQ(q) ? '💡 先數圖形裡完整的格子，再數圖形碰到的所有格子，跟題目的數字比一比' // v5.2.9
+            : (q.measure && q.measure.figure && (q.measure.figure.tris || []).length && !q.measure.figure.tri45) ? '💡 每一小格是 1 平方公分；用長方形把三角形框起來，三角形剛好是長方形的一半' // v5.2.9
             : (q.measure && q.measure.figure && (q.measure.figure.peaks || []).length) ? '💡 每一小格是 1 平方公分；尖尖的三角形，用長方形框起來，三角形剛好是長方形的一半' // v5.2.6
             : '💡 每一小格是 1 平方公分；2 個半格（三角形）合起來是 1 平方公分'; // v4.5.2：三上不教長 × 寬
       }
@@ -11113,7 +11253,7 @@
       if (isMeasureQuestion(activeQuestion)) {
         const mOpName = OPERATION_LABELS[getQuestionOperation(activeQuestion)] || '長度';
         if (pillEl) pillEl.textContent = `${mOpName}練習`;
-        if (instEl) instEl.textContent = '在（　）裡填入正確的數。';
+        if (instEl) instEl.textContent = isOxQ(activeQuestion) ? '對的選 ○，錯的選 ✕。' : '在（　）裡填入正確的數。'; // v5.2.9
         if (stdWorkspace) stdWorkspace.classList.add('hidden');
         if (aiWorkspace) aiWorkspace.classList.add('hidden');
         renderMeasureWorkspace(activeQuestion);
@@ -11671,6 +11811,7 @@
       });
 
       renderCarryRow(); // v4.9.4
+      syncAreaReveal(); // v5.2.9
       updateSubmitReadyVisuals();
     }
 
@@ -11710,6 +11851,13 @@
       }
     }
 
+    window.inputOxMark = function(mark) { // v5.2.9：估面積：按 ○ 或 ✕，填到選到的那一格，再跳到下一格
+      if (isGraded || !isOxQ(activeQuestion)) return;
+      if (!getStudentSeat()) { activateSeatInput(false); showToast('請先輸入兩位數座號喔！'); return; }
+      isSeatInputActive = false;
+      if (isStudentAnsweringStarted && !activeCellKey && getMeasureCellKeys(activeQuestion).every((k) => studentAnswers[k])) { showToast('要改答案，請先點那一題的格子，再按 ○ 或 ✕'); return; }
+      window.inputDigit(mark);
+    };
     window.inputDigit = function(digit) {
       const seatInput = document.getElementById('student-seat-input');
       const seatRaw = seatInput ? toHalfWidthDigits(seatInput.value) : '';
@@ -11732,6 +11880,7 @@
       }
 
       if (isGraded) return;
+      if (isOxQ(activeQuestion) && digit !== '○' && digit !== '✕') { showToast('這一題請按 ○ 或 ✕ 作答喔！'); return; } // v5.2.9
       if (!isTeacherSession && !isTeacherLocked) {
         isTeacherLocked = true;
         updateNavButtonsUI();
@@ -12987,6 +13136,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         showToast('✏️ 先把下面的格子拉到（　）裡，填好答案再送出喔！');
         return;
       }
+      if (isOxQ(activeQuestion) && !getMeasureCellKeys(activeQuestion).every((k) => studentAnswers[k])) { showToast('✏️ 三題都要選 ○ 或 ✕，再送出喔！'); return; } // v5.2.9
       if (!isGeneralAiQuestion(activeQuestion) && (alignArithEqRight(activeQuestion) | alignFracFillRight(activeQuestion))) renderStudentCells(); // v4.9.7：分數填充題一位數也靠右 // v4.3.8：答案格靠左填、右邊留空 → 先靠右對齊再批改
       if (isGeneralAiQuestion(activeQuestion)) {
         const submitBtn = document.getElementById('btn-submit');
@@ -13447,8 +13597,11 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
               if (errors.multError) diagLines.push('分子不對：拿了（吃了、用了）幾個，分子就是幾；問「還剩下」的，要先算剩下幾個喔！');
             } else if (errors.quotientError) diagLines.push('「幾分之幾盒」的分子是幾，就是幾個。先把每個人的個數算出來，再加起來或從全部減掉喔！');
           } else if (mOp === 'area') { // v4.5.2：三上面積（方格圖）
-            if (errors.quotientError) diagLines.push('數方格的結果不正確。可以一排一排數，數過的格子做個記號，就不會漏數或重複數喔！');
-            if (errors.multError && ((activeQuestion.measure && activeQuestion.measure.figure && activeQuestion.measure.figure.peaks) || []).length) diagLines.push('尖尖的三角形不是整格。用長方形把它框起來，三角形剛好是長方形的一半：框 2 格就是 1 平方公分，框 4 格就是 2 平方公分。先數整格，再加上三角形喔！'); // v5.2.6
+            const aFig = (activeQuestion.measure && activeQuestion.measure.figure) || {}; // v5.2.9
+          if (errors.quotientError && isOxQ(activeQuestion)) diagLines.push('先數圖形裡完整的格子，面積一定比這個數大。再數圖形碰到的所有格子，面積一定比這個數小。最後跟題目的數字比一比喔！');
+          else if (errors.quotientError) diagLines.push('數方格的結果不正確。可以一排一排數，數過的格子做個記號，就不會漏數或重複數喔！');
+            if (errors.multError && (aFig.tris || []).length && !aFig.tri45) diagLines.push('用長方形把三角形框起來，數一數長方形有幾格，三角形剛好是長方形的一半喔！'); // v5.2.9
+          else if (errors.multError && ((activeQuestion.measure && activeQuestion.measure.figure && activeQuestion.measure.figure.peaks) || []).length) diagLines.push('尖尖的三角形不是整格。用長方形把它框起來，三角形剛好是長方形的一半：框 2 格就是 1 平方公分，框 4 格就是 2 平方公分。先數整格，再加上三角形喔！'); // v5.2.6
             else if (errors.multError) diagLines.push('有半格（三角形）的地方，要 2 個半格合成 1 平方公分。先數整格，再數半格有幾個喔！');
             if (errors.subError) diagLines.push('先分別數出每個部分的面積，再比較或相減（相加）喔！');
           } else {
