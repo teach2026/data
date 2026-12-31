@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.3</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.4</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -21629,8 +21629,9 @@ ${ruleText}
         const lock = getSeatLock(seat);
         const centerOpen = !document.getElementById('center-alert-modal').classList.contains('hidden');
         if (centerOpen) return;
+        if (!lock && q && q.lockId && (getLockAssignments()[normLockSeat(seat)] || {}).lockId === q.lockId) return; // v5.2.4：鎖定還在，只是任務內容還沒同步完整 → 不當成解除
         if (!lock || computeLockProgress(seat, lock).allDone) {
-          if (q && q.lockId && !isGraded && !hasStudentTypedAnswer() && (!lock || q.lockId !== lock.lockId)) {
+          if (q && q.lockId && !isStudentMidQuestion() && (!lock || q.lockId !== lock.lockId)) { // v5.2.4：答錯過、寫了計算過程也算做到一半
             if (classQuestion && classQuestion.id) {
               loadQuestionForStudent(classQuestion, { autoStart: true });
               showToast('🔓 老師解除了指定任務，回到全班題目！');
@@ -21974,6 +21975,27 @@ ${ruleText}
       if (!getStudentSeat() || !isStudentAnsweringStarted) return false;
       return hasStudentTypedAnswer() || isGraded || currentQuestionWrongCount > 0 || !!aiFallbackAnswerDigits || doodleStrokes.length > 0;
     }
+    // v5.2.4：鎖定任務作答中（訂正、看結果、停在完成的卡片畫面）收到全班任務 → 不換題，先記在 classQuestion
+    //   以前第 6 題第一次作答就讓任務過關時，系統當下就不算「鎖定中」，學生還在訂正，題目就被全班任務換掉
+    var lockHeldClassQid = ''; // 鎖定期間已經收到、還沒換過去的全班任務
+    var lockHeldToastQid = '';
+    function isStudentMidQuestion() { // 這一題已經動筆、答錯過，或正在看結果
+      return hasStudentTypedAnswer() || isGraded || currentQuestionWrongCount > 0 || !!aiFallbackAnswerDigits || doodleStrokes.length > 0;
+    }
+    function shouldStayOnLockScreen(q) {
+      if (currentMode !== 'student') return false;
+      const seat = normLockSeat(getStudentSeat());
+      if (!seat) return false;
+      const raw = getLockAssignments()[seat];
+      const aq = activeQuestion;
+      if (aq && aq.lockId) {
+        const m = /^lk_\d+_(\d+)_/.exec(String(aq.lockId));
+        if (m && m[1] !== seat) return false; // 已經換成別的座號
+        if (raw && raw.lockId === aq.lockId) return true; // 同一份鎖定還在：等學生按「挑戰下一題」
+        return isStudentMidQuestion(); // 老師解除了鎖定：做到一半的先做完這一題
+      }
+      return !aq && studentLockBoardShown && !!raw && q.id === lockHeldClassQid; // 停在完成的卡片畫面：等學生按「回到全班題目」
+    }
     function switchToPendingTask() {
       const q = pendingTeacherQuestion;
       pendingTeacherQuestion = null;
@@ -22065,7 +22087,12 @@ ${ruleText}
         return;
       }
       // v2.5.2：被老師鎖定指派的學生先不換成全班題目（記在 classQuestion，任務完成後再接回來）
-      if (isStudentLockActive()) return;
+      if (isStudentLockActive()) { lockHeldClassQid = q.id; forceAcceptNextTeacherQuestion = false; return; }
+      if (!isManualSync && shouldStayOnLockScreen(q)) { // v5.2.4
+        lockHeldClassQid = q.id;
+        if (activeQuestion && !getSeatLock(seat) && lockHeldToastQid !== q.id) { lockHeldToastQid = q.id; showToast('📢 做完這一題，就會換成老師派的題目！'); }
+        return;
+      }
 
       const alreadyConfirmedByCode = !!(
         incomingCode && (
