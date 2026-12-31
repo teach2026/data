@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -16909,8 +16909,9 @@ ${ruleText}
       if (durableLoadPromise) return durableLoadPromise;
       durableLoadPromise = (async () => {
         const base = `tw_math_div_v5/${roomCode}`;
-        const res = await durableFetchAll([`${base}/bank/+`, `${base}/materials`, `${base}/marks`, `${base}/locks`, `${base}/seatsetup`, `${base}/settings`]); // v3.3.6：加鎖定清單、座號設定、老師設定
-        if (!res.reached) { durableLoadPromise = null; return; } // 兩台都連不上：下次再試
+        // v5.3.2：題庫、素材另外存在老師的個人資料庫（recCloud）；db＝null 表示這次讀不到個人資料庫
+        const [res, db] = await Promise.all([durableFetchAll([`${base}/bank/+`, `${base}/materials`, `${base}/marks`, `${base}/locks`, `${base}/seatsetup`, `${base}/settings`]), recCloud.loadBanks()]); // v3.3.6：加鎖定清單、座號設定、老師設定
+        if (!res.reached && !db) { durableLoadPromise = null; return; } // 都連不上：下次再試
         // 每份資料只採「每台伺服器都有」的最舊時間當作雲端時間（有一台沒有，就補存上去）
         const bankByKey = {};
         res.items.forEach(({ topic, data, url }) => {
@@ -16919,17 +16920,23 @@ ${ruleText}
             (bankByKey[k] = bankByKey[k] || {})[url] = data;
           }
         });
+        (db || []).forEach(({ data }) => {
+          if (data && data.grade && data.op) { const k = `${data.grade}|${data.op}`; (bankByKey[k] = bankByKey[k] || {}).db = data; }
+        });
         Object.entries(bankByKey).forEach(([k, byUrl]) => {
           const copies = Object.values(byUrl);
           const newest = copies.reduce((a, b) => ((Number(b.ts) || 0) > (Number(a.ts) || 0) ? b : a));
           applyRemoteBankGroup(newest);
           const minTs = copies.length < res.reached ? 0 : Math.min(...copies.map((c) => Number(c.ts) || 0));
-          remoteBankTs[k] = minTs;
+          remoteBankTs[k] = db ? Number(byUrl.db && byUrl.db.ts) || 0 : minTs; // v5.3.2：以個人資料庫有沒有為準，沒有（或比較舊）就補存
         });
         const mats = res.items.filter((x) => x.topic === `${base}/materials`).map((x) => x.data);
+        const dbMat = (db || []).filter((x) => x.id === 'materials').map((x) => x.data)[0]; // v5.3.2
+        const reachedMats = mats.length;
+        if (dbMat) mats.push(dbMat);
         if (mats.length) {
           applyRemoteMaterials(mats.reduce((a, b) => ((Number(b.ts) || 0) > (Number(a.ts) || 0) ? b : a)));
-          remoteMaterialTs = mats.length < res.reached ? 0 : Math.min(...mats.map((m) => Number(m.ts) || 0));
+          remoteMaterialTs = db ? Number(dbMat && dbMat.ts) || 0 : reachedMats < res.reached ? 0 : Math.min(...mats.map((m) => Number(m.ts) || 0));
         } else remoteMaterialTs = 0;
         const marks = res.items.filter((x) => x.topic === `${base}/marks`);
         marks.forEach((x) => { try { applyRemoteSeatMarks(x.data); } catch (e) {} });
@@ -16937,7 +16944,7 @@ ${ruleText}
         if (marks.length < res.reached && Object.keys(teacherSettings.seatMarkLog || {}).length) {
           try { sendSeatMarkEntries({}); } catch (e) {}
         }
-        applyDurableSnapshots(res); // v3.3.6
+        if (res.reached) applyDurableSnapshots(res); // v3.3.6
         try { migrateSubBankStorage(); } catch (e) {} // v3.4.2：舊的三上減法題庫移到二上
         bankRemoteReady = true;
         pushBankIfNewer();
@@ -17051,10 +17058,22 @@ ${ruleText}
     }
     function scheduleBankRetry() {
       if (bankRetryTimer) return;
-      bankRetryTimer = setTimeout(() => { bankRetryTimer = null; try { pushBankIfNewer(); } catch (e) {} }, 60000); // 伺服器限流時隔久一點再試
+      bankRetryTimer = setTimeout(() => { bankRetryTimer = null; try { if (bankRemoteReady) pushBankIfNewer(); else if (currentMode === 'teacher') loadDurableCloudData(); } catch (e) {} }, 60000); // 伺服器限流時隔久一點再試
     }
     // keys：要送的「年段｜單元」；withMaterials：素材也送；label：成功／失敗時提示老師的文字
+    // v5.3.2：每份同時存「同步伺服器」和「老師的個人資料庫」，任一處確認存好才算存好。
+    //   以前只存同步伺服器，沒存好時又把自己剛送出的訊息當成雲端已經有了，之後就不再補存（換電腦讀不到題庫）。
+    var bankPushing = new Set(); // 正在存的那幾份，不重複送
     async function pushBankToCloud(keys, withMaterials, label) {
+      const busy = keys.concat(withMaterials ? ['materials'] : []);
+      busy.forEach((k) => bankPushing.add(k));
+      try { return await pushBankToCloudNow(keys, withMaterials, label); } finally { busy.forEach((k) => bankPushing.delete(k)); }
+    }
+    async function storeBankPart(topic, id, ts, str) {
+      const [mq, db] = await Promise.all([publishRetained(topic, str), recCloud.saveBank(id, ts, str)]);
+      return mq || db;
+    }
+    async function pushBankToCloudNow(keys, withMaterials, label) {
       const groups = getLocalBankGroups();
       const tsMap = loadBankGroupTs();
       let ok = true;
@@ -17062,14 +17081,14 @@ ${ruleText}
         const [grade, op] = key.split('|');
         const ts = getLocalBankGroupTs(key, groups, tsMap);
         const str = JSON.stringify({ grade, op, ts, items: groups[key] || [] });
-        const sent = await publishRetained(bankTopicOf(key), str);
+        const sent = await storeBankPart(bankTopicOf(key), key.replace('|', '_'), ts, str);
         if (sent) remoteBankTs[key] = Math.max(Number(remoteBankTs[key]) || 0, ts);
         else ok = false;
       }
       if (withMaterials) {
         const ts = getMaterialTs();
         const raw = durableGetItem(WORD_MATERIAL_STORAGE);
-        const sent = await publishRetained(`tw_math_div_v5/${roomCode}/materials`, JSON.stringify({ ts, data: raw || null }));
+        const sent = await storeBankPart(`tw_math_div_v5/${roomCode}/materials`, 'materials', ts, JSON.stringify({ ts, data: raw || null }));
         if (sent) remoteMaterialTs = Math.max(remoteMaterialTs, ts); else ok = false;
       }
       if (!ok) scheduleBankRetry();
@@ -17078,19 +17097,18 @@ ${ruleText}
     }
     // 這台電腦有、雲端沒有（或比較新）的題庫／素材補送上去（連線 3 秒後、切到教師端、重試時）
     function pushBankIfNewer() {
-      if (!bankRemoteReady || currentMode !== 'teacher') return;
+      if (!bankRemoteReady || currentMode !== 'teacher' || bankRetryTimer) return; // v5.3.2：剛存失敗，等重試時間到再送
       const groups = getLocalBankGroups();
       const tsMap = loadBankGroupTs();
       const keys = [...new Set([...Object.keys(groups), ...Object.keys(tsMap)])]
-        .filter((k) => getLocalBankGroupTs(k, groups, tsMap) > (Number(remoteBankTs[k]) || 0));
-      const mat = getMaterialTs() > remoteMaterialTs;
+        .filter((k) => !bankPushing.has(k) && getLocalBankGroupTs(k, groups, tsMap) > (Number(remoteBankTs[k]) || 0));
+      const mat = !bankPushing.has('materials') && getMaterialTs() > remoteMaterialTs;
       if (keys.length || mat) pushBankToCloud(keys, mat, '');
     }
     function applyRemoteBankGroup(data) {
       if (!data || typeof data !== 'object' || !data.grade || !data.op) return;
       const key = `${data.grade}|${data.op}`;
-      const rts = Number(data.ts) || 0;
-      remoteBankTs[key] = Math.max(Number(remoteBankTs[key]) || 0, rts);
+      const rts = Number(data.ts) || 0; // v5.3.2：收到訊息不代表雲端已存好（可能是自己剛送出的），這裡不再記成已存
       const groups = getLocalBankGroups();
       const tsMap = loadBankGroupTs();
       const resetAt = getBankResetAt(); // v3.7.8：清空所有記錄之前的舊題庫，不讀回來，並把雲端那份也清掉
@@ -17109,7 +17127,6 @@ ${ruleText}
     function applyRemoteMaterials(data) {
       if (!data || typeof data !== 'object') return;
       const rts = Number(data.ts) || 0;
-      remoteMaterialTs = Math.max(remoteMaterialTs, rts);
       if (rts <= getMaterialTs()) { pushBankIfNewer(); return; }
       if (data.data) durableSetItem(WORD_MATERIAL_STORAGE, String(data.data)); else durableRemoveItem(WORD_MATERIAL_STORAGE);
       durableSetItem(WORD_MATERIAL_TS_STORAGE, String(rts));
@@ -29959,6 +29976,40 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
           saveLocalState();
         } catch (e) { fail(e); } finally { S.busy = false; }
       }
+      // v5.3.2：題庫、出題素材（每個年段＋單元一份）：{ j:內容（文字）, ts:匯入時間, t:伺服器時間 }，存在 bank_班級代碼
+      const BANK_DOC_LIMIT = 900 * 1024; // 資料庫每份最多 1MB
+      const bankRef = (id) => S.fs.doc(S.fs.collection(S.db, 'artifacts', 'math-badge', 'public', 'data', `bank_${roomCode}`), id);
+      async function waitUsable(ms) {
+        const end = Date.now() + ms;
+        while (!usable() && Date.now() < end && !isGeminiDbInUse()) await new Promise((r) => setTimeout(r, 300));
+        return usable();
+      }
+      async function saveBank(id, ts, str) { // 回傳是否確實存好；雲端已經有比較新的就不蓋掉，改讀雲端那份
+        try {
+          if (new Blob([str]).size > BANK_DOC_LIMIT) { showToast('⚠️ 這個單元的題庫太大，存不進雲端資料庫，請分成較少的題目再匯入'); return false; }
+          if (!(await waitUsable(10000))) return false;
+          const cur = await limit(S.fs.getDoc(bankRef(id)));
+          const curTs = cur.exists() ? Number(cur.data().ts) || 0 : 0;
+          if (curTs > ts) {
+            const d = JSON.parse(cur.data().j);
+            setTimeout(() => { try { if (id === 'materials') applyRemoteMaterials(d); else applyRemoteBankGroup(d); } catch (e) {} }, 0);
+            return true;
+          }
+          if (curTs === ts && ts > 1) return true;
+          await limit(S.fs.setDoc(bankRef(id), { j: str, ts, t: S.fs.serverTimestamp() }));
+          return true;
+        } catch (e) { if (/resource-exhausted|quota/i.test(String((e && (e.code || e.message)) || e))) fail(e); return false; }
+      }
+      async function loadBanks() { // 讀不到回傳 null（不可當成「雲端沒有題庫」）
+        try {
+          if (!(await waitUsable(12000))) return null;
+          const snaps = await limit(S.fs.getDocs(bankRef('x').parent));
+          if (snaps.metadata && snaps.metadata.fromCache) return null;
+          const out = [];
+          snaps.forEach((d) => { try { out.push({ id: d.id, data: JSON.parse(d.data().j) }); } catch (e) {} });
+          return out;
+        } catch (e) { return null; }
+      }
       async function start() {
         if (S.ready || S.starting || Date.now() < S.pauseUntil || !window.__firebaseSdk || isGeminiDbInUse()) return;
         S.starting = true;
@@ -30021,7 +30072,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
         } catch (e) {}
       }
       function flushIfNeeded() { const v = lsGet(DEL_KEY); if (v && v !== '[]') flushDeletes(); }
-      return { start, tick, onSubmission, remove, uploadMany, clearAll, isReady: usable, isSaving: () => usable() && S.fullDone, _state: S };
+      return { start, tick, onSubmission, remove, uploadMany, clearAll, saveBank, loadBanks, isReady: usable, isSaving: () => usable() && S.fullDone, _state: S };
     })();
 
     window.__onFirebaseSdkReady = function() {
