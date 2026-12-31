@@ -288,7 +288,7 @@
                     <h1 data-hold="title" data-lock-ok title="按住：看獎勵明細" class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.1</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.2</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -1444,6 +1444,47 @@
             if (e.k === 'l') return `${e.a < 0 ? '<span class="text-lg inline-flex items-center justify-center w-8 h-8 rounded-lg border-[3px] border-rose-600" title="扣讚">👎</span>' : '<span class="text-lg" title="按讚">👍</span>'}${more}`;
             return e.a < 0 ? `<span class="gold-coin coin-x inline-block align-middle text-2xl" title="扣金幣"></span>${more}` : `<span class="gold-coin inline-block align-middle text-2xl" title="加金幣"></span>${more}`;
         }
+        // ===== v2.6.2 抵銷過的扣讚／扣金幣：標示「原扣金幣 3・已抵銷」「原扣金幣 3・已抵 1」，和單純的提醒區分（只影響顯示）=====
+        // 同一位學生、同一次操作、同一個理由＝同一件事，扣幾個合計成一個數字
+        const offEventKey = e => JSON.stringify([e.s, e.g != null ? 'g' + e.g : 's' + Math.floor((e.t || 0) / 1000), e.r, e.k === 'l' ? 'l' : 'c']);
+        function offsetIndex() {
+            const ev = new Map(), byId = new Map();
+            rewardLog.forEach(e => {
+                byId.set(e.id, e);
+                if (e.o || !(e.f || Number(e.a) < 0)) return;
+                const key = offEventKey(e);
+                if (!ev.has(key)) ev.set(key, { k: e.k === 'l' ? 'l' : 'c', orig: 0, done: 0, lost: false });
+                const v = ev.get(key), n = e.f ? -Number(e.fa) || 0 : -Number(e.a);
+                if (e.f && !n) v.lost = true; // 早期的紀錄沒有存原本扣幾個
+                v.orig += n;
+                v.done += e.f ? n : Math.min(n, Number(e.b) || 0);
+                v.any = v.any || !!e.f || Number(e.b) > 0;
+                v.left = v.left || (!e.f && n > (Number(e.b) || 0));
+            });
+            return { ev, byId };
+        }
+        // ids：這一列的明細編號；回傳 [{ text, n: 原扣數量, nos: [座號] }]
+        function offsetLabels(ids, ix) {
+            const seen = new Set(), out = new Map(), seats = new Set();
+            ids.forEach(id => {
+                const e = ix.byId.get(id);
+                if (!e) return;
+                seats.add(e.n);
+                const key = offEventKey(e), v = e.o ? null : ix.ev.get(key);
+                if (!v || !v.any || seen.has(key)) return;
+                seen.add(key);
+                const text = v.lost ? (v.left ? '已抵銷一部分' : '已抵銷') : `原扣${v.k === 'l' ? '讚' : '金幣'} ${fmtNum(v.orig)}・${v.left ? `已抵 ${fmtNum(v.done)}` : '已抵銷'}`;
+                if (!out.has(text)) out.set(text, { text, n: v.lost ? 0 : v.orig, nos: [] });
+                if (!out.get(text).nos.includes(e.n)) out.get(text).nos.push(e.n);
+            });
+            const list = [...out.values()];
+            if (list.some(x => x.nos.length < seats.size)) list.forEach(x => { x.text = `${x.nos.sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0)).join('、')}號 ${x.text}`; }); // 同一列各人不一樣時標座號
+            return list;
+        }
+        // 顏色分輕重：原扣 1 個灰色、2 個橘色、3 個以上紅色
+        function offsetTagHtml(ids, ix) {
+            return offsetLabels(ids, ix).map(x => `<span data-off-tag class="inline-block mt-0.5 mr-1 px-1.5 py-0.5 rounded-lg text-[11px] leading-4 font-black break-normal ${x.n >= 3 ? 'bg-rose-100 text-rose-700' : x.n >= 2 ? 'bg-orange-100 text-orange-700' : 'bg-gray-100 text-gray-600'}">${escapeHtml(x.text)}</span>`).join('');
+        }
         let rewardLogFilter = '';
         let rewardLogScrollTop = 0;
         // v1.9.1 依項目篩選：全部／提醒／按讚／扣讚／加金幣／扣金幣／抵銷
@@ -1461,12 +1502,13 @@
             ).join('');
             const grouped = groupRewardLog(list);
             window._logGroups = grouped; // v1.6.5 點日期／理由可修改
+            const offIx = offsetIndex();
             const rows = list.length === 0
                 ? `<tr><td colspan="7" class="py-6 text-center text-amber-700/70 font-bold">目前沒有獎勵紀錄</td></tr>`
                 : grouped.map((e, gi) => `
                     <tr data-gi="${gi}" ${e.pin ? `data-pin-gi="${gi}"` : ''} class="border-b border-amber-100 ${e.pin ? 'bg-rose-50' : ''}">
                         <td onclick="editLogDate(${gi})" title="點一下修改日期" class="py-1.5 px-2 font-num text-xs whitespace-nowrap cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400"><span class="hidden sm:inline">${e.day.slice(0, 5)}</span>${e.day.slice(5)}</td>
-                        <td onclick="editLogReason(${gi})" title="點一下修改理由" class="py-1.5 px-2 text-xs font-bold cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400 ${e.r.length <= 4 ? 'whitespace-nowrap' : 'min-w-[4rem] sm:min-w-[9rem]'} ${e.pin ? 'text-rose-600' : e.r === '黑板' ? 'text-gray-500' : 'text-choco'}">${escapeHtml(e.r)}</td>
+                        <td onclick="editLogReason(${gi})" title="點一下修改理由" class="py-1.5 px-2 text-xs font-bold cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400 ${e.r.length <= 4 ? 'whitespace-nowrap' : 'min-w-[4rem] sm:min-w-[9rem]'} ${e.pin ? 'text-rose-600' : e.r === '黑板' ? 'text-gray-500' : 'text-choco'}">${escapeHtml(e.r)}${(t => t && `<div class="whitespace-normal min-w-[4.5rem]">${t}</div>`)(offsetTagHtml(e.ids, offIx))}</td>
                         <td class="py-1.5 px-1 text-center whitespace-nowrap">${e.pin ? `<span data-lock-ok onpointerdown="startPinDrag(event, ${gi})" title="按住上下拖曳，調整置頂順序" class="inline-flex items-center justify-center w-6 h-7 mr-0.5 rounded-lg bg-rose-100 text-rose-500 text-sm font-black cursor-grab select-none align-middle" style="touch-action:none">☰</span>` : ""}<button data-lock-ok onclick="toggleLogPin(${gi})" title="${e.pin ? '取消置頂' : '置頂，提醒處理'}" class="w-7 h-7 rounded-full text-sm leading-none ${e.pin ? 'bg-rose-200' : 'bg-gray-100 opacity-40 hover:opacity-100'}">📌</button></td>
                         <td class="py-1.5 px-1 text-center whitespace-nowrap">${logKindIcon(e)}</td>
                         <td onclick="editLogSeat(${gi})" title="點一下修改座號（讚、金幣一起移到新座號）" class="py-1.5 px-1 sm:px-2 w-full font-num font-black text-choco leading-relaxed cursor-pointer hover:bg-amber-100 underline decoration-dotted decoration-amber-400">${groupSeatText(e.seats)}</td>
@@ -1585,18 +1627,18 @@
             }
 
             // 座號（可再加關鍵字）：依按讚／扣讚／加金幣／扣金幣分類，列出各理由的次數
-            const no = list[0].n;
+            const no = list[0].n, offIx = offsetIndex();
             // 五個欄位並排：按讚｜扣讚｜加金幣｜扣金幣｜提醒
             const cols = LOG_KINDS.map(k => {
                 const items = list.filter(k.test);
                 const by = new Map();
                 items.forEach(e => {
-                    const o = by.get(e.r) || { r: e.r, c: 0, last: 0 };
-                    o.c++; o.last = Math.max(o.last, e.t); by.set(e.r, o);
+                    const o = by.get(e.r) || { r: e.r, c: 0, last: 0, ids: [] };
+                    o.c++; o.ids.push(e.id); o.last = Math.max(o.last, e.t); by.set(e.r, o);
                 });
                 const rows = [...by.values()].sort((a, b) => b.c - a.c || b.last - a.last).map(o => `
                     <div title="最近 ${fmtDateTime(o.last).slice(0, 10)}" class="flex items-start justify-between gap-1 px-2 py-1 rounded-lg bg-amber-50/70">
-                        <span class="text-xs font-bold text-choco break-all">${escapeHtml(o.r)}</span>
+                        <span class="text-xs font-bold text-choco break-all">${escapeHtml(o.r)}${(t => t && `<br>${t}`)(offsetTagHtml(o.ids, offIx))}</span>
                         <span class="shrink-0 font-num text-xs font-black ${k.cls}">${o.c}</span>
                     </div>`).join('');
                 return `<div class="min-w-0">
@@ -1619,10 +1661,11 @@
             const ws = XLSX.utils.aoa_to_sheet(rows);
             ws['!cols'] = [{ wch: 18 }, { wch: 6 }, { wch: 24 }, { wch: 8 }, { wch: 8 }];
             // 第一個工作表：合併顯示（同畫面）；第二個「獎勵明細」：逐筆記錄，匯入時讀取這一張
-            const merged = [['日期', '座號', '理由', '讚', '金幣']].concat(groupRewardLog(list).map(g =>
-                [g.day, sortedSeats(g.seats).map(([no, n]) => no + (n > 1 ? `×${n}` : '')).join('、'), g.r, g.k === 'l' ? g.a : '', g.k === 'c' ? g.a : '']));
+            const offIx = offsetIndex();
+            const merged = [['日期', '座號', '理由', '讚', '金幣', '抵銷']].concat(groupRewardLog(list).map(g =>
+                [g.day, sortedSeats(g.seats).map(([no, n]) => no + (n > 1 ? `×${n}` : '')).join('、'), g.r, g.k === 'l' ? g.a : '', g.k === 'c' ? g.a : '', offsetLabels(g.ids, offIx).map(x => x.text).join('；')]));
             const wsMerged = XLSX.utils.aoa_to_sheet(merged);
-            wsMerged['!cols'] = [{ wch: 12 }, { wch: 60 }, { wch: 24 }, { wch: 8 }, { wch: 8 }];
+            wsMerged['!cols'] = [{ wch: 12 }, { wch: 60 }, { wch: 24 }, { wch: 8 }, { wch: 8 }, { wch: 24 }];
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, wsMerged, '合併明細'); // 方便閱讀的合併顯示（匯入時不讀）
             XLSX.utils.book_append_sheet(wb, ws, '獎勵明細');
@@ -6229,7 +6272,29 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         // v2.5.4 和獎勵明細用同一套合併與排序：置頂的在最上面（紅色），📌 可置頂／取消，兩邊是同一份資料
         // v2.5.8 按住「扣讚」「扣金幣」用同一個清單：remindAllKind 'rm' 提醒／'l' 扣讚／'c' 扣金幣
         let remindAllKind = 'rm';
-        function openRemindAll() { remindAllKind = 'rm'; renderRemindAll(); }
+        function openRemindAll() { remindAllKind = 'rm'; remindOffOpen = false; renderRemindAll(); }
+        // v2.6.2 全班提醒事件下方的「已抵銷」區：只列全部抵銷完的事件，平常收合；只能看，不算待處理
+        let remindOffOpen = false;
+        function toggleRemindOff(btn) {
+            remindOffOpen = !remindOffOpen;
+            document.getElementById('remind-off-box')?.classList.toggle('hidden', !remindOffOpen);
+            btn.querySelector('b').textContent = remindOffOpen ? '▲' : '▼';
+        }
+        function remindOffHtml(ix) {
+            const full = e => { const v = ix.ev.get(offEventKey(e)); return !!v && !v.left; };
+            const list = groupRewardLog(rewardLog.filter(e => e.f && !e.o && full(e))).sort((a, b) => b.last - a.last);
+            if (!list.length) return '';
+            const rows = list.map(g => `
+                <div class="px-2.5 py-1.5 rounded-xl bg-white border border-dashed border-gray-300">
+                    <div class="flex items-center gap-2">
+                    <span class="shrink-0 font-num text-xs font-bold text-gray-400">${fmtLogDay(g.last)}</span>
+                    <span class="flex-1 min-w-0 text-right font-num text-xs font-black text-emerald-700 break-all">${sortedSeats(g.seats).map(([no]) => escapeHtml(no)).join('、')}號</span>
+                    </div>
+                    <div class="mt-0.5 text-sm font-bold text-gray-500 break-all">${escapeHtml(String(g.r || '黑板').replace(/^提醒：/, ''))}</div>
+                    ${offsetTagHtml(g.ids, ix)}
+                </div>`).join('');
+            return `<button type="button" data-lock-ok onclick="toggleRemindOff(this)" class="w-full mt-2 px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 border-2 border-gray-200 text-gray-600 text-sm font-black flex items-center justify-between"><span>✅ 已抵銷（${list.length}）</span><b>${remindOffOpen ? '▲' : '▼'}</b></button><div id="remind-off-box" class="${remindOffOpen ? '' : 'hidden '}space-y-1.5 mt-1.5">${rows}</div>`;
+        }
         function openMinusAll(kind) { remindAllKind = kind; renderRemindAll(); }
         function toggleRemindPin(i) {
             const g = (window._remindGroups || [])[i];
@@ -6254,6 +6319,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const list = groupRewardLog(rewardLog.filter(mine)).filter(g => g.ids.some(id => live.has(id)));
             list.forEach(g => { g.nos = [...new Set(g.ids.filter(id => live.has(id)).map(id => live.get(id)))]; });
             window._remindGroups = list;
+            const offIx = offsetIndex();
             const rows = list.map((g, i) => `
                 <div data-hold="pin" data-lock-ok data-i="${i}" class="px-2.5 py-1.5 rounded-xl border ${g.pin ? 'bg-rose-50 border-rose-200' : 'bg-gray-50 border-gray-200'}">
                     <div class="flex items-center gap-2">
@@ -6262,13 +6328,13 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     <span class="flex-1 min-w-0 text-right font-num text-xs font-black text-emerald-700 break-all">${g.nos.slice().sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0)).map(n => escapeHtml(n)).join('、')}號</span>
                     </div>
                     <div class="mt-0.5 flex items-end gap-2">
-                    <div data-remind-reason class="flex-1 min-w-0 text-sm font-bold ${g.pin ? 'text-rose-600' : 'text-choco'} break-all">${escapeHtml(String(g.r || '提醒').replace(/^提醒：/, ''))}${minus ? minusAmtText(g) : ''}</div>
+                    <div data-remind-reason class="flex-1 min-w-0 text-sm font-bold ${g.pin ? 'text-rose-600' : 'text-choco'} break-all">${escapeHtml(String(g.r || '提醒').replace(/^提醒：/, ''))}${minus ? minusAmtText(g) : ''}${minus ? (t => t && `<div>${t}</div>`)(offsetTagHtml(g.ids, offIx)) : ''}</div>
                     ${minus ? '' : `<button type="button" onclick="openRemindHandle(${i})" title="改成扣讚或扣金幣" class="shrink-0 px-2 h-7 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-black whitespace-nowrap">處理</button>`}
                     </div>
                 </div>`).join('');
             openModal(minus ? `📋 全班${word}事件` : '📋 全班提醒事件',
                 `<p class="text-xs font-bold text-amber-700/80 mb-2">共 ${list.length} 件（${minus ? `只列${word}的紀錄` : '只列沒扣讚、沒扣金幣的提醒'}；置頂的在最上面，其餘新的在上；按住事件或點 📌 可置頂／取消）</p>
-                <div id="remind-all-box" class="max-h-80 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-4 text-center text-xs font-bold text-amber-700/70">' + (minus ? `還沒有${word}紀錄` : '還沒有提醒紀錄') + '</p>'}</div>`,
+                <div id="remind-all-box" class="max-h-80 overflow-y-auto space-y-1.5 pr-1">${rows || '<p class="py-4 text-center text-xs font-bold text-amber-700/70">' + (minus ? `還沒有${word}紀錄` : '還沒有提醒紀錄') + '</p>'}${minus ? '' : remindOffHtml(offIx)}</div>`,
                 `<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">關閉</button>`);
             const box = document.getElementById('remind-all-box');
             if (box) box.scrollTop = scroll || 0; // 重新顯示時停在原本捲動的位置
@@ -6406,8 +6472,10 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const s = getStudent(id);
             if (!s) return;
             const list = rewardLog.filter(e => e.s === id && !Number(e.a) && !e.o && !e.x).slice().sort((a, b) => (b.t || 0) - (a.t || 0));
-            const arch = rewardLog.filter(e => e.s === id && !Number(e.a) && !e.o && e.x).slice().sort((a, b) => (b.x || 0) - (a.x || 0)); // v2.1.1 已封存
-            const archRows = arch.map(e => `<div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-dashed border-gray-300"><span class="shrink-0 font-num text-xs font-bold text-gray-400">${fmtLogDay(e.t)}</span><span class="flex-1 min-w-0 text-sm font-bold text-gray-500 break-all">${escapeHtml(String(e.r || '提醒').replace(/^提醒：/, ''))}${e.f ? `<span class="text-emerald-600 text-xs">（已抵銷${e.fa ? `：${e.k === 'l' ? '扣讚' : '扣金幣'} ${-e.fa}` : ''}）</span>` : ''}</span>${e.f ? '' : `<button type="button" onclick="restoreRemind('${id}', '${e.id}')" title="回復到提醒列表" class="shrink-0 px-2 h-7 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black whitespace-nowrap">↩️ 回復</button>`}</div>`).join('');
+            const offIx = offsetIndex(), offSeen = new Set();
+            const arch = rewardLog.filter(e => e.s === id && !Number(e.a) && !e.o && e.x).slice().sort((a, b) => (b.x || 0) - (a.x || 0)) // v2.1.1 已封存
+                .filter(e => { if (!e.f) return true; const k = offEventKey(e); if (offSeen.has(k)) return false; offSeen.add(k); return true; }); // v2.6.2 同一件抵銷的事只列一次
+            const archRows = arch.map(e => `<div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-dashed border-gray-300"><span class="shrink-0 font-num text-xs font-bold text-gray-400">${fmtLogDay(e.t)}</span><span class="flex-1 min-w-0 text-sm font-bold text-gray-500 break-all">${escapeHtml(String(e.r || '提醒').replace(/^提醒：/, ''))}${e.f ? `<br>${offsetTagHtml([e.id], offIx)}` : ''}</span>${e.f ? '' : `<button type="button" onclick="restoreRemind('${id}', '${e.id}')" title="回復到提醒列表" class="shrink-0 px-2 h-7 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black whitespace-nowrap">↩️ 回復</button>`}</div>`).join('');
             const rows = list.map(e => `
                 <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200">
                     <span class="shrink-0 font-num text-xs font-bold text-gray-500">${fmtLogDay(e.t)}</span>
