@@ -288,7 +288,7 @@
                     <h1 data-hold="title" data-lock-ok title="按住：看獎勵明細" class="text-2xl sm:text-3xl font-black tracking-tight text-choco leading-none">
                         星光獎勵屋
                     </h1>
-                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.2</span>
+                    <span id="appVersionLabel" class="font-num text-sm font-bold text-amber-500">v2.6.3</span>
                     <!-- 雲端連線狀態 -->
                     <span id="cloud-status-badge" title="資料儲存狀態（點一下做連線檢查）" onclick="openCloudDiag()" data-lock-ok
                         class="cursor-pointer self-center inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-extrabold bg-gray-50 text-gray-500 border-gray-200">
@@ -5458,7 +5458,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 .filter(e => !offsetCoinOnly(s) || e.k === 'c')
                 .sort((a, b) => (a.k === 'c' ? 0 : 1) - (b.k === 'c' ? 0 : 1) || (b.t || 0) - (a.t || 0)); // 先退金幣，再退讚；新的先退
             const snap = { bad: s.badLikes, ded: s.deductedCoins, bor: s.borrowedCoins || 0, pend: pendingCoins[s.id], rep: !!s.repaidMsg };
-            const oldEntries = [], newIds = [], now = Date.now();
+            const oldEntries = [], newIds = [], now = Date.now(), oi = []; // v2.6.3 oi＝這次抵了哪幾筆、各幾個（「恢復扣除」用）
             let coins = 0, likes = 0, debt = 0;
             const gid = histGroup();
             for (const e of ents) {
@@ -5475,12 +5475,12 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     }
                 } else { s.badLikes = Math.max(0, (s.badLikes || 0) - take); likes += take; }
                 const ne = offsetMark(e, take, now);
-                oldEntries.push(e); newIds.push(ne.id);
+                oldEntries.push(e); newIds.push(ne.id); oi.push(e.id + ':' + take);
                 rewardLog = rewardLog.map(x => x.id === e.id ? ne : x);
             }
             const how = list.map(([it, k]) => k > 1 ? `${it}×${k}` : it).join('、');
             const logId = 'r' + now.toString(36) + Math.random().toString(36).slice(2, 6) + 'o';
-            rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `抵銷負債：${how}（${ev.r}）`, k: 'c', a: 0, o: 1, ev: ev.r, ek: ev.k, g: gid });
+            rewardLog.push({ id: logId, t: recordTime(), s: s.id, n: s.no, r: `抵銷負債：${how}（${ev.r}）`, k: 'c', a: 0, o: 1, ev: ev.r, ek: ev.k, oi, g: gid });
             const parts = [coins ? `退還金幣 ${coins} 枚${debt ? `（還負債 ${debt} 枚）` : ''}` : '', likes ? `退還 ${fmtNum(likes)} 讚` : ''].filter(Boolean).join('、');
             historyCoins.push({ type: 'offsetEv', studentId: s.id, logId, snap, oldEntries, newIds, t: Date.now(), g: gid, desc: `${s.no}號 抵銷「${ev.r}」：${parts}` });
             offsetPicks = {}; offsetSelR = '';
@@ -6054,6 +6054,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function cancelLogRow(gi) {
             const g = (window._logGroups || [])[gi];
             if (!g) return;
+            if (cancelOffsetRow(gi, g)) return; // v2.6.3 抵銷紀錄：取消＝恢復扣除
             const seats = sortedSeats(g.seats).map(([no, n]) => n > 1 ? `${no}×${n}` : no).join('、');
             openModal('↺ 取消這件事？',
                 `<p class="text-sm font-bold text-choco">${escapeHtml(g.day)}｜${escapeHtml(seats)}｜${escapeHtml(g.r)}</p>
@@ -6064,7 +6065,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
         function revertLogEntry(e) {
             const s = getStudent(e.s);
             if (!s) return;
-            const a = Number(e.a) || 0;
+            let a = Number(e.a) || 0;
+            if (a < 0) a = Math.min(0, a + (Number(e.b) || 0)); // v2.6.3 抵銷過一部分：只退還剩下的，不會重複退
             if (e.o) {
                 const m = String(e.r || '').match(/^(\d+)讚抵債(\d+)枚/);
                 if (m) { // 自動 5 讚抵債
@@ -6091,8 +6093,11 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const g = (window._logGroups || [])[gi];
             if (!g) return;
             const ids = new Set(g.ids);
+            const offs = rewardLog.filter(e => ids.has(e.id) && !e.o && (e.f || Number(e.b) > 0));
+            dropOffsetRecs(offs); // v2.6.3 抵銷過的事件取消時，對應的抵銷紀錄一起移除
             rewardLog.filter(e => ids.has(e.id)).forEach(revertLogEntry);
             rewardLog = rewardLog.filter(e => !ids.has(e.id));
+            tidyOffsetHistory(new Set(offs.map(e => e.s)));
             historyLikes = historyLikes.filter(h => !ids.has(h.logId));
             historyCoins = historyCoins.filter(h => !ids.has(h.logId));
             userActed = true;
@@ -6291,7 +6296,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                     <span class="flex-1 min-w-0 text-right font-num text-xs font-black text-emerald-700 break-all">${sortedSeats(g.seats).map(([no]) => escapeHtml(no)).join('、')}號</span>
                     </div>
                     <div class="mt-0.5 text-sm font-bold text-gray-500 break-all">${escapeHtml(String(g.r || '黑板').replace(/^提醒：/, ''))}</div>
-                    ${offsetTagHtml(g.ids, ix)}
+                    <div class="flex items-end gap-2"><div class="flex-1 min-w-0">${offsetTagHtml(g.ids, ix)}</div><button type="button" onclick='openOffsetBack(${JSON.stringify(g.ids)}, "all")' title="撤銷抵銷，回復成扣讚或扣金幣" class="shrink-0 px-2 h-7 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-black whitespace-nowrap">恢復扣除</button></div>
                 </div>`).join('');
             return `<button type="button" data-lock-ok onclick="toggleRemindOff(this)" class="w-full mt-2 px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 border-2 border-gray-200 text-gray-600 text-sm font-black flex items-center justify-between"><span>✅ 已抵銷（${list.length}）</span><b>${remindOffOpen ? '▲' : '▼'}</b></button><div id="remind-off-box" class="${remindOffOpen ? '' : 'hidden '}space-y-1.5 mt-1.5">${rows}</div>`;
         }
@@ -6475,7 +6480,7 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             const offIx = offsetIndex(), offSeen = new Set();
             const arch = rewardLog.filter(e => e.s === id && !Number(e.a) && !e.o && e.x).slice().sort((a, b) => (b.x || 0) - (a.x || 0)) // v2.1.1 已封存
                 .filter(e => { if (!e.f) return true; const k = offEventKey(e); if (offSeen.has(k)) return false; offSeen.add(k); return true; }); // v2.6.2 同一件抵銷的事只列一次
-            const archRows = arch.map(e => `<div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-dashed border-gray-300"><span class="shrink-0 font-num text-xs font-bold text-gray-400">${fmtLogDay(e.t)}</span><span class="flex-1 min-w-0 text-sm font-bold text-gray-500 break-all">${escapeHtml(String(e.r || '提醒').replace(/^提醒：/, ''))}${e.f ? `<br>${offsetTagHtml([e.id], offIx)}` : ''}</span>${e.f ? '' : `<button type="button" onclick="restoreRemind('${id}', '${e.id}')" title="回復到提醒列表" class="shrink-0 px-2 h-7 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black whitespace-nowrap">↩️ 回復</button>`}</div>`).join('');
+            const archRows = arch.map(e => `<div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-dashed border-gray-300"><span class="shrink-0 font-num text-xs font-bold text-gray-400">${fmtLogDay(e.t)}</span><span class="flex-1 min-w-0 text-sm font-bold text-gray-500 break-all">${escapeHtml(String(e.r || '提醒').replace(/^提醒：/, ''))}${e.f ? `<br>${offsetTagHtml([e.id], offIx)}` : ''}</span>${e.f ? `<button type="button" onclick="openOffsetBack(['${e.id}'], '${id}')" title="撤銷抵銷，回復成扣讚或扣金幣" class="shrink-0 px-2 h-7 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-black whitespace-nowrap">恢復扣除</button>` : `<button type="button" onclick="restoreRemind('${id}', '${e.id}')" title="回復到提醒列表" class="shrink-0 px-2 h-7 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-black whitespace-nowrap">↩️ 回復</button>`}</div>`).join('');
             const rows = list.map(e => `
                 <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200">
                     <span class="shrink-0 font-num text-xs font-bold text-gray-500">${fmtLogDay(e.t)}</span>
@@ -6590,13 +6595,272 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                  <button onclick="revertOffsetEvent('${s.id}')" class="btn-bounce px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold shadow-cute-sm">確定復原</button>`);
         }
         function backToOffsetMenu(id) { openOffsetMenu(id, true); const box = document.getElementById('offset-reason-list'); if (box) box.scrollTop = window._revertTop || 0; }
-        function revertOffsetEvent(id) {
-            const s = getStudent(id), r = window._revertR;
+        // ===== v2.6.3 恢復扣除：只撤銷選到的那一件抵銷，並可決定回復成扣幾讚、扣幾枚金幣 =====
+        const offKind = e => e.k === 'l' ? 'l' : 'c';
+        const offOrig = e => e.f ? -(Number(e.fa) || -1) : Math.max(0, -Number(e.a) || 0); // 原本扣幾個（早期沒存的當作 1）
+        const offDone = e => e.f ? offOrig(e) : Number(e.b) || 0;                           // 已抵銷幾個
+        const offMade = e => { const n = parseInt(String(e.id).slice(1, 9), 36); return n > 1.6e12 && n < 4e12 ? n : (e.t || 0); }; // 建立時間（編號內含）
+        const offParts = e => (e.oi || []).map(x => { const i = x.lastIndexOf(':'); return [x.slice(0, i), Number(x.slice(i + 1)) || 0]; });
+        // 「抵銷負債：勞動服務×2、提醒單（打人）」→ [['勞動服務', 2], ['提醒單', 1]]
+        const offItems = e => { const t = String(e.r || '').replace(/^抵銷負債：/, ''), i = t.indexOf('（'); return (i < 0 ? t : t.slice(0, i)).split('、').filter(Boolean).map(x => { const m = x.match(/^(.*)×(\d+)$/); return m ? [m[1], +m[2]] : [x, 1]; }); };
+        // 某生某理由（扣讚或扣金幣）的每次抵銷，各抵了哪幾筆；舊紀錄沒存就照當時的順序重算，算出來和現況不符就回傳 null
+        function offsetAlloc(s, r, k, ids) {
+            const ents = rewardLog.filter(e => e.s === s.id && !e.o && offKind(e) === k && String(e.r || '黑板') === r && offOrig(e) > 0 && (e.f || Number(e.a) < 0));
+            const set = new Set(ents.map(e => e.id)), byName = new Set(offsetRecs(s, r).filter(e => !e.ek || e.ek === k).map(e => e.id));
+            const recs = rewardLog.filter(e => e.s === s.id && e.o && (e.oi ? offParts(e).some(([id]) => set.has(id)) : byName.has(e.id))).sort((a, b) => offMade(a) - offMade(b));
+            const got = new Map(), last = new Map(), out = [];
+            let guess = false;
+            for (const rec of recs) {
+                let parts;
+                if (rec.oi) parts = offParts(rec);
+                else {
+                    if (!rec.ek || rec.dc == null) return null;
+                    guess = true; parts = [];
+                    let left = offItems(rec).reduce((n, x) => n + x[1], 0);
+                    for (const e of ents.filter(e => offMade(e) <= offMade(rec)).sort((a, b) => (b.t || 0) - (a.t || 0))) {
+                        const n = Math.min(left, offOrig(e) - (got.get(e.id) || 0));
+                        if (n > 0) { parts.push([e.id, n]); left -= n; }
+                    }
+                }
+                parts.forEach(([id, n]) => { got.set(id, (got.get(id) || 0) + n); last.set(id, offMade(rec)); });
+                out.push({ rec, parts });
+            }
+            const same = e => (got.get(e.id) || 0) === offDone(e) && (!guess || !e.f || !e.x || !got.has(e.id) || Math.abs(last.get(e.id) - e.x) < 1000);
+            return ents.filter(e => guess || ids.has(e.id)).every(same) ? out : null;
+        }
+        // 從抵銷紀錄中取出屬於 ids 的部分：back 各筆退回幾個；抵銷紀錄整筆刪除（gone）或只留下其他事件的部分（keep）
+        function offsetTake(alloc, ids) {
+            const o = { back: new Map(), gone: [], keep: new Map(), recs: [], dc: 0, dd: 0, dp: 0 };
+            alloc.forEach(({ rec, parts }) => {
+                if (!parts.some(([id]) => ids.has(id))) return;
+                o.recs.push(rec);
+                const cut = { dc: 0, dd: 0, dp: 0 }, rest = [];
+                let u = 0, n0 = 0;
+                parts.forEach(([id, n]) => {
+                    if (ids.has(id)) { // 還負債、金幣未給少收的，都是最前面那幾枚
+                        ['dc', 'dd', 'dp'].forEach(f => { cut[f] += Math.max(0, Math.min(u + n, rec[f] || 0) - u); });
+                        o.back.set(id, (o.back.get(id) || 0) + n); n0 += n;
+                    } else rest.push([id, n]);
+                    u += n;
+                });
+                ['dc', 'dd', 'dp'].forEach(f => { o[f] += cut[f]; });
+                if (!rest.length) { o.gone.push(rec.id); return; }
+                const items = offItems(rec);
+                for (let i = items.length - 1; i >= 0 && n0 > 0; i--) { const d = Math.min(items[i][1], n0); items[i][1] -= d; n0 -= d; }
+                const ne = Object.assign({}, rec, { oi: rest.map(([id, n]) => id + ':' + n), r: `抵銷負債：${items.filter(x => x[1] > 0).map(([a, n]) => n > 1 ? `${a}×${n}` : a).join('、') || '抵銷'}（${rec.ev || ''}）` });
+                ['dc', 'dd', 'dp'].forEach(f => { if (rec[f] != null) ne[f] = rec[f] - cut[f]; });
+                o.keep.set(rec.id, ne);
+            });
+            return o;
+        }
+        function dropOffsetRecs(ents) {
+            const by = new Map();
+            ents.forEach(e => { const key = JSON.stringify([e.s, String(e.r || '黑板'), offKind(e)]); by.set(key, (by.get(key) || []).concat(e.id)); });
+            by.forEach((list, key) => {
+                const [sid, r, k] = JSON.parse(key), s = getStudent(sid), ids = new Set(list), alloc = s && offsetAlloc(s, r, k, ids);
+                if (!alloc) return;
+                const o = offsetTake(alloc, ids);
+                rewardLog = rewardLog.filter(e => !o.gone.includes(e.id)).map(e => o.keep.get(e.id) || e);
+            });
+        }
+        // 「回復上一步」裡的抵銷、抵債是整組數字還原：這些學生的數字已經另外改過，不能再用
+        function tidyOffsetHistory(sids) {
+            if (!sids.size) return;
+            const live = new Set(rewardLog.map(e => e.id));
+            const ok = h => !sids.has(h.studentId) || !(h.type === 'offsetEv' || h.repay || ((h.type === 'bad' || h.type === 'deduct') && h.logId && !live.has(h.logId)));
+            historyLikes = historyLikes.filter(ok);
+            historyCoins = historyCoins.filter(ok);
+        }
+        // 這位學生的這一件事：原本扣幾個、含哪幾筆、怎麼撤銷（whole＝分不出是抵哪一天，只能同理由一起）
+        function offsetEventOf(id) {
+            const e = rewardLog.find(x => x.id === id), s = e && !e.o && getStudent(e.s);
+            if (!s) return null;
+            const key = offEventKey(e), k = offKind(e), r = String(e.r || '黑板');
+            const ents = rewardLog.filter(x => !x.o && (x.f || Number(x.a) < 0) && offEventKey(x) === key);
+            if (!ents.some(x => offDone(x) > 0)) return null;
+            const ids = new Set(ents.map(x => x.id)), alloc = offsetAlloc(s, r, k, ids);
+            const others = alloc ? [] : [...new Set(rewardLog.filter(x => x.s === s.id && !x.o && String(x.r || '黑板') === r && offKind(x) === k && offDone(x) > 0 && !ids.has(x.id)).map(x => fmtLogDay(x.t)))];
+            const how = new Map();
+            (alloc || []).filter(a => a.parts.some(([i]) => ids.has(i))).forEach(a => offItems(a.rec).forEach(([it, n]) => how.set(it, (how.get(it) || 0) + n)));
+            return { sid: s.id, no: s.no, k, r, ids: [...ids], orig: ents.reduce((n, x) => n + offOrig(x), 0), lost: ents.some(x => x.f && !Number(x.fa)), whole: !alloc, others, how: [...how].map(([a, n]) => n > 1 ? `${a}×${n}` : a).join('、') };
+        }
+        const offUnit = (k, n) => k === 'l' ? `扣讚 ${fmtNum(n)}` : `扣金幣 ${fmtNum(n)}`;
+        let offBack = null; // { evs, sel: 選到的學生, l, c, from: 'all'｜學生 id, top }
+        function openOffsetBack(ids, from) {
+            if (appLocked) { showToast('🔒 目前已上鎖，無法操作', 'warn'); return; }
+            const evs = new Map();
+            ids.forEach(id => { const v = offsetEventOf(id); if (v && !evs.has(v.sid)) evs.set(v.sid, v); });
+            if (!evs.size) { showToast('這件事已經恢復過了', 'warn'); return; }
+            const list = [...evs.values()].sort((a, b) => (parseInt(a.no, 10) || 0) - (parseInt(b.no, 10) || 0));
+            offBack = { evs: list, sel: new Set(list.map(v => v.sid)), l: 0, c: 0, from, top: document.getElementById(from === 'all' ? 'remind-all-box' : 'remind-list-box')?.scrollTop || 0 };
+            resetOffsetBack();
+            drawOffsetBack();
+        }
+        const offBackPicked = () => offBack.evs.filter(v => offBack.sel.has(v.sid));
+        const offBackSame = () => new Set(offBackPicked().map(v => v.orig)).size <= 1; // 選到的人原本扣的都一樣多，才能改數量
+        function resetOffsetBack() { const v = offBackPicked()[0]; offBack.l = v && v.k === 'l' ? v.orig : 0; offBack.c = v && v.k === 'c' ? v.orig : 0; }
+        function toggleOffsetBackSeat(sid) {
+            if (!offBack) return;
+            if (offBack.sel.has(sid)) offBack.sel.delete(sid); else offBack.sel.add(sid);
+            resetOffsetBack();
+            drawOffsetBack();
+        }
+        function addOffsetBack(k, d) { if (offBack) { offBack[k] = Math.max(0, offBack[k] + d); drawOffsetBack(); } }
+        function drawOffsetBack() {
+            const h = offBack, v0 = h.evs[0], same = offBackSame(), picked = offBackPicked();
+            const col = (k, icon, word, cls) => `
+                <div class="flex flex-col items-center gap-2">
+                    <button type="button" ${same ? '' : 'disabled'} onclick="addOffsetBack('${k}', 1)" class="w-full btn-bounce py-3 rounded-2xl border-2 text-base font-black shadow-cute-sm flex items-center justify-center gap-1.5 disabled:opacity-40 ${cls}"><span class="text-xl">${icon}</span>${word}</button>
+                    <div class="flex items-center gap-2"><span id="off-back-${k}" class="min-w-[3rem] text-center font-num text-xl font-black ${h[k] > 0 && same ? 'text-rose-600' : 'text-gray-400'}">${same ? fmtNum(h[k]) : (v0.k === k ? '原本' : '0')}</span><button type="button" ${same && h[k] > 0 ? '' : 'disabled'} onclick="addOffsetBack('${k}', -1)" title="減 1" class="px-3 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 disabled:opacity-40 text-gray-600 font-num text-sm font-black">-1</button></div>
+                </div>`;
+            const seats = h.evs.length > 1 ? `<div class="flex flex-wrap gap-1.5 mt-2">${h.evs.map(v => `<button type="button" onclick="toggleOffsetBackSeat('${v.sid}')" class="px-2.5 py-1 rounded-lg border-2 text-xs font-black ${h.sel.has(v.sid) ? 'bg-emerald-100 border-emerald-400 text-emerald-700' : 'bg-gray-50 border-gray-200 text-gray-400'}">${escapeHtml(v.no)}號・${offUnit(v.k, v.orig)}</button>`).join('')}</div><p class="text-xs font-bold text-amber-700/80 mt-1">點座號可選要恢復哪幾位</p>` : '';
+            const warn = picked.filter(v => v.whole && v.others.length).map(v => `<p class="text-xs font-bold text-rose-600 mt-2">⚠️ ${escapeHtml(v.no)}號的舊抵銷紀錄分不出是抵哪一天：同理由其他日期（${v.others.join('、')}）的抵銷也會一起恢復成原本的扣分。</p>`).join('');
+            openModal('↩️ 恢復扣除',
+                `<p class="text-sm font-black text-choco break-all">${h.evs.length === 1 ? escapeHtml(v0.no) + '號　' : ''}${escapeHtml(v0.r)}</p>
+                ${h.evs.length === 1 ? `<p class="text-xs font-bold text-emerald-700 mt-1">${v0.lost ? '原本扣多少沒有紀錄' : '原' + offUnit(v0.k, v0.orig)}${v0.how ? `，抵銷項目：${escapeHtml(v0.how)}` : ''}</p>` : seats}
+                <p class="text-xs font-bold text-amber-700/80 mt-2 mb-3">${same ? '要回復成扣多少？預設是原本的數量，按一下 +1，也可以 -1。' : '選到的人原本扣的不一樣多，會各自恢復原本的數量；要改數量請分開選。'}確定後會撤銷抵銷，並列入統計。</p>
+                <div class="grid grid-cols-2 gap-3">${col('l', '👎', '扣讚', 'bg-rose-100 hover:bg-rose-200 border-rose-200 text-rose-700')}${col('c', '<span class="gold-coin coin-x"></span>', '扣幣', 'bg-amber-100 hover:bg-amber-200 border-amber-300 text-amber-800')}</div>${warn}`,
+                `<button onclick="closeOffsetBack()" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">取消</button>
+                <button onclick="confirmOffsetBack()" class="btn-bounce px-5 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定</button>`);
+        }
+        function closeOffsetBack() {
+            const h = offBack;
+            offBack = null;
+            closeModal();
+            if (!h) return;
+            if (h.from === 'all') { renderRemindAll(h.top); return; }
+            openRemindList(h.from);
+            const box = document.getElementById('remind-list-box');
+            if (box) box.scrollTop = h.top;
+        }
+        // 撤銷一件抵銷（數字、負債、金幣未給、明細一起回到抵銷前）
+        function undoOffsetOf(v) {
+            const s = getStudent(v.sid), ids = new Set(v.ids);
+            const alloc = v.whole ? null : offsetAlloc(s, v.r, v.k, ids);
+            if (alloc) return revertOffsetEvent(v.sid, Object.assign({ r: v.r, k: v.k }, offsetTake(alloc, ids)));
+            window._revertR = v.r; window._revertK = v.k;
+            return revertOffsetEvent(v.sid, { whole: true });
+        }
+        // 撤銷後數量要和原本不同：多的退還，少的照平常扣讚、扣金幣的規則補扣
+        const setOffsetAmount = trackPendingCoins(function (v, want) {
+            const first = rewardLog.find(e => v.ids.includes(e.id));
+            if (!first) return;
+            let drop = Math.max(0, v.orig - want[v.k]);
+            for (const id of v.ids.slice().reverse()) {
+                if (drop <= 0) break;
+                const e = rewardLog.find(x => x.id === id), n = Math.min(drop, -Number(e.a));
+                revertLogEntry(Object.assign({}, e, { a: -n }));
+                rewardLog = n >= -Number(e.a) ? rewardLog.filter(x => x.id !== id) : rewardLog.map(x => x.id === id ? Object.assign({}, x, { a: Number(x.a) + n }) : x);
+                drop -= n;
+            }
+            const more = { l: want.l - (v.k === 'l' ? v.orig : 0), c: want.c - (v.k === 'c' ? v.orig : 0) };
+            const had = new Set(rewardLog.map(x => x.id)), keep = reasonState.value, _rt = recordTime;
+            reasonState.value = v.r;
+            recordTime = () => first.t || Date.now();
+            try {
+                for (let n = 0; n < more.l; n++) handleLikeAction('bad', v.sid);
+                for (let n = 0; n < more.c; n++) handleCoinAction('deduct', v.sid);
+            } finally { reasonState.value = keep; recordTime = _rt; }
+            rewardLog.forEach(x => { if (!had.has(x.id) && x.r === v.r && Number(x.a) < 0) { if (first.g != null) x.g = first.g; if (first.p) x.p = first.p; } });
+        });
+        function confirmOffsetBack() {
+            const h = offBack;
+            if (!h) return;
+            const picked = offBackPicked(), same = offBackSame();
+            if (!picked.length) { showToast('請先選擇要恢復的座號喔！', 'warn'); return; }
+            if (same && !h.l && !h.c) { showToast('請先選擇扣讚或扣幣喔！', 'warn'); return; }
+            const hist = new Set([...historyLikes, ...historyCoins]), nos = [];
+            let ar = 0;
+            picked.forEach(v0 => {
+                const v = offsetEventOf(v0.ids[0]); // 視窗開著時別台可能改過，重新讀一次
+                if (!v) return;
+                ar += (undoOffsetOf(v) || {}).arBack || 0;
+                if (same && (h[v.k] !== v.orig || h[v.k === 'l' ? 'c' : 'l'])) setOffsetAmount(v, { l: h.l, c: h.c });
+                nos.push(v.no);
+            });
+            historyLikes = historyLikes.filter(x => hist.has(x)); // 恢復扣除不列入「回復上一步」
+            historyCoins = historyCoins.filter(x => hist.has(x));
+            tidyOffsetHistory(new Set(picked.map(v => v.sid)));
+            rewardLog.sort((a, b) => (a.t || 0) - (b.t || 0));
+            userActed = true;
+            saveData();
+            updatePendingBadge();
+            renderAll();
+            closeOffsetBack();
+            if (!nos.length) { showToast('這件事已經恢復過了', 'warn'); return; }
+            showToast(`↩️ ${nos.join('、')}號「${picked[0].r}」已恢復${same ? '：' + [h.l ? offUnit('l', h.l) : '', h.c ? offUnit('c', h.c) : ''].filter(Boolean).join('、') : '原本的扣分'}${ar ? `（自動抵債退回 ${ar} 枚）` : ''}`, 'success');
+        }
+        // 明細「抵銷負債：…（事件）」按 ↺：只撤銷這一次抵銷
+        let offRowBack = null;
+        function offsetRowPlan(rec) {
+            const s = getStudent(rec.s);
+            if (!s) return null;
+            const seen = new Set(), oi = new Set(offParts(rec).map(x => x[0]));
+            for (const e of rewardLog) {
+                if (e.s !== s.id || e.o || !(offDone(e) > 0)) continue;
+                const r = String(e.r || '黑板'), k = offKind(e), key = k + '|' + r;
+                if (seen.has(key) || (rec.oi ? !oi.has(e.id) : !(offsetRecs(s, r).includes(rec) && (!rec.ek || rec.ek === k)))) continue;
+                seen.add(key);
+                const alloc = offsetAlloc(s, r, k, rec.oi ? oi : new Set()), a = alloc && alloc.find(x => x.rec.id === rec.id);
+                if (a) return { rec, s, r, k, ids: a.parts.map(x => x[0]), n: a.parts.reduce((n, x) => n + x[1], 0) };
+                const g = offsetReasonList(s, false, true).find(x => x.r === r && x.k === k);
+                return { rec, s, r, k, whole: true, n: g ? g.lb + g.cb : 0 };
+            }
+            return { rec, s }; // 原本的事件已經不在：只刪除這筆紀錄
+        }
+        function cancelOffsetRow(gi, g) {
+            const recs = rewardLog.filter(e => g.ids.includes(e.id));
+            if (!recs.length || !recs.every(e => e.o && (e.ev || /^抵銷負債：.*（.*）$/.test(e.r || '')))) return false;
+            const plans = recs.map(offsetRowPlan).filter(Boolean);
+            if (!plans.length) return false;
+            offRowBack = plans;
+            openModal('↺ 取消這次抵銷？',
+                `<p class="text-sm font-bold text-choco">${escapeHtml(g.day)}｜${escapeHtml(g.r)}</p>
+                ${plans.map(p => `<p class="text-sm font-black text-rose-600 mt-2">${p.r ? `${escapeHtml(p.s.no)}號「${escapeHtml(p.r)}」恢復${offUnit(p.k, p.n)}` : `${escapeHtml(p.s.no)}號：原本的事件已經不在，只刪除這筆紀錄`}</p>${p.whole ? '<p class="text-xs font-bold text-rose-600 mt-1">⚠️ 舊紀錄分不出是抵哪一天：同理由的抵銷會一起恢復。</p>' : ''}`).join('')}
+                <p class="text-xs font-bold text-amber-700 mt-2 leading-relaxed">被扣的讚／金幣加回去，當時還掉的負債與「金幣未給」也一起恢復，並刪除這筆抵銷紀錄。</p>`,
+                `<button onclick="backToLogRow(${gi})" class="px-4 py-2 rounded-xl bg-gray-100 font-bold text-gray-600">不要</button>
+                <button onclick="confirmCancelOffset()" class="btn-bounce px-4 py-2 rounded-xl bg-amber-400 text-choco font-extrabold shadow-cute-sm">確定取消</button>`);
+            return true;
+        }
+        function confirmCancelOffset() {
+            const plans = offRowBack;
+            offRowBack = null;
+            if (!plans) return;
+            plans.forEach(({ rec }) => {
+                if (!rewardLog.some(e => e.id === rec.id)) return;
+                const p = offsetRowPlan(rewardLog.find(e => e.id === rec.id)); // 前一筆可能已經改過，重新算
+                if (p.ids) {
+                    const ids = new Set(p.ids), alloc = offsetAlloc(p.s, p.r, p.k, ids).filter(x => x.rec.id === rec.id);
+                    revertOffsetEvent(p.s.id, Object.assign({ r: p.r, k: p.k }, offsetTake(alloc, ids)));
+                } else if (p.whole) { window._revertR = p.r; window._revertK = p.k; revertOffsetEvent(p.s.id, { whole: true }); }
+                rewardLog = rewardLog.filter(e => e.id !== rec.id);
+            });
+            tidyOffsetHistory(new Set(plans.map(p => p.s.id)));
+            userActed = true;
+            saveData();
+            updatePendingBadge();
+            renderAll();
+            showToast('↺ 已取消這次抵銷，原本的扣除已恢復', 'success');
+            openRewardLogModal();
+        }
+        // opt（v2.6.3）：{ whole } 同理由全部復原但不換畫面；或 offsetTake 的結果，只復原選到的那幾筆
+        function revertOffsetEvent(id, opt) {
+            const part = opt && !opt.whole ? opt : null;
+            const s = getStudent(id), r = part ? part.r : window._revertR;
             if (!s || !r) return;
-            const rk = offsetRevertBoth(s, r) ? '' : window._revertK || ''; // 空白＝兩種一起
-            const recs = offsetRecs(s, r).filter(e => !rk || !e.ek || e.ek === rk);
+            const rk = part ? part.k : offsetRevertBoth(s, r) ? '' : window._revertK || ''; // 空白＝兩種一起
+            const recs = part ? part.recs : offsetRecs(s, r).filter(e => !rk || !e.ek || e.ek === rk);
             let lb = 0, cb = 0;
             rewardLog = rewardLog.map(e => {
+                if (part) {
+                    const n = part.back.get(e.id) || 0;
+                    if (!n || e.o) return e;
+                    if (e.k === 'l') lb += n; else cb += n;
+                    const ne = Object.assign({}, e), left = offDone(e) - n;
+                    if (e.f) { ne.a = -offOrig(e); delete ne.fa; delete ne.f; delete ne.x; }
+                    if (left > 0) ne.b = left; else delete ne.b;
+                    return ne;
+                }
                 if (e.s !== s.id || e.o || String(e.r || '黑板') !== r || (rk && (e.k === 'l' ? 'l' : 'c') !== rk)) return e;
                 const fa0 = e.f ? (Number(e.fa) || -1) : 0; // v2.3.9 舊資料缺原扣數量：每筆當作 1
                 const back = fa0 < 0 ? -fa0 : (Number(e.b) || 0);
@@ -6608,7 +6872,8 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
                 return ne;
             });
             let dc = 0, dd = 0, dp = 0;
-            recs.forEach(e => { if (e.dc != null) { dc += e.dc; dd += e.dd || 0; dp += e.dp || 0; } });
+            if (part) { dc = part.dc; dd = part.dd; dp = part.dp; }
+            else recs.forEach(e => { if (e.dc != null) { dc += e.dc; dd += e.dd || 0; dp += e.dp || 0; } });
             s.badLikes = (s.badLikes || 0) + lb;
             s.deductedCoins = (s.deductedCoins || 0) + Math.min(dc, cb);
             s.borrowedCoins = (s.borrowedCoins || 0) + dd;
@@ -6644,9 +6909,11 @@ ${data.needCreditDate ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 border-2 bo
             }
             if ((s.borrowedCoins || 0) > 0) { s.card = 'credit'; delete s.repaidMsg; }
             if (dp) { pendingCoins[s.id] = (pendingCoins[s.id] || 0) - dp; if (!pendingCoins[s.id]) delete pendingCoins[s.id]; updatePendingBadge(); }
-            const ids = recs.map(e => e.id);
+            const ids = part ? part.gone : recs.map(e => e.id);
             rewardLog = rewardLog.filter(e => !ids.includes(e.id));
-            historyCoins = historyCoins.filter(h => !(h.type === 'offsetEv' && ids.includes(h.logId))); // 已復原，回復上一步不能再退一次
+            if (part) rewardLog = rewardLog.map(e => part.keep.get(e.id) || e);
+            tidyOffsetHistory(new Set([s.id])); // 已復原，回復上一步不能再退一次
+            if (opt) return { lb, cb, arBack };
             userActed = true;
             saveData();
             renderAll();
