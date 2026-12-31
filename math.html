@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.2.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1788,6 +1788,8 @@
       <span id="teacher-question-badge" class="block text-left text-lg sm:text-2xl font-bold font-math tracking-wide text-white/95 leading-relaxed">
         請選擇題型後按「指派任務」
       </span>
+      <!-- v5.2.8：一般指派排隊：兩項以上才顯示，✕＝取消這一項 -->
+      <div id="teacher-class-queue" class="hidden flex flex-wrap items-center gap-1.5"></div>
       <!-- v3.1.6：兩個開關，顯示／隱藏下方「即時統計」與「錯題類型即時診斷」；每次打開網頁都預設隱藏 -->
       <!-- v3.1.7：改成一般按鈕（不顯示開關圖），按一下打開、再按一下隱藏；打開時按鈕變白底並加 ✓ -->
       <div class="flex flex-wrap items-center justify-end gap-2">
@@ -2723,6 +2725,17 @@
     </div>
   </div>
 
+  <!-- ==================== v5.2.8：同一項鎖定任務的歷次紀錄（看得到進步） ==================== -->
+  <div id="lock-history-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeLockHistory()">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border border-blue-200 text-center flex flex-col max-h-[88vh]">
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center text-2xl mb-2 shrink-0">📈</div>
+      <h3 class="text-xl font-black text-slate-800 shrink-0">歷次紀錄</h3>
+      <p id="lock-history-desc" class="text-xs font-bold text-slate-500 mt-1 shrink-0"></p>
+      <div id="lock-history-list" class="mt-3 overflow-y-auto min-h-0"></div>
+      <button type="button" onclick="closeLockHistory()" class="mt-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm shrink-0">關閉</button>
+    </div>
+  </div>
+
   <!-- ==================== v4.5.1：鎖定卡片作答回顧（題目、作答、正確答案） ==================== -->
   <div id="lock-review-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeLockAnswerReview()">
     <div class="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border border-blue-200 text-center flex flex-col max-h-[88vh]">
@@ -2797,63 +2810,19 @@
     </div>
   </div>
 
-  <!-- v2.5.4：鎖定指派時，學生做過這項任務，詢問要重頭開始或接續作答 -->
-  <!-- v4.7.9：接續／排隊視窗要蓋在「鎖定指派」視窗上面（z-[70]） -->
-  <div id="lock-resume-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 text-center">
+  <!-- v5.2.8：鎖定指派要排在哪裡：最優先／第二順序／接在上次指派的後面／最後一筆 -->
+  <div id="lock-queue-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeLockQueue('')">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 text-center max-h-[92vh] overflow-y-auto">
       <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-3xl mb-3">🔒</div>
-      <h3 class="text-xl font-black text-slate-800">要讓學生重頭開始，或接續作答？</h3>
-      <p id="lock-resume-task" class="text-sm font-bold text-amber-700 mt-2"></p>
-      <p id="lock-resume-desc" class="text-sm text-slate-500 mt-2 whitespace-pre-line text-left max-h-[45vh] overflow-y-auto"></p>
-      <div class="mt-6 grid grid-cols-3 gap-3">
-        <button type="button" onclick="closeLockResume('')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
-        <button type="button" onclick="closeLockResume('restart')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">重頭開始</button>
-        <button type="button" onclick="closeLockResume('continue')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">接續作答</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- v5.1.0：同一項任務（同年段・單元・題型・難度）已經指派過 → 不再多列一個，改問要不要提高為優先作答 -->
-  <div id="lock-dup-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 text-center">
-      <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-3xl mb-3">🔒</div>
-      <h3 class="text-xl font-black text-slate-800">已經指派過，要提高為優先作答嗎？</h3>
-      <p id="lock-dup-task" class="text-sm font-bold text-amber-700 mt-2"></p>
-      <p id="lock-dup-desc" class="text-sm text-slate-500 mt-2 whitespace-pre-line text-left max-h-[45vh] overflow-y-auto"></p>
-      <div id="lock-dup-btns" class="mt-6 grid grid-cols-2 gap-3">
-        <button type="button" id="lock-dup-cancel" onclick="closeLockDup('')" class="hidden py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
-        <button type="button" onclick="closeLockDup('keep')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">維持原順序</button>
-        <button type="button" onclick="closeLockDup('first')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">提高為優先作答</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- v5.1.1：勾選的學生這項任務已經過關 → 先列出是哪些學生，確認要不要重新指派 -->
-  <div id="lock-passed-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 text-center">
-      <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-100 flex items-center justify-center text-3xl mb-3">✅</div>
-      <h3 id="lock-passed-title" class="text-xl font-black text-slate-800"></h3>
-      <p id="lock-passed-task" class="text-sm font-bold text-amber-700 mt-2"></p>
-      <p id="lock-passed-desc" class="text-sm text-slate-500 mt-2 whitespace-pre-line text-left max-h-[45vh] overflow-y-auto"></p>
-      <div id="lock-passed-btns" class="mt-6 grid grid-cols-2 gap-3">
-        <button type="button" onclick="closeLockPassed('')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
-        <button type="button" id="lock-passed-skip" onclick="closeLockPassed('skip')" class="hidden py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">略過已過關的</button>
-        <button type="button" onclick="closeLockPassed('again')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">重新指派</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- v4.6.6：勾選的學生已經有鎖定任務 → 問老師這項任務要插隊先做，還是排在後面 -->
-  <div id="lock-queue-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 text-center">
-      <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-3xl mb-3">🔒</div>
-      <h3 class="text-xl font-black text-slate-800">學生已經有指派任務，這項任務要怎麼安排？</h3>
+      <h3 class="text-xl font-black text-slate-800">這項任務要排在哪裡？</h3>
       <p id="lock-queue-task" class="text-sm font-bold text-amber-700 mt-2"></p>
-      <p id="lock-queue-desc" class="text-sm text-slate-500 mt-2 whitespace-pre-line text-left max-h-[45vh] overflow-y-auto"></p>
-      <div class="mt-6 grid grid-cols-3 gap-3">
+      <p id="lock-queue-desc" class="text-sm text-slate-500 mt-2 whitespace-pre-line text-left max-h-[24vh] overflow-y-auto"></p>
+      <div class="mt-4 grid gap-2.5">
+        <button type="button" onclick="closeLockQueue('first')" class="py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm leading-snug">⚡ 最優先<span class="block text-[11px] font-semibold opacity-90">馬上切換過去作答；原本做到第幾題會記住，之後接著做</span></button>
+        <button type="button" onclick="closeLockQueue('second')" class="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm leading-snug">第二順序<span class="block text-[11px] font-semibold opacity-90">目前這張鎖定卡片做完，就接著做</span></button>
+        <button type="button" id="lock-queue-after" onclick="closeLockQueue('after')" class="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm leading-snug disabled:opacity-40 disabled:cursor-not-allowed">接在我上次指派的後面<span id="lock-queue-after-note" class="block text-[11px] font-semibold opacity-90"></span></button>
+        <button type="button" onclick="closeLockQueue('last')" class="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm leading-snug">最後一筆<span class="block text-[11px] font-semibold opacity-90">排在所有鎖定卡片的最後面</span></button>
         <button type="button" onclick="closeLockQueue('')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
-        <button type="button" onclick="closeLockQueue('queue')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">依序排隊任務</button>
-        <button type="button" onclick="closeLockQueue('first')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">優先作答任務</button>
       </div>
     </div>
   </div>
@@ -2900,7 +2869,7 @@
       <!-- v3.7.7：全班重新開始目前的任務（按下後先確認） -->
       <div class="mt-3 p-3 rounded-2xl border-2 border-amber-200 bg-amber-50/70">
         <span class="block text-base font-black text-slate-800">🔄 全班重新開始</span>
-        <span class="block text-xs font-bold text-slate-500 mt-1 leading-relaxed">目前任務：<span id="restart-task-label" class="text-amber-700">—</span><br>全班從新的題目重新做起，重新計算過關（作答紀錄和徽章都保留）。</span>
+        <span class="block text-xs font-bold text-slate-500 mt-1 leading-relaxed">目前任務：<span id="restart-task-label" class="text-amber-700">—</span><br>已經過關的學生重新做起；做到一半的學生接著做（作答紀錄和徽章都保留）。</span>
         <button type="button" id="restart-task-btn" onclick="askRestartTask(true)" class="mt-2 w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed">全班重新開始</button>
         <div id="restart-task-confirm" class="hidden mt-2">
           <p class="text-sm font-black text-rose-600 text-center">確定要讓全班重新開始嗎？</p>
@@ -2909,21 +2878,6 @@
             <button type="button" onclick="restartClassTask()" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">確定</button>
           </div>
         </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- v2.7.2：按「指派題目」時，有學生正在鎖定指派，先問老師要不要取代 -->
-  <div id="dispatch-lock-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeDispatchLockAsk('')">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 text-center">
-      <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-3xl mb-3">🔒</div>
-      <h3 class="text-xl font-black text-slate-800">是否取代學生被鎖定指派的題目？</h3>
-      <p id="dispatch-lock-count" class="text-sm font-bold text-amber-700 mt-2"></p>
-      <p id="dispatch-lock-desc" class="text-sm text-slate-500 mt-2 whitespace-pre-line text-left max-h-[40vh] overflow-y-auto"></p>
-      <div class="mt-6 grid grid-cols-3 gap-3">
-        <button type="button" onclick="closeDispatchLockAsk('')" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
-        <button type="button" onclick="closeDispatchLockAsk('others')" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">只派給其他學生</button>
-        <button type="button" onclick="closeDispatchLockAsk('replace')" class="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm">取代</button>
       </div>
     </div>
   </div>
@@ -2937,7 +2891,7 @@
       <!-- v3.7.6：沒有題庫時，直接在這裡匯入 -->
       <div id="center-alert-bank-row" class="hidden mt-6 grid grid-cols-2 gap-3">
         <!-- v5.2.7：電腦出題：隨機產生 12 題給老師看 -->
-        <button type="button" id="center-alert-bank-preview" style="grid-column: 1 / -1" onclick="openComputerPreview()" class="hidden py-3.5 rounded-2xl bg-white hover:bg-emerald-50 active:scale-95 border-2 border-emerald-400 text-emerald-700 font-black text-lg transition-all">👁️ 預覽 12 題</button>
+        <button type="button" id="center-alert-bank-preview" style="grid-column: 1 / -1" onclick="openComputerPreview()" class="hidden py-3.5 rounded-2xl bg-white hover:bg-emerald-50 active:scale-95 border-2 border-emerald-400 text-emerald-700 font-black text-lg transition-all">👁️ 預覽題目</button>
         <button type="button" onclick="closeCenterAlert()" class="py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-black text-lg transition-all">取消</button>
         <button type="button" id="center-alert-bank-go" onclick="onBankPromptGo()" class="py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-black text-lg shadow-lg transition-all">📥 匯入題庫檔</button>
       </div>
@@ -3050,12 +3004,6 @@
             <span class="text-xs font-extrabold text-amber-900">🚩 標記</span>
             <input type="checkbox" id="lock-assign-marked-only" onchange="toggleLockAssignMarkedOnly(this.checked)" class="sr-only peer" />
             <div class="relative w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-rose-500"></div>
-          </label>
-          <!-- v4.5.4：優先鎖定＝這項任務插隊排到第 1 個，學生先做 -->
-          <label class="inline-flex items-center gap-1.5 cursor-pointer shrink-0" title="打開後，這項任務會排在學生原本的鎖定任務前面，學生先做這一項">
-            <span class="text-xs font-extrabold text-amber-900">優先鎖定</span>
-            <input type="checkbox" id="lock-assign-priority" onchange="toggleLockPriority(this.checked)" class="sr-only peer" />
-            <div class="relative w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[20px] after:w-[20px] after:transition-all peer-checked:bg-orange-500"></div>
           </label>
           <div class="flex gap-1.5">
             <button type="button" onclick="lockAssignSelectAll(true)" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-extrabold text-slate-700 hover:bg-slate-50">全選</button>
@@ -13700,7 +13648,8 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       }
       if (plan.popup === 'up') {
         try { playSuccessSound(); triggerFireworks(2); } catch (e) {}
-        showAdjUpPrompt('🎉', `你在${L(plan.diff)}過關了！`, `要不要回去挑戰原本的「${L(plan.upTo)}」？`, () => run(plan.upTo, false), () => run(plan.diff, false));
+        const more = getPendingClassEntries(seat).length > 1; // v5.2.8：後面還有卡片時，可以不升回去、直接做下一張
+        showAdjUpPrompt('🎉', `你在${L(plan.diff)}過關了！`, `要不要回去挑戰原本的「${L(plan.upTo)}」？`, () => run(plan.upTo, false), () => { if (!(more && goNextClassCard(true))) run(plan.diff, false); }, '', more ? '做下一張卡片' : '');
         return;
       }
       if (plan.popup === 'pin') {
@@ -13732,6 +13681,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       let passInfo = null;
       try { passInfo = checkFreeSegNotice(seat, prevQ); } catch (e) {} // v3.6.6：一般作答達標／延長賽／暫停提醒
       if (passInfo && passInfo.passed) { askFreeChallenge(passInfo); return; } // v5.0.7：達標後先問學生要不要自由挑戰
+      if (!adjSuppressSeg && moveToClassHeadIfNeeded(seat, actQ)) return; // v5.2.8：還有下一張一般指派的卡片
 
       // v17.2：老師派的是 AI 類題時，「下一題」接著出同批 Gemini 準備好的類題，不再退回一般除法題
       // v2.0.9：題庫應用題：依學生作答情況選難度，從題庫接著出這個學生還沒做過的下一題
@@ -16646,7 +16596,7 @@ ${ruleText}
     // ===== v3.3.6：鎖定清單、座號設定（最後一號／轉學／隱藏）、老師設定，也同樣「兩台都存＋讀回確認」 =====
     //   改了之後 2 秒內合併成一次存檔（連續改很多項只存一次），存好顯示一則提示；沒存好提示並每 45 秒自動補存。
     //   各自記時間，老師端打開時兩台都讀，比這台電腦新的才用（舊資料不會蓋掉新的）。
-    const SETTINGS_EXCLUDE_KEYS = ['lockAssignments', 'lockTasks', 'lockLast', 'lockSeatTs', 'lockRel', 'lockUpdatedAt', 'lockChargeSince', 'chargeSuggest', 'seatMarkLog', 'seatMarkedMap',
+    const SETTINGS_EXCLUDE_KEYS = ['lockAssignments', 'lockTasks', 'lockLast', 'lockSeatTs', 'lockRel', 'classQueue', 'lockUpdatedAt', 'lockChargeSince', 'chargeSuggest', 'seatMarkLog', 'seatMarkedMap',
       'seatStatusMap', 'seatGridHiddenMap', 'classLastSeat', 'seatSetupUpdatedAt', 'teacherSessionId', 'enableImportAnimations'];
     function getDurableSettingsSnapshot() { // 老師設定（鎖定、標記、座號設定各有自己的一份，這裡不放）
       const out = {};
@@ -18109,6 +18059,7 @@ ${ruleText}
       wordQ.teacherOwnerId = currentTeacherOwnerToken;
       wordQ.taskInfo = { op, grade: teacherGradeTrack, style: isChoiceOnlyUnit(op, teacherGradeTrack) ? 'choice' : 'word', difficulty, qid: wordQ.id }; // v3.7.7
       rememberLastDispatch(wordQ.taskInfo); // v4.8.1
+      recordClassDispatch(wordQ, classQuestion); // v5.2.8
       classQuestion = wordQ;
       showSeatBoardAfterDispatch(); // v3.8.1
       if (BOARD_OPS.includes(op)) teacherBoardOperation = op; // v2.2.3：派應用題時看板（和錯題診斷）也切到該單元
@@ -18133,6 +18084,7 @@ ${ruleText}
           .then((pool) => {
             if (pool && pool.length && classQuestion && classQuestion.id === targetId) {
               classQuestion.extraPool = pool.slice(0, 10);
+              updateClassEntry(classQuestion); // v5.2.8
               saveLocalState();
               broadcastTeacherState(false, true);
             }
@@ -18290,9 +18242,7 @@ ${ruleText}
     const LOCK_ACK_STORAGE = 'math_badge_lock_ack_v1';
     const LOCK_AUTO_CLEAR_MS = 2 * 60 * 1000; // 全部完成 2 分鐘後，老師端自動解除
     let lockAssignSelectedSeats = new Set();
-    // v4.5.4：「優先鎖定」開關：打開時，加入的任務排到學生鎖定任務的第 1 個（學生先做這一項）；開關狀態記在這台電腦
-    var lockPriorityOn = false;
-    try { lockPriorityOn = localStorage.getItem('math_badge_lock_priority_v1') === '1'; } catch (e) {}
+
     // v5.0.0：鎖定指派視窗「標記」：只顯示被標記的學生座號（每次打開網頁先關閉）
     var lockAssignMarkedOnly = false;
     function getLockAssignSeatNumbers() {
@@ -18302,11 +18252,6 @@ ${ruleText}
     window.toggleLockAssignMarkedOnly = function(on) {
       lockAssignMarkedOnly = !!on;
       renderLockAssignModal();
-    };
-    window.toggleLockPriority = function(on) {
-      lockPriorityOn = !!on;
-      try { localStorage.setItem('math_badge_lock_priority_v1', lockPriorityOn ? '1' : '0'); } catch (e) {}
-      showToast(lockPriorityOn ? '⚡ 已打開「優先鎖定」：加入的任務會插隊排到第 1 個，學生先做' : '已關閉「優先鎖定」：加入的任務排在原本任務之後');
     };
     const lockAckKeys = (() => {
       try { return new Set(JSON.parse(localStorage.getItem(LOCK_ACK_STORAGE) || '[]')); } catch (e) { return new Set(); }
@@ -18334,7 +18279,7 @@ ${ruleText}
     }
     // v4.9.8：老師最近一次鎖定指派（任務代碼、時間）。任務在學生全部解除後會從清單刪掉，所以另外記；跟著鎖定清單存檔、同步
     function normLockLast(x) {
-      return x && x.key && Number(x.ts) ? { key: String(x.key), ts: Number(x.ts) } : null;
+      return x && x.key && Number(x.ts) ? { key: String(x.key), ts: Number(x.ts), ...(x.prev ? { prev: String(x.prev) } : {}) } : null; // v5.2.8：prev＝再前一次指派的任務
     }
     function pickNewerLockLast(a, b) {
       a = normLockLast(a); b = normLockLast(b);
@@ -18371,6 +18316,7 @@ ${ruleText}
         lockRel: (s.lockRel && typeof s.lockRel === 'object') ? s.lockRel : {}, // v5.2.7：每位學生最近一次「真的解除」的紀錄
         lockUpdatedAt: Number(s.lockUpdatedAt) || 0,
         lockLast: normLockLast(s.lockLast), // v4.9.8：老師最近一次鎖定指派
+        classQueue: normClassQueue(s.classQueue), // v5.2.8：一般指派排隊
         lockChargeSince: Number(s.lockChargeSince) || 0, // v3.6.6：一般作答分段判斷從這個時間開始算
         chargeSuggest: Array.isArray(s.chargeSuggest) ? s.chargeSuggest : toLockArray(s.chargeSuggest) // v3.6.6：自動補底關閉時的建議
       };
@@ -18402,7 +18348,8 @@ ${ruleText}
       // 比較舊、又是舊版本（沒有逐人時間）的清單：分不出「已解除」還是「不知道」，照以前的規則不採用
       const lockLast = pickNewerLockLast(a.lockLast, b.lockLast); // v4.9.8
       const lockRel = pickNewerLockRel(a.lockRel, b.lockRel); // v5.2.7
-      if (!Object.keys(older.lockSeatTs).length) return { ...newer, lockLast, lockRel };
+      const classQueue = mergeClassQueue(a.classQueue, b.classQueue); // v5.2.8
+      if (!Object.keys(older.lockSeatTs).length) return { ...newer, lockLast, lockRel, classQueue };
       const lockAssignments = {}, lockTasks = {}, lockSeatTs = {};
       new Set([a, b].flatMap((x) => [...Object.keys(x.lockAssignments), ...Object.keys(x.lockSeatTs)])).forEach((s) => {
         const sa = getLockSeatTime(a, s), sb = getLockSeatTime(b, s);
@@ -18420,11 +18367,11 @@ ${ruleText}
         const other = from === a ? b : a;
         toLockArray(asg.taskIds).forEach((id) => { const t = from.lockTasks[id] || other.lockTasks[id]; if (t) lockTasks[id] = t; });
       });
-      return { ...newer, lockAssignments, lockTasks, lockSeatTs, lockRel, lockLast };
+      return { ...newer, lockAssignments, lockTasks, lockSeatTs, lockRel, lockLast, classQueue };
     }
     function sameLockContent(a, b) {
       a = getLockSnapshot(a); b = getLockSnapshot(b);
-      return JSON.stringify(a.lockAssignments) === JSON.stringify(b.lockAssignments) && JSON.stringify(a.lockSeatTs) === JSON.stringify(b.lockSeatTs);
+      return JSON.stringify(a.classQueue) === JSON.stringify(b.classQueue) && JSON.stringify(a.lockAssignments) === JSON.stringify(b.lockAssignments) && JSON.stringify(a.lockSeatTs) === JSON.stringify(b.lockSeatTs);
     }
     // 教師端：合併後跟雲端那份不一樣（這台有別台沒有的學生）→ 稍後把完整的一份送上去
     var lockRepublishTimer = null;
@@ -18449,6 +18396,7 @@ ${ruleText}
       teacherSettings.lockRel = snap.lockRel || {}; // v5.2.7
       teacherSettings.lockUpdatedAt = Number(snap.lockUpdatedAt) || 0;
       teacherSettings.lockLast = pickNewerLockLast(teacherSettings.lockLast, snap.lockLast); // v4.9.8
+      teacherSettings.classQueue = normClassQueue(snap.classQueue); // v5.2.8
       if (Number(snap.lockChargeSince)) teacherSettings.lockChargeSince = Number(snap.lockChargeSince); // v3.6.6
       teacherSettings.chargeSuggest = toLockArray(snap.chargeSuggest);
     }
@@ -18500,6 +18448,7 @@ ${ruleText}
     }
     function getLockTaskLabel(t) {
       if (!t) return '';
+      if (t.free6) return `🌈 自由挑戰 ${LOCK_SET_SIZE} 題：${getLockTaskLabel({ ...t, free6: 0 })}`; // v5.2.8
       if (t.op === TIMES_OP) return `${WORD_BANK_GRADE_LABEL[t.grade] || t.grade}・${getNineTableLabel(t.table)}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`; // v2.7.8
       return `${WORD_BANK_GRADE_LABEL[t.grade] || t.grade}・${OPERATION_LABELS[t.op] || t.op}・${getStyleLabel(t.op, t.style)}・${DIFFICULTY_LABELS[t.difficulty] || t.difficulty}`;
     }
@@ -18514,7 +18463,11 @@ ${ruleText}
     }
 
     // ---------- v2.5.4：找學生以前做過同一項任務（年段＋單元＋題型＋難度）的進度，讓老師選重頭開始或接續 ----------
+    // v5.2.8：已過關的任務再鎖定一次＝「自由挑戰 6 題」：代碼後面多 |free6，成績和原本的過關紀錄分開算
+    function getLockBaseKey(k) { return String(k || '').replace(/\|free6$/, ''); }
+    function isFree6Key(k) { return /\|free6$/.test(String(k || '')); }
     function getLockTaskKey(t) {
+      if (t && t.free6) return `${getLockTaskKey({ ...t, free6: 0 })}|free6`;
       if (t && t.op === TIMES_OP) return [t.grade, t.op, t.style, t.difficulty, t.table || 'mix'].join('|'); // v2.7.8
       return t ? [t.grade, t.op, t.style, t.difficulty].join('|') : '';
     }
@@ -18528,7 +18481,7 @@ ${ruleText}
       const id = lock && Array.isArray(lock.taskIds) ? lock.taskIds[idx] : '';
       const c = id && lock.carry && typeof lock.carry === 'object' ? lock.carry[id] : null;
       if (!c) return null;
-      return { scores: toLockArray(c.scores).map((x) => Number(x) || 0), priorSets: Number(c.priorSets) || 0 };
+      return { scores: toLockArray(c.scores).map((x) => Number(x) || 0), priorSets: Number(c.priorSets) || 0, ts: Number(c.ts) || 0 };
     }
     // 這筆鎖定作答紀錄是不是這項任務（2.5.4 以後的紀錄有 lockTaskKey；以前的紀錄用單元、難度、題型判斷）
     function isRecordOfLockTask(r, sel) {
@@ -18579,7 +18532,7 @@ ${ruleText}
     function getLockPassEvents(seat) {
       const s = normLockSeat(seat);
       const recs = Object.values(allSubmissionsMap || {}).filter((r) =>
-        r && normLockSeat(r.seat) === s && r.lockId && isLockCountedRecord(r) && Array.isArray(r.attempts) && r.attempts.length)
+        r && normLockSeat(r.seat) === s && r.lockId && !isFree6Key(r.lockTaskKey) && isLockCountedRecord(r) && Array.isArray(r.attempts) && r.attempts.length)
         .sort((a, b) => (Number(a.attempts[0].timestamp) || 0) - (Number(b.attempts[0].timestamp) || 0));
       const st = new Map();
       const out = [];
@@ -18718,9 +18671,16 @@ ${ruleText}
         const list = recs.filter((r) => (Number(r.lockTaskIdx) || 0) === i)
           .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0));
         const carry = getLockCarry(lock, i);
+        if (t.free6) { // v5.2.8：自由挑戰：做滿 6 題就完成，不判斷過關、不派充能卡
+          const used = list.slice(0, LOCK_SET_SIZE), segScores = [...(carry ? carry.scores : []), ...used.map((r) => Number(r.attempts[0].score) || 0)].slice(0, LOCK_SET_SIZE);
+          used.forEach((r) => { lastTs = Math.max(lastTs, Number(r.attempts[0].timestamp) || 0); });
+          const n = segScores.length;
+          return { mech: 2, free6: true, passed: n >= LOCK_SET_SIZE, sets: [], setAvgs: [], total: n, inSet: n, curCorrect: segScores.filter((x) => x === 100).length,
+            recentAvg: n ? Math.round(segAvg(segScores)) : 0, setOffset: 0, segScores, segN: n, inExt: false, rush: 0, rushAt: -1, fails: [], lastFail: null, blocked: null, segRecs: used, recentRecs: used };
+        }
         if (isMech2Task(t)) { // v3.6.6：過關機制規則 1.0
           list.forEach((r) => { lastTs = Math.max(lastTs, Number(r.attempts[0].timestamp) || 0); });
-          const items = [...(carry ? carry.scores.map((s) => ({ s, dur: 0, ts: 0, rec: null })) : []), ...list.map((r) => cardItemOfRecord(r))];
+          const items = [...(carry ? carry.scores.map((s) => ({ s, dur: 0, ts: carry.ts, rec: null })) : []), ...list.map((r) => cardItemOfRecord(r))];
           const run = runCardSegments(items);
           const segScores = run.seg.map((x) => x.s);
           const recent = segScores.slice(-LOCK_SET_SIZE);
@@ -18756,10 +18716,22 @@ ${ruleText}
         else if (help && (Number(help.ts) || 0) > failTs) tp.blocked = { kind: 'help', help };
         else tp.blocked = { kind: 'waiting' };
       });
+      // v5.2.8：老師讓原卡片重新挑戰 → 還沒做完的充能卡收回，不用再做
+      for (let k = 0; k < 2; k++) tasks.forEach((tp, i) => {
+        const c = lock.tasks[i] && lock.tasks[i].charge;
+        if (!c || !c.parent || tp.passed || tp.dropped) return;
+        const pi = lock.taskIds.indexOf(c.parent);
+        const retryTs = Number(((lock.retry && typeof lock.retry === 'object') ? lock.retry[c.parent] : 0)) || 0;
+        if (retryTs > (Number(lock.tasks[i].createdAt) || 0) || (pi >= 0 && tasks[pi].dropped)) { tp.dropped = true; tp.blocked = null; }
+      });
+      // v5.2.8：停在「等老師協助」的卡片先跳過，後面的先開放；老師處理後再回來做
+      const isStuck = (i, n = 0) => { const b = tasks[i] && tasks[i].blocked; return !!b && (b.kind === 'help' || (b.kind === 'charging' && n < 4 && isStuck(b.childIdx, n + 1))); };
       // v4.4.5：照老師排的順序（前方編號 ①②③），還沒過關的第一項就是「現在要做的」（v3.2.0 是最新指派的先做）
-      const order = getLockOrder(lock);
-      const firstOpen = order.find((i) => tasks[i] && !tasks[i].passed);
-      return { tasks, order, currentIdx: firstOpen === undefined ? order[order.length - 1] : firstOpen, allDone: firstOpen === undefined, lastTs };
+      const order = getLockOrder(lock).filter((i) => !(tasks[i] && tasks[i].dropped));
+      const waitOpen = order.find((i) => tasks[i] && !tasks[i].passed);
+      const goOpen = order.find((i) => tasks[i] && !tasks[i].passed && !isStuck(i));
+      const firstOpen = goOpen === undefined ? waitOpen : goOpen;
+      return { tasks, order, currentIdx: firstOpen === undefined ? order[order.length - 1] : firstOpen, allDone: firstOpen === undefined, paused: waitOpen !== undefined && goOpen === undefined, lastTs };
     }
 
     function isStudentLockActive() {
@@ -18767,7 +18739,8 @@ ${ruleText}
       const seat = getStudentSeat();
       const lock = getSeatLock(seat);
       if (!lock) return isLockPartial(seat); // v5.2.7
-      return !computeLockProgress(seat, lock).allDone;
+      const prog = computeLockProgress(seat, lock);
+      return !prog.allDone && !prog.paused; // v5.2.8：全部都在等老師協助時，先開放一般指派
     }
 
     function hasStudentTypedAnswer() {
@@ -18914,7 +18887,7 @@ ${ruleText}
       return reason;
     }
     function renderLockAssignModal() {
-      { const pri = document.getElementById('lock-assign-priority'); if (pri) pri.checked = lockPriorityOn; } // v4.5.4
+
       { const mk = document.getElementById('lock-assign-marked-only'); if (mk) mk.checked = lockAssignMarkedOnly; } // v5.0.0
       if (lockAssignMarkedOnly) Array.from(lockAssignSelectedSeats).forEach((s) => { if (!isMarkedSeat(s)) lockAssignSelectedSeats.delete(s); }); // v5.0.0：隱藏的座號取消勾選，不會不小心派到看不到的學生
       const labelEl = document.getElementById('lock-assign-task-label');
@@ -18968,7 +18941,7 @@ ${ruleText}
           const flag = isMarkedSeat(s) ? markFlag : '';
           const on = lockAssignSelectedSeats.has(s);
           const seatLock = getSeatLock(s);
-          const locked = !!(seatLock && seatLock.tasks.some((t) => getLockTaskKey(t) === selKey));
+          const locked = !!(seatLock && seatLock.tasks.some((t) => getLockBaseKey(getLockTaskKey(t)) === selKey));
           const name = getStudentNameBySeat(s);
           const lv = warn ? warn.levels.get(s) : ''; // v2.7.5：依錯誤率分級
           const wi = warn ? warn.info.get(s) : null;
@@ -19082,7 +19055,7 @@ ${ruleText}
     }
     function getLockSeatPendingCount(seat, lock) {
       const prog = computeLockProgress(seat, lock);
-      return prog.tasks.filter((tp) => !tp.passed).length;
+      return prog.tasks.filter((tp) => !tp.passed && !tp.dropped).length;
     }
     function sortLockSeats(seats, mode) {
       const bySeat = (a, b) => Number(a) - Number(b);
@@ -19124,26 +19097,27 @@ ${ruleText}
             const chipList = lock.tasks.map((t, i) => {
               const tp = prog.tasks[i];
               const gradePre = WORD_BANK_GRADE_LABEL[t.grade] ? `${WORD_BANK_GRADE_LABEL[t.grade]}・` : ''; // v4.4.4：單元前加年段（三上、二上…），看得出學生是不是下修
-              const shortLabel = fullLabel ? getLockTaskLabel(t) : gradePre + (t.op === TIMES_OP ? `${getNineTableLabel(t.table)}・${DIFFICULTY_LABELS[t.difficulty] || ''}` : `${OPERATION_LABELS[t.op] || t.op}・${getStyleLabel(t.op, t.style)}・${DIFFICULTY_LABELS[t.difficulty] || ''}`);
+              const histTag = lockHistoryTagHtml(s, t); // v5.2.8：第幾次通過／沒過
+              const shortLabel = fullLabel ? getLockTaskLabel(t) : (t.free6 ? '🌈 自由挑戰 6 題・' : '') + gradePre + (t.op === TIMES_OP ? `${getNineTableLabel(t.table)}・${DIFFICULTY_LABELS[t.difficulty] || ''}` : `${OPERATION_LABELS[t.op] || t.op}・${getStyleLabel(t.op, t.style)}・${DIFFICULTY_LABELS[t.difficulty] || ''}`);
               if (tp.passed) {
-                return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-black">${seqNo(i)}✅ ${t.charge ? '⚡ ' : ''}${shortLabel}${xBtn(i)}</span>`;
+                return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-black">${seqNo(i)}✅ ${t.charge ? '⚡ ' : ''}${shortLabel}${histTag}${xBtn(i)}</span>`;
               }
               if (tp.mech && tp.blocked) { // v3.6.6
                 const bk = tp.blocked.kind;
                 const tx = bk === 'help' ? ((tp.blocked.help && tp.blocked.help.sug) ? '💡 建議補底' : '🙋 需要老師協助') : bk === 'charging' ? '⏸ 待續戰' : '<span class="lock-status-alert px-1.5 rounded-full">⚡ 需補底</span>';
                 const cls = bk === 'help' ? 'bg-rose-100 border-rose-400 text-rose-800' : 'bg-orange-100 border-orange-400 text-orange-900';
-                return `<span class="inline-flex items-center px-2 py-1 rounded-lg ${cls} border text-xs font-black">${seqNo(i)}${t.charge ? '⚡ ' : ''}${shortLabel}（${tx}）${xBtn(i)}</span>`;
+                return `<span class="inline-flex items-center px-2 py-1 rounded-lg ${cls} border text-xs font-black">${seqNo(i)}${t.charge ? '⚡ ' : ''}${shortLabel}（${tx}）${histTag}${xBtn(i)}</span>`;
               }
               if (tp.mech && t.charge && i === prog.currentIdx) {
                 return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-orange-100 border border-orange-400 text-orange-900 text-xs font-black">${seqNo(i)}⚡ ${shortLabel}（充能中・${getChargeLayerLabel(t)}・第 ${tp.segN} 題）${xBtn(i)}</span>`;
               }
               if (i === prog.currentIdx) {
-                return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-amber-100 border border-amber-400 text-amber-900 text-xs font-black">${seqNo(i)}▶ ${shortLabel}（最近 ${tp.inSet} 題・對 ${tp.curCorrect}）${xBtn(i)}</span>`;
+                return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-amber-100 border border-amber-400 text-amber-900 text-xs font-black">${seqNo(i)}▶ ${shortLabel}（最近 ${tp.inSet} 題・對 ${tp.curCorrect}）${histTag}${xBtn(i)}</span>`;
               }
-              return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold">${seqNo(i)}${shortLabel}${xBtn(i)}</span>`;
+              return `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold">${seqNo(i)}${shortLabel}${histTag}${xBtn(i)}</span>`;
             });
             // v2.6.9：平常只顯示目前這一項；後面還有排隊的，就在右下方疊出卡片框＋「+N」，點一下才展開全部
-            const others = lock.tasks.length - 1;
+            const others = prog.order.length - 1; // v5.2.8：收回的充能卡不列
             const expanded = !!onlySeat || others === 0 || lockListExpandedSeats.has(s);
             let chips;
             if (expanded) {
@@ -19297,83 +19271,14 @@ ${ruleText}
         }
         return;
       }
-      // v2.5.4：先看勾選的學生以前有沒有做過這項任務；有還沒過關的進度，就問老師要重頭開始或接續作答
-      const pickedSeats = Array.from(lockAssignSelectedSeats).sort((a, b) => Number(a) - Number(b));
-      // v5.1.0：已經排有同一項、還沒過關的學生，不再加一個；問老師要不要把原本那一項提到第 1 個
-      const dups = pickedSeats.map((s) => ({ s, info: findLockDupTask(s, sel) })).filter((x) => x.info);
-      let seats = pickedSeats.filter((s) => !dups.some((x) => x.s === s));
-      const canRaise = dups.filter((x) => !x.info.isFirst);
-      let raiseSeats = [];
-      if (canRaise.length) {
-        const dupLines = dups.map((x) => `${getSeatDisplayLabel(x.s)}：${x.info.isFirst ? '已經排在第 1 個' : `目前排第 ${x.info.pos} 個，正在做「${x.info.nowLabel}」`}`);
-        const dChoice = await askLockDup(getLockTaskLabel(sel), `${dupLines.join('\n')}${seats.length ? `\n（另外 ${seats.length} 位還沒指派過，會照常加入）` : ''}\n\n提高為優先作答：把原本那一項移到第 1 個，已經做的進度保留。\n維持原順序：不變動，也不會重複加入。`, seats.length > 0);
-        if (!dChoice) return;
-        if (dChoice === 'first') raiseSeats = canRaise.map((x) => x.s);
-      }
-      // v5.1.1：這項任務已經過關的學生（和座號上「滿分」「通過」章的標準相同）→ 列出來，確認要不要重新指派
-      const passedList = findLockPassedSeats(seats, sel);
-      if (passedList.length) {
-        const restN = seats.length - passedList.length;
-        const canSkip = restN > 0 || raiseSeats.length > 0;
-        const pChoice = await askLockPassed(passedList.length, getLockTaskLabel(sel), `${passedList.map((x) => `${getSeatDisplayLabel(x.s)}：${x.why}`).join('\n')}${restN ? `\n（另外 ${restN} 位還沒過關，會照常指派）` : ''}\n\n重新指派：從第 1 題重新練習，以前的過關紀錄和補強之星都保留。${canSkip ? '\n略過已過關的：上面這些學生不指派，其他學生照常。' : ''}`, canSkip);
-        if (!pChoice) return;
-        if (pChoice === 'skip') seats = seats.filter((s) => !passedList.some((x) => x.s === s));
-      }
-      const finishDup = () => { if (raiseSeats.length) raiseLockTaskFirst(raiseSeats, sel); };
-      if (!seats.length) { // 勾選的學生全部都已經指派過
-        finishDup();
-        lockAssignSelectedSeats = new Set();
-        renderLockAssignModal();
-        showToast(raiseSeats.length
-          ? `⬆️ 已把「${getLockTaskLabel(sel)}」提高為優先作答（${raiseSeats.length} 位）`
-          : canRaise.length ? `「${getLockTaskLabel(sel)}」已經指派過，順序不變` : `「${getLockTaskLabel(sel)}」已經指派過，而且已經排在第 1 個，不用再加`);
-        return;
-      }
-      // v4.6.6：勾選的學生已經有還沒做完的鎖定任務 → 先問老師：優先作答（插隊到第 1 個）或依序排隊（排在原本任務之後）
-      let priority = lockPriorityOn;
-      const busy = seats.filter((s) => { const cur = getSeatLock(s); return cur && !computeLockProgress(s, cur).allDone; });
-      if (busy.length) {
-        const busyLines = busy.map((s) => {
-          const cur = getSeatLock(s);
-          const prog = computeLockProgress(s, cur);
-          const left = prog.tasks.filter((tp) => !tp.passed).length;
-          const now = cur.tasks[prog.currentIdx];
-          return `${getSeatDisplayLabel(s)}：正在做「${now ? getLockTaskLabel(now) : '—'}」（還有 ${left} 項沒過關）`;
-        });
-        const freeN = seats.length - busy.length;
-        const qChoice = await askLockQueue(getLockTaskLabel(sel), `${busyLines.join('\n')}${freeN ? `\n（另外 ${freeN} 位沒有鎖定任務，直接開始做這一項）` : ''}\n\n優先作答任務：排到第 1 個，學生先做這一項；原本任務的進度保留，做完再回去。\n依序排隊任務：排在原本任務之後，做完原本的再做這一項。`);
-        if (!qChoice) return;
-        priority = qChoice === 'first';
-      }
-      const priors = {};
-      seats.forEach((s) => { priors[s] = getPriorLockProgress(s, sel); });
-      const resumable = seats.filter((s) => priors[s] && !priors[s].passed && (priors[s].scores.length || priors[s].priorSets));
-      if (!resumable.length) {
-        finishDup();
-        applyLockTaskToSeats(sel, res.seed, seats, priors, false, { priority, raised: raiseSeats.length });
-        return;
-      }
-      const fmtTime = (ts) => {
-        const d = new Date(ts);
-        return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-      };
-      const lines = seats.map((s) => {
-        const p = priors[s];
-        const who = getSeatDisplayLabel(s);
-        if (!p) return `${who}：沒有做過，從第 1 組開始`;
-        if (p.passed) return `${who}：上次（${fmtTime(p.lastTs)}）已過關，從第 1 組重新開始`;
-        const setNo = p.priorSets + 1;
-        return p.scores.length
-          ? `${who}：最近 ${fmtTime(p.lastTs)}，做到第 ${setNo} 組 ${p.scores.length}／${LOCK_SET_SIZE} 題、答對 ${p.correct} 題`
-          : `${who}：最近 ${fmtTime(p.lastTs)}，已做完 ${p.priorSets} 組還沒過關，接著做第 ${setNo} 組`;
-      });
-      const choice = await askLockResume(getLockTaskLabel(sel), `${lines.join('\n')}\n\n接續作答：接著上次的組別和題數繼續算。\n重頭開始：從第 1 組第 1 題重新算。`);
-      if (!choice) return;
-      finishDup();
-      applyLockTaskToSeats(sel, res.seed, seats, priors, choice === 'continue', { priority, raised: raiseSeats.length });
+      const seats = Array.from(lockAssignSelectedSeats).map(normLockSeat).sort((a, b) => Number(a) - Number(b));
+      const pos = await askLockPosition(sel, seats);
+      if (pos) assignLockTask(sel, res.seed, seats, pos);
     };
 
-    // ---------- v5.1.0：重複指派同一項任務 ----------
+    // ---------- v5.2.8：鎖定指派：每位學生依自己的狀態處理，老師只選要排在哪裡 ----------
+    //   已過關 → 自由挑戰 6 題（原本成績和過關章不變）；做到一半 → 接著做；還沒做 → 直接移動原本那一張；
+    //   沒過（等充能卡、充能中、等老師協助）→ 收回還沒做完的充能卡，從第 1 題重做；都沒做過 → 新卡片
     // 找這位學生已經排有的同一項（還沒過關）任務；充能卡固定跟著它要補的那張卡，所以用那張卡的位置
     function findLockDupTask(seat, sel) {
       const s = normLockSeat(seat);
@@ -19381,7 +19286,6 @@ ${ruleText}
       if (!cur) return null;
       const prog = computeLockProgress(s, cur);
       const key = getLockTaskKey(sel);
-      const isOpen = (i) => !(prog.tasks[i] && prog.tasks[i].passed);
       const rootOf = (i) => {
         for (let n = 0; n < 5; n++) {
           const c = cur.tasks[i] && cur.tasks[i].charge;
@@ -19391,101 +19295,122 @@ ${ruleText}
         }
         return i;
       };
-      const idx = prog.order.find((i) => getLockTaskKey(cur.tasks[i]) === key && isOpen(i));
+      const same = prog.order.filter((i) => getLockBaseKey(getLockTaskKey(cur.tasks[i])) === key && !prog.tasks[i].passed);
+      const idx = same.find((i) => !(cur.tasks[i].charge && cur.tasks[i].charge.parent)) !== undefined ? same.find((i) => !(cur.tasks[i].charge && cur.tasks[i].charge.parent)) : same[0];
       if (idx === undefined) return null;
-      const root = rootOf(idx);
-      return { root, taskId: cur.taskIds[root], pos: prog.order.indexOf(idx) + 1, isFirst: rootOf(prog.currentIdx) === root, nowLabel: getLockTaskLabel(cur.tasks[prog.currentIdx]) };
+      const root = rootOf(idx), tp = prog.tasks[idx];
+      return { root, taskId: cur.taskIds[root], isNow: rootOf(prog.currentIdx) === root, state: tp.blocked ? 'retry' : tp.segN || (!tp.mech && tp.total) ? 'doing' : 'todo' };
     }
-    function raiseLockTaskFirst(seats, sel) { // 只改順序，作答紀錄和進度不變
-      const all = { ...getLockAssignments() };
-      let n = 0;
-      seats.forEach((seat) => {
-        const s = normLockSeat(seat);
-        const cur = getSeatLock(s), info = findLockDupTask(s, sel);
-        if (!cur || !info || info.isFirst || !all[s]) return;
-        const ids = getLockOrder(cur).map((i) => cur.taskIds[i]);
-        all[s] = { ...all[s], order: [info.taskId, ...ids.filter((id) => id !== info.taskId)] };
-        n += 1;
-      });
-      if (n) saveLockData(all);
-      return n;
-    }
-    // ---------- v5.1.1：這項任務已經過關的學生 ----------
+    // v5.1.1：哪些學生這項任務已經過關：和座號上的「滿分」「通過」章同一套標準（鎖定指派過關、一般作答滿分、一般作答通過）
     function findLockPassedSeats(seats, sel) {
       const key = getLockTaskKey(sel);
       const full = getLockSelFullScoreSeats(sel);
-      const out = [];
-      seats.forEach((seat) => {
+      return seats.filter((seat) => {
         const s = normLockSeat(seat);
-        const ts = getLockPassEvents(s).filter((ev) => ev.taskKey && ev.taskKey === key).reduce((m, ev) => Math.max(m, Number(ev.ts) || 0), 0);
+        if (getLockPassEvents(s).some((ev) => ev.taskKey && ev.taskKey === key)) return true;
         const cur = getSeatLock(s);
         const prog = cur ? computeLockProgress(s, cur) : null;
-        const inLock = !!cur && cur.tasks.some((t, i) => getLockTaskKey(t) === key && prog.tasks[i] && prog.tasks[i].passed);
-        if (ts || inLock) { const d = new Date(ts); out.push({ s: seat, why: `鎖定指派已過關${ts ? `（${d.getMonth() + 1}/${d.getDate()}）` : ''}` }); }
-        else if (full.has(s)) out.push({ s: seat, why: '一般作答滿分' });
-        else if (full.regPass.has(s)) out.push({ s: seat, why: '一般作答已通過' });
+        if (cur && cur.tasks.some((t, i) => getLockTaskKey(t) === key && prog.tasks[i] && prog.tasks[i].passed)) return true;
+        return full.has(s) || full.regPass.has(s);
+      });
+    }
+    // 這位學生這項任務的歷次作答（一次＝做到過關或沒過為止）；最後一筆可能還在作答中
+    function getLockRounds(seat, taskKey) {
+      const s = normLockSeat(seat), key = getLockBaseKey(taskKey), sel = parseLockTaskKey(key);
+      const out = [];
+      let seg = [];
+      const groups = new Set();
+      const push = (state, reason) => {
+        const recent = seg.slice(-LOCK_SET_SIZE);
+        out.push({ state, reason: reason || '', ts: seg[seg.length - 1].ts, n: seg.length, inSet: recent.length, correct: recent.filter((x) => x.s === 100).length, avg: Math.round(segAvg(recent.map((x) => x.s))) });
+        seg = [];
+      };
+      Object.values(allSubmissionsMap || {}).filter((r) => r && r.lockId && normLockSeat(r.seat) === s && !isFree6Key(r.lockTaskKey) && isLockCountedRecord(r) && Array.isArray(r.attempts) && r.attempts.length && isRecordOfLockTask(r, sel))
+        .map((r) => cardItemOfRecord(r)).sort((a, b) => a.ts - b.ts).forEach((x) => {
+          const g = `${x.rec.lockId}|${Number(x.rec.lockTaskIdx) || 0}`;
+          if (!groups.has(g)) { groups.add(g); if (!x.rec.lockCont) seg = []; }
+          seg.push(x);
+          const j = judgeCardSeg(seg);
+          if (j.state === 'passed' || j.state === 'failed') push(j.state, j.reason);
+        });
+      const open = seg.map((x) => x.s);
+      if (seg.length) push('open');
+      out.openScores = open;
+      return out;
+    }
+    function parseLockTaskKey(key) {
+      const p = String(key || '').split('|');
+      return { grade: p[0], op: p[1], style: p[2], difficulty: p[3], ...(p[1] === TIMES_OP ? { table: !p[4] || p[4] === 'mix' ? 'mix' : Number(p[4]) } : {}) };
+    }
+    var lockRoundCache = { n: -1, at: 0, map: new Map() }; // 看板一次畫很多張卡片：同一批紀錄只算一次
+    function getLockRoundsCached(seat, key) {
+      const n = Object.keys(allSubmissionsMap || {}).length, now = Date.now();
+      if (lockRoundCache.n !== n || now - lockRoundCache.at > 3000) lockRoundCache = { n, at: now, map: new Map() };
+      const k = `${normLockSeat(seat)}|${key}`;
+      if (!lockRoundCache.map.has(k)) lockRoundCache.map.set(k, getLockRounds(seat, key));
+      return lockRoundCache.map.get(k);
+    }
+    // 做過兩次以上才顯示的小標籤，點開看歷次紀錄
+    function lockHistoryTagHtml(seat, t) {
+      if (!t || t.charge || t.free6) return '';
+      const key = typeof t === 'string' ? t : getLockTaskKey(t);
+      const rounds = getLockRoundsCached(seat, key);
+      if (rounds.length < 2) return '';
+      const last = rounds[rounds.length - 1];
+      const tx = `第 ${rounds.length} 次${last.state === 'passed' ? '通過' : last.state === 'failed' ? '沒過' : '作答中'}`;
+      return `<button type="button" onclick="event.stopPropagation();openLockHistory('${normLockSeat(seat)}','${escapeLockHtml(key)}')" title="看這位學生這項任務的歷次紀錄" class="ml-1 px-1.5 py-0.5 rounded-md bg-white/80 border border-blue-300 text-blue-700 hover:bg-blue-50 text-[11px] font-black leading-none whitespace-nowrap">${tx} ↗</button>`;
+    }
+    window.openLockHistory = function(seat, key) {
+      const rounds = getLockRounds(seat, key);
+      document.getElementById('lock-history-desc').textContent = `${getSeatDisplayLabel(seat)}・${getLockTaskLabel(parseLockTaskKey(getLockBaseKey(key)))}`;
+      const cell = 'px-2 py-2 border-b border-slate-100';
+      document.getElementById('lock-history-list').innerHTML = `<table class="w-full text-sm font-bold text-slate-700"><thead><tr class="text-xs text-slate-400">${['次數', '日期', '答對', '平均', '結果'].map((x) => `<th class="${cell}">${x}</th>`).join('')}</tr></thead><tbody>${rounds.map((r, i) => {
+        const d = new Date(r.ts);
+        const res = r.state === 'passed' ? '<span class="text-emerald-600 font-black">✅ 通過</span>' : r.state === 'failed' ? `<span class="text-rose-600 font-black">沒過</span><span class="block text-[11px] text-slate-400">${CARD_FAIL_REASON[r.reason] || ''}</span>` : '<span class="text-amber-600 font-black">作答中</span>';
+        return `<tr><td class="${cell} whitespace-nowrap">第 ${i + 1} 次</td><td class="${cell} whitespace-nowrap">${d.getMonth() + 1}/${d.getDate()}</td><td class="${cell} whitespace-nowrap">${r.correct}／${r.inSet}</td><td class="${cell}">${r.avg}</td><td class="${cell}">${res}</td></tr>`;
+      }).join('')}</tbody></table>`;
+      document.getElementById('lock-history-modal').classList.remove('hidden');
+    };
+    window.closeLockHistory = function() { document.getElementById('lock-history-modal').classList.add('hidden'); };
+
+    // 以前做到一半（鎖定已解除）的成績：接著做；上一次已經有結果的就從第 1 題開始
+    function getLockResumeScores(seat, sel) {
+      return getLockRounds(seat, getLockTaskKey(sel)).openScores;
+    }
+    function planLockSeats(sel, seats) { // 回傳 座號 → { kind, dup, scores }
+      const passed = new Set(findLockPassedSeats(seats, sel).map(normLockSeat));
+      const out = new Map();
+      seats.forEach((s) => {
+        const dup = findLockDupTask(s, sel);
+        if (dup) { out.set(s, { kind: dup.state, dup }); return; }
+        if (passed.has(s)) { out.set(s, { kind: 'free' }); return; }
+        const scores = getLockResumeScores(s, sel);
+        out.set(s, scores.length ? { kind: 'resume', scores } : { kind: 'new' });
       });
       return out;
     }
-    let lockPassedResolve = null;
-    function askLockPassed(n, taskLabel, desc, canSkip) {
-      const modal = document.getElementById('lock-passed-modal');
-      if (!modal) return Promise.resolve('again');
-      if (lockPassedResolve) { const old = lockPassedResolve; lockPassedResolve = null; old(''); }
-      const h = document.getElementById('lock-passed-title');
-      if (h) h.textContent = `有 ${n} 位學生已過關，要重新指派嗎？`;
-      const t = document.getElementById('lock-passed-task');
-      if (t) t.textContent = `任務：${taskLabel}`;
-      const d = document.getElementById('lock-passed-desc');
-      if (d) d.textContent = desc || '';
-      const k = document.getElementById('lock-passed-skip');
-      if (k) k.classList.toggle('hidden', !canSkip);
-      const g = document.getElementById('lock-passed-btns');
-      if (g) g.className = `mt-6 grid ${canSkip ? 'grid-cols-3' : 'grid-cols-2'} gap-3`;
-      modal.classList.remove('hidden');
-      return new Promise((resolve) => { lockPassedResolve = resolve; });
+    const LOCK_PLAN_TEXT = { new: '新任務', todo: '還沒作答，直接調整順序', doing: '接續作答', resume: '接續作答', retry: '沒過，從第 1 題重新挑戰', free: '已過關，自由挑戰 6 題' };
+    function describeLockPlan(plan) {
+      const g = {};
+      plan.forEach((p, s) => { const t = LOCK_PLAN_TEXT[p.kind]; (g[t] = g[t] || []).push(s); });
+      return Object.entries(g).map(([t, list]) => ({ t, list }));
     }
-    window.closeLockPassed = function(choice) {
-      const modal = document.getElementById('lock-passed-modal');
-      if (modal) modal.classList.add('hidden');
-      const resolve = lockPassedResolve;
-      lockPassedResolve = null;
-      if (resolve) resolve(choice || '');
-    };
-
-    let lockDupResolve = null;
-    function askLockDup(taskLabel, desc, withCancel) {
-      const modal = document.getElementById('lock-dup-modal');
-      if (!modal) return Promise.resolve('keep');
-      if (lockDupResolve) { const old = lockDupResolve; lockDupResolve = null; old(''); }
-      const t = document.getElementById('lock-dup-task');
-      if (t) t.textContent = `任務：${taskLabel}`;
-      const d = document.getElementById('lock-dup-desc');
-      if (d) d.textContent = desc || '';
-      const c = document.getElementById('lock-dup-cancel');
-      if (c) c.classList.toggle('hidden', !withCancel);
-      const g = document.getElementById('lock-dup-btns');
-      if (g) g.className = `mt-6 grid ${withCancel ? 'grid-cols-3' : 'grid-cols-2'} gap-3`;
-      modal.classList.remove('hidden');
-      return new Promise((resolve) => { lockDupResolve = resolve; });
+    // 「上次指派」：分批加給不同學生時（同一項任務），看再前一次的
+    function getLockAfterKey(sel) {
+      const last = getLastLockDispatch();
+      if (!last) return '';
+      return getLockBaseKey(last.key) === getLockTaskKey(sel) ? (last.prev || '') : getLockBaseKey(last.key);
     }
-    window.closeLockDup = function(choice) {
-      const modal = document.getElementById('lock-dup-modal');
-      if (modal) modal.classList.add('hidden');
-      const resolve = lockDupResolve;
-      lockDupResolve = null;
-      if (resolve) resolve(choice || '');
-    };
-
     let lockQueueResolve = null; // v4.6.6
-    function askLockQueue(taskLabel, desc) {
+    function askLockPosition(sel, seats) {
       const modal = document.getElementById('lock-queue-modal');
-      if (!modal) return Promise.resolve(lockPriorityOn ? 'first' : 'queue');
       if (lockQueueResolve) { const old = lockQueueResolve; lockQueueResolve = null; old(''); }
-      const t = document.getElementById('lock-queue-task');
-      if (t) t.textContent = `任務：${taskLabel}`;
-      const d = document.getElementById('lock-queue-desc');
-      if (d) d.textContent = desc || '';
+      document.getElementById('lock-queue-task').textContent = `任務：${getLockTaskLabel(sel)}`;
+      const nos = (list) => (list.length > 12 ? `${list.length} 位` : `${list.join('、')} 號`);
+      document.getElementById('lock-queue-desc').textContent = describeLockPlan(planLockSeats(sel, seats)).map((x) => `${x.t}：${nos(x.list)}`).join('\n');
+      const afterKey = getLockAfterKey(sel);
+      document.getElementById('lock-queue-after').disabled = !afterKey;
+      document.getElementById('lock-queue-after-note').textContent = afterKey ? `上次：${getLockTaskLabel(parseLockTaskKey(afterKey))}（已經做完的學生，排在目前這張後面）` : '還沒有上次的鎖定指派';
       modal.classList.remove('hidden');
       return new Promise((resolve) => { lockQueueResolve = resolve; });
     }
@@ -19496,6 +19421,86 @@ ${ruleText}
       lockQueueResolve = null;
       if (resolve) resolve(choice || '');
     };
+    // 重新挑戰的時間一定要晚於上次沒過、也晚於已經派出的充能卡（充能卡才會一起收回）
+    function getLockRetryTs(seat, lock, tid) {
+      const tp = computeLockProgress(seat, lock).tasks[lock.taskIds.indexOf(tid)];
+      return Math.max(Date.now(), ((tp && tp.lastFail && Number(tp.lastFail.endTs)) || 0) + 1,
+        ...lock.tasks.filter((t) => t.charge && t.charge.parent === tid).map((t) => (Number(t.createdAt) || 0) + 1));
+    }
+    function withoutKey(obj, k) { const o = { ...((obj && typeof obj === 'object') ? obj : {}) }; delete o[k]; return o; }
+    function assignLockTask(sel, seed, seats, pos, opts = {}) {
+      seats = (seats || []).map(normLockSeat).filter((s) => !isSeatOutOfClass(s)); // v3.1.0：轉學生一律不指派
+      if (!seats.length) return;
+      const plan = planLockSeats(sel, seats);
+      const afterKey = getLockAfterKey(sel);
+      const nowTs = Date.now(), rnd = () => Math.random().toString(36).slice(2, 7);
+      const newSeats = seats.filter((s) => ['new', 'resume', 'free'].includes(plan.get(s).kind));
+      const ids = { task: `lt_${nowTs}_${rnd()}`, free: `lt_${nowTs}f_${rnd()}` };
+      const taskOf = (extra) => ({ ...sel, ...(sel.op === 'sub' ? { subV: 2 } : {}), ...(sel.op === 'add' ? { addV: 2 } : {}), ...extra, seed: newSeats.length === 1 ? trimLockSeedPool(seed, newSeats[0]) : (seed || null), createdAt: nowTs, mech: 2 }); // v4.3.3：只鎖一人時題庫只帶 15 題；多人共用同一個任務
+      const tasks = { ...getLockTasks() };
+      if (newSeats.some((s) => plan.get(s).kind !== 'free')) tasks[ids.task] = taskOf({});
+      if (newSeats.some((s) => plan.get(s).kind === 'free')) tasks[ids.free] = taskOf({ free6: true });
+      const assignments = { ...getLockAssignments() };
+      seats.forEach((s) => {
+        const p = plan.get(s), cur = getSeatLock(s), prog = cur ? computeLockProgress(s, cur) : null;
+        const open = !!cur && !prog.allDone;
+        const next = open ? { ...assignments[s], taskIds: cur.taskIds.slice() } : { lockId: `lk_${nowTs}_${s}_${rnd().slice(0, 4)}`, taskIds: [], createdAt: nowTs };
+        let order = open ? getLockOrder(cur).map((i) => cur.taskIds[i]) : [];
+        let tid;
+        if (p.dup) {
+          tid = p.dup.taskId;
+          if (p.kind === 'retry') {
+            next.retry = { ...withoutKey(next.retry, tid), [tid]: getLockRetryTs(s, cur, tid) };
+            next.help = withoutKey(next.help, tid);
+            next.tipped = withoutKey(next.tipped, tid);
+          }
+        } else {
+          tid = p.kind === 'free' ? ids.free : ids.task;
+          next.taskIds.push(tid);
+          if (p.scores) next.carry = { ...(next.carry || {}), [tid]: { scores: p.scores.slice(), priorSets: 0 } };
+        }
+        if (pos === 'first') {
+          order = [tid, ...order.filter((id) => id !== tid)];
+          next.urgent = { tid, ts: nowTs }; // 學生端看到就馬上切換
+        } else if (!(p.dup && p.dup.isNow)) { // 正在做的那一張不往後移
+          order = order.filter((id) => id !== tid);
+          let at = order.length;
+          if (open && pos !== 'last') {
+            let anchor = prog.currentIdx;
+            for (let n = 0; n < 5; n++) { const c = cur.tasks[anchor].charge; const pi = c && c.parent ? cur.taskIds.indexOf(c.parent) : -1; if (pi < 0) break; anchor = pi; }
+            let anchorId = cur.taskIds[anchor];
+            if (pos === 'after' && afterKey) {
+              const hit = order.filter((id) => { const i = cur.taskIds.indexOf(id); return i >= 0 && !cur.tasks[i].charge && !prog.tasks[i].passed && getLockBaseKey(getLockTaskKey(cur.tasks[i])) === afterKey; });
+              if (hit.length) anchorId = hit[hit.length - 1];
+            }
+            if (order.includes(anchorId)) at = order.indexOf(anchorId) + 1;
+          }
+          order.splice(at, 0, tid);
+        }
+        next.order = order;
+        assignments[s] = next;
+      });
+      { // v4.9.8：記下老師最近一次鎖定指派；10 分鐘內把同一項任務分批加給不同學生，算同一次；v5.2.8：也記再前一次
+        const last = getLastLockDispatch(), key = getLockTaskKey(sel);
+        const sameKey = !!last && getLockBaseKey(last.key) === key;
+        const sameBatch = sameKey && nowTs - last.ts >= 0 && nowTs - last.ts < 600000;
+        const prev = sameKey ? last.prev : (last ? getLockBaseKey(last.key) : '');
+        teacherSettings.lockLast = { key, ts: sameBatch ? last.ts : nowTs, ...(prev ? { prev } : {}) };
+      }
+      teacherSettings.lockTasks = tasks;
+      saveLockData(assignments);
+      if (opts.keepBoard) { // v3.6.2：待加強卡片上的小鎖立刻變成「已鎖定」；不清掉老師在鎖定指派視窗裡勾的座號
+        try { renderLockAssignModal(); } catch (e) {}
+        try { renderExtraPracticeSection(); } catch (e) {}
+      } else {
+        lockAssignSelectedSeats = new Set();
+        renderLockAssignModal();
+        // v3.1.1：指派完成後，下方看板自動切到「指派的這個單元」，並以「鎖定指派」排序
+        try { setTeacherBoardSort('lock'); if (BOARD_OPS.includes(sel.op)) setTeacherBoardOperation(sel.op); } catch (e) {}
+      }
+      const posText = { first: '最優先', second: '第二順序', after: '接在上次指派的後面', last: '最後一筆' }[pos] || '';
+      showToast(`🔒 「${getLockTaskLabel(sel)}」（${posText}）：${describeLockPlan(plan).map((x) => `${x.t} ${x.list.length} 位`).join('、')}`);
+    }
 
     // v3.6.2：「待加強」卡片座號旁的小鎖：一鍵把這張卡片的單元（年段・單元・題型・難度）鎖定指派給這位學生
     function getWeakUnitLockSel(u) {
@@ -19559,44 +19564,8 @@ ${ruleText}
       if (isWeakUnitLocked(seat, sel)) { showToast(`🔒 ${getSeatDisplayLabel(seat)}已經鎖定「${getLockTaskLabel(sel)}」，還沒過關`); return; }
       const res = buildLockTaskSeed(sel);
       if (res.error) { showCenterAlert('⚠️', '這項任務不能鎖定指派', res.error); return; }
-      const priors = { [seat]: getPriorLockProgress(seat, sel) };
-      const p = priors[seat];
-      let resume = false;
-      if (p && !p.passed && (p.scores.length || p.priorSets)) { // 以前做過還沒過關 → 和「鎖定指派」一樣問要接續或重頭
-        const d = new Date(p.lastTs);
-        const when = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-        const setNo = p.priorSets + 1;
-        const line = p.scores.length
-          ? `${getSeatDisplayLabel(seat)}：最近 ${when}，做到第 ${setNo} 組 ${p.scores.length}／${LOCK_SET_SIZE} 題、答對 ${p.correct} 題`
-          : `${getSeatDisplayLabel(seat)}：最近 ${when}，已做完 ${p.priorSets} 組還沒過關，接著做第 ${setNo} 組`;
-        const choice = await askLockResume(getLockTaskLabel(sel), `${line}\n\n接續作答：接著上次的組別和題數繼續算。\n重頭開始：從第 1 組第 1 題重新算。`);
-        if (!choice) return;
-        resume = choice === 'continue';
-      }
-      const keepSel = new Set(lockAssignSelectedSeats); // 不要清掉老師在鎖定指派視窗裡勾的座號
-      applyLockTaskToSeats(sel, res.seed, [seat], priors, resume, { keepBoard: true });
-      lockAssignSelectedSeats = keepSel;
-      try { renderLockAssignModal(); } catch (e) {}
-    };
-
-    let lockResumeResolve = null;
-    function askLockResume(taskLabel, desc) {
-      const modal = document.getElementById('lock-resume-modal');
-      if (!modal) return Promise.resolve('restart');
-      if (lockResumeResolve) { const old = lockResumeResolve; lockResumeResolve = null; old(''); }
-      const t = document.getElementById('lock-resume-task');
-      if (t) t.textContent = `任務：${taskLabel}`;
-      const d = document.getElementById('lock-resume-desc');
-      if (d) d.textContent = desc || '';
-      modal.classList.remove('hidden');
-      return new Promise((resolve) => { lockResumeResolve = resolve; });
-    }
-    window.closeLockResume = function(choice) {
-      const modal = document.getElementById('lock-resume-modal');
-      if (modal) modal.classList.add('hidden');
-      const resolve = lockResumeResolve;
-      lockResumeResolve = null;
-      if (resolve) resolve(choice || '');
+      const pos = await askLockPosition(sel, [seat]); // v5.2.8
+      if (pos) assignLockTask(sel, res.seed, [seat], pos, { keepBoard: true });
     };
 
     function applyLockTaskToSeats(sel, seed, seats, priors, resume, opts = {}) { // v3.6.2：opts.keepBoard＝看板不要自動切到「鎖定指派」
@@ -19683,6 +19652,7 @@ ${ruleText}
         next = { lockId: lock.lockId, taskIds: keepIds, createdAt: lock.createdAt || Date.now() };
         if (lock.help && typeof lock.help === 'object') next.help = lock.help; // v3.6.6
         if (lock.retry && typeof lock.retry === 'object') next.retry = lock.retry;
+        if (lock.urgent) next.urgent = lock.urgent; // v5.2.8
         const c = {};
         keepIds.forEach((id) => { if (oldCarry[id]) c[id] = oldCarry[id]; });
         if (Object.keys(c).length) next.carry = c;
@@ -19697,10 +19667,12 @@ ${ruleText}
           const list = recs.filter((r) => (Number(r.lockTaskIdx) || 0) === i && Array.isArray(r.attempts) && r.attempts.length)
             .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0));
           const scores = [...(carry ? carry.scores : []), ...list.map((r) => r.attempts[0].score)];
-          if (scores.length) c[id] = { scores, priorSets: tp ? tp.setOffset : 0 };
+          if (scores.length) c[id] = { scores, priorSets: tp ? tp.setOffset : 0, ts: list.length ? Number(list[list.length - 1].attempts[0].timestamp) || 0 : (carry ? carry.ts : 0) }; // v5.2.8：ts＝最後作答時間，才分得出沒過之後老師處理了沒
         });
         next = { lockId: `lk_${nowTs}_${s}_${Math.random().toString(36).slice(2, 6)}`, taskIds: keepIds, createdAt: lock.createdAt || nowTs };
         if (Object.keys(c).length) next.carry = c;
+        next.taskIds = keepIds.filter((id) => !prog.tasks[lock.taskIds.indexOf(id)].dropped); // v5.2.8：已收回的充能卡一起拿掉
+        ['help', 'retry', 'tipped'].forEach((k) => { if (lock[k] && typeof lock[k] === 'object') next[k] = lock[k]; }); // v5.2.8：重新挑戰、等老師協助的狀態也要留著
       }
       if (Array.isArray(lock.order)) next.order = lock.order; // v4.4.5：保留老師排的順序
       saveLockData({ ...getLockAssignments(), [s]: next });
@@ -20305,7 +20277,8 @@ ${ruleText}
         const tid = lock.taskIds[i];
         const items = tp.lastFail.items;
         const layer = t.charge ? (Number(t.charge.layer) || 1) : 0;
-        const hadChild = lock.tasks.some((c) => c && c.charge && c.charge.parent === tid);
+        const retryAt = Number(((lock.retry && typeof lock.retry === 'object') ? lock.retry[tid] : 0)) || 0;
+        const hadChild = lock.tasks.some((c) => c && c.charge && c.charge.parent === tid && (Number(c.createdAt) || 0) > retryAt); // v5.2.8：老師讓他重新挑戰之後，重新當成第一次沒過
         const reason = tp.lastFail.reason;
         let pick = (layer < 2 && !hadChild) ? (layer === 0 ? chargeSelLayer1(t, items) : chargeSelLayer2(t, items)) : null;
         const seedRes = pick ? buildLockTaskSeed(pick.sel) : null;
@@ -20391,7 +20364,7 @@ ${ruleText}
       const lock = getSeatLock(s);
       if (!raw || !lock) return;
       const idx = lock.taskIds.indexOf(tid);
-      all[s] = { ...raw, retry: { ...((raw.retry && typeof raw.retry === 'object') ? raw.retry : {}), [tid]: Date.now() } };
+      all[s] = { ...raw, retry: { ...((raw.retry && typeof raw.retry === 'object') ? raw.retry : {}), [tid]: getLockRetryTs(s, lock, tid) }, help: withoutKey(raw.help, tid), tipped: withoutKey(raw.tipped, tid) }; // v5.2.8
       saveLockData(all);
       try { renderExtraPracticeSection(); } catch (e) {}
       showToast(`🔁 ${getSeatDisplayLabel(s)}「${idx >= 0 ? getLockTaskLabel(lock.tasks[idx]) : ''}」重新挑戰，從第 1 題開始算`);
@@ -20529,8 +20502,8 @@ ${ruleText}
         if (byComputer || isPreviewBankable(sel)) { // v5.1.8：缺題庫 → 問要不要匯入（可以取消）；v5.2.2：「電腦」也可以匯入
           const label = getClassTaskLabel(sel);
           const text = !byComputer ? `「${label}」還沒有題庫，要匯入題庫檔（Excel）嗎？匯入後就可以預覽。`
-            : isPreviewBankable(sel) ? `「${label}」還沒有題庫，指派時由電腦隨機出題。可以先預覽 12 題看看適不適合，或匯入題庫檔（Excel），匯入後改從題庫出題。`
-            : `「${label}」固定由電腦隨機出題，不使用題庫。可以先預覽 12 題看看適不適合，或匯入其他題型的題庫檔（Excel）。`;
+            : isPreviewBankable(sel) ? `「${label}」還沒有題庫，指派時由電腦隨機出題。可以先預覽題目看看適不適合，或匯入題庫檔（Excel），匯入後改從題庫出題。`
+            : `「${label}」固定由電腦隨機出題，不使用題庫。可以先預覽題目看看適不適合，或匯入其他題型的題庫檔（Excel）。`;
           showBankPrompt(byComputer ? '由電腦出題' : '缺題庫', text, { op: sel.op, grade: sel.grade, difficulty: sel.difficulty, label, previewSel: sel, computer: byComputer }, 'import', byComputer ? '💻' : '');
         }
         return;
@@ -20555,25 +20528,28 @@ ${ruleText}
     function buildComputerPreviewItems(sel) {
       const { op, grade, style, difficulty } = sel;
       const out = [];
+      const seen = new Set();
+      const add = (it) => { const k = `${it.q}|${it.a}|${it.fig || ''}`; if (seen.has(k)) return false; seen.add(k); out.push(it); return true; };
       if (style === 'calc') {
         let prev = null;
         for (let i = 0; i < COMPUTER_PREVIEW_COUNT; i++) { // 和鎖定指派、「挑戰下一題」用同一個出題函式
-          const q = generateQuestion(difficulty, i + 1, { rampStep: i, rampPrev: prev, operation: op, gradeTrack: grade, nineTable: sel.table, isExtra: true,
-            avoidDividend: prev ? prev.dividend : 0, avoidDivisor: prev ? prev.divisor : 0 });
-          prev = q;
-          out.push(computerPreviewItem(q));
+          let ok = false;
+          for (let n = 0; n < 40 && !ok; n++) { // v5.2.8：最多預覽到學生開始遇到重複題之前（例如「2 的乘法・簡單」只有 2 題）
+            const q = generateQuestion(difficulty, i + 1, { rampStep: i, rampPrev: prev, operation: op, gradeTrack: grade, nineTable: sel.table, isExtra: true,
+              avoidDividend: prev ? prev.dividend : 0, avoidDivisor: prev ? prev.divisor : 0 });
+            ok = add(computerPreviewItem(q));
+            if (ok) prev = q;
+          }
+          if (!ok) break;
         }
         return out;
       }
-      const res = buildLockTaskSeed(sel); // 應用題、四則
+      const res = buildLockTaskSeed(sel); // 應用題、四則：v5.2.8：第 1 題＋學生接著會輪到的備用題，再下去就重複了
       if (!res.seed) return [];
       const s = res.seed;
-      const rest = op === MIX_OP ? s.extraPool
-        : op === 'area' ? buildAreaWordPool(difficulty, s.questionText, COMPUTER_PREVIEW_COUNT - 1)
-          : buildWordProblemPool(op, difficulty, COMPUTER_PREVIEW_COUNT - 1, grade);
-      if (op === MIX_OP) out.push({ q: s.questionText, a: `用${s.expectedAnswer}`, fills: [] });
-      else out.push({ q: s.questionText, a: `${s.expectedAnswer} ${s.unit || ''}`.trim(), fills: [] });
-      (rest || []).slice(0, COMPUTER_PREVIEW_COUNT - 1).forEach((it) => out.push({ q: it.question, a: op === MIX_OP ? `用${it.answer}` : `${it.answer} ${it.unit || ''}`.trim(), fills: [] }));
+      if (op === MIX_OP) add({ q: s.questionText, a: `用${s.expectedAnswer}`, fills: [] });
+      else add({ q: s.questionText, a: `${s.expectedAnswer} ${s.unit || ''}`.trim(), fills: [] });
+      (s.extraPool || []).forEach((it) => add({ q: it.question, a: op === MIX_OP ? `用${it.answer}` : `${it.answer} ${it.unit || ''}`.trim(), fills: [] }));
       return out;
     }
     function computerPreviewItem(q) {
@@ -20601,7 +20577,7 @@ ${ruleText}
       let items = [];
       try { items = buildComputerPreviewItems(sel); } catch (e) { console.warn('buildComputerPreviewItems', e); }
       if (!items.length) { showToast('⚠️ 暫時產生不了題目，請再試一次'); return; }
-      showQuestionPreview(sel, items, `電腦照學生作答時的方式隨機產生 ${items.length} 題：前 6 題由易到難，之後各種題型混合。這是範例，學生實際拿到的數字會不同。`, true);
+      showQuestionPreview(sel, items, `電腦照學生作答時的方式隨機產生 ${items.length} 題${items.length < COMPUTER_PREVIEW_COUNT || sel.style !== 'calc' ? '（再往下學生就會遇到重複的題目）' : '：前 6 題由易到難，之後各種題型混合'}。這是範例，學生實際拿到的題目會不同。`, true);
       if (showAns) { document.getElementById('question-preview-answer-toggle').checked = true; toggleQuestionPreviewAnswer(true); }
     };
     window.toggleQuestionPreviewAnswer = function(on) {
@@ -20818,20 +20794,21 @@ ${ruleText}
     //   學生從任務卡片進入（含重新整理網頁後再進入）時，如果上次出的題目還沒送出，就繼續做同一題；送出後才換下一題。
     //   避免退出再進來（或重新整理）就能跳過不會的題目。「挑戰下一題」「換題」照原本的方式出新題。
     const LOCK_PENDING_Q_STORAGE = 'math_badge_lock_pending_q_v1';
-    function lockPendingKey(seat) { return `${roomCode || ''}|${normLockSeat(seat)}`; }
+    function lockPendingKey(seat, idx) { return `${roomCode || ''}|${normLockSeat(seat)}|${Number(idx) || 0}`; } // v5.2.8：每張卡片各記一題，被「最優先」中斷後回來還是同一題
     function saveLockPendingQ(q) {
       try {
         const seat = getStudentSeat();
         if (!seat || !q || !q.lockId) return;
         const store = JSON.parse(localStorage.getItem(LOCK_PENDING_Q_STORAGE) || '{}') || {};
-        store[lockPendingKey(seat)] = { q, ts: Date.now() };
+        Object.keys(store).forEach((k) => { if (!store[k] || Date.now() - (Number(store[k].ts) || 0) > 7 * 864e5) delete store[k]; });
+        store[lockPendingKey(seat, q.lockTaskIdx)] = { q, ts: Date.now() };
         localStorage.setItem(LOCK_PENDING_Q_STORAGE, JSON.stringify(store));
       } catch (e) {}
     }
     function getLockPendingQ(seat, lock, idx) {
       try {
         const store = JSON.parse(localStorage.getItem(LOCK_PENDING_Q_STORAGE) || '{}') || {};
-        const ent = store[lockPendingKey(seat)];
+        const ent = store[lockPendingKey(seat, idx)];
         const q = ent && ent.q;
         if (!q || q.lockId !== lock.lockId || (Number(q.lockTaskIdx) || 0) !== idx) return null;
         const answered = Object.values(allSubmissionsMap || {}).some((r) => r && r.questionId === q.id && Array.isArray(r.attempts) && r.attempts.length);
@@ -20927,13 +20904,14 @@ ${ruleText}
       // v2.7.7：這項任務過關了 → 回到任務卡片，在卡片上蓋「恭喜闖關成功！」章
       if (prevIdx >= 0 && prog.tasks[prevIdx] && prog.tasks[prevIdx].passed) {
         const tp = prog.tasks[prevIdx];
-        try { if (!lock.tasks[prevIdx].charge) saveFreeTemplate(seat, getLockTaskLabel(lock.tasks[prevIdx]), prevQ); } catch (e) {} // v4.6.4：存題目範本，之後可以自由挑戰
+        try { if (!lock.tasks[prevIdx].charge && !tp.free6) saveFreeTemplate(seat, getLockTaskLabel(lock.tasks[prevIdx]), prevQ); } catch (e) {} // v4.6.4：存題目範本，之後可以自由挑戰
         const key = getLockStampKey(lock, prevIdx);
         if (!lockAckKeys.has(key)) {
           ackLockKey(key);
           lockStampToPlay.add(key);
-          enqueueStarCelebration(seat, getStudentCardLabel(lock.tasks[prevIdx]), false); // v3.6.7：補強之星過場動畫
-          showToast(`🏆 過關！最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題，得到 1 顆 🌟 補強之星${prog.allDone ? '，老師指定的任務全部完成了！' : '，接著挑戰下一張卡片！'}`); // v2.7.9
+          if (tp.free6) showToast(`🌈 自由挑戰 ${LOCK_SET_SIZE} 題完成！答對 ${tp.curCorrect} 題${prog.allDone ? '，老師指定的任務全部完成了！' : '，接著做下一張卡片！'}`); // v5.2.8
+          else enqueueStarCelebration(seat, getStudentCardLabel(lock.tasks[prevIdx]), false); // v3.6.7：補強之星過場動畫
+          if (!tp.free6) showToast(`🏆 過關！最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題，得到 1 顆 🌟 補強之星${prog.allDone ? '，老師指定的任務全部完成了！' : '，接著挑戰下一張卡片！'}`); // v2.7.9
         }
         showStudentLockBoard();
         return true;
@@ -20958,7 +20936,7 @@ ${ruleText}
         }
       }
       if (prevIdx < 0) {
-        if (prog.allDone) return false; // 不在任務題目上：照一般流程
+        if (prog.allDone || prog.paused) return false; // 不在任務題目上：照一般流程；v5.2.8：都在等老師協助時，照一般指派作答
         if (isFreePickHolding(seat, prevQ)) return false; // v5.0.7：學生從已過關的卡片選了自由挑戰，接著出自由挑戰的題目
         showStudentLockBoard(); // v2.7.7：先回到任務卡片，學生按「開始練習」才出題
         return true;
@@ -21058,6 +21036,13 @@ ${ruleText}
     function isStudentResting(seat) { return !!studentRestSeat && !!seat && studentRestSeat === normLockSeat(seat); }
     function askFreeChallenge(info) {
       try { playSuccessSound(); triggerFireworks(2); } catch (e) {}
+      const nextCard = (refreshClassHead(getStudentSeat()) || {}).open ? classQuestion : null; // v5.2.8：後面還有排隊的卡片
+      if (nextCard && activeQuestion && nextCard.id !== activeQuestion.id) {
+        showAdjUpPrompt('🎉', '這張卡片完成了！', `「${info.label}」最近 ${info.n} 題答對 ${info.c} 題，太棒了！接著做下一張卡片吧！`,
+          () => { goNextClassCard(false); },
+          () => { if (normLockSeat(getStudentSeat()) === normLockSeat(info.seat)) leaveToStudentCards(); }, '▶ 做下一張', '看我的卡片');
+        return;
+      }
       const next = adjNext; // 記住下一題的難度（視窗打開期間會被清掉）
       showAdjUpPrompt('🎉', '本單元達標！', `「${info.label}」最近 ${info.n} 題答對 ${info.c} 題，太棒了！要不要繼續「自由挑戰」？想做幾題就做幾題，可以多拿一些徽章喔！`,
         async () => {
@@ -21245,6 +21230,7 @@ ${ruleText}
     // 學生端：手上的題目是不是老師這次一般指派的單元
     function getStudentAdjContext(seat, q) {
       if (!seat || !q || q.lockId || !classQuestion || !classQuestion.id || classQuestion.lockId) return null;
+      if (q.id !== classQuestion.id && getClassEntries().length > 1 && !allSubmissionsMap[`${seat}_${classQuestion.id}`] && getClassEntryState(seat, classQuestion.id) === 'todo') return null; // v5.2.8：手上是前一張卡片的題目，下一張還沒開始
       const since = getClassQuestionTime();
       if (!since) return null;
       const cinfo = getSegUnitInfo(makeUnitProbeFromQuestion(classQuestion));
@@ -21259,7 +21245,7 @@ ${ruleText}
     function getAdjPlan(seat, q) {
       if (!seat || !q || q.lockId || q.freePick || pendingTeacherQuestion) return null; // v4.6.4：自由挑戰不自動調難度
       const lk = getSeatLock(seat);
-      if (lk && !computeLockProgress(seat, lk).allDone) return null;
+      if (lk && isStudentLockActive()) return null;
       const bankPath = (isWordGridQuestion(q) || q.isOpChoice) && Array.isArray(q.bankPool) && q.bankPool.length && q.bankScope;
       if (!bankPath && (isGeneralAiQuestion(q) || isWordGridQuestion(q))) return null;
       const ctx = getStudentAdjContext(seat, q);
@@ -21338,6 +21324,8 @@ ${ruleText}
       const own = allSubmissionsMap[`${seat}_${q.id}`];
       const ownTs = own ? firstTs(own) : Infinity;
       const taskIdx = Number(q.lockTaskIdx) || 0;
+      const baseOf = (x) => freeUnitBase(getSegUnitInfo(x).key); // v5.2.8：一般指派有好幾張卡片時，只算同一張卡片的題數
+      const onlyBase = !q.lockId && getClassEntries().length > 1 ? baseOf(makeUnitProbeFromQuestion(q)) : '';
       let n = 0;
       Object.values(allSubmissionsMap).forEach((r) => {
         if (!r || String(r.seat) !== String(seat) || r.questionId === q.id) return;
@@ -21345,6 +21333,7 @@ ${ruleText}
         else if (r.lockId) return;
         const t = firstTs(r);
         if (!t || t < since || t >= ownTs) return;
+        if (onlyBase && baseOf(r) !== onlyBase) return;
         n += 1;
       });
       return n + 1;
@@ -21408,7 +21397,7 @@ ${ruleText}
           const prog = computeLockProgress(seat, lock);
           lock.tasks.forEach((t, i) => {
             if (!t || t.charge || t.op === 'ai' || !prog.tasks[i] || !prog.tasks[i].passed) return;
-            const label = getLockTaskLabel(t);
+            const label = getLockTaskLabel({ ...t, free6: 0 }); // v5.2.8
             const spec = { grade: t.grade, op: t.op, style: t.style, difficulty: t.difficulty };
             if (t.op === TIMES_OP) spec.table = (!t.table || t.table === 'mix') ? 'mix' : Number(t.table);
             const tpl = t.style === 'calc' ? null : (t.seed ? stripFreeTemplate(hydrateBuiltinPool({ ...t.seed })) : fromTpl(label));
@@ -21514,7 +21503,7 @@ ${ruleText}
       const lock = getSeatLock(seat);
       if (lock && Array.isArray(lock.tasks)) {
         const prog = computeLockProgress(seat, lock);
-        st.lockOpen = !prog.allDone;
+        st.lockOpen = !prog.allDone && !prog.paused; // v5.2.8
         st.curLockIdx = prog.allDone ? -1 : prog.currentIdx;
         prog.order.forEach((i) => { // v4.4.5：照作答順序
           const t = lock.tasks[i];
@@ -21529,6 +21518,7 @@ ${ruleText}
       if (classQuestion && classQuestion.id) {
         st.classItem = { label: getStudentUnitLabelOfQuestion(classQuestion), canPick: !st.lockOpen, active: !!(q && !q.lockId && !q.freePick) }; // v4.6.4
       }
+      st.classWait = getPendingClassEntries(seat).filter((e) => !classQuestion || e.id !== classQuestion.id).map((e) => e.label); // v5.2.8：排隊中的一般指派
       st.freeItems = getFreePickEntries(seat); // v4.6.4：自由挑戰
 
       return st;
@@ -21599,6 +21589,7 @@ ${ruleText}
         const c = st.classItem;
         if (c.canPick) parts.push(row(name(c.label) + (c.active ? tag('作答中', 'bg-sky-100 text-sky-700') : ''), `bg-white text-slate-800 ${c.active ? 'border-sky-400' : 'border-slate-200 hover:bg-slate-50'}`, c.active ? 'closeStudentUnitMenu()' : "pickStudentUnit('class', -1)"));
         else parts.push(row(name(c.label) + tag('先完成指定任務', 'bg-white text-slate-400 border border-slate-200'), 'bg-slate-100 text-slate-400 border-slate-200', ''));
+        (st.classWait || []).forEach((label) => parts.push(row(name(label) + tag('排隊中', 'bg-white text-slate-400 border border-slate-200'), 'bg-slate-100 text-slate-400 border-slate-200', '')));
       }
       const classLabel = getClassUnitLabel(); // 老師目前派的單元直接選「老師派的題目」就好
       const freeRest = freeList.map((f, i) => ({ f, i })).filter((x) => !linked.has(x.i) && x.f.label !== classLabel).slice(0, 12); // v4.6.4：自由挑戰（已達標）
@@ -21749,8 +21740,10 @@ ${ruleText}
     window.backToClassFromLockBoard = function() {
       const seat = getStudentSeat();
       const lock = getSeatLock(seat);
-      if (lock && !computeLockProgress(seat, lock).allDone) return;
+      if (lock && isStudentLockActive()) return;
+      refreshClassHead(seat); // v5.2.8
       if (classQuestion && classQuestion.id) {
+        applyClassQuestionScope(classQuestion);
         loadQuestionForStudent(classQuestion, { autoStart: true });
         showToast('📢 回到全班題目！');
       }
@@ -21769,7 +21762,7 @@ ${ruleText}
         return `<div class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 border-slate-200 bg-slate-100 overflow-hidden flex flex-col">
           <span class="lock-pass-stamp${pending ? ' stamp-pending' : ''}" data-stamp-key="${encodeURIComponent(key)}"><span>恭喜闖關</span><span>成功！<span class="stamp-icon">👍</span></span></span>
           <div class="h-12 bg-slate-300 px-2.5 flex items-center justify-between">
-            <span class="inline-flex items-center gap-1 bg-slate-500/80 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">✓ 已過關</span>
+            <span class="inline-flex items-center gap-1 bg-slate-500/80 text-white text-[11px] font-black px-2 py-0.5 rounded-lg">✓ ${tp.free6 ? '已完成' : '已過關'}</span>
             <span class="text-xl grayscale">📗</span>
           </div>
           <div class="p-3 flex-1 flex flex-col gap-1.5">
@@ -21787,7 +21780,7 @@ ${ruleText}
           </div>
         </div>`;
       }
-      if (isCur && tp.mech && tp.blocked) { // v3.6.6：這張卡暫停中
+      if (tp.mech && tp.blocked && (isCur || tp.blocked.kind === 'help')) { // v3.6.6：這張卡暫停中；v5.2.8：等老師協助時，後面的卡片先開放
         const isHelp = tp.blocked.kind === 'help';
         return `<div class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 bg-white ${isHelp ? 'border-rose-400 ring-2 ring-rose-200' : 'border-orange-400 ring-2 ring-orange-200'} overflow-hidden flex flex-col">
           <div class="h-12 ${isHelp ? 'bg-gradient-to-r from-rose-400 to-rose-500' : 'bg-gradient-to-r from-amber-400 to-orange-500'} px-2.5 flex items-center justify-between gap-1">
@@ -21805,7 +21798,7 @@ ${ruleText}
         const started = tp.mech ? tp.segN > 0 : tp.total > 0;
         const band = (tp.mech && t.charge) ? 'bg-gradient-to-r from-amber-400 to-orange-500' : started ? 'bg-gradient-to-r from-amber-400 to-orange-500' : 'bg-gradient-to-r from-sky-500 to-blue-600';
         const status = tp.mech
-          ? (tp.retried && !started ? (tp.retried === 'teacher' ? '🔁 老師讓你重新挑戰，從第 1 題開始' : '⚡ 充能完成！回來重新挑戰') : started ? `第 ${tp.segN} 題・${getSegHintText(tp.segScores, tp.inExt, false)}` : '尚未開始 0 題')
+          ? (tp.retried && !started ? (tp.retried === 'teacher' ? '🔁 老師讓你重新挑戰，從第 1 題開始' : '⚡ 充能完成！回來重新挑戰') : started ? (tp.free6 ? `已做 ${tp.segN}／${LOCK_SET_SIZE} 題` : `第 ${tp.segN} 題・${getSegHintText(tp.segScores, tp.inExt, false)}`) : '尚未開始 0 題')
           : (started ? `已練習 ${tp.total} 題・最近 ${tp.inSet} 題答對 ${tp.curCorrect}` : '尚未開始 0 題');
         const pct = Math.min(100, Math.round((tp.curCorrect / LOCK_PASS_COUNT) * 100));
         return `<div class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 bg-white border-blue-500 ring-2 ring-blue-200 overflow-hidden flex flex-col">
@@ -21845,6 +21838,36 @@ ${ruleText}
         </div>
       </div>`;
     }
+    // v5.2.8：一般指派的卡片：排在鎖定卡片後面，先派的先做
+    function buildClassEntryCardHtml(e, canGo) {
+      const seat = getStudentSeat();
+      const doing = getClassEntryState(seat, e.id) === 'doing';
+      const op = OPERATION_LABELS[e.op] || e.label.split('・')[1] || '題目';
+      if (canGo) return `<div class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 bg-white border-blue-500 ring-2 ring-blue-200 overflow-hidden flex flex-col">
+          <div class="h-12 ${doing ? 'bg-gradient-to-r from-amber-400 to-orange-500' : 'bg-gradient-to-r from-sky-500 to-blue-600'} px-2.5 flex items-center justify-between gap-1">
+            <span class="shrink-0 text-xl font-black leading-none tracking-wide text-white drop-shadow-sm">${escapeLockHtml(op)}</span>
+            <span class="shrink-0 text-xl">✏️</span>
+          </div>
+          <div class="p-3 flex-1 flex flex-col gap-1.5">
+            <div class="text-sm font-black text-slate-800 leading-snug min-h-[2.5rem]">${escapeLockHtml(e.label)}</div>
+            <div class="text-[11px] font-bold text-slate-400">指派日：${formatLockCardDate(e.ts)}</div>
+            <div class="text-xs font-black ${doing ? 'text-amber-600' : 'text-slate-500'}">${doing ? '做到一半，接著做' : '尚未開始 0 題'}</div>
+            <div class="mt-auto pt-1.5"><button type="button" onclick="backToClassFromLockBoard()" class="w-full py-1.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white text-xs font-black shadow-sm transition active:scale-95">${doing ? '▶ 繼續練習' : '▶ 開始練習'}</button></div>
+          </div>
+        </div>`;
+      return `<div class="relative shrink-0 w-44 sm:w-48 rounded-2xl border-2 bg-slate-100 border-slate-200 cursor-not-allowed select-none overflow-hidden flex flex-col">
+          <div class="h-12 bg-slate-300 px-2.5 flex items-center justify-between gap-1">
+            <span class="shrink-0 text-xl font-black leading-none tracking-wide text-slate-500">${escapeLockHtml(op)}</span>
+            <span class="shrink-0 text-xl">🔒</span>
+          </div>
+          <div class="p-3 flex-1 flex flex-col gap-1.5">
+            <div class="text-sm font-black text-slate-500 leading-snug min-h-[2.5rem]">${escapeLockHtml(e.label)}</div>
+            <div class="text-[11px] font-bold text-slate-400">指派日：${formatLockCardDate(e.ts)}</div>
+            <div class="text-xs font-black text-slate-400">排隊中</div>
+            <div class="mt-auto pt-1.5"><div class="w-full py-1.5 rounded-full border-2 border-dashed border-slate-300 text-slate-400 text-xs font-black text-center">🔒 先完成前一張</div></div>
+          </div>
+        </div>`;
+    }
     // v5.0.7：已過關卡片上的彩色按鈕
     function buildFreeGoButtonHtml(label) {
       return `<button type="button" onclick="startFreePick('${encodeURIComponent(label)}')" class="relative z-10 w-full py-1.5 rounded-full bg-gradient-to-r from-pink-500 via-orange-500 to-violet-500 hover:from-pink-600 hover:via-orange-600 hover:to-violet-600 text-white text-xs font-black shadow-sm transition active:scale-95">🌈 繼續自由挑戰</button>`;
@@ -21876,6 +21899,8 @@ ${ruleText}
       }
       const resting = isStudentResting(seat);
       const hasClassQ = !!(classQuestion && classQuestion.id);
+      const classWait = seat && !activeQuestion ? getPendingClassEntries(seat) : []; // v5.2.8
+      extraDone = extraDone.filter((e) => !classWait.some((c) => c.label === e.label));
       const show = !!(seat && !activeQuestion && (lock || resting || (!hasClassQ && extraDone.length)));
       studentLockBoardShown = show;
       try { renderStudentUnitPicker(); } catch (e) {} // v4.0.1
@@ -21889,25 +21914,26 @@ ${ruleText}
       const prog = lock ? computeLockProgress(seat, lock) : { tasks: [], order: [], currentIdx: -1, allDone: true };
       const pillEl = document.getElementById('grade-mode-pill');
       const instEl = document.getElementById('student-question-instruction');
-      if (pillEl) pillEl.textContent = lock ? '🔒 老師指定任務' : '✅ 已達標的單元';
-      if (instEl) instEl.textContent = !lock ? '選一張卡片，繼續自由挑戰' : prog.allDone ? '老師指定的任務全部完成了！' : '請完成老師指定的練習（照順序從最左邊開始）';
+      const canClass = !lock || prog.allDone || prog.paused; // v5.2.8：鎖定卡片做完（或都在等老師協助）才輪到一般指派
+      if (pillEl) pillEl.textContent = lock ? '🔒 老師指定任務' : classWait.length ? '📚 待完成的任務' : '✅ 已達標的單元';
+      if (instEl) instEl.textContent = !lock ? (classWait.length ? '請接著做下一張卡片（照順序從最左邊開始）' : '選一張卡片，繼續自由挑戰') : prog.allDone && !classWait.length ? '老師指定的任務全部完成了！' : '請完成老師指定的練習（照順序從最左邊開始）';
       // v2.8.1：比照閱讀練功坊：上列＝待完成（左右滑動），下列＝已過關（左右滑動，最近過關的排最前面，蓋章時看得到）
       const pendingIdx = prog.order.filter((i) => !prog.tasks[i].passed); // v4.4.5：照老師排的順序（v3.2.0 是最新指派的排最左邊）
       const doneIdx = (lock ? lock.tasks : []).map((_, i) => i).filter((i) => prog.tasks[i].passed).reverse();
-      const pendingCards = pendingIdx.map((i) => buildStudentLockCardHtml(lock, prog, i)).join('')
+      const pendingCards = pendingIdx.map((i) => buildStudentLockCardHtml(lock, prog, i)).join('') + classWait.map((e, n) => buildClassEntryCardHtml(e, canClass && n === 0)).join('')
         || '<div class="w-full text-center text-sm font-bold text-slate-400 py-4">🎉 老師指定的任務都完成了！</div>';
       const doneCards = doneIdx.map((i) => buildStudentLockCardHtml(lock, prog, i)).join('') + extraDone.map(buildFreeDoneCardHtml).join('');
       const doneN = doneIdx.length + extraDone.length;
-      const cards = `${lock ? `<div>
+      const cards = `${lock || classWait.length ? `<div>
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h3 class="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2">
-              <span>📚</span> 待完成的任務 <span class="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">${pendingIdx.length} 項</span>
+              <span>📚</span> 待完成的任務 <span class="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">${pendingIdx.length + classWait.length} 項</span>
             </h3>
             <span class="text-xs font-bold text-slate-500">照順序從最左邊開始，按「▶ 開始練習」</span>
           </div>
           <div class="flex gap-3 overflow-x-auto pb-3 pt-1 px-1">${pendingCards}</div>
         </div>` : ''}
-        ${doneN ? `<div class="${lock ? 'mt-5' : ''}">
+        ${doneN ? `<div class="${lock || classWait.length ? 'mt-5' : ''}">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h3 class="text-base sm:text-lg font-black text-slate-500 flex items-center gap-2">
               <span>✅</span> 已過關的任務 <span class="text-xs font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">${doneN} 項</span>
@@ -21916,7 +21942,7 @@ ${ruleText}
           </div>
           <div class="flex gap-3 overflow-x-auto pb-3 pt-1 px-1">${doneCards}</div>
         </div>` : ''}`;
-      const doneNote = !lock
+      const doneNote = classWait.length ? '' : !lock
         ? `<div class="w-full mt-3 flex flex-col items-center gap-2">
             ${hasClassQ ? '<button type="button" onclick="backToClassFromLockBoard()" class="px-5 py-2 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white text-sm font-black shadow-sm transition active:scale-95">📢 回到老師派的題目</button>' : '<p class="text-xs font-bold text-slate-500">等老師派下一題喔！</p>'}
           </div>`
@@ -21951,6 +21977,7 @@ ${ruleText}
 
     function finishStudentLock() {
       renderStudentLockBanner();
+      refreshClassHead(getStudentSeat()); // v5.2.8
       if (classQuestion && classQuestion.id) {
         loadQuestionForStudent(classQuestion, { autoStart: true });
         showToast('📢 老師指定任務完成，回到全班題目！');
@@ -21981,7 +22008,7 @@ ${ruleText}
       const progEl = document.getElementById('student-lock-banner-progress');
       if (taskEl) taskEl.textContent = t.charge ? `${getStudentCardLabel(t)}` : `🔒 老師指定任務：${getLockTaskLabel(t)}（第 ${idx + 1} 項／共 ${lock.tasks.length} 項）`;
       if (progEl && tp.mech) { // v3.6.6：6 顆圓點（答對綠、答錯橘），延長賽再亮 3 顆金色加時燈
-        const html = tp.passed
+        const html = tp.free6 ? `<span class="inline-flex items-center gap-2">${buildSegDotsHtml(tp.segScores, false)}<span>${tp.passed ? '🌈 完成了！' : `做滿 ${LOCK_SET_SIZE} 題就完成`}</span></span>` : tp.passed // v5.2.8
           ? `🏆 過關！最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題`
           : `<span class="inline-flex items-center gap-2">${buildSegDotsHtml(tp.segScores, tp.inExt)}<span>${escapeLockHtml(getSegHintText(tp.segScores, tp.inExt, false))}</span></span>`;
         if (progEl.dataset.html !== html) { progEl.dataset.html = html; progEl.innerHTML = html; }
@@ -22002,6 +22029,8 @@ ${ruleText}
         renderStudentLockBanner();
         const seat = getStudentSeat();
         if (!seat) return;
+        syncStudentClassHead(seat); // v5.2.8：一般指派輪到哪一張
+        if (checkUrgentLock(seat)) return; // v5.2.8：老師選「最優先」→ 馬上切換
         const q = activeQuestion;
         const lock = getSeatLock(seat);
         const centerOpen = !document.getElementById('center-alert-modal').classList.contains('hidden');
@@ -22023,6 +22052,7 @@ ${ruleText}
           renderStudentLockBoard();
           return;
         }
+        if (!isStudentLockActive() && (!q || !q.lockId)) { renderStudentLockBoard(); return; } // v5.2.8：都在等老師協助，先做一般指派
         if (lock.tipped && typeof lock.tipped === 'object' && document.getElementById('concept-tip-modal').classList.contains('hidden')) { // v3.7.1：鎖定卡片沒過、沒有充能卡可派 → 觀念提示卡
           const ti = lock.taskIds.findIndex((tid) => lock.tipped[tid] && !lockAckKeys.has(`${lock.lockId}|${tid}|tip|${lock.tipped[tid]}`));
           if (ti >= 0) {
@@ -22038,44 +22068,248 @@ ${ruleText}
       } catch (e) {}
     }
 
-    // v2.7.2：按「指派題目」前，看有沒有學生正在做鎖定指派（還沒全部完成）；有的話先問老師
-    //   取代＝解除這些學生的鎖定，跟全班一起做新題目；只派給其他學生＝鎖定的學生繼續做自己的任務；取消＝不派題
-    window.askBeforeClassDispatch = function() {
-      const seats = Object.keys(getLockAssignments()).filter((s) => {
-        const lock = getSeatLock(s);
-        return lock && !computeLockProgress(s, lock).allDone;
-      }).sort((a, b) => Number(a) - Number(b));
-      if (!seats.length) { window.nextClassQuestion(); return; }
-      const lines = seats.map((s) => {
-        const lock = getSeatLock(s);
-        const prog = computeLockProgress(s, lock);
-        const more = prog.tasks.filter((t, i) => !t.passed && i !== prog.currentIdx).length; // v3.2.0：最新的先做，其他還沒過關的都算「後面」
-        return `${getSeatDisplayLabel(s)}：${getLockTaskLabel(lock.tasks[prog.currentIdx])}${more > 0 ? `（後面還有 ${more} 項）` : ''}`;
+    // v5.2.8：鎖定指派「最優先」：馬上暫停手上的題目，切換到老師指定的卡片；原本做到第幾題都在作答紀錄裡，之後接著做
+    function checkUrgentLock(seat) {
+      const lock = getSeatLock(seat);
+      const ug = lock && lock.urgent;
+      if (!ug || !ug.tid) return false;
+      const k = `${lock.lockId}|urgent|${ug.tid}|${ug.ts}`;
+      if (lockAckKeys.has(k)) return false;
+      const prog = computeLockProgress(seat, lock);
+      const ui = lock.taskIds.indexOf(ug.tid), idx = prog.currentIdx;
+      if (ui !== idx || prog.allDone || prog.tasks[idx].blocked) { ackLockKey(k); return false; }
+      ackLockKey(k);
+      const q = activeQuestion;
+      if (q && q.lockId === lock.lockId && (Number(q.lockTaskIdx) || 0) === idx) return false; // 本來就在做這一張
+      const nq = getLockPendingQ(seat, lock, idx) || makeLockQuestion(lock, idx, null);
+      if (!nq) return false;
+      const hadQ = !!q;
+      ['new-question-modal', 'result-banner', 'center-alert-modal', 'concept-tip-modal'].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
+      centerAlertCallback = null; adjUpYesCallback = null; pendingTooHardSwitch = null;
+      loadQuestionForStudent(nq, { autoStart: true });
+      renderStudentLockBoard();
+      renderStudentLockBanner();
+      showCenterAlert('📢', '老師請你先做這一張', `「${getStudentCardLabel(lock.tasks[idx])}」${hadQ ? '。剛才的題目先暫停，做到第幾題都記住了，等一下再接著做。' : ''}`);
+      return true;
+    }
+
+    // ==================== v5.2.8：一般指派＝卡片排隊（先派的先做，達標後再做下一張；全部排在鎖定卡片後面） ====================
+    //   teacherSettings.classQueue＝{ list: [{ id, ts, key, label, op, q }], del: { 題目編號: 取消時間 }, cut: 清空時間 }，跟著鎖定清單一起存檔、同步。
+    //   學生端的 classQuestion＝這位學生「輪到的那一張」；老師最新派的那一題另外記在 studentLatestClassQ。
+    const CLASS_QUEUE_MAX = 6, CLASS_QUEUE_DAYS = 7;
+    function normClassQueue(x) {
+      const s = x && typeof x === 'object' ? x : {};
+      const cut = Number(s.cut) || 0;
+      const del = {};
+      Object.entries(s.del && typeof s.del === 'object' ? s.del : {}).filter(([, t]) => Number(t)).sort((a, b) => (Number(b[1]) - Number(a[1])) || (a[0] < b[0] ? -1 : 1)).slice(0, 40)
+        .sort((a, b) => (a[0] < b[0] ? -1 : 1)).forEach(([k, t]) => { del[k] = Number(t); });
+      const byKey = new Map();
+      toLockArray(s.list).filter((e) => e && e.id && e.q && Number(e.ts) > cut && !del[e.id]).sort((a, b) => (a.ts - b.ts) || (a.id < b.id ? -1 : 1))
+        .forEach((e) => { byKey.delete(e.key); byKey.set(e.key, e); }); // 同一項任務只留最新派的
+      return { list: Array.from(byKey.values()).slice(-CLASS_QUEUE_MAX), del, cut };
+    }
+    function mergeClassQueue(a, b) {
+      a = normClassQueue(a); b = normClassQueue(b);
+      const byId = new Map(); // 同一題兩邊都有：留內容比較完整的（備用題可能晚一點才補上），兩台電腦的結果才會一致
+      [...a.list, ...b.list].forEach((e) => {
+        const x = byId.get(e.id), s1 = JSON.stringify(e), s0 = x ? JSON.stringify(x) : "";
+        if (!x || s1.length > s0.length || (s1.length === s0.length && s1 > s0)) byId.set(e.id, e);
       });
-      const countEl = document.getElementById('dispatch-lock-count');
-      if (countEl) countEl.textContent = `目前有 ${seats.length} 位學生正在做鎖定指派`;
-      const descEl = document.getElementById('dispatch-lock-desc');
-      if (descEl) descEl.textContent = `${lines.join('\n')}\n\n取代：解除這些學生的鎖定，跟全班一起做新題目。\n只派給其他學生：鎖定的學生繼續做自己的任務。`;
-      dispatchLockAskSeats = seats;
-      const m = document.getElementById('dispatch-lock-modal');
-      if (m) m.classList.remove('hidden');
-    };
-    var dispatchLockAskSeats = [];
-    window.closeDispatchLockAsk = function(choice) {
-      const m = document.getElementById('dispatch-lock-modal');
-      if (m) m.classList.add('hidden');
-      const seats = dispatchLockAskSeats;
-      dispatchLockAskSeats = [];
-      if (!choice) return;
-      if (choice === 'replace' && seats.length) {
-        const assignments = { ...getLockAssignments() };
-        seats.forEach((s) => { delete assignments[s]; });
-        saveLockData(assignments);
-        try { renderLockAssignModal(); } catch (e) {}
+      const del = { ...b.del };
+      Object.entries(a.del).forEach(([k, t]) => { del[k] = Math.max(t, Number(del[k]) || 0); });
+      return normClassQueue({ list: Array.from(byId.values()), del, cut: Math.max(a.cut, b.cut) });
+    }
+    function getClassQTime(q) { return Math.max(Number(q && q.dispatchedAt) || 0, Number(q && q.createdAt) || 0); }
+    function makeClassEntry(q) {
+      const t = q.taskInfo && q.taskInfo.op && q.taskInfo.qid === q.id ? q.taskInfo : null;
+      const label = t ? getLockTaskLabel(t) : 'AI類題';
+      const lite = { ...q };
+      if (Array.isArray(lite.bankPool) && lite.bankPool.length) { // 指派的難度留 15 題；比較簡單的各留 8 題（自動降階會用到）
+        const at = BANK_DIFF_ORDER.indexOf(lite.difficulty);
+        lite.bankPool = BANK_DIFF_ORDER.slice(0, at + 1).flatMap((d) => trimLockSeedPool({ ...lite, difficulty: d, bankPool: q.bankPool.filter((c) => c && c.d === d) }, '', d === lite.difficulty ? LOCK_POOL_KEEP : 8).bankPool);
       }
-      window.nextClassQuestion();
-      if (choice === 'replace') showToast(`🔓 已解除 ${seats.length} 位學生的鎖定，新題目派給全班`);
-      else showToast(`已派題給其他學生；${seats.length} 位鎖定的學生繼續做自己的任務`);
+      if (Array.isArray(lite.extraPool)) lite.extraPool = lite.extraPool.slice(0, 12);
+      return { id: String(q.id), ts: getClassQTime(q), key: t ? getLockTaskKey(t) : `ai|${q.id}`, label, op: t ? t.op : 'ai', q: JSON.parse(JSON.stringify(lite)) };
+    }
+    // 老師端：派了新任務（prev＝派之前的那一項，第一次使用排隊時一起收進來）
+    function recordClassDispatch(q, prev) {
+      if (currentMode !== 'teacher' || !q || !q.id) return;
+      try {
+        const cq = normClassQueue(teacherSettings.classQueue);
+        const list = cq.list.slice();
+        if (!list.length && prev && prev.id && prev.taskInfo && Date.now() - getClassQTime(prev) < CLASS_QUEUE_DAYS * 864e5 && getClassQTime(prev) > cq.cut) list.push(makeClassEntry(prev));
+        teacherSettings.classQueue = normClassQueue({ ...cq, list: [...list, makeClassEntry(q)] });
+        saveLockData({ ...getLockAssignments() }); // 跟鎖定清單一起存檔、送出
+      } catch (e) { console.warn('recordClassDispatch', e); }
+    }
+    function updateClassEntry(q) { // 備用題晚一點才準備好：補進排隊清單
+      const cq = normClassQueue(teacherSettings.classQueue);
+      if (!q || !cq.list.some((e) => e.id === String(q.id))) return;
+      teacherSettings.classQueue = normClassQueue({ ...cq, list: cq.list.map((e) => (e.id === String(q.id) ? makeClassEntry(q) : e)) });
+      saveLockData({ ...getLockAssignments() });
+    }
+    function clearClassQueue(ts) {
+      teacherSettings.classQueue = { list: [], del: {}, cut: Math.max(Number(ts) || Date.now(), normClassQueue(teacherSettings.classQueue).cut) };
+      try { if (ts) saveLockStore(); else saveLockData({ ...getLockAssignments() }); } catch (e) {}
+    }
+    var studentLatestClassQ = null;
+    var classEntryQCache = {};
+    function getClassEntries() {
+      const cq = normClassQueue(teacherSettings.classQueue);
+      let list = cq.list.filter((e) => Date.now() - e.ts < CLASS_QUEUE_DAYS * 864e5);
+      const lq = currentMode === 'student' ? studentLatestClassQ : null; // 老師端還是舊版本（沒有排隊清單）時，只看最新派的
+      if (lq && lq.id && !cq.del[lq.id] && getClassQTime(lq) > cq.cut && !list.some((e) => e.id === String(lq.id))) {
+        const e = makeClassEntry(lq);
+        list = list.filter((x) => x.key !== e.key && x.ts > e.ts).length ? list : [...list.filter((x) => x.key !== e.key), e];
+      }
+      return list;
+    }
+    // 每位學生這一項做到哪裡：done 達標（或同單元更難的已達標）／doing 做過幾題／todo 還沒開始
+    function makeClassEntryJudge(seatFilter) {
+      const since = getChargeSince();
+      const run = since ? runFreeSegs(getFreeSegGroups(seatFilter || null, since, true)) : null;
+      const RANK = { easy: 0, medium: 1, hard: 2 };
+      return (seat, e) => {
+        const s = normLockSeat(seat);
+        const rec = allSubmissionsMap[`${s}_${e.id}`] || allSubmissionsMap[`${seat}_${e.id}`];
+        const at = rec && Array.isArray(rec.attempts) && rec.attempts.length ? Number(rec.attempts[0].timestamp) || 0 : 0;
+        const info = getSegUnitInfo(makeUnitProbeFromQuestion(e.q));
+        if (info.cat === 'ai') return at ? 'done' : 'todo';
+        const base = freeUnitBase(info.key), rank = RANK[String(info.key).split('|')[3]] || 0;
+        const from = at ? Math.min(at, e.ts) : e.ts; // 平板的時鐘可能和老師的電腦不同：有做過第 1 題就從那一題算
+        let st = at ? 'doing' : 'todo';
+        if (run) run.out.forEach((g) => {
+          if (st === 'done' || g.seat !== s || freeUnitBase(g.info.key) !== base) return;
+          const r = RANK[String(g.info.key).split('|')[3]] || 0;
+          if (r >= rank && g.events.some((ev) => ev.type === 'passed' && ev.ts >= from)) st = 'done';
+          else if (g.lastTs >= from) st = 'doing';
+        });
+        return st;
+      };
+    }
+    function getClassEntryState(seat, id) {
+      const e = getClassEntries().find((x) => x.id === String(id));
+      return e ? makeClassEntryJudge(seat)(seat, e) : 'todo';
+    }
+    // 這台平板記住：正在做哪一項（老師重派同一項時不會被換掉）、哪些先跳過
+    function getClassCurKey() { return `div_quiz_class_cur_v1_${roomCode}`; }
+    function readClassCur(seat) { const m = readLocalJson(getClassCurKey(), {}) || {}; return m[normLockSeat(seat)] || {}; }
+    function writeClassCur(seat, v) {
+      const m = readLocalJson(getClassCurKey(), {}) || {};
+      m[normLockSeat(seat)] = v;
+      try { localStorage.setItem(getClassCurKey(), JSON.stringify(m)); } catch (e) {}
+    }
+    var pendingClassCache = { k: '', at: 0, v: null };
+    function getPendingClassEntries(seat) { // 還沒達標的，正在做的排第 1 個
+      if (!seat) return [];
+      const cur = readClassCur(seat), skip = toLockArray(cur.skip);
+      const all = getClassEntries();
+      const ck = `${normLockSeat(seat)}|${all.map((e) => e.id).join()}|${Object.keys(allSubmissionsMap || {}).length}|${JSON.stringify(cur)}|${getChargeSince()}`;
+      if (pendingClassCache.k === ck && Date.now() - pendingClassCache.at < 1500) return pendingClassCache.v;
+      let v = [];
+      if (all.length === 1 || !getChargeSince()) v = all.slice(-1);
+      else v = all;
+      if (v.length) {
+        const judge = makeClassEntryJudge(seat);
+        v = v.filter((e) => !skip.includes(e.id) && judge(seat, e) !== 'done');
+        const i = v.findIndex((e) => e.key === cur.key);
+        if (i > 0) v = [v[i], ...v.slice(0, i), ...v.slice(i + 1)];
+      }
+      pendingClassCache = { k: ck, at: Date.now(), v };
+      return v;
+    }
+    // 學生端：把 classQuestion 換成「輪到的那一張」；全部達標時停在最後一張（可以自由挑戰）
+    function refreshClassHead(seat) {
+      if (currentMode !== 'student' || !seat) return null;
+      const all = getClassEntries();
+      if (!all.length) return null;
+      const pending = getPendingClassEntries(seat);
+      const head = pending[0] || all.find((e) => e.key === readClassCur(seat).key) || all[all.length - 1]; // 全部達標：停在最後做的那一張
+      if (!classQuestion || String(classQuestion.id) !== head.id) {
+        if (studentLatestClassQ && String(studentLatestClassQ.id) === head.id) classQuestion = studentLatestClassQ;
+        else {
+          const ck = `${head.id}|${(head.q.extraPool || []).length}`;
+          classQuestion = classEntryQCache[ck] || (classEntryQCache[ck] = hydrateBuiltinPool(sanitizeMixedClassQuestion({ ...head.q })));
+        }
+      }
+      if (pending.length && readClassCur(seat).key !== head.key) writeClassCur(seat, { ...readClassCur(seat), key: head.key });
+      return { head, open: pending.length > 0, pending };
+    }
+    function syncStudentClassHead(seat) {
+      const prevId = classQuestion && classQuestion.id ? String(classQuestion.id) : '';
+      const r = refreshClassHead(seat);
+      const q = activeQuestion;
+      if (!r || !prevId || String(classQuestion.id) === prevId || !q || String(q.id) !== prevId || q.lockId || isStudentMidQuestion() || isStudentLockActive()) return;
+      if (allSubmissionsMap[`${seat}_${prevId}`]) return;
+      applyClassQuestionScope(classQuestion); // 畫面上是還沒動筆、但還沒輪到的那一題 → 換成輪到的
+      loadQuestionForStudent(classQuestion, { autoStart: true });
+    }
+    // 做下一張一般指派的卡片；skipCur＝目前這一張先跳過（降階後達標、選擇不升回去）
+    function goNextClassCard(skipCur) {
+      const seat = getStudentSeat();
+      let r = refreshClassHead(seat);
+      if (skipCur && r && r.open) {
+        const c = readClassCur(seat);
+        writeClassCur(seat, { ...c, skip: [...toLockArray(c.skip), r.head.id].slice(-20) });
+        r = refreshClassHead(seat);
+      }
+      if (!r || !r.open) return false;
+      applyClassQuestionScope(classQuestion);
+      loadQuestionForStudent(classQuestion, { autoStart: true });
+      updateMultHelperVisibility();
+      showToast(`📢 接著做下一張：${r.head.label}`);
+      return true;
+    }
+    // 按「挑戰下一題」：手上的單元已經達標（或老師取消了），而且還有下一張卡片 → 換過去
+    function moveToClassHeadIfNeeded(seat, q) {
+      if (!seat || !q || q.lockId || q.freePick || getClassEntries().length < 1) return false;
+      const r = refreshClassHead(seat);
+      if (!r || !r.open || String(q.id) === r.head.id) return false;
+      const baseOf = (x) => freeUnitBase(getSegUnitInfo(makeUnitProbeFromQuestion(x)).key);
+      if (baseOf(q) !== baseOf(classQuestion)) return goNextClassCard(false);
+      // 降階後在比較簡單的難度已經達標、又沒有要升回去：後面還有卡片就往下做，不會一直停在這裡
+      const info = getSegUnitInfo(makeUnitProbeFromQuestion(q)), RANK = { easy: 0, medium: 1, hard: 2 };
+      const rankOf = (k) => RANK[String(k).split("|")[3]] || 0;
+      const since = getChargeSince();
+      if (r.pending.length < 2 || !since || rankOf(info.key) >= rankOf(getSegUnitInfo(makeUnitProbeFromQuestion(classQuestion)).key)) return false;
+      let passedLow = false;
+      runFreeSegs(getFreeSegGroups(seat, since, true)).out.forEach((g) => { if (g.info.key === info.key && g.events.some((ev) => ev.type === "passed" && ev.ts >= r.head.ts)) passedLow = true; });
+      return passedLow ? goNextClassCard(true) : false;
+    }
+    // 老師端：標題區的排隊清單
+    function renderClassQueueChips() {
+      const box = document.getElementById('teacher-class-queue');
+      if (!box) return;
+      const list = teacherRecentKind === 'lock' ? [] : getClassEntries();
+      box.classList.toggle('hidden', list.length < 2);
+      if (list.length < 2) { box.innerHTML = ''; return; }
+      const judge = makeClassEntryJudge();
+      const seats = getClassQueueSeats();
+      box.innerHTML = '<span class="text-xs sm:text-sm font-black text-white/90">一般指派排隊：</span>' + list.map((e, i) => {
+        const left = seats.filter((s) => judge(s, e) !== 'done').length;
+        return `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/90 text-emerald-800 text-xs font-black">${String.fromCharCode(0x2460 + i)} ${escapeLockHtml(e.label)}<span class="text-slate-500">未完成 ${left} 人</span><button type="button" onclick="cancelClassEntry('${escapeLockHtml(e.id)}')" title="取消這一項一般指派（作答紀錄保留）" class="ml-0.5 w-5 h-5 inline-flex items-center justify-center rounded-md bg-white border border-rose-200 text-rose-600 hover:bg-rose-100 text-[11px] font-black leading-none">✕</button></span>`;
+      }).join('');
+    }
+    function getClassQueueSeats() {
+      const roster = Object.keys(normalizeStudentRoster(teacherSettings.studentRoster)).map(String);
+      const all = roster.length ? roster : Array.from({ length: getClassLastSeat() || 15 }, (_, i) => String(i + 1));
+      return all.filter((s) => !isSeatOutOfClass(s) && !isSeatGridHidden(s));
+    }
+    window.cancelClassEntry = function(id) {
+      const list = getClassEntries();
+      const e = list.find((x) => x.id === id);
+      if (!e || list.length < 2) return;
+      const cq = normClassQueue(teacherSettings.classQueue);
+      teacherSettings.classQueue = normClassQueue({ ...cq, del: { ...cq.del, [id]: Date.now() } });
+      if (classQuestion && String(classQuestion.id) === id) { // 取消的是最新派的那一項 → 目前任務改成前一項
+        const rest = getClassEntries();
+        classQuestion = hydrateBuiltinPool(sanitizeMixedClassQuestion({ ...rest[rest.length - 1].q }));
+      }
+      saveLockData({ ...getLockAssignments() });
+      saveLocalState();
+      renderTeacherDashboard();
+      broadcastTeacherState(false, true);
+      showToast(`已取消一般指派「${e.label}」，作答紀錄保留`);
     };
 
     window.nextClassQuestion = function() {
@@ -22114,6 +22348,7 @@ ${ruleText}
       newQ.teacherOwnerId = currentTeacherOwnerToken;
       newQ.taskInfo = { ...getTeacherLockTaskSelection(), qid: newQ.id }; // v3.7.7
       rememberLastDispatch(newQ.taskInfo); // v4.8.1
+      recordClassDispatch(newQ, classQuestion); // v5.2.8
       classQuestion = newQ;
       teacherBoardOperation = currentOperation;
       showSeatBoardAfterDispatch(); // v3.8.1
@@ -22320,6 +22555,7 @@ ${ruleText}
     }
     window.onAssignTaskClick = function() {
       setAssignReady(false); // v5.1.9
+      if (teacherRecentKind === 'lock') window.setTeacherRecentKind('class');
       if (isMenuSameAsClassTask()) { // 同一個任務：不出新題，只補送給還沒收到的學生
         showSeatBoardAfterDispatch(); // v3.8.1
         if (BOARD_OPS.includes(getClassTaskInfo().op)) teacherBoardOperation = getClassTaskInfo().op;
@@ -22328,7 +22564,7 @@ ${ruleText}
         showToast('📢 這個任務已經指派中，已補送給還沒收到的學生');
         return;
       }
-      window.askBeforeClassDispatch();
+      window.nextClassQuestion(); // v5.2.8：一般指派排在鎖定卡片後面，不用再問要不要取代
     };
     window.askRestartTask = function(open) {
       const t = getClassTaskInfo();
@@ -22339,7 +22575,7 @@ ${ruleText}
     window.restartClassTask = function() {
       closeAssignSettingsModal();
       if (!isMenuSameAsClassTask()) return;
-      window.askBeforeClassDispatch();
+      window.nextClassQuestion();
     };
 
     function applyClassQuestionScope(q) {
@@ -22454,11 +22690,17 @@ ${ruleText}
         latestObservedTeacherDispatchTime = qDispatchTime;
       }
 
-      classQuestion = q;
+      // v5.2.8：一般指派採卡片排隊：前面還有沒達標的卡片 → 新任務排到後面，不換題
+      let queued = false;
+      if (currentMode === 'student') {
+        studentLatestClassQ = q;
+        if (seat && refreshClassHead(seat)) queued = String(classQuestion.id) !== String(q.id);
+      }
+      if (!queued) classQuestion = q;
       // v3.7.7：換新任務時，學生手上這一題已經動筆 → 先做完這一題再換（按「同步」時馬上換）
-      const holdForCurrent = !isManualSync && shouldFinishCurrentFirst(q);
+      const holdForCurrent = !queued && !isManualSync && shouldFinishCurrentFirst(q);
       // v2.1.7：教師端的難度、題型以老師自己在選單選的為準，不被同步回來的題目改掉
-      if (currentMode !== 'teacher' && !holdForCurrent) applyClassQuestionScope(q);
+      if (currentMode !== 'teacher' && !holdForCurrent && !queued) applyClassQuestionScope(q);
 
       if (currentMode === 'teacher') {
         renderTeacherDashboard();
@@ -22541,6 +22783,18 @@ ${ruleText}
       handledQuestionIds.add(q.id);
       lastLoadedTeacherQuestionId = q.id;
 
+      if (queued) { // v5.2.8
+        const mine = getClassEntries().find((e) => e.id === String(q.id));
+        const waiting = getPendingClassEntries(seat).some((e) => e.id === String(q.id));
+        confirmQuestionAssignedToTeacher(q.id, incomingCode);
+        if (waiting && !isManualSync && !isRetainedPacket && (isExplicitLiveDispatch || (dispatchEst > 0 && Date.now() - dispatchEst < 60000))) showToast(`📢 老師派了新任務${mine ? `「${mine.label}」` : ''}，已經排到後面，先把目前這張做完！`);
+        else if (isManualSync) showToast('🔄 已同步，繼續做目前這張卡片');
+        { // 重新整理後畫面上還沒有題目 → 載入輪到的那一張
+          const bd = document.getElementById('student-lock-board');
+          if (!activeQuestion && (!bd || bd.classList.contains('hidden'))) { applyClassQuestionScope(classQuestion); loadQuestionForStudent(classQuestion, { autoStart: !!seat }); }
+        }
+        return;
+      }
       if (holdForCurrent) { // v3.7.7
         pendingTeacherQuestion = q;
         confirmQuestionAssignedToTeacher(q.id, incomingCode);
@@ -22711,6 +22965,7 @@ ${ruleText}
           // 老師已先按「確認指派」：補進目前全班題目，下一次心跳就會傳給學生
           if (target.dispatchedQuestionId && classQuestion && classQuestion.id === target.dispatchedQuestionId && target.extraPool.length) {
             classQuestion.extraPool = target.extraPool.slice(0, 10);
+            updateClassEntry(classQuestion); // v5.2.8
             saveLocalState();
             broadcastTeacherState(false, true);
             showToast(`📚 已為學生補上 ${target.extraPool.length} 題「下一題」AI 類題`);
@@ -23042,6 +23297,7 @@ ${ruleText}
         createdAt: nowTs
       };
 
+      recordClassDispatch(aiQuestion, classQuestion); // v5.2.8
       classQuestion = aiQuestion;
       // v17.3：「下一題」類題若還在背景準備中，準備好後會自動補進這一題
       if (aiDetectedSourceQuestion) aiDetectedSourceQuestion.dispatchedQuestionId = aiQuestion.id;
@@ -23217,6 +23473,7 @@ ${ruleText}
         }
         renderAssignTaskButton();
         renderClassTaskExtras(firstQuestionText); // v3.8.0
+        try { renderClassQueueChips(); } catch (e) { console.warn('renderClassQueueChips', e); } // v5.2.8
         if (labelEl) {
           labelEl.textContent = labelText;
           badgeEl.textContent = bodyText;
@@ -23736,14 +23993,15 @@ ${ruleText}
           if (opFilter && t.op !== opFilter) return; // v3.0.4
           if (!isBoardTaskStyleOk(t)) return; // v4.7.1：題型
           const tp = prog.tasks[i];
-          const status = tp.passed ? '已過關' : (i === prog.currentIdx ? '進行中' : '排隊中');
+          if (tp.dropped) return; // v5.2.8：收回的充能卡
+          const status = tp.passed ? (tp.free6 ? '已完成' : '已過關') : (i === prog.currentIdx ? '進行中' : '排隊中');
           const html = `
             <div class="text-left rounded-2xl p-3.5 ${tp.passed ? 'bg-slate-50' : 'bg-white'} border-2 ${tp.passed ? 'border-slate-300' : 'border-blue-300'} shadow-sm flex flex-col justify-between gap-1.5">
               <div class="flex items-center justify-between gap-1">
                 <button type="button" onclick="openLockCardModal('${seat}', ${i})" title="點此可刪除這張鎖定卡片或清空作答紀錄" class="px-2.5 py-0.5 rounded-xl ${tp.passed ? 'bg-slate-400 hover:bg-slate-500' : 'bg-blue-600 hover:bg-blue-700'} active:scale-95 text-white text-xs sm:text-sm font-black truncate max-w-[68%] inline-flex items-center gap-1 shadow-xs transition-all cursor-pointer">🔒 ${escapeLockHtml(t.op === TIMES_OP ? '九九乘法' : (OPERATION_LABELS[t.op] || t.op))}<span class="text-[10px] opacity-85 shrink-0">✎</span></button>
                 <span class="px-2 py-0.5 rounded-full ${tp.passed ? 'bg-emerald-100 text-emerald-700' : status === '進行中' ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-600'} text-[11px] font-bold shrink-0">${status}</span>
               </div>
-              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(getLockTaskLabel(t))}</p>
+              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(getLockTaskLabel(t))}${lockHistoryTagHtml(seat, t)}</p>
               <div class="flex items-baseline justify-between gap-1">
                 <div class="font-math">
                   <span class="text-3xl sm:text-4xl font-black ${tp.inSet ? (tp.recentAvg >= LOCK_PASS_AVG ? 'text-emerald-600' : tp.recentAvg >= 70 ? 'text-blue-600' : 'text-rose-600') : 'text-slate-400'}">${tp.inSet ? tp.recentAvg : '--'}</span>
@@ -23769,7 +24027,7 @@ ${ruleText}
                 <span class="px-2.5 py-0.5 rounded-xl bg-slate-400 text-white text-xs sm:text-sm font-black truncate max-w-[68%] inline-flex items-center gap-1">🔒 ${escapeLockHtml(ev.op === TIMES_OP ? '九九乘法' : (OPERATION_LABELS[ev.op] || ev.op))}</span>
                 <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold shrink-0">已過關${dateText ? ' ' + dateText : ''}</span>
               </div>
-              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(ev.label)}</p>
+              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${escapeLockHtml(ev.label)}${ev.taskKey ? lockHistoryTagHtml(seat, parseLockTaskKey(ev.taskKey)) : ''}</p>
               <div class="flex items-baseline justify-between gap-1">
                 <div class="font-math">
                   <span class="text-3xl sm:text-4xl font-black ${ev.setAvg >= LOCK_PASS_AVG ? 'text-emerald-600' : ev.setAvg >= 70 ? 'text-blue-600' : 'text-rose-600'}">${ev.setAvg}</span>
@@ -24310,7 +24568,7 @@ ${ruleText}
               <span class="px-2.5 py-0.5 rounded-xl bg-amber-500 text-white text-xs sm:text-sm font-black truncate max-w-[60%]">🔒 ${escapeLockHtml(getSeatDisplayLabel(h.seat))}${isMarkedSeat(h.seat) ? ' 🚩' : ''}</span>
               <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-black shrink-0">💡 建議補底</span>
             </div>
-            <p class="text-xs font-bold text-slate-600 leading-snug">${lockCardLabelHtml(h, hotUnit)}</p>
+            <p class="text-xs font-bold text-slate-600 leading-snug">${lockCardLabelHtml(h, hotUnit)}${lockHistoryTagHtml(h.seat, h.task)}</p>
             <p class="text-[11px] font-black text-amber-800">${escapeLockHtml(CARD_FAIL_REASON[hp.reason] || '沒過關')}${causes.length ? `・卡住：${escapeLockHtml(causes.join('、'))}` : ''}</p>
             <p class="text-[11px] font-bold text-orange-700">⚡ ${escapeLockHtml(getLockTaskLabel(sug))}（第 ${Number(sug.layer) || 1} 層）</p>
             <div class="flex flex-wrap gap-1.5 mt-0.5">
@@ -24324,7 +24582,7 @@ ${ruleText}
               <span class="px-2.5 py-0.5 rounded-xl bg-rose-600 text-white text-xs sm:text-sm font-black truncate max-w-[60%]">🔒 ${escapeLockHtml(getSeatDisplayLabel(h.seat))}${isMarkedSeat(h.seat) ? ' 🚩' : ''}</span>
               <span class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-black shrink-0 animate-pulse">🙋 需要老師協助</span>
             </div>
-            <p class="text-xs font-bold text-slate-600 leading-snug">${lockCardLabelHtml(h, hotUnit)}</p>
+            <p class="text-xs font-bold text-slate-600 leading-snug">${lockCardLabelHtml(h, hotUnit)}${lockHistoryTagHtml(h.seat, h.task)}</p>
             <p class="text-[11px] font-black text-rose-700">${escapeLockHtml(CARD_FAIL_REASON[hp.reason] || '沒過關')}${causes.length ? `・卡住：${escapeLockHtml(causes.join('、'))}` : ''}</p>
             ${sug ? `<p class="text-[11px] font-bold text-orange-700">💡 建議補底：${escapeLockHtml(getLockTaskLabel(sug))}（第 ${Number(sug.layer) || 1} 層）</p>` : '<p class="text-[11px] font-bold text-slate-400">自動補底已到上限，請老師個別指導</p>'}
             <div class="flex flex-wrap gap-1.5 mt-0.5">
@@ -24421,7 +24679,7 @@ ${ruleText}
                 ${chip}
 ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();openSeatUnitSummary('${o.seat}')" title="看這位學生所有單元、難度的過關情形" class="px-2 py-0.5 rounded-full ${tone.st} text-[11px] font-bold shrink-0 underline decoration-dotted underline-offset-2 hover:brightness-95 active:scale-95">${o.status}</button>` : `                <span class="px-2 py-0.5 rounded-full ${o.alert ? 'lock-status-alert' : tone.st} text-[11px] font-bold shrink-0">${o.status}</span>`}
               </div>
-              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${lockCardLabelHtml(o, hotUnit)}</p>
+              <p class="text-xs font-bold text-slate-500 mt-0.5 leading-snug">${lockCardLabelHtml(o, hotUnit)}${o.task ? lockHistoryTagHtml(o.seat, o.task) : ''}</p>
               <div class="flex items-baseline justify-between gap-1">
                 <div class="font-math">
                   <span class="text-3xl sm:text-4xl font-black ${scoreCls}">${o.score === null ? '--' : o.score}</span>
@@ -24450,6 +24708,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
         getLockPassEvents(s).forEach((ev) => { if (ev.lockId === lock.lockId) passTsOf.set(ev.taskIdx, ev.ts); });
         lock.tasks.forEach((t, i) => {
           const tp = prog.tasks[i];
+          if (tp.dropped) return; // v5.2.8：收回的充能卡
           if (tp.mech && tp.blocked && tp.blocked.kind === 'help') { // v3.6.6：熔斷呼救（不分單元，一律置頂）
             helpCards.push({ seat: normLockSeat(s), tid: lock.taskIds[i], label: `${t.charge ? '⚡ ' : ''}${getLockTaskLabel(t)}${t.charge ? `（${getChargeLayerLabel(t)}）` : ''}`, help: tp.blocked.help || {}, task: t });
             return;
@@ -24457,6 +24716,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
           if (opFilter && t.op !== opFilter) return;
           if (!isBoardTaskStyleOk(t)) return; // v4.7.1：題型
           const o = { seat: normLockSeat(s), op: t.op, idx: i, label: `${t.charge ? '⚡ ' : ''}${getLockTaskLabel(t)}${t.charge ? `（充能卡${getChargeLayerLabel(t)}）` : ''}`, total: tp.total, score: tp.inSet ? tp.recentAvg : null, note: `最近 ${tp.inSet} 題答對 ${tp.curCorrect} 題` };
+          o.task = t; // v5.2.8：歷次紀錄
           { // v5.0.6：需補底＝這項沒過、等系統派充能卡或正在充能（待續戰）；一般作答派的充能卡沒有原本的卡片，就列充能卡本身
             const bk = tp.blocked ? tp.blocked.kind : '';
             o.remedy = !!tp.mech && !tp.passed && (bk === 'waiting' || (t.charge ? !t.charge.parent : bk === 'charging'));
@@ -24479,7 +24739,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
             doing.push(o);
             return;
           }
-          if (tp.passed) { o.kind = 'passed'; o.status = '已過關'; passed.push(o); }
+          if (tp.passed) { o.kind = 'passed'; o.status = tp.free6 ? '已完成' : '已過關'; passed.push(o); }
           else if (!tp.total) { o.kind = 'todo'; o.status = i === prog.currentIdx ? '尚未作答' : '排隊中'; notStarted.push(o); }
           else if (tp.inSet < LOCK_SET_SIZE) { o.kind = 'doing'; o.status = '作答中'; o.note = `已作答 ${tp.inSet} 題（滿 ${LOCK_SET_SIZE} 題才判斷），答對 ${tp.curCorrect} 題`; doing.push(o); }
           else { o.kind = 'done'; o.status = '已完成'; o.note = `最近 ${LOCK_SET_SIZE} 題答對 ${tp.curCorrect} 題，繼續練習`; done.push(o); }
@@ -24508,7 +24768,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
           const evRecs = Object.values(allSubmissionsMap || {}).filter((r) => r && normLockSeat(r.seat) === s && r.lockId === ev.lockId && (Number(r.lockTaskIdx) || 0) === (Number(ev.taskIdx) || 0)
             && isLockCountedRecord(r) && Array.isArray(r.attempts) && r.attempts.length && (Number(r.attempts[0].timestamp) || 0) <= ev.ts)
             .sort((a, b) => (a.attempts[0].timestamp || 0) - (b.attempts[0].timestamp || 0)).slice(-LOCK_SET_SIZE); // v4.5.1：過關時的那幾題
-          passed.push({ seat: s, op: ev.op, idx: null, label: ev.label, total: ev.total, score: ev.setAvg, kind: 'passed', status: sameDay ? '已過關' : `已過關 ${d.getMonth() + 1}/${d.getDate()}`, note: `過關時最近 ${LOCK_SET_SIZE} 題答對 ${ev.setCorrect} 題（已解除鎖定）`, ts: ev.ts, recs: evRecs });
+          passed.push({ seat: s, op: ev.op, idx: null, label: ev.label, total: ev.total, score: ev.setAvg, kind: 'passed', status: sameDay ? '已過關' : `已過關 ${d.getMonth() + 1}/${d.getDate()}`, note: `過關時最近 ${LOCK_SET_SIZE} 題答對 ${ev.setCorrect} 題（已解除鎖定）`, ts: ev.ts, recs: evRecs, task: ev.taskKey ? parseLockTaskKey(ev.taskKey) : null });
         });
         if (perSeatLast && passed.length - firstNew > 1) passed.push(passed.splice(firstNew).reduce((a, b) => (b.ts > a.ts ? b : a))); // v4.9.9：只留這位學生最近通過的一張
       });
@@ -25826,6 +26086,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
       announcedMedalKeys.clear();
       sessionEpoch = `epoch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       classQuestion = null;
+      clearClassQueue(); // v5.2.8
       teacherEmptyHoldUntil = 0; // v4.8.3：老師按了清空，要馬上送出
       markTeacherClearNow(); // v4.8.3：記下真的按清空的時間
       teacherSettings.teacherSessionId = tabClientId;
@@ -26102,6 +26363,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
       sessionEpoch = `epoch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
       classQuestion = null;
+      clearClassQueue(); // v5.2.8
       teacherEmptyHoldUntil = 0; // v4.8.3：老師按了清空，要馬上送出
       markTeacherClearNow(); // v4.8.3：記下真的按清空的時間
       teacherSettings.teacherSessionId = tabClientId;
@@ -26196,6 +26458,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
         const prog = computeLockProgress(seat, lock);
         lock.tasks.forEach((t, i) => {
           const tp = prog.tasks[i];
+          if (tp.dropped) return; // v5.2.8
           lockListRows.push({
             '座號': `${seat} 號`,
             '姓名': getStudentNameBySeat(seat) || '',
@@ -26880,7 +27143,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
     function applyRemoteTeacherState(state, force = false, meta = {}) {
       if (!state) return;
       // v2.8.0：鎖定清單另外合併：學生端綁定別的老師分頁／裝置、或是舊場次的訊息時，整包狀態會被略過，鎖定清單卻不能跟著被略過
-      try { if (state.teacherSettings && state.teacherSettings.lockUpdatedAt) mergeIncomingLockSnapshot(getLockSnapshot(state.teacherSettings)); } catch (e) {}
+      try { if (state.teacherSettings && (state.teacherSettings.lockUpdatedAt || state.teacherSettings.classQueue)) mergeIncomingLockSnapshot(getLockSnapshot(state.teacherSettings)); } catch (e) {}
       if (state.teacherSettings) keepNewerCloudMode(state.teacherSettings); // v4.4.0
       if (state.classQuestion && state.classQuestion.id) {
         state = { ...state, classQuestion: hydrateBuiltinPool(sanitizeMixedClassQuestion({ ...state.classQuestion })) }; // v4.3.1：補回內建題庫
@@ -26916,7 +27179,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
 
       // v3.6.8：場次編號帶有建立時間，只有「比較新」的場次（老師真的按了全部清空）才清掉學生的題目與紀錄。
       //   以前只要不一樣就清：另一台教師端（場次較舊、沒有派題）一連上來，學生作答到一半題目就消失，之後又跳回第一題。
-      if (state.sessionEpoch && state.sessionEpoch !== sessionEpoch && getEpochTime(state.sessionEpoch) > Math.max(getEpochTime(sessionEpoch), getClassQuestionTime())) {
+      if (state.sessionEpoch && state.sessionEpoch !== sessionEpoch && getEpochTime(state.sessionEpoch) > Math.max(getEpochTime(sessionEpoch), getClassQuestionTime(), currentMode === 'student' ? getClassQTime(studentLatestClassQ) : 0)) {
         // v4.9.2：只有學生畫面上正在做題目時，才不讓剛連上收到的保留訊息清掉；
         //   沒有題目的平板（第一次打開、換版本、換網址、老師清空時不在線上）要直接採用，否則一直停在「等待老師指派中」
         if (meta.isRetained && !force && !forceAcceptNextTeacherQuestion && activeQuestion && activeQuestion.id) {
@@ -26926,6 +27189,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
         clearStudentResume(); // v3.6.8
         try { localStorage.removeItem(WORD_BANK_STUDENT_PROGRESS_STORAGE); } catch (e) {} // v3.7.8
         allSubmissionsMap = {};
+        studentLatestClassQ = null; // v5.2.8
         easySwitchEventsMap = {};
         studentLiveStatusMap = {};
         teacherAssignedRecordsMap = {};
@@ -27569,8 +27833,9 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
     function handleTeacherPing(data) {
       if (currentMode !== 'student' || !getStudentSeat()) return;
       try { if (isStudentLockActive()) return; } catch (e) {} // 鎖定任務中本來就不接一般派題，不必索取
-      const myQid = classQuestion && classQuestion.id ? String(classQuestion.id) : '';
-      const myCode = getQuestionConfirmCode(classQuestion) || '';
+      const latestQ = studentLatestClassQ || classQuestion; // v5.2.8：學生手上可能是排在前面的卡片
+      const myQid = latestQ && latestQ.id ? String(latestQ.id) : '';
+      const myCode = getQuestionConfirmCode(latestQ) || '';
       const mySu = Number(teacherSettings.updatedAt) || 0;
       const qDiff = !!data.qid && (data.qid !== myQid || (!!data.code && data.code !== myCode));
       const sDiff = (Number(data.su) || 0) > mySu;
@@ -29262,6 +29527,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
           try { markTeacherClearNow(mt); } catch (e) {} // v4.8.3
           Object.keys(allSubmissionsMap).forEach((k) => { if (allBefore(allSubmissionsMap[k], mt)) delete allSubmissionsMap[k]; });
           if (classQuestion && (Number(classQuestion.dispatchedAt) || Number(classQuestion.createdAt) || 0) < mt) classQuestion = null;
+          clearClassQueue(mt); // v5.2.8
           recCloudWm = 0;
           stopTeacher();
           saveLocalState();
