@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.8</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.9</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -8185,7 +8185,7 @@
       }
       const sameTier = history.slice(-4).filter((h) => h.tier === tier);
       // 困難：最近 4 題沒有最大餘數（r＝d−1）就優先出最大餘數；沒有整十退位就優先出整十退位
-      const wantMaxRem = tier === 'hard' && history.length >= 4 && !sameTier.some((h) => h.r === h.d - 1);
+      const wantMaxRem = tier === 'hard' && history.length >= 3 && !sameTier.slice(-3).some((h) => h.r === h.d - 1); // v5.3.9：提早 1 題準備，確保每 5 題都有
       const wantTen = tier === 'hard' && history.length >= 4 && !sameTier.some((h) => h.A % 10 === 0);
       const pickFrom = (list) => { // 先平均選除數（避免 ÷8、÷9 洗版），再從該除數中隨機選題
         const used = (d) => history.slice(-9).filter((h) => h.d === d).length; // 優先選最近較少出現的除數，各除數輪流出現
@@ -8198,6 +8198,8 @@
       for (const strict of [true, false]) {
         for (const st of order) {
           let cands = (pools[st] || []).filter((c) => passesDiv3aCooldown(c, history, strict));
+          // v5.3.9：÷2、÷5 的次數留給「有餘數」題；整除題只在一開始可以用 ÷2、÷5
+          if (strict && rampForceType && st === 'E1' && history.slice(-9).some((h) => h.tier === 'easy')) cands = cands.filter((c) => c.d !== 2 && c.d !== 5);
           if (!cands.length) continue;
           if (wantMaxRem && strict) { const f = cands.filter((c) => c.r === c.d - 1); if (f.length) cands = f; }
           else if (wantTen && strict) { const f = cands.filter((c) => c.A % 10 === 0); if (f.length) cands = f; }
@@ -8333,31 +8335,67 @@
     //   面積有自己的安排（generateArea3aCandidate）；匯入題庫的題目照題庫順序，不受影響。
     var rampForceType = ''; // 指定規則出題要用的子題型
     function rampWeights(weights) {
-      const f = rampForceType ? weights.filter((w) => w[0] === rampForceType) : [];
-      return f.length ? f : weights;
+      // v5.3.9：指定的題型排最前面；過不了防呆時改出同難度的其他題型，不硬出違反規則的題目
+      return rampForceType && weights.some((w) => w[0] === rampForceType) ? weights.map((w) => (w[0] === rampForceType ? w : [w[0], w[1] * 1e-9])) : weights;
     }
-    const RAMP_RULE_ORDER = { // 各規則的子題型，由易到難
-      sub2Type: [['TRIVIAL', 'E2', 'E1'], ['M3a', 'M2', 'M1'], ['H3', 'H1', 'H2', 'H4']],
-      sub3Type: [['G3H4', 'G3H3', 'G3H1', 'G3H2']],
-      subG2Type: [['G2ET', 'G2E3', 'G2E2', 'G2E1'], ['G2M1', 'G2M2'], ['G2H1', 'G2H2', 'G2H3', 'G2H4', 'G2H5']],
-      div3aType: [['E1', 'E2'], ['M2', 'M3', 'M1'], ['H2', 'H1', 'H3', 'H4']],
-      div3b2Type: [['E1', 'E2'], ['M1', 'M2'], ['H1', 'H2', 'H3', 'H4']],
-      mul3Type: [['E1', 'E2'], ['M1', 'M2'], ['H1', 'H2b', 'H2a', 'H3', 'H2c']]
+    // v5.3.9：計算題固定的題型順序，每 12 題一輪，比例照各單元命題規則；前 6 題由易到難。電腦只換數字，不決定題型
+    //   規則限量的題型（例如三上除法「商是 1」、減法的送分題）每 12 題只出 1 題，所以不是每 6 題都有
+    //   三上除法簡單 E2 只有 ÷2、÷5，受「同一除數 10 題最多 2 次」限制，每 12 題最多 4 題
+    const RULE_SCHEDULE = {
+      sub2Type: ['TRIVIAL E2 E1 E2 E1 E1 E1 E2 E1 E1 E2 E1', 'M3a M2 M1 M1 M1 M1 M1 M2 M1 M1 M2 M1', 'H3 H1 H1 H2 H2 H4 H1 H2 H3 H1 H2 H4'],
+      sub3Type: ['G3E1 G3E1 G3E2 G3E1 G3E2 G3E2 G3E1 G3E2 G3E1 G3E2 G3E1 G3E2', 'G3M1 G3M1 G3M1 G3M1 G3M2 G3M2 G3M1 G3M2 G3M1 G3M1 G3M2 G3M1', 'G3H4 G3H3 G3H3 G3H1 G3H1 G3H2 G3H1 G3H3 G3H2 G3H4 G3H1 G3H2'],
+      subG2Type: ['G2ET G2E3 G2E1 G2E2 G2E1 G2E1 G2E1 G2E2 G2E1 G2E1 G2E2 G2E1', 'G2M1 G2M1 G2M2 G2M1 G2M2 G2M2 G2M1 G2M2 G2M1 G2M2 G2M1 G2M2', 'G2H1 G2H1 G2H2 G2H3 G2H4 G2H5 G2H2 G2H3 G2H1 G2H4 G2H3 G2H2'],
+      div3aType: ['E1 E1 E1 E1 E2 E2 E1 E2 E1 E1 E2 E1', 'M2 M2 M3 M3 M3 M1 M2 M3 M2 M3 M1 M3', 'H2 H1 H3 H3 H4 H4 H1 H4 H3 H1 H4 H3'],
+      div3b2Type: ['E1 E1 E1 E2 E2 E2 E2 E1 E2 E1 E2 E2', 'M1 M1 M1 M2 M2 M2 M2 M1 M2 M1 M2 M2', 'H1 H2 H3 H2 H3 H4 H2 H4 H2 H3 H2 H4'],
+      mul3Type: ['E1 E1 E2 E1 E2 E2 E1 E2 E2 E1 E2 E2', 'M1 M1 M2 M1 M2 M2 M1 M1 M2 M1 M1 M2', 'H1 H1 H2b H2a H3 H2c H2a H1 H2b H3 H2a H2c']
     };
+    Object.keys(RULE_SCHEDULE).forEach((k) => { RULE_SCHEDULE[k] = RULE_SCHEDULE[k].map((t) => t.split(' ')); });
+    const RULE_HIST_KEY = 'math_badge_rule_hist_v1'; // v5.3.9：記住這次作答最近出過的計算題，重新整理後次數限制仍有效
+    function saveRuleHistory() {
+      try { sessionStorage.setItem(RULE_HIST_KEY, JSON.stringify([sub2History, sub3History, subG2History, div3b2History, div3aHistory, mul3aHistory])); } catch (e) {}
+    }
+    (function loadRuleHistory() {
+      try {
+        const v = JSON.parse(sessionStorage.getItem(RULE_HIST_KEY) || 'null');
+        if (!Array.isArray(v) || v.length !== 6 || !v.every((l) => Array.isArray(l) && l.every((x) => x && Number.isFinite(x.A)))) return;
+        [sub2History, sub3History, subG2History, div3b2History, div3aHistory, mul3aHistory] = v;
+      } catch (e) {}
+    })();
+    function noteRulePrev(p) { // v5.3.9：老師派的第 1 題不是在學生這台出的，也要算進「最近出過」
+      const A = Number(p && p.dividend), B = Number(p && p.divisor);
+      if (!A || !B) return;
+      const put = (list, c, x) => (c && !list.some((h) => h.A === A && (h.B || h.d || h.b) === B) ? [...list, { ...c, ...x }].slice(-20) : list);
+      if (p.sub2Type) sub2History = put(sub2History, {}, { A, B });
+      if (p.sub3Type) sub3History = put(sub3History, classifySub3(A, B), { A, B });
+      if (p.subG2Type) subG2History = put(subG2History, classifySubG2(A, B), { A, B });
+      if (p.div3b2Type) div3b2History = put(div3b2History, classifyDiv3b2(A, B), { A, d: B });
+      if (p.div3aType) div3aHistory = put(div3aHistory, classifyDiv3a(A, B), { A, d: B });
+      if (p.mul3Type) mul3aHistory = put(mul3aHistory, classifyMul3a(A, B), { A, b: B });
+    }
+    function getRuleKind(q) { // v5.3.9：同一種題型裡的細項（減數幾位數、有沒有 0、除數、乘數……），挑數字大小時不改變細項的比例
+      const A = Number(q.dividend) || 0, B = Number(q.divisor) || 0, t = Math.floor(A / 10) % 10;
+      if (q.sub3Type || q.subG2Type) return [String(B).length, A % 10 === 0, t === 0, t === 1].join();
+      if (q.div3aType || q.div3b2Type) return [B, Number(q.remainder) === B - 1, A % 10 === 0].join();
+      if (q.mul3Type) return [B, A % 10 === 0, t === 0, String(q.quotient).includes('0')].join();
+      if (q.sub2Type) return [B < 10, A % 10 === 0].join();
+      return '';
+    }
     function rampSpread(types) { return [0, 1, 2, 3, 4, 5].map((i) => types[Math.floor(i * Math.min(6, types.length) / 6)]); } // 6 題平均分給各題型，照順序
     function getRampPlan(q, difficulty, options) { // 看試出的一題是哪一種命題規則，決定題型順序；match(題目, 題型)＝是不是這一種
       const lv = difficulty === 'medium' || difficulty === 'hard' ? difficulty : 'easy';
       const nums = (String(q.questionText || '').match(/\d+/g) || []).map(Number);
       const mk = (types, match) => ({ seq: rampSpread(types), match });
       if (q.nineTable) { // 九九乘法：先求積，再出「□ × 3 ＝ 12」這種缺項題（比例照九九乘法分級規則）
-        const rev = lv === 'hard' ? 2 : (lv === 'medium' && q.nineTableMode === 'mix') ? 1 : 0;
-        return { seq: [0, 1, 2, 3, 4, 5].map((i) => (i >= 6 - rev ? 'R' : 'P')), match: (x, k) => (x.fillBlank === 'product') === (k === 'P') };
+        // v5.3.9：每 12 題的缺項題：困難混合 5 題（約 40%）、困難單一數字 6 題（50%）、中等混合 2 題（約 20%）
+        const mix = q.nineTableMode === 'mix';
+        const cycle = (lv === 'hard' ? (mix ? 'PPPPRRPRPRPR' : 'PPPRRRPRPRPR') : lv === 'medium' && mix ? 'PPPPPRPPPRPP' : 'PPPPPPPPPPPP').split('');
+        return { seq: cycle.slice(0, 6), cycle, match: (x, k) => (x.fillBlank === 'product') === (k === 'P') };
       }
-      for (const field of Object.keys(RAMP_RULE_ORDER)) {
+      for (const field of Object.keys(RULE_SCHEDULE)) {
         if (!q[field]) continue;
         const ty = /TRIVIAL/.test(q[field]) ? 'TRIVIAL' : q[field];
-        const types = RAMP_RULE_ORDER[field].find((l) => l.includes(ty));
-        if (types) return { seq: rampSpread(types), forced: true, match: (x, k) => (/TRIVIAL/.test(x[field]) ? 'TRIVIAL' : x[field]) === k };
+        const cycle = RULE_SCHEDULE[field].find((l) => l.includes(ty));
+        if (cycle) return { seq: cycle.slice(0, 6), cycle, forced: true, match: (x, k) => (/TRIVIAL/.test(x[field]) ? 'TRIVIAL' : x[field]) === k };
       }
       const op = q.operation;
       if (isDivFillQ(q)) return { seq: rampSpread(['k0', 'k1', 'k2']), forced: true, match: () => true }; // v5.3.8
@@ -8416,6 +8454,7 @@
     function pickRampQuestion(difficulty, index, options, step) {
       const save = () => ({ a: sub2History.slice(), b: sub3History.slice(), c: subG2History.slice(), d: div3b2History.slice(), e: div3aHistory.slice(), f: mul3aHistory.slice(), g: timesRecentKeys.slice(), h: timesLastPair });
       const load = (s) => { sub2History = s.a.slice(); sub3History = s.b.slice(); subG2History = s.c.slice(); div3b2History = s.d.slice(); div3aHistory = s.e.slice(); mul3aHistory = s.f.slice(); timesRecentKeys = s.g.slice(); timesLastPair = s.h; };
+      noteRulePrev(options.rampPrev); // v5.3.9
       const start = save(); // 試出很多題再挑一題；沒挑中的不能留在「最近出過」的紀錄裡
       const draw = (force) => {
         load(start);
@@ -8424,14 +8463,16 @@
       };
       const probe = draw('');
       const plan = getRampPlan(probe.q, difficulty, options);
-      const type = step < 6 ? plan.seq[step] : plan.seq[[0, 3, 1, 4, 2, 5][step % 6]]; // 第 7 題起題型交錯，每 6 題仍包含全部題型
-      const list = [];
+      const type = plan.cycle ? plan.cycle[step % plan.cycle.length] : step < 6 ? plan.seq[step] : plan.seq[[0, 3, 1, 4, 2, 5][step % 6]]; // 第 7 題起題型交錯，每 6 題仍包含全部題型
+      let list = [];
       const t0 = Date.now();
-      for (let i = 0; i < (plan.forced ? 24 : 400) && list.length < 24 && (Date.now() - t0 < 120 || !list.length); i++) {
+      const want = plan.cycle && plan.forced ? 40 : 24; // v5.3.9：計算題多試幾題，才分得出細項
+      for (let i = 0; i < (plan.forced ? want : 400) && list.length < want && (Date.now() - t0 < 120 || !list.length); i++) {
         const c = draw(plan.forced ? type : '');
         if (plan.match(c.q, type)) list.push(c);
       }
       if (!list.length) list.push(probe);
+      if (plan.cycle && plan.forced) { const kind = getRuleKind(list[0].q); list = list.filter((c) => getRuleKind(c.q) === kind); } // v5.3.9
       list.sort((a, b) => a.v - b.v);
       let pick;
       if (step >= 6) pick = list[Math.floor(list.length * (1 + Math.random()) / 2)]; // 已經做過 6 題：用數字較大的那一半
@@ -8442,6 +8483,7 @@
         pick = bigger.length ? bigger[Math.floor(Math.random() * bigger.length / left)] : list[list.length - 1];
       }
       load(pick.after);
+      if (plan.cycle) saveRuleHistory();
       pick.q.rampType = type;
       pick.q.rampLoad = pick.v;
       return pick.q;
