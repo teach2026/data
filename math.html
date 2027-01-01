@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.4.1</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.4.2</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3367,7 +3367,9 @@
       areachoice: '面積', // v5.4.0：三上面積選擇題題庫
       areafill: '面積', // v5.4.0：三上面積填充題題庫
       areaword: '面積', // v5.4.0：三上面積應用題題庫
-      ang: '角'
+      ang: '角',
+      angfill: '角', // v5.4.2：三上角填充題題庫
+      angword: '角' // v5.4.2：三上角應用題題庫
     };
 
     const OPERATION_SYMBOLS = {
@@ -3407,9 +3409,10 @@
     // v4.5.3：三上容量除了選擇題（題庫），也可以出「計算題」（換算、幾公升幾毫升的加減，學生自己填數字，不能用猜的）
     // v5.3.5：再加「填充題」「應用題」（題庫匯入；沒有題庫時電腦出題），學生在題目的（　）裡填數字
     //   cap3aCalcOn：''＝選擇題（題庫流程）；'calc'＝計算題（沿用舊代號，以前的紀錄不變）；'cfill'＝填充題；'cword'＝應用題
-    const CAP_STYLE_UI = { calc: 'calc', cfill: 'fill', cword: 'word', dfill: 'fill', afill: 'fill', aword: 'word' }; // 內部代號 → 題型選單的值
+    const CAP_STYLE_UI = { calc: 'calc', cfill: 'fill', cword: 'word', dfill: 'fill', afill: 'fill', aword: 'word', gfill: 'fill', gword: 'word' }; // 內部代號 → 題型選單的值
     function isAreaFillStyle(style) { return style === 'afill' || style === 'aword'; } // v5.4.0：三上面積填充題、應用題
-    function isCapFillStyle(style) { return style === 'cfill' || style === 'cword' || style === 'dfill' || isAreaFillStyle(style); } // v5.3.8：三上除法填充題（dfill）也在題目的（　）裡直接填數字
+    function isAngFillStyle(style) { return style === 'gfill' || style === 'gword'; } // v5.4.2：三上角填充題、應用題
+    function isCapFillStyle(style) { return isAngFillStyle(style) || style === 'cfill' || style === 'cword' || style === 'dfill' || isAreaFillStyle(style); } // v5.3.8：三上除法填充題（dfill）也在題目的（　）裡直接填數字
     var cap3aCalcOn = '';
     try { const v = localStorage.getItem('math_badge_cap3a_calc_v1'); cap3aCalcOn = v === '1' ? 'calc' : isCapFillStyle(v) ? v : ''; } catch (e) {}
     function isCap3aCalcUnit(op, grade) { return op === 'cap' && grade === '3a'; }
@@ -3441,6 +3444,37 @@
       try { localStorage.setItem('math_badge_area3a_style_v1', area3aOn); } catch (e) {}
     }
     function isAreaFillQ(q) { return !!(q && q.operation === 'area' && q.measure && isAreaFillStyle(q.fracType)); }
+    // v5.4.2：三上角：選擇題（題目內建，也可以匯入題庫）；再加「填充題」「應用題」（題庫匯入，沒有題庫時電腦出題）。沒有計算題：這個單元沒有算式，硬出會和填充題一樣
+    //   ang3aOn：''＝選擇題；'gfill'＝填充題；'gword'＝應用題（在題目的（　）裡填數字）
+    var ang3aOn = '';
+    try { const v = localStorage.getItem('math_badge_ang3a_style_v1'); ang3aOn = isAngFillStyle(v) ? v : ''; } catch (e) {}
+    function isAng3aUnit(op, grade) { return op === 'ang' && grade === '3a'; }
+    function isAng3aNow(op, grade) { return isAng3aUnit(op, grade) && !!ang3aOn; }
+    function setAng3aStyle(style) {
+      ang3aOn = style === 'fill' ? 'gfill' : style === 'word' ? 'gword' : isAngFillStyle(style) ? style : '';
+      try { localStorage.setItem('math_badge_ang3a_style_v1', ang3aOn || '0'); } catch (e) {}
+    }
+    function isAngFillQ(q) { return !!(q && q.operation === 'ang' && q.measure && isAngFillStyle(q.fracType)); }
+    // 角的題目考的觀念：[判斷, 名稱, 提示, 老師端診斷卡（card1 構成、card2 大小、card3 分類、card4 正方形長方形）]
+    const ANG_CONCEPTS = [
+      [/哪一句話/, '角和圖形的特徵', '一句一句檢查：角的大小和邊長沒有關係；正方形、長方形都有 4 個直角，只有正方形的 4 條邊都一樣長。', 'card4'],
+      [/路線 /, '路線裡的直角', '每一個轉彎的地方就是一個角。用三角板的直角比比看，剛好一樣大才是直角。', 'card3'],
+      [/時鐘 /, '時鐘上的角', '看長針和短針張開多少：3 點和 9 點剛好是直角，張開比較小是銳角，比較大是鈍角。', 'card3'],
+      [/虛線|對摺|從中間剪/, '剪開以後的圖形', '先想剪開以後，每一張紙是什麼形狀，再一張一張檢查它的邊和角。', 'card4'],
+      [/拼成|拼的/, '拼起來的邊長', '正方形 4 條邊一樣長，長方形相對的 2 條邊一樣長。先把知道的長度標上去，再看要相加還是相減。', 'card4'],
+      [/大的都要數/, '數圖形漏數', '先數最小的，再數 2 個合起來的、3 個合起來的，一直數到最大的。', 'card4'],
+      [/合起來是|走 1 圈|爬 1 圈|圍成|圍籬笆|圍欄杆|一共要用多少公分|一共描了|木條一共長|吸管一共長/, '幾條邊合起來', '正方形是 4 個一樣長的邊；長方形是 2 個長邊、2 個短邊。先看題目要算哪幾條邊，再加起來。', 'card4'],
+      [/下面哪一個(「不是」)?(是)?角？|彎|2 條邊都要是直線/, '認出角', '角要有 1 個頂點，而且 2 條邊都是直線，還要接在一起。', 'card1'],
+      [/最大|最小|由大到小|由小到大|比較大|漸漸|大小會|變大，/, '角的大小', '角的大小看 2 條邊張開多少。邊比較長、弧線比較大、開口的方向不一樣，都不會讓角變大。', 'card2'],
+      [/怎麼疊/, '角的大小', '比角的大小，要把 2 個頂點對齊，再把一條邊對齊，看另一條邊在裡面還是外面。', 'card2'],
+      [/吸管|竹筷|冰棒棍|長木條|短木條|鉛筆可以做|鉛筆當作/, '用吸管排圖形', '先想排 1 個要用幾根：角要 2 根，正方形要 4 根一樣長的，長方形要 2 根長的和 2 根短的。', 'card4'],
+      [/這個圖形裡/, '直角、銳角和鈍角', '用三角板的直角對準每一個角比一比：一樣大是直角，比較小是銳角，比較大是鈍角。數過的做記號。', 'card3'],
+      [/三角板有 [0-9]|多幾個|(張|個|塊|片|形|圓形).*一共(有|畫了)幾個|這些.*一共有幾個/, '好幾個圖形的角', '先想 1 個圖形有幾個角（幾個直角），再乘上有幾個圖形。', 'card3'],
+      [/？是|[一一二三四五六七八九十0-9]+ 條邊|另一條邊|每一小格的邊長|什麼圖形|哪一個圖形是|[上下左右]邊|地方一樣|^(正方形|長方形)|正方形|長方形/, '正方形和長方形', '正方形的 4 條邊都一樣長；長方形上、下 2 條邊一樣長，左、右 2 條邊也一樣長。它們的 4 個角都是直角。', 'card4'],
+      [/直角|銳角|鈍角|什麼角/, '直角、銳角和鈍角', '用三角板的直角對準每一個角比一比：一樣大是直角，比較小是銳角，比較大是鈍角。', 'card3'],
+      [/數一數|個角。/, '數一數有幾個角', '一個尖尖的頂點就是一個角。數過的做記號，繞圖形一圈就不會漏掉。', 'card1'],
+      [/./, '角的各部分', '角由 1 個頂點和 2 條直直的邊組成，用「∠」這個符號表示。', 'card1']
+    ];
     function choiceBankOf(op) { return op === 'area' ? 'areachoice' : DIV_CHOICE_BANK; } // 選擇題題庫的分類
     function isDivChoice(op, grade, style) { return (isDiv3aUnit(op, grade) || isArea3aUnit(op, grade)) && style === 'choice'; } // v5.4.0：三上面積也一樣
     // v5.4.0：面積題考的觀念：[判斷, 名稱, 提示, 老師端診斷卡（quotient 數方格、mult 半格拼湊、sub 比較和計算）]
@@ -3465,7 +3499,7 @@
       [/兩人|兩張|又拼了|接著拼|葉子的面積合|黃色部分|排出頭/, '比較或合起來算錯', '先分別算出每個圖形的面積，再比一比，或相加、相減。', 'sub'],
       [/./, '平方公分的意思', '邊長 1 公分的正方形，面積是 1 平方公分，也可以記成 1cm²；有幾個，就是幾平方公分。', 'quotient']
     ];
-    function getConceptDesc(name) { const c = [...DIV_CONCEPTS, ...AREA_CONCEPTS].find((x) => x[1] === name); return c ? c[2] : ''; }
+    function getConceptDesc(name) { const c = [...DIV_CONCEPTS, ...AREA_CONCEPTS, ...ANG_CONCEPTS].find((x) => x[1] === name); return c ? c[2] : ''; }
     function isDivFillQ(q) { return !!(q && q.operation === 'div' && q.measure && q.fracType === 'dfill'); }
     // v5.3.8：除法選擇題、填充題：看題目判斷考的是哪個觀念（答錯的提示、老師端的錯因都用這個）
     const DIV_CONCEPTS = [
@@ -3489,6 +3523,11 @@
       [/./, '商或餘數算錯', '想除數的乘法：找出最接近、但不超過被除數的積，就知道商；被除數減掉這個積就是餘數，餘數要比除數小。']
     ];
     function getDivConcept(q) { // { name, hint }
+      if (q && (q.operation === 'ang' || q.choiceOp === 'ang')) { // v5.4.2
+        const gt = [(q.measure && q.measure.lead) || q.questionText, q.figCode, q.measure && q.measure.figure && q.measure.figure.code, ...(Array.isArray(q.choiceOptions) ? q.choiceOptions.filter((o) => /^\s*圖/.test(o)) : [])].filter(Boolean).join(' ');
+        const g = ANG_CONCEPTS.find((x) => x[0].test(gt)) || ANG_CONCEPTS[ANG_CONCEPTS.length - 1];
+        return { name: g[1], hint: g[2], bucket: g[3] };
+      }
       if (q && (q.operation === 'area' || q.choiceOp === 'area')) { // v5.4.0：面積還要看圖形代碼
         const at = [(q.measure && q.measure.lead) || q.questionText, q.figCode, q.measure && q.measure.figure && q.measure.figure.code, ...(Array.isArray(q.choiceOptions) ? q.choiceOptions : [])].filter(Boolean).join(' ');
         const a = AREA_CONCEPTS.find((x) => x[0].test(at)) || AREA_CONCEPTS[AREA_CONCEPTS.length - 1];
@@ -3503,8 +3542,8 @@
     // v5.3.0：再加「計算題」「應用題」，三種都用同一個作答區（把格子拉進（　）再填數字），題庫、紀錄、徽章各自分開
     //   frac3aFillOn：''＝選擇題；'calc'＝填充題（沿用舊代號，以前的紀錄不變）；'fcalc'＝計算題；'fword'＝應用題
     const FRAC_STYLE_UI = { calc: 'fill', fcalc: 'calc', fword: 'word' }; // 內部代號 → 題型選單的值
-    const FRAC_BANK_OPS = { calc: 'fracfill', fcalc: 'fraccalc', fword: 'fracword', cfill: 'capfill', cword: 'capword', dfill: 'divfill', afill: 'areafill', aword: 'areaword' }; // 內部代號 → 題庫分類（v5.3.5：加三上容量）
-    const FRAC_BANK_TYPE_LABELS = { fracfill: '填充題', fraccalc: '計算題', fracword: '應用題', capfill: '填充題', capword: '應用題', divfill: '填充題', divchoice: '選擇題', areachoice: '選擇題', areafill: '填充題', areaword: '應用題' };
+    const FRAC_BANK_OPS = { calc: 'fracfill', fcalc: 'fraccalc', fword: 'fracword', cfill: 'capfill', cword: 'capword', dfill: 'divfill', afill: 'areafill', aword: 'areaword', gfill: 'angfill', gword: 'angword' }; // 內部代號 → 題庫分類（v5.3.5：加三上容量）
+    const FRAC_BANK_TYPE_LABELS = { fracfill: '填充題', fraccalc: '計算題', fracword: '應用題', capfill: '填充題', capword: '應用題', divfill: '填充題', divchoice: '選擇題', areachoice: '選擇題', areafill: '填充題', areaword: '應用題', angfill: '填充題', angword: '應用題' };
     function isCalcFlowStyle(style) { return style === 'calc' || style === 'fcalc' || style === 'fword' || isCapFillStyle(style); } // 走計算題出題流程的題型
     function getQuestionStyleCode(q) { return q.isOpChoice ? 'choice' : q.isWordProblem ? 'word' : (q.operation === 'frac' && q.measure && FRAC_STYLE_UI[q.fracType]) || isCapFillQ(q) ? q.fracType : 'calc'; }
     // v5.3.3：三上分數不再出「計算題」（分數加減三下才教）；'fcalc' 只留給以前的紀錄和已派出的任務，不能再選
@@ -3517,7 +3556,7 @@
       frac3aFillOn = normFracStyle(style);
       try { localStorage.setItem('math_badge_frac3a_fill_v1', frac3aFillOn === 'calc' ? '1' : (frac3aFillOn || '0')); } catch (e) {}
     }
-    function getStyleLabel(op, style) { return style === 'cfill' || style === 'dfill' || style === 'afill' ? '填充題' : style === 'cword' || style === 'aword' ? '應用題' : style === 'fcalc' ? '計算題' : style === 'fword' ? '應用題' : (op === 'frac' && style === 'calc') ? '填充題' : (LOCK_STYLE_LABELS[style] || ''); } // v4.6.3
+    function getStyleLabel(op, style) { return style === 'cfill' || style === 'dfill' || style === 'afill' || style === 'gfill' ? '填充題' : style === 'cword' || style === 'aword' || style === 'gword' ? '應用題' : style === 'fcalc' ? '計算題' : style === 'fword' ? '應用題' : (op === 'frac' && style === 'calc') ? '填充題' : (LOCK_STYLE_LABELS[style] || ''); } // v4.6.3
     // v3.0.2：舊紀錄（v2.7.1 前）沒記年段／題型，題庫題目可從 bankScope（如 cap|3a）補回年段，
     // 「三上容量」這類只有選擇題的單元就判為選擇題，不再誤判成「應用題」
     // ===== v3.4.2：減法分年段 =====
@@ -3863,6 +3902,7 @@
       if (isAiModeRecord(q)) return 'ai';
       if (q.operation === TIMES_OP || q.nineTable) return 'mul'; // v2.7.8：九九乘法用乘法直式作答
       if (q.operation === 'frac' && q.measure) return 'frac'; // v4.6.3：分數填充題
+      if (isAngFillQ(q)) return 'ang'; // v5.4.2
       return ALL_OPS.includes(q.operation) ? q.operation : 'div';
     }
 
@@ -3879,7 +3919,7 @@
 
     function isMeasureQuestion(q = activeQuestion) {
       if (!q || isAiModeRecord(q)) return false;
-      return MEASURE_OPS.includes(q.operation) || (q.operation === 'frac' && !!q.measure) || isDivFillQ(q); // v5.3.8
+      return MEASURE_OPS.includes(q.operation) || (q.operation === 'frac' && !!q.measure) || isDivFillQ(q) || isAngFillQ(q); // v5.3.8；v5.4.2：三上角
       // v4.6.3：分數填充題沿用量的作答區
     }
 
@@ -4067,7 +4107,7 @@
     // ===== v5.3.5：三上容量填充題、應用題：（　）就在題目裡，直接用數字鍵盤填 =====
     //   格數看單位，不看答案有幾位數（答案要不要補 0，學生自己想）：「（　）公升（　）毫升」＝1 格＋3 格；單獨的公升 2 格；其他 4 格
     //   數字前面空著、或多寫 0（例如 005），送出時會自動靠右、去掉前面的 0
-    function isCapFillQ(q) { return !!(q && q.operation === 'cap' && q.measure && isCapFillStyle(q.fracType)) || isDivFillQ(q) || isAreaFillQ(q); } // v5.3.8：三上除法填充題用同一種格子
+    function isCapFillQ(q) { return !!(q && q.operation === 'cap' && q.measure && isCapFillStyle(q.fracType)) || isDivFillQ(q) || isAreaFillQ(q) || isAngFillQ(q); } // v5.3.8：三上除法填充題用同一種格子
     function getCapBlanks(q) { // [{ p: 'a' 或 'c', v: 答案, n: 幾格, unit: 後面的單位 }]
       if (!isCapFillQ(q)) return [];
       const lead = String(q.measure.lead || ''), ans = q.measure.answers || {};
@@ -4078,7 +4118,7 @@
         const x = units[i] || { u: '' }, o = units[1 - i];
         const pair = !!o && units[0].u === '公升' && units[1].u === '毫升' && !lead.slice(units[0].end, units[1].at).trim();
         const v = String(ans[p]);
-        return { p, v, unit: x.u, n: Math.min(MEASURE_PART_MAX_DIGITS, Math.max(v.length, isDivFillQ(q) || isAreaFillQ(q) ? 2 : x.u === '公升' ? (pair ? 1 : 2) : pair ? 3 : 4)) }; // v5.3.8：除法一律 2 格
+        return { p, v, unit: x.u, n: Math.min(MEASURE_PART_MAX_DIGITS, Math.max(v.length, isDivFillQ(q) || isAreaFillQ(q) || isAngFillQ(q) ? 2 : x.u === '公升' ? (pair ? 1 : 2) : pair ? 3 : 4)) }; // v5.3.8：除法一律 2 格
       });
     }
     function getCapBlankKeys(b) { return Array.from({ length: b.n }, (_, i) => `ms_${b.p}${i}`); }
@@ -4099,7 +4139,7 @@
       return bs.length ? Math.round(bs.filter((b) => readCapBlank(b, ans) === b.v).length / bs.length * 100) : 0;
     }
     function getCapFillTips(q, ans) { // 答錯時的提示
-      if (isDivFillQ(q) || isAreaFillQ(q)) return [getDivConcept(q).hint]; // v5.3.8；v5.4.0：面積
+      if (isDivFillQ(q) || isAreaFillQ(q) || isAngFillQ(q)) return [getDivConcept(q).hint]; // v5.3.8；v5.4.0：面積
       const lead = String(q.measure.lead || ''), code = String((q.measure.figure && q.measure.figure.code) || '');
       const wrong = getCapBlanks(q).map((b) => ({ ...b, s: readCapBlank(b, ans) })).filter((b) => b.s !== b.v);
       const tips = [];
@@ -4369,6 +4409,7 @@
       const op = recOrQuestion.operation;
       if (ALL_OPS.includes(op)) return op;
       if (op === 'frac') return 'frac'; // v4.6.3：分數填充題的紀錄
+      if (op === 'ang') return 'ang'; // v5.4.2：三上角填充題、應用題的紀錄
       return 'div';
     }
 
@@ -7037,7 +7078,7 @@
       return list.filter((it) => it && it.op === (FRAC_BANK_OPS[type] || FRAC_FILL_BANK_OP) && it.grade === '3a' && (!diff || it.difficulty === diff) && parseFracFillAnswer(it.answer, isCapFillStyle(type)));
     }
     function fracFillBankToCandidate(it) {
-      const cap = /^(cap|div|area)/.test(it.op || ''); // v5.3.5；v5.3.8：除法填充題
+      const cap = /^(cap|div|area|ang)/.test(it.op || ''); // v5.3.5；v5.3.8：除法填充題
       const a1 = parseFracFillAnswer(it.answer, cap);
       const a2 = parseFracFillAnswer(it.answer2, cap);
       if (!a1) return null;
@@ -7252,6 +7293,32 @@
       for (let i = 0; i < 20 && (!c || c.ox); i++) c = generateArea3aCandidate(level, (Number(step) || 0) + i);
       return { ...c, kind: 'calc', lead: `${c.lead}（　）平方公分`, segments: [{ t: 'ans', p: 'a', bi: 0 }], answers: { a: c.answers.a }, bankUid: 'area' };
     }
+    function genAngFillCandidate(level, style) { // v5.4.2：三上角填充題、應用題：沒有匯入題庫時電腦出題
+      const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1)), pick = (a) => a[r(0, a.length - 1)];
+      const k = /^k\d$/.test(rampForceType) ? Number(rampForceType.slice(1)) : r(0, 2);
+      const mk = (question, a, b, fig) => ({ ...fracFillBankToCandidate({ op: 'ang', question, answer: String(a), answer2: b === undefined ? '' : String(b), fig }), bankUid: 'ang' });
+      if (style === 'gword') {
+        const a = r(5, 20), b = r(2, a - 1), n = r(3, 9), who = pick(['小明', '小美', '小華', '小晴']);
+        if (level === 'easy') return k === 0 ? mk(`正方形色紙的上邊是 ${a} 公分，左邊是多少公分？答：（　）`, a) : k === 1 ? mk(`長方形卡片的上邊是 ${a} 公分，左邊是 ${b} 公分，右邊是多少公分？答：（　）`, b) : mk(`${who}有 ${n} 張${pick(['正方形', '長方形'])}色紙，這些色紙一共有幾個直角？答：（　）`, n * 4);
+        if (level === 'medium') return k === 0 ? mk(`${who}沿著正方形花圃走 1 圈，花圃的一條邊是 ${a} 公尺，一共走了多少公尺？答：（　）`, a * 4) : k === 1 ? mk(`長方形卡片的長邊是 ${a} 公分，短邊是 ${b} 公分，4 條邊合起來是多少公分？答：（　）`, (a + b) * 2) : mk(`每個三角板有 2 個銳角，${n} 個三角板一共有幾個銳角？答：（　）`, n * 2);
+        return k === 0 ? mk(`一條 ${n * 4} 公分的鐵絲剛好圍成 1 個正方形，正方形的一條邊是多少公分？答：（　）`, n) : k === 1 ? mk(`一條 ${(a + b) * 2} 公分的緞帶剛好圍成 1 個長方形，長方形的長邊是 ${a} 公分，短邊是多少公分？答：（　）`, b) : mk(`${who}有 ${n} 張正方形色紙和 ${b} 個三角板，它們一共有幾個直角？答：（　）`, n * 4 + b);
+      }
+      const S = [['0,0 4,0 4,3 0,3', 4, 0, 0], ['0,0 3,0 5,3 0,3', 2, 1, 1], ['0,0 4,4 0,4', 1, 2, 0], ['0,0 3,0 5,2 5,4 0,4', 3, 0, 2], ['2,0 4,2 4,4 0,4 0,2', 3, 0, 2], ['1,0 4,0 5,3 0,3', 0, 2, 2], ['0,0 3,0 5,2 3,4 0,4', 3, 0, 2], ['1,0 4,0 5,2 4,4 1,4 0,2', 0, 0, 6]]; // [頂點, 直角, 銳角, 鈍角]
+      const three = (lo, hi) => { const v = [r(25, 45), r(62, 76), r(120, 150)].sort(() => Math.random() - 0.5); return { v, fig: v.map((d, i) => `角 ${d} 轉 ${pick([0, 180 - d, lo, hi])} 邊 ${level === 'easy' ? 3 : pick([2, 3, 4])},${level === 'easy' ? 3 : pick([2, 3, 4])} 標 ${i + 1}`).join('；') }; };
+      if (k === 0) {
+        if (level === 'easy') { const x = pick(S); return mk('數一數，這個圖形有（　）個角。', x[0].split(' ').length, undefined, `圖形 ${x[0]}`); }
+        const x = pick(S.filter((y) => y[1])); // 中等：數直角；稍難：直角和鈍角
+        return level === 'medium' ? mk('和三角板的直角比一比，這個圖形有（　）個直角。', x[1], undefined, `圖形 ${x[0]} 轉 ${pick([20, 30, 60, 110, 200])}`) : mk('這個圖形有（　）個直角，（　）個鈍角。', x[1], x[3], `圖形 ${x[0]} 轉 ${pick([20, 30, 60, 110, 200])}`);
+      }
+      if (k === 1) {
+        const x = three(level === 'hard' ? 215 : 15, level === 'hard' ? 100 : 345), big = x.v.indexOf(Math.max(...x.v)) + 1, tiny = x.v.indexOf(Math.min(...x.v)) + 1;
+        return level === 'easy' ? mk('比一比，最大的角是 ∠（　）。', big, undefined, x.fig) : mk('最大的角是 ∠（　），最小的角是 ∠（　）。', big, tiny, x.fig);
+      }
+      const a = r(5, 9), b = r(2, a - 2);
+      if (level === 'easy') return mk('這是一個長方形，？是（　）公分。', a, undefined, `圖形 0,0 ${a},0 ${a},${b} 0,${b} 長 ${a},${b},？,`);
+      if (level === 'medium') return mk('每一小格的邊長是 1 公分。這個長方形的長邊是（　）公分，短邊是（　）公分。', a, b, `圖形 0,0 ${a},0 ${a},${b} 0,${b} 格`);
+      return mk(`一個長方形的 4 條邊合起來是 ${(a + b) * 2} 公分，長邊是 ${a} 公分，短邊是（　）公分。`, b);
+    }
     function genDivFillCandidate(level) { // v5.3.8：三上除法填充題：沒有匯入題庫時電腦出題（商是一位數）
       const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
       const k = /^k\d$/.test(rampForceType) ? Number(rampForceType.slice(1)) : r(0, 2);
@@ -7276,6 +7343,7 @@
       if (op === 'div') return pickFracFillBankCandidate(level, 'dfill', rampPrev) || genDivFillCandidate(level); // v5.3.8
       if (op === 'cap' && isCapFillStyle(fracType)) return pickFracFillBankCandidate(level, fracType, rampPrev) || genCapFillCandidate(level, fracType); // v5.3.5
       if (op === 'cap' && (!gradeTrack || gradeTrack === '3a')) return genCap3aCalcCandidate(level); // v5.3.5
+      if (op === 'ang') return pickFracFillBankCandidate(level, fracType, rampPrev) || genAngFillCandidate(level, fracType); // v5.4.2
       if (op === 'frac') return pickFracFillBankCandidate(level, fracType, rampPrev) || (fracType === 'fcalc' ? genFracCalcCandidate(level) : genFracFillCandidate(level, fracType)); // v4.6.3；v4.7.0：有匯入填充題題庫時從題庫出題
 
       if (op === 'len') {
@@ -7422,15 +7490,15 @@
       for (let i = 0; i < 12; i++) {
         cand = generateMeasureCandidate(op, difficulty, options.rampStep, options.fracType, options.gradeTrack, options.rampPrev);
         displayText = cand.bankUid ? cand.lead : (cand.lead ? `${cand.lead} ` : '') + buildMeasureDisplayText(cand.segments); // v4.7.0：題庫題目的（　）就在題目裡
-        if (op === 'area' || cand.figure || displayText !== avoidText) break; // v5.2.6：面積題的圖每次都不同，題目文字一樣沒關係
+        if (op === 'area' || op === 'ang' || cand.figure || displayText !== avoidText) break; // v5.2.6：面積題的圖每次都不同，題目文字一樣沒關係
       }
       const idPrefix = isExtra ? `extra_${op}` : `class_${op}`;
       return {
         id: `${idPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         operation: op,
-        gradeTrack: op === 'frac' || op === 'div' || ((op === 'cap' || op === 'area') && isCapFillStyle(options.fracType)) ? '3a' : 'measure', // v4.6.3：分數填充題是三上；v5.3.5：三上容量填充題、應用題
+        gradeTrack: op === 'frac' || op === 'ang' || op === 'div' || ((op === 'cap' || op === 'area') && isCapFillStyle(options.fracType)) ? '3a' : 'measure', // v4.6.3：分數填充題是三上；v5.3.5：三上容量填充題、應用題
         ...(op === 'div' ? { fracType: 'dfill' } : {}), // v5.3.8
-        ...(op === 'area' && isAreaFillStyle(options.fracType) ? { fracType: options.fracType } : {}), // v5.4.0
+        ...((op === 'area' && isAreaFillStyle(options.fracType)) || op === 'ang' ? { fracType: options.fracType } : {}), // v5.4.0；v5.4.2
         ...(op === 'cap' && isCapFillStyle(options.fracType) ? { fracType: options.fracType } : {}), // v5.3.5
         ...(op === 'cap' && options.gradeTrack && options.gradeTrack !== '3a' ? { capGrade: options.gradeTrack } : {}), // v5.3.5：其他年段的容量計算題照舊
         ...(op === 'frac' && (options.fracType === 'fcalc' || options.fracType === 'fword') ? { fracType: options.fracType } : {}), // v5.3.0：分數計算題、應用題
@@ -8454,7 +8522,7 @@
         if (cycle) return { seq: cycle.slice(0, 6), cycle, forced: true, match: (x, k) => (/TRIVIAL/.test(x[field]) ? 'TRIVIAL' : x[field]) === k };
       }
       const op = q.operation;
-      if (isDivFillQ(q)) return { seq: rampSpread(['k0', 'k1', 'k2']), forced: true, match: () => true }; // v5.3.8
+      if (isDivFillQ(q) || isAngFillQ(q)) return { seq: rampSpread(['k0', 'k1', 'k2']), forced: true, match: () => true }; // v5.3.8
       if (op === 'frac' && q.fracType === 'fcalc') return { seq: rampSpread(['k0', 'k1', 'k2', 'k3', 'k4']), forced: true, match: () => true }; // v5.3.0
       if (op === 'frac' && q.fracType === 'fword' && lv === 'hard') return { seq: rampSpread(['k1', 'k2', 'k4']), forced: true, match: () => true }; // v5.3.0：三上不出分數加法
       if (op === 'frac') return { seq: rampSpread({ easy: ['k1', 'k0', 'k2', 'k4', 'k3'], medium: ['k4', 'k0', 'k2', 'k1', 'k3'], hard: ['k0', 'k2', 'k1', 'k3', 'k4'] }[lv]), forced: true, match: () => true };
@@ -8548,7 +8616,7 @@
       if (options.rampStep === undefined || options.rampStep === null) return generateQuestionRaw(difficulty, index, options);
       const step = Math.max(0, Math.floor(Number(options.rampStep) || 0));
       const lv = difficulty === 'medium' || difficulty === 'hard' ? difficulty : 'easy';
-      const own = options.operation === 'area' || ((options.operation === 'frac' || (options.operation === 'cap' && isCapFillStyle(options.fracType)) || (options.operation === 'div' && options.fracType === 'dfill')) && getFracFillBankItems(lv, options.fracType).length); // 面積自己排；分數填充題有匯入題庫就用題庫
+      const own = options.operation === 'area' || ((options.operation === 'frac' || options.operation === 'ang' || (options.operation === 'cap' && isCapFillStyle(options.fracType)) || (options.operation === 'div' && options.fracType === 'dfill')) && getFracFillBankItems(lv, options.fracType).length); // 面積自己排；分數填充題有匯入題庫就用題庫
       let q = null;
       if (!own) { try { q = pickRampQuestion(difficulty, index, options, step); } catch (e) { console.warn('pickRampQuestion', e); } }
       if (!q) q = generateQuestionRaw(difficulty, index, { ...options, rampStep: step });
@@ -8557,6 +8625,7 @@
     }
     function generateQuestionRaw(difficulty = 'easy', index = 1, options = {}) {
       if (options.operation === 'frac') return generateMeasureQuestion('frac', difficulty, index, options); // v4.6.3：分數填充題
+      if (options.operation === 'ang' && isAngFillStyle(options.fracType)) return generateMeasureQuestion('ang', difficulty, index, options); // v5.4.2
       if (options.operation === TIMES_OP) return generateTimesQuestion(difficulty, index, options); // v2.7.8
       if (options.operation === 'div' && options.fracType === 'dfill') return generateMeasureQuestion('div', difficulty, index, options); // v5.3.8：三上除法填充題
       const operation = ALL_OPS.includes(options.operation)
@@ -9294,6 +9363,7 @@
         const isCalc = kind === 'calc';
         if (isCapFillQ(q)) { // v5.3.5：填充題錯→單位換算、刻度；應用題錯→容量計算
           const wrong = getCapBlanks(q).some((b) => readCapBlank(b, ans) !== b.v);
+          if (isAngFillQ(q)) { const gc = getDivConcept(q); return { copyError: false, quotientError: wrong, multError: false, subError: false, ...(wrong ? { bcErr: gc.bucket, dvErr: gc.name } : {}) }; } // v5.4.2
           if (isAreaFillQ(q)) { // v5.4.0：依觀念歸到老師端的診斷卡
             const ac = getDivConcept(q);
             return { copyError: false, quotientError: wrong && ac.bucket === 'quotient', multError: wrong && ac.bucket === 'mult', subError: wrong && ac.bucket === 'sub', ...(wrong ? { dvErr: ac.name } : {}) };
@@ -11142,6 +11212,177 @@
       if (f.mode === 'sheet') t += `<rect x="4" y="4" width="${gw * u}" height="${gh * u}" fill="none" stroke="#334155" stroke-width="2.5"/>`;
       return `<svg viewBox="0 0 ${gw * u + 8} ${gh * u + 8}" width="${gw * u + 8}" height="${gh * u + 8}" style="max-width:100%;height:auto;display:block" aria-hidden="true">${t}</svg>`;
     }
+    // ---------- v5.4.2：角的圖（「/」以外的符號照寫，度數 0＝朝右、逆時針轉） ----------
+    //   角 60 轉 20 邊 3,2 弧 1 標 1（張開度數、第一條邊的方向、兩邊幾格長、弧線大小、編號；最後可加：彎、雙彎、分開＝不是角的例子；指 頂點／邊）
+    //   扇子 80｜剪刀 40｜時鐘 3（整點）｜三角板 長 標 1,2,3（30、60、90 度；「等」＝45、45、90 度；倍 0.6＝縮小）
+    //   圖形 0,0 4,0 4,3 0,3 轉 20 標 1,2,3,4 長 4,3,,？ 記 1,2 彎 2 格 剪 0,0 4,3（頂點的「橫、直」；標＝角的編號、長＝每條邊幾公分、記＝直角記號、彎＝第幾條邊是彎的、格＝方格紙、剪＝虛線）
+    //     好幾塊拼在一起用「＋」；量 0,4 10,4 10＝在外面標一段長度｜路線 家 學校 0,0 3,0 3,2
+    const ANG_FIG_FILLS = [['#fde68a', '#b45309'], ['#bfdbfe', '#1d4ed8'], ['#bbf7d0', '#15803d'], ['#fbcfe8', '#be185d']];
+    const ANG_PLACES = { 家: '🏠', 學校: '🏫', 公園: '🌳', 書店: '📚', 超市: '🛒', 車站: '🚉', 醫院: '🏥' };
+    function parseAngleFig(part, label, fail) {
+      const k = part.match(/^(角|扇子|剪刀|時鐘|三角板|路線|圖形)\s+(.+)$/);
+      if (!k) return null;
+      const out = { kind: 'ang', t: k[1], label }, N = '-?\\d+(?:\\.\\d+)?', pts = (s) => s.trim().split(/\s+/).map((x) => x.split(',').map(Number));
+      let s = ` ${k[2].trim()}`;
+      const take = (re) => { const m = s.match(re); if (m) s = s.replace(m[0], ' '); return m; };
+      const list = (m) => (m ? m[1].split(',') : []);
+      if (k[1] === '角' || k[1] === '扇子' || k[1] === '剪刀') {
+        const d = take(/^\s*(\d+)(?=\s|$)/);
+        out.d = d ? Number(d[1]) : 0;
+        if (out.d < 10 || out.d > 170) fail(`「${part}」的度數要 10～170`);
+      }
+      if (k[1] === '角') {
+        const t = take(/\s轉\s*(\d+)/), a = take(/\s邊\s*([\d.]+)\s*,\s*([\d.]+)/), r = take(/\s弧\s*([\d.]+)/), n = take(/\s標\s*(\S{1,3})/), p = take(/\s指\s*(頂點|邊)/), b = take(/\s(雙彎|彎|分開)(?=\s|$)/);
+        Object.assign(out, { turn: t ? Number(t[1]) : 0, arms: a ? [Number(a[1]), Number(a[2])] : [3, 3], arc: r ? Number(r[1]) : 0.9, no: n ? n[1] : '', point: p ? p[1] : '', bad: b ? b[1] : '' });
+        if (out.arms.some((x) => x < 1 || x > 6)) fail('角的邊要 1～6 格長');
+      } else if (k[1] === '時鐘') {
+        const h = take(/^\s*(\d+)/);
+        out.h = h ? Number(h[1]) : 0;
+        if (out.h < 1 || out.h > 12) fail('時鐘要寫 1～12（整點）');
+      } else if (k[1] === '三角板') {
+        const m = take(/^\s*(長|等)(?=\s|$)/), z = take(/\s倍\s*([\d.]+)/), t = take(/\s轉\s*(\d+)/), n = take(/\s標\s*(\S+)/);
+        if (!m) fail('三角板要寫「長」或「等」');
+        const q = (z && Number(z[1])) || 1;
+        out.polys = [{ p: (m[1] === '長' ? [[4.16, 2.4], [0, 0], [0, 2.4]] : [[3, 3], [0, 0], [0, 3]]).map((x) => x.map((v) => v * q)), no: list(n), len: [], mark: [], bend: [] }];
+        Object.assign(out, { turn: t ? Number(t[1]) : 0, board: true, cut: [], dims: [] });
+      } else if (k[1] === '路線') {
+        const m = s.match(new RegExp(`^\\s*([^\\s\\d]{1,4})\\s+([^\\s\\d]{1,4})((?:\\s+${N},${N}){3,12})\\s*$`));
+        if (!m) fail(`看不懂「${part}」（路線要寫：路線 家 學校 0,0 3,0 3,2）`);
+        Object.assign(out, { from: m[1], to: m[2], p: pts(m[3]) });
+        s = '';
+      } else if (k[1] === '圖形') {
+        const P2 = `\\s+${N},${N}`, c = take(new RegExp(`\\s剪((?:${P2})+)`));
+        out.cut = c ? pts(c[1]) : [];
+        if (out.cut.length % 2) fail('「剪」每一條虛線要寫 2 個點');
+        out.dims = [];
+        for (let m; (m = take(new RegExp(`\\s量(${P2}${P2})\\s+(\\S+)`)));) out.dims.push({ p: pts(m[1]), v: m[2] });
+        const t = take(/\s轉\s*(\d+)/);
+        out.turn = t ? Number(t[1]) : 0;
+        out.grid = !!take(/\s格(?=\s|$)/);
+        out.polys = s.split(/[＋+]/).map((one) => {
+          s = ` ${one.trim()}`;
+          const n = take(/\s標\s*(\S+)/), l = take(/\s長\s*(\S+)/), g = take(/\s記\s*(\S+)/), b = take(/\s彎\s*(\S+)/);
+          if (!new RegExp(`^(?:${P2}){3,10}\\s*$`).test(s)) fail(`看不懂「${one.trim()}」`);
+          return { p: pts(s), no: list(n), len: list(l), mark: list(g).map(Number), bend: list(b).map(Number) };
+        });
+        s = '';
+      }
+      if (s.trim()) fail(`看不懂「${s.trim()}」`);
+      return out;
+    }
+    function getAngleFigSpan(f) { // 圖形多大（同一題的圖用同樣的比例畫）
+      const all = f.polys ? f.polys.flatMap((x) => x.p) : f.p || [];
+      if (!all.length) return 0;
+      const r = (i) => Math.max(...all.map((x) => x[i])) - Math.min(...all.map((x) => x[i]));
+      return Math.max(r(0), r(1)) + (f.grid ? 2 : 0);
+    }
+    function drawAngleFig(f, small) {
+      const [FILL, EDGE] = ANG_FIG_FILLS[(f.at || 0) % 4], RED = '#dc2626', many = f.of > 1, fs = small ? 14 : 19, rad = Math.PI / 180;
+      const box = [1e9, 1e9, -1e9, -1e9];
+      const see = (x, y, pad = 4) => { box[0] = Math.min(box[0], x - pad); box[1] = Math.min(box[1], y - pad); box[2] = Math.max(box[2], x + pad); box[3] = Math.max(box[3], y + pad); return `${x.toFixed(1)} ${y.toFixed(1)}`; };
+      const seeQ = (a, c, b) => [0.25, 0.5, 0.75].forEach((k) => see(...[0, 1].map((i) => (1 - k) * (1 - k) * a[i] + 2 * k * (1 - k) * c[i] + k * k * b[i]), 6)); // 彎的邊也要在畫面裡
+      const wide = (t, z = fs) => [...String(t)].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 1 : 0.6), 0) * z;
+      const text = (t, x, y, color = FIG_INK, z = fs) => { const w = wide(t, z) / 2; see(x - w, y - z / 2, 2); see(x + w, y + z / 2, 2); return `<text x="${x.toFixed(1)}" y="${(y + z * 0.36).toFixed(1)}" text-anchor="middle" font-size="${z}" font-weight="800" fill="${color}">${t}</text>`; };
+      const polar = (r, a) => [r * Math.cos(a * rad), -r * Math.sin(a * rad)];
+      const sector = (cx, cy, r, a, b, fill, edge) => { const p = polar(r, a), q = polar(r, b); return `<path d="M${cx} ${cy}L${see(cx + p[0], cy + p[1])}A${r} ${r} 0 0 0 ${see(cx + q[0], cy + q[1])}Z" fill="${fill}" stroke="${edge}" stroke-width="1.5" stroke-linejoin="round"/>`; };
+      let t = '';
+      if (f.t === '角') {
+        const u = small ? 22 : f.of > 2 ? 27 : 36, ar = f.arc * u, mid = f.turn + f.d / 2;
+        if (!small && !f.bad) t += sector(0, 0, ar, f.turn, f.turn + f.d, FILL, EDGE);
+        [0, 1].forEach((i) => {
+          const a = f.turn + (i ? f.d : 0), L = f.arms[i] * u, p = polar(L, a), s = f.bad === '分開' ? polar(0.85 * u, a) : [0, 0];
+          const bend = f.bad === '雙彎' || (f.bad === '彎' && i === 1), c = polar(L / 2, a), o = polar(L * 0.34, a + (i ? 90 : -90));
+          if (bend) seeQ(s, [c[0] + o[0], c[1] + o[1]], p);
+          t += `<path d="M${see(...s)}${bend ? `Q${(c[0] + o[0]).toFixed(1)} ${(c[1] + o[1]).toFixed(1)} ` : 'L'}${see(...p)}" fill="none" stroke="${FIG_INK}" stroke-width="${small ? 3 : 4}" stroke-linecap="round"/>`;
+        });
+        if (f.no) { const r = Math.max(ar + fs * 0.75, fs * 0.62 / Math.sin(f.d / 2 * rad)), p = polar(r, mid); t += text(f.no, p[0], p[1]); }
+        if (f.point) {
+          const at = f.point === '頂點' ? [0, 0] : polar(f.arms[1] * u * 0.6, f.turn + f.d), a = f.point === '頂點' ? mid + 180 : f.turn + f.d + 90;
+          const e = [at[0] + polar(9, a)[0], at[1] + polar(9, a)[1]], s = [at[0] + polar(62, a)[0], at[1] + polar(62, a)[1]];
+          const h = [150, 210].map((x) => { const q = polar(13, a + 180 + x); return `M${see(...e)}L${see(e[0] + q[0], e[1] + q[1])}`; }).join('');
+          t += `<path d="M${see(...s)}L${see(...e)}${h}" fill="none" stroke="${RED}" stroke-width="4" stroke-linecap="round"/>`;
+        }
+      } else if (f.t === '扇子') {
+        const R = small ? 62 : many ? 88 : 110, a0 = 90 - f.d / 2, n = Math.max(3, Math.round(f.d / 13));
+        for (let i = 0; i < n; i++) {
+          const a = a0 + f.d * i / n, b = a0 + f.d * (i + 1) / n, p = polar(R, a), q = polar(R, b), c = polar(R * 0.34, b), e = polar(R * 0.34, a);
+          t += `<path d="M${see(...p)}A${R} ${R} 0 0 0 ${see(...q)}L${see(...c)}A${R * 0.34} ${R * 0.34} 0 0 1 ${see(...e)}Z" fill="${i % 2 ? '#ffffff' : FILL}" stroke="${EDGE}" stroke-width="1"/>`;
+          if (i) t += `<path d="M0 0L${see(...e)}" stroke="${EDGE}" stroke-width="1.5"/>`;
+        }
+        t += [a0, a0 + f.d].map((a) => `<path d="M${see(0, 0, 6)}L${see(...polar(R, a))}" stroke="${FIG_INK}" stroke-width="${small ? 4 : 5}" stroke-linecap="round"/>`).join('') + `<circle cx="0" cy="0" r="${small ? 4 : 5}" fill="${FIG_INK}"/>`;
+      } else if (f.t === '剪刀') {
+        const R = small ? 62 : many ? 88 : 110, w = small ? 7 : 10;
+        t += [1, -1].map((g) => {
+          const a = 90 + g * f.d / 2, tip = polar(R, a), n = polar(w, a - g * 90), b = polar(R * 0.36, a + 180 + g * 16), r = R * 0.17, c = polar(R * 0.36 + r, a + 180 + g * 16);
+          see(c[0], c[1], r + 4);
+          return `<path d="M0 0L${b[0].toFixed(1)} ${b[1].toFixed(1)}" stroke="${EDGE}" stroke-width="${w * 0.8}" stroke-linecap="round"/><circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="${r.toFixed(1)}" fill="none" stroke="${EDGE}" stroke-width="${w * 0.7}"/>`
+            + `<path d="M${see(...tip)}L0 0L${see(-n[0], -n[1])}Z" fill="#cbd5e1" stroke="${FIG_INK}" stroke-width="2" stroke-linejoin="round"/>`;
+        }).join('') + `<circle cx="0" cy="0" r="${small ? 4 : 5}" fill="#ffffff" stroke="${FIG_INK}" stroke-width="2"/>`;
+      } else if (f.t === '時鐘') {
+        const R = small ? 46 : many ? 66 : 84, h = f.h % 12, a = 90 - h * 30, z = R * 0.22;
+        see(-R, -R); see(R, R);
+        t += `<circle cx="0" cy="0" r="${R}" fill="#ffffff" stroke="${FIG_INK}" stroke-width="4"/>`;
+        if (h) t += h <= 6 ? sector(0, 0, R * 0.36, a, 90, FILL, EDGE) : sector(0, 0, R * 0.36, 90, a + 360, FILL, EDGE);
+        for (let i = 1; i <= 12; i++) { const p = polar(R * 0.8, 90 - i * 30); t += text(i, p[0], p[1], FIG_INK, z); }
+        const m = polar(R * 0.66, 90), q = polar(R * 0.45, a);
+        t += `<path d="M0 0L${m[0].toFixed(1)} ${m[1].toFixed(1)}" stroke="${FIG_INK}" stroke-width="4" stroke-linecap="round"/><path d="M0 0L${q[0].toFixed(1)} ${q[1].toFixed(1)}" stroke="${RED}" stroke-width="6" stroke-linecap="round"/><circle cx="0" cy="0" r="5" fill="${FIG_INK}"/>`;
+      } else if (f.t === '路線') {
+        const u = Math.min(42, 300 / Math.max(1, getAngleFigSpan(f))), p = f.p.map(([x, y]) => [x * u, y * u]), n = p.length - 1;
+        t += `<path d="${p.map((q, i) => `${i ? 'L' : 'M'}${see(...q, 8)}`).join('')}" fill="none" stroke="#f59e0b" stroke-width="7" stroke-linejoin="miter"/>`;
+        [[p[0], p[1], f.from], [p[n], p[n - 1], f.to]].forEach(([a, b, name]) => {
+          const d = Math.hypot(a[0] - b[0], a[1] - b[1]), x = a[0] + (a[0] - b[0]) / d * 24, y = a[1] + (a[1] - b[1]) / d * 24, low = a[1] - b[1] < -1;
+          t += `<circle cx="${a[0].toFixed(1)}" cy="${a[1].toFixed(1)}" r="6" fill="${FIG_INK}"/>${text(ANG_PLACES[name] || '📍', x, y, FIG_INK, 26)}${text(name, x, y + (low ? -25 : 25), FIG_INK, 17)}`;
+        });
+      } else { // 圖形、三角板
+        const span = Math.max(1, f.span || getAngleFigSpan(f)), u = Math.min(small ? 24 : 42, (small ? 112 : many ? 200 : 300) / span);
+        const all = f.polys.flatMap((x) => x.p), C = [0, 1].map((i) => (Math.max(...all.map((x) => x[i])) + Math.min(...all.map((x) => x[i]))) / 2), co = Math.cos(f.turn * rad), si = Math.sin(f.turn * rad);
+        const X = ([x, y]) => { const a = (x - C[0]) * u, b = (y - C[1]) * u; return [a * co + b * si, b * co - a * si]; };
+        const unit = (a, b) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d, d]; };
+        const label = (v) => (/^\d+$/.test(v) ? `${v} 公分` : v);
+        const beside = (v, a, b, from, gap, color) => { // 寫在一段線的外側
+          const d = unit(a, b), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          let n = [-d[1], d[0]];
+          if (n[0] * (m[0] - from[0]) + n[1] * (m[1] - from[1]) < 0) n = [-n[0], -n[1]];
+          const k = gap + Math.abs(n[0]) * wide(label(v)) / 2 + Math.abs(n[1]) * fs / 2;
+          return { n, html: (g) => text(label(v), m[0] + n[0] * (k + g), m[1] + n[1] * (k + g), v === '？' ? RED : color || FIG_INK) };
+        };
+        if (f.grid) {
+          const x0 = Math.min(...all.map((q) => q[0])) - 1, x1 = Math.max(...all.map((q) => q[0])) + 1, y0 = Math.min(...all.map((q) => q[1])) - 1, y1 = Math.max(...all.map((q) => q[1])) + 1;
+          for (let x = x0; x <= x1; x++) t += `<path d="M${see(...X([x, y0]))}L${see(...X([x, y1]))}" stroke="#94a3b8" stroke-width="1"/>`;
+          for (let y = y0; y <= y1; y++) t += `<path d="M${see(...X([x0, y]))}L${see(...X([x1, y]))}" stroke="#94a3b8" stroke-width="1"/>`;
+        }
+        let over = '';
+        f.polys.forEach((g, gi) => {
+          const p = g.p.map(X), n = p.length, mid = [0, 1].map((i) => p.reduce((a, q) => a + q[i], 0) / n), [A, B] = ANG_FIG_FILLS[((f.at || 0) + gi) % 4];
+          let d = `M${see(...p[0])}`;
+          p.forEach((a, i) => {
+            const b = p[(i + 1) % n];
+            if (g.bend.includes(i + 1)) { const e = unit(a, b), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; let o = [-e[1], e[0]]; if (o[0] * (m[0] - mid[0]) + o[1] * (m[1] - mid[1]) < 0) o = [-o[0], -o[1]]; d += `Q${(m[0] + o[0] * e[2] * 0.5).toFixed(1)} ${(m[1] + o[1] * e[2] * 0.5).toFixed(1)} ${see(...b)}`; seeQ(a, [m[0] + o[0] * e[2] * 0.5, m[1] + o[1] * e[2] * 0.5], b); } else d += `L${see(...b)}`;
+          });
+          d += 'Z';
+          if (f.board) { const hole = g.no.some(Boolean) ? 0.13 : 0.3, e = [0, 1, 2].map((i) => unit(p[(i + 1) % 3], p[(i + 2) % 3])[2]), w = e[0] + e[1] + e[2], ic = [0, 1].map((k) => (p[0][k] * e[0] + p[1][k] * e[1] + p[2][k] * e[2]) / w); d += `${p.map((q, i) => `${i ? 'L' : 'M'}${(ic[0] + (q[0] - ic[0]) * hole).toFixed(1)} ${(ic[1] + (q[1] - ic[1]) * hole).toFixed(1)}`).join('')}Z`; }
+          t += `<path d="${d}" fill="${A}" fill-rule="evenodd"${f.grid ? ' fill-opacity="0.7"' : ''} stroke="${B}" stroke-width="${small ? 2.5 : 3}" stroke-linejoin="round"/>`;
+          p.forEach((v, i) => {
+            const a = unit(v, p[(i + n - 1) % n]), b = unit(v, p[(i + 1) % n]), ang = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1]))), h = Math.hypot(a[0] + b[0], a[1] + b[1]) || 1, m = [(a[0] + b[0]) / h, (a[1] + b[1]) / h];
+            if (g.no[i]) {
+              const r = Math.min(small ? 12 : 17, Math.min(a[2], b[2]) * 0.3), sw = a[0] * b[1] - a[1] * b[0] > 0 ? 1 : 0, k = Math.max(r + fs * 0.62, fs * 0.58 / Math.sin(ang / 2));
+              over += `<path d="M${(v[0] + a[0] * r).toFixed(1)} ${(v[1] + a[1] * r).toFixed(1)}A${r} ${r} 0 0 ${sw} ${(v[0] + b[0] * r).toFixed(1)} ${(v[1] + b[1] * r).toFixed(1)}" fill="none" stroke="${FIG_INK}" stroke-width="2"/>${text(g.no[i], v[0] + m[0] * k, v[1] + m[1] * k)}`;
+            }
+            if (g.mark.includes(i + 1)) { const r = small ? 9 : 13, q = [a, b].map((e) => [v[0] + e[0] * r, v[1] + e[1] * r]); over += `<path d="M${q[0].map((x) => x.toFixed(1)).join(' ')}L${(q[0][0] + b[0] * r).toFixed(1)} ${(q[0][1] + b[1] * r).toFixed(1)}L${q[1].map((x) => x.toFixed(1)).join(' ')}" fill="none" stroke="${RED}" stroke-width="2"/>`; }
+            if (g.len[i]) over += beside(g.len[i], v, p[(i + 1) % n], mid, 7).html(0);
+          });
+        });
+        for (let i = 0; i < f.cut.length; i += 2) over += `<path d="M${see(...X(f.cut[i]))}L${see(...X(f.cut[i + 1]))}" stroke="${RED}" stroke-width="${small ? 2.5 : 3}" stroke-dasharray="8 6"/>`;
+        const whole = [0, 0];
+        f.dims.forEach((m) => {
+          const a = X(m.p[0]), b = X(m.p[1]), s = beside(m.v, a, b, whole, 7), o = 13, q = [a, b].map((e) => [e[0] + s.n[0] * o, e[1] + s.n[1] * o]);
+          over += `<path d="M${see(...q[0])}L${see(...q[1])}${q.map((e) => `M${see(e[0] - s.n[0] * 6, e[1] - s.n[1] * 6)}L${see(e[0] + s.n[0] * 6, e[1] + s.n[1] * 6)}`).join('')}" fill="none" stroke="${FIG_INK}" stroke-width="2"/>${s.html(o)}`;
+        });
+        t += over;
+      }
+      const W = Math.ceil(box[2] - box[0]), H = Math.ceil(box[3] - box[1]);
+      return `<svg viewBox="${box[0].toFixed(1)} ${box[1].toFixed(1)} ${W} ${H}" width="${W}" height="${H}" style="max-width:100%;height:auto;display:block" aria-hidden="true">${t}</svg>`;
+    }
     const FIG_COLORS = { 紅: '#f87171', 橘: '#fb923c', 黃: '#fde047', 綠: '#4ade80', 藍: '#60a5fa', 紫: '#c084fc', 粉: '#f9a8d4', 白: '#ffffff' };
     const FIG_INK = '#334155', FIG_FILL = '#7dd3fc';
     var figCodeCache = {};
@@ -11239,6 +11480,8 @@
           if (w < 3 || h < 3 || w > 12 || h > 10) fail('估圖要 3～12 格寬、3～10 格高');
           return { kind: 'ablob', s: Object.keys(AREA_BLOBS).find((k) => AREA_BLOBS[k].name === m[1]), w, h, m: m.slice(4, 8).map((x) => Number(x) / 100), p: Number(m[8] || 0) / 100, label };
         }
+        const ag = parseAngleFig(part, label, fail); // v5.4.2：角、扇子、剪刀、時鐘、三角板、路線、圖形
+        if (ag) return ag;
         return fail(`看不懂「${part}」`);
       };
       let out;
@@ -11249,6 +11492,8 @@
         out = { figs: parts.map(one) };
         const big = Math.max(...out.figs.map((f) => f.vol || 0)); // v5.3.5：容量大的瓶子畫大一點
         out.figs.forEach((f) => { if (f.vol) f.size = Math.max(0.6, Math.sqrt(f.vol / big)); });
+        const gf = out.figs.filter((f) => f.kind === 'ang'), gs = Math.max(0, ...gf.filter((f) => f.polys).map(getAngleFigSpan)); // v5.4.2：同一題的圖形用同樣的比例畫
+        gf.forEach((f, i) => { f.at = i; f.of = gf.length; f.span = gs; });
         const af = out.figs.filter((f) => f.kind === 'area'); // v5.4.0：同一題的面積圖，每一格畫一樣大
         const cut = af.some((f) => f.rows.join('').includes('▨')); // 剪開再拼：兩張圖同一塊要同顏色
         af.forEach((f, i) => { f.at = cut ? 0 : i; f.of = af.length; f.span = Math.max(...af.map((x) => Math.max(x.w, x.h) + (x.mode === 'sheet' ? 0 : 2))); });
@@ -11325,6 +11570,7 @@
           + f.dots.map((k, i) => { const x = 2 + p + (i % f.c + 0.5) * u, y = 2 + p + (Math.floor(i / f.c) + 0.5) * u; return f.sq ? `<rect x="${x - r}" y="${y - r}" width="${r * 2}" height="${r * 2}" rx="3" fill="${FIG_COLORS[k]}" ${line}/>` : `<circle cx="${x}" cy="${y}" r="${r}" fill="${FIG_COLORS[k]}" ${line}/>`; }).join(''));
       }
       if (f.kind === 'area') return drawAreaFig(f, small); // v5.4.0
+      if (f.kind === 'ang') return drawAngleFig(f, small); // v5.4.2
       if (f.kind === 'ablob') return renderAreaBlobSvg(f, false); // v5.4.0
       if (f.kind === 'dots') { // v5.3.8：花片：每 k 個圈一圈，剩下的放在最後
         const u = small ? 18 : 28, R = u * 0.36, pad = small ? 5 : 8, gap = small ? 8 : 14, maxW = small ? 200 : 460;
@@ -11599,6 +11845,8 @@
           ? '💡 1 公分 = 10 毫米'
           : op === 'div'
             ? '💡 除數 × 商 ＋ 餘數 ＝ 被除數；餘數一定比除數小' // v5.3.8
+          : op === 'ang'
+            ? `💡 ${getDivConcept(q).hint}` // v5.4.2
           : op === 'cap'
             ? '💡 1 公升 = 1000 毫升'
             : q.fracType === 'fcalc'
@@ -12798,7 +13046,7 @@
         picked = figOptionName(q.choiceOptions[Number(opChoiceSelected) - 1] || '', opChoiceSelected);
         const bm = getBuiltinChoiceMeta(q.wordBankUid);
         lines.push(`你選的是「${picked}」，再想一想。`);
-        lines.push((bm && bm.h) || '再讀一次題目，一步一步想清楚。');
+        lines.push((bm && bm.h) || (op === 'ang' ? getDivConcept(q).hint : '再讀一次題目，一步一步想清楚。')); // v5.4.2：匯入的角題庫
       } else if (isText && (op === 'div' || op === 'area')) { // v5.3.8：三上除法選擇題；v5.4.0：三上面積選擇題
         picked = figOptionName(q.choiceOptions[Number(opChoiceSelected) - 1] || '', opChoiceSelected);
         lines.push(`你選的是「${picked}」，再想一想。`);
@@ -13897,7 +14145,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
           if (!isMatch && getChoiceCategory(activeQuestion) === 'div') errors.dvErr = getDivConcept(activeQuestion).name; // v5.3.8
           if (!isMatch && getChoiceCategory(activeQuestion) === 'area') { const ac = getDivConcept(activeQuestion); errors.dvErr = ac.name; errors.quotientError = ac.bucket === 'quotient'; errors.multError = ac.bucket === 'mult'; errors.subError = ac.bucket === 'sub'; } // v5.4.0
           if (!isMatch && getChoiceCategory(activeQuestion) === 'cap') errors.capChoiceErr = classifyCapChoiceError(pickedText, opts[Number(activeQuestion.choiceAnswer) - 1] || '');
-          if (!isMatch && isBuiltinChoiceOp(getChoiceCategory(activeQuestion))) { const bm = getBuiltinChoiceMeta(activeQuestion.wordBankUid); errors.bcErr = (bm && bm.k) || 'card1'; } // v4.2.5：內建選擇題的錯因
+          if (!isMatch && isBuiltinChoiceOp(getChoiceCategory(activeQuestion))) { const bm = getBuiltinChoiceMeta(activeQuestion.wordBankUid); errors.bcErr = (bm && bm.k) || 'card1'; if (!bm && getChoiceCategory(activeQuestion) === 'ang') { const gc = getDivConcept(activeQuestion); errors.bcErr = gc.bucket; errors.dvErr = gc.name; } } // v4.2.5：內建選擇題的錯因
           customMsg = isMatch
             ? `太棒了！答對了，就是「${figOptionName(pickedText, opChoiceSelected)}」！`
             : `再想想看喔！答案不是「${figOptionName(pickedText, opChoiceSelected)}」，再讀一次題目，${isBuiltinChoiceOp(getChoiceCategory(activeQuestion)) || ['div', 'area'].includes(getChoiceCategory(activeQuestion)) ? '一步一步想清楚。' : '想想生活中的經驗。'}`;
@@ -15143,6 +15391,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       currentDifficulty = t.diff;
       if (isDiv3aUnit(t.op, teacherGradeTrack)) setDiv3aStyle(t.style); // v5.3.8
       if (isArea3aUnit(t.op, teacherGradeTrack)) setArea3aStyle(t.style); // v5.4.0
+      if (isAng3aUnit(t.op, teacherGradeTrack)) setAng3aStyle(t.style === 'word' ? '' : t.style); // v5.4.2
       if (!isChoiceOnlyUnit(t.op, teacherGradeTrack)) {
         styleBeforeChoiceUnit = null;
         currentQuestionStyle = t.style === 'word' ? 'word' : 'calc';
@@ -15276,12 +15525,13 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       const div3aUnit = isDiv3aUnit(opValue, teacherGradeTrack), div3aNow = div3aUnit && !!div3aOn; // v5.3.8：三上除法也可以選「選擇題」「填充題」
       const area3aUnit = isArea3aUnit(opValue, teacherGradeTrack); // v5.4.0：三上面積可選選擇題、填充題、應用題
       const area3aNow = area3aUnit && !!area3aOn;
+      const ang3aUnit = isAng3aUnit(opValue, teacherGradeTrack); // v5.4.2：三上角可選選擇題、填充題、應用題（沒有計算題）
       setOptState(choiceOpt, isMix || div3aUnit || area3aUnit);
       setOptState(calcOpt, (!isMix && !area3aUnit) || capCalcUnit); // v5.4.1：三上面積沒有計算題 // v5.3.3：三上分數沒有計算題（選項變灰）
-      setOptState(wordOpt, !isMix || fracFillUnit || capCalcUnit); // v5.3.5：三上容量也有應用題、填充題
+      setOptState(wordOpt, !isMix || fracFillUnit || capCalcUnit || ang3aUnit); // v5.3.5：三上容量也有應用題、填充題
       if (isMix) {
         if (styleBeforeChoiceUnit === null) styleBeforeChoiceUnit = currentQuestionStyle;
-        currentQuestionStyle = ((capCalcUnit && cap3aCalcOn) || (fracFillUnit && frac3aFillOn)) ? 'calc' : 'word'; // 程式內部選擇題沿用應用題的出題流程；v4.5.3：三上容量計算題＝calc
+        currentQuestionStyle = ((capCalcUnit && cap3aCalcOn) || (fracFillUnit && frac3aFillOn) || (ang3aUnit && ang3aOn)) ? 'calc' : 'word'; // 程式內部選擇題沿用應用題的出題流程；v4.5.3：三上容量計算題＝calc
       } else if (area3aNow) { // v5.4.0：跟除法一樣，離開面積時恢復原本的題型
         if (styleBeforeChoiceUnit === null) styleBeforeChoiceUnit = currentQuestionStyle;
         currentQuestionStyle = area3aOn === 'choice' ? 'word' : 'calc';
@@ -15304,7 +15554,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         });
       }
       const isTimes = opValue === TIMES_OP;
-      setOptState(fillOpt, isTimes || fracFillUnit || capCalcUnit || div3aUnit || area3aUnit); // v4.6.3：三上分數也可選填充題 // v3.4.7：只有九九乘法可選填充題
+      setOptState(fillOpt, isTimes || fracFillUnit || capCalcUnit || div3aUnit || area3aUnit || ang3aUnit); // v4.6.3：三上分數也可選填充題 // v3.4.7：只有九九乘法可選填充題
       if (isTimes) {
         setOptState(wordOpt, false);
         setOptState(calcOpt, false); // v3.4.7：九九乘法＝填充題，計算題變灰
@@ -15320,7 +15570,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       if (nineSel && nineSel.value !== String(teacherNineTable)) nineSel.value = String(teacherNineTable);
       const styleSel = document.getElementById('teacher-style-select');
       if (styleSel) {
-        const shown = (fracFillUnit && frac3aFillOn) ? FRAC_STYLE_UI[frac3aFillOn] : (capCalcUnit && cap3aCalcOn) ? CAP_STYLE_UI[cap3aCalcOn] : isMix ? 'choice' : isTimes ? 'fill' : area3aNow ? (area3aOn === 'choice' ? 'choice' : CAP_STYLE_UI[area3aOn]) : div3aNow ? (div3aOn === 'choice' ? 'choice' : 'fill') : currentQuestionStyle; // v3.4.7
+        const shown = (ang3aUnit && ang3aOn) ? CAP_STYLE_UI[ang3aOn] : (fracFillUnit && frac3aFillOn) ? FRAC_STYLE_UI[frac3aFillOn] : (capCalcUnit && cap3aCalcOn) ? CAP_STYLE_UI[cap3aCalcOn] : isMix ? 'choice' : isTimes ? 'fill' : area3aNow ? (area3aOn === 'choice' ? 'choice' : CAP_STYLE_UI[area3aOn]) : div3aNow ? (div3aOn === 'choice' ? 'choice' : 'fill') : currentQuestionStyle; // v3.4.7
         if (styleSel.value !== shown) styleSel.value = shown;
       }
       renderAssignTaskButton(); // v3.7.7
@@ -15377,7 +15627,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       renderTeacherDashboard();
       showToast(op === MIX_OP
         ? '已切換為「四則」：選擇題，學生判斷要用加、減、乘、除哪一種，請按「指派任務」派出'
-        : (isFrac3aFillNow(op, teacherGradeTrack) ? `已切換為「三上分數」：${getStyleLabel('frac', frac3aFillOn)}，學生自己填分母和分子，請按「指派任務」派出` : isBuiltinChoiceOp(op) ? `已切換為「三上${OPERATION_LABELS[op]}」：選擇題（題目已內建），學生選出正確答案，請按「指派任務」派出` : isCap3aCalcNow(op, teacherGradeTrack) ? `已切換為「三上容量」：${getStyleLabel('cap', cap3aCalcOn)}，請按「指派任務」派出；也可以在題型改選其他題型` : isChoiceOnlyUnit(op, teacherGradeTrack) ? '已切換為「三上容量」：選擇題，從題庫出題，學生選出正確答案，請按「指派任務」派出' : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派任務」派出`)); // v2.3.9
+        : (isFrac3aFillNow(op, teacherGradeTrack) ? `已切換為「三上分數」：${getStyleLabel('frac', frac3aFillOn)}，學生自己填分母和分子，請按「指派任務」派出` : isAng3aNow(op, teacherGradeTrack) ? `已切換為「三上角」：${getStyleLabel('ang', ang3aOn)}，學生在題目的（　）裡填數字，請按「指派任務」派出` : isBuiltinChoiceOp(op) ? `已切換為「三上${OPERATION_LABELS[op]}」：選擇題（題目已內建），學生選出正確答案，請按「指派任務」派出` : isCap3aCalcNow(op, teacherGradeTrack) ? `已切換為「三上容量」：${getStyleLabel('cap', cap3aCalcOn)}，請按「指派任務」派出；也可以在題型改選其他題型` : isChoiceOnlyUnit(op, teacherGradeTrack) ? '已切換為「三上容量」：選擇題，從題庫出題，學生選出正確答案，請按「指派任務」派出' : `已切換題型為「${OPERATION_LABELS[op]}」，請按「指派任務」派出`)); // v2.3.9
     };
 
     window.setTeacherBoardOperation = function(op) {
@@ -16909,6 +17159,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
     function getStyleSelValue(op) {
       if (isFrac3aFillNow(op, teacherGradeTrack)) return FRAC_STYLE_UI[frac3aFillOn]; // v4.6.3
       if (isCap3aCalcNow(op, teacherGradeTrack)) return CAP_STYLE_UI[cap3aCalcOn]; // v4.5.3；v5.3.5
+      if (isAng3aNow(op, teacherGradeTrack)) return CAP_STYLE_UI[ang3aOn]; // v5.4.2
       if (isChoiceOnlyUnit(op, teacherGradeTrack)) return 'choice';
       if (isDiv3aNow(op, teacherGradeTrack)) return div3aOn === 'choice' ? 'choice' : 'fill'; // v5.3.8
       if (isArea3aNow(op, teacherGradeTrack)) return area3aOn === 'choice' ? 'choice' : CAP_STYLE_UI[area3aOn]; // v5.4.0
@@ -16926,6 +17177,18 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
           : style === 'fill'
           ? '已切換為「填充題」：一盒、一袋裡的幾個是幾分之幾盒，學生自己填分母和分子，請按「指派任務」派出'
           : '已切換為「選擇題」：分數選擇題（題目已內建），請按「指派任務」派出');
+        return;
+      }
+      if (isAng3aUnit(currentOperation, teacherGradeTrack) && ['fill', 'choice', 'word'].includes(style)) { // v5.4.2：三上角可選選擇題、填充題、應用題
+        setAng3aStyle(style);
+        currentQuestionStyle = ang3aOn ? 'calc' : 'word';
+        const selG = document.getElementById('teacher-style-select');
+        if (selG) selG.value = style;
+        updateDifficultyButtonsUI();
+        showToast({
+          fill: '已切換為「填充題」：看圖數角、比角的大小、寫邊長，學生在題目的（　）裡填數字，請按「指派任務」派出',
+          word: '已切換為「應用題」：學生讀完題目，自己填答案，請按「指派任務」派出'
+        }[style] || '已切換為「選擇題」：角的選擇題（題目已內建，匯入題庫後用題庫的題目），請按「指派任務」派出');
         return;
       }
       if (isCap3aCalcUnit(currentOperation, teacherGradeTrack) && ['calc', 'choice', 'fill', 'word'].includes(style)) { // v4.5.3：三上容量可選選擇題或計算題；v5.3.5：加填充題、應用題
@@ -18551,9 +18814,11 @@ ${ruleText}
         if ((isDiv3aUnit(it.op, it.grade) || isArea3aUnit(it.op, it.grade)) && it.options) { it.op = choiceBankOf(it.op); it.id = `${it.grade}_${it.op}_${it.no || i + 1}_${i}`; delete it.plusOne; delete it.subV; delete it.fillHint; continue; } // v5.3.8：三上除法選擇題
         const isAreaF = isArea3aUnit(it.op, it.grade) && !it.options; // v5.4.0：三上面積填充題、應用題
         if (isAreaF) { it.fillHint = it.fillHint || 'fword'; it.answer = it.answer.replace(/^(\d+)\s*(平方公分|cm²|cm2)$/, '$1'); }
-        const isCap = isDivF || isAreaF || (it.op === 'cap' && it.grade === '3a' && !it.options && it.fillHint); // v5.3.5：三上容量填充題、應用題
+        const isAngF = isAng3aUnit(it.op, it.grade) && !it.options; // v5.4.2：三上角填充題、應用題
+        if (isAngF) { it.fillHint = it.fillHint || 'fword'; it.answer = it.answer.replace(/^∠?\s*(\d+)\s*(個|公分|公尺|號|根|枝)?$/, '$1'); }
+        const isCap = isDivF || isAreaF || isAngF || (it.op === 'cap' && it.grade === '3a' && !it.options && it.fillHint); // v5.3.5：三上容量填充題、應用題
         if (isCap && !isDivF && it.fillHint === 'fcalc') { items.splice(i, 1); skipped += 1; capCalcN += 1; calcUnit = OPERATION_LABELS[it.op] || calcUnit; continue; }
-        const isFill = isDivF ? 'dfill' : isAreaF ? { calc: 'afill', fword: 'aword' }[it.fillHint] : isCap ? { calc: 'cfill', fword: 'cword' }[it.fillHint] : it.op === 'frac' && it.grade === '3a' && !it.options && it.fillHint; // 'calc' 填充題、'fcalc' 計算題、'fword' 應用題
+        const isFill = isDivF ? 'dfill' : isAreaF ? { calc: 'afill', fword: 'aword' }[it.fillHint] : isAngF ? { calc: 'gfill', fword: 'gword' }[it.fillHint] : isCap ? { calc: 'cfill', fword: 'cword' }[it.fillHint] : it.op === 'frac' && it.grade === '3a' && !it.options && it.fillHint; // 'calc' 填充題、'fcalc' 計算題、'fword' 應用題
         delete it.fillHint;
         if (!isFill) { delete it.answer2; continue; }
         const a1 = parseFracFillAnswer(it.answer, isCap), a2 = it.answer2 ? parseFracFillAnswer(it.answer2, isCap) : null;
@@ -18564,7 +18829,7 @@ ${ruleText}
         it.op = FRAC_BANK_OPS[isFill] || FRAC_FILL_BANK_OP;
         it.id = `${it.grade}_${it.op}_${it.no || i + 1}_${i}`;
       }
-      if (!items.length && capCalcN) return { err: `⚠️「${file.name}」沒有匯入：${calcUnit === '面積' ? '三上面積沒有計算題（看圖算面積放在填充題）' : `三上${calcUnit}的計算題由電腦出題，不用匯入題庫`}，請改匯入選擇題、填充題或應用題的題庫` }; // v5.3.5
+      if (!items.length && capCalcN) return { err: `⚠️「${file.name}」沒有匯入：${calcUnit === '面積' ? '三上面積沒有計算題（看圖算面積放在填充題）' : calcUnit === '角' ? '三上角沒有計算題（這個單元沒有算式）' : `三上${calcUnit}的計算題由電腦出題，不用匯入題庫`}，請改匯入選擇題、填充題或應用題的題庫` }; // v5.3.5
       // v5.3.3：三上分數沒有計算題，題庫檔裡的計算題不匯入
       const fracCalcN = items.filter((it) => it.op === FRAC_BANK_OPS.fcalc).length;
       if (fracCalcN) {
@@ -18592,7 +18857,7 @@ ${ruleText}
     }
     function bankGroupName(key) { // '3a|frac' → 三上分數選擇題
       const [g, o] = key.split('|');
-      return `${WORD_BANK_GRADE_LABEL[g] || g}${OPERATION_LABELS[o] || o}${FRAC_BANK_TYPE_LABELS[o] || (key === '3a|frac' || key === '3a|cap' ? '選擇題' : key === '3a|div' ? '應用題' : '')}`;
+      return `${WORD_BANK_GRADE_LABEL[g] || g}${OPERATION_LABELS[o] || o}${FRAC_BANK_TYPE_LABELS[o] || (key === '3a|frac' || key === '3a|cap' || key === '3a|ang' ? '選擇題' : key === '3a|div' ? '應用題' : '')}`;
     }
     // v5.3.4：可以一次選好幾個檔案：全部讀完再一起存。沒有舊題目的直接匯入；已經有題目的，集中成一個視窗問一次
     window.importWordBankFile = async function(inputEl) {
@@ -19804,7 +20069,7 @@ ${ruleText}
       const difficulty = (diffSel && DIFFICULTY_LABELS[diffSel.value]) ? diffSel.value : currentDifficulty;
       const op = (opSel && BANK_OPS.includes(opSel.value)) ? opSel.value : currentOperation;
       const grade = teacherGradeTrack;
-      const style = isFrac3aFillNow(op, grade) ? frac3aFillOn : isCap3aCalcNow(op, grade) ? cap3aCalcOn : isDiv3aNow(op, grade) ? div3aOn : isArea3aNow(op, grade) ? area3aOn : isChoiceOnlyUnit(op, grade) ? 'choice' : (currentQuestionStyle === 'word' ? 'word' : 'calc'); // v4.5.3
+      const style = isAng3aNow(op, grade) ? ang3aOn : isFrac3aFillNow(op, grade) ? frac3aFillOn : isCap3aCalcNow(op, grade) ? cap3aCalcOn : isDiv3aNow(op, grade) ? div3aOn : isArea3aNow(op, grade) ? area3aOn : isChoiceOnlyUnit(op, grade) ? 'choice' : (currentQuestionStyle === 'word' ? 'word' : 'calc'); // v4.5.3
       if (op === TIMES_OP) return { op, grade, style: 'calc', difficulty, table: teacherNineTable }; // v2.7.8：九九乘法記下幾的乘法
       if (op === 'sub') return { op, grade, style, difficulty, subV: 2 }; // v3.4.2：新的減法任務（之後不再當成舊的三上減法轉換）
       if (op === 'add') return { op, grade, style, difficulty, addV: 2 }; // v4.2.9：新的加法任務（不再當成舊的三上二位數加法轉換）
@@ -20563,7 +20828,7 @@ ${ruleText}
       const grade = p[1] || teacherGradeTrack; // 加、乘法紀錄沒記年段 → 用上方選的年段
       const difficulty = DIFFICULTY_LABELS[p[3]] ? p[3] : 'easy';
       if (op === TIMES_OP) return { op, grade, style: 'calc', difficulty, table: p[4] && p[4] !== 'mix' ? Number(p[4]) : 'mix' };
-      const style = isDiv3aUnit(op, grade) && (p[2] === 'choice' || p[2] === 'dfill') ? p[2] : isArea3aUnit(op, grade) && (p[2] === 'choice' || isAreaFillStyle(p[2])) ? p[2] : (op === 'frac' || (op === 'cap' && grade === '3a')) && isCalcFlowStyle(p[2]) ? p[2] : isChoiceOnlyUnit(op, grade) ? 'choice' : (p[2] === 'word' ? 'word' : 'calc');
+      const style = isDiv3aUnit(op, grade) && (p[2] === 'choice' || p[2] === 'dfill') ? p[2] : isArea3aUnit(op, grade) && (p[2] === 'choice' || isAreaFillStyle(p[2])) ? p[2] : (op === 'frac' || (op === 'cap' && grade === '3a') || (isAng3aUnit(op, grade) && isAngFillStyle(p[2]))) && isCalcFlowStyle(p[2]) ? p[2] : isChoiceOnlyUnit(op, grade) ? 'choice' : (p[2] === 'word' ? 'word' : 'calc');
       return op === 'sub' ? { op, grade, style, difficulty, subV: 2 } : op === 'add' ? { op, grade, style, difficulty, addV: 2 } : { op, grade, style, difficulty }; // v4.2.9
     }
     function isWeakUnitLocked(seat, sel) { // 這位學生已經排有同一項、還沒過關的鎖定任務
@@ -21482,7 +21747,7 @@ ${ruleText}
     function getPreviewItems(sel) { // 沒有題庫回傳 []
       const { op, grade, style, difficulty } = sel;
       if (op === 'ai') return [];
-      if ((op === 'frac' && isCalcFlowStyle(style)) || ((op === 'cap' || op === 'div' || op === 'area') && isCapFillStyle(style))) { // 分數填充題題庫；v5.3.0：計算題、應用題；v5.3.5：容量填充題、應用題
+      if ((op === 'frac' && isCalcFlowStyle(style)) || ((op === 'cap' || op === 'div' || op === 'area' || op === 'ang') && isCapFillStyle(style))) { // 分數填充題題庫；v5.3.0：計算題、應用題；v5.3.5：容量填充題、應用題
         return getFracFillBankItems(difficulty, style).slice().sort((a, b) => a.no - b.no).map((it) => {
           const fills = [it.answer, it.answer2].map((x) => parseFracFillAnswer(x, op !== 'frac')).filter(Boolean).map((x) => (x.num !== undefined ? `${x.den} 分之 ${x.num}` : String(x.den)));
           return { q: it.question, a: fills.join('、'), fills, no: it.no, fig: it.fig ? figCodeHtml(it.fig, false, it.question) : '' }; // v5.1.4：答案依序填進（　）
@@ -23390,7 +23655,7 @@ ${ruleText}
       if (diffSel && DIFFICULTY_LABELS[diffSel.value]) currentDifficulty = diffSel.value;
       const opSel = document.getElementById('teacher-operation-select');
       if (opSel && BANK_OPS.includes(opSel.value)) currentOperation = opSel.value;
-      if (currentQuestionStyle === 'word' || (isChoiceOnlyUnit(currentOperation, teacherGradeTrack) && !isCap3aCalcNow(currentOperation, teacherGradeTrack) && !isFrac3aFillNow(currentOperation, teacherGradeTrack))) { // v4.6.3 // v2.3.9；v4.5.3：三上容量計算題走計算題流程
+      if (currentQuestionStyle === 'word' || (isChoiceOnlyUnit(currentOperation, teacherGradeTrack) && !isCap3aCalcNow(currentOperation, teacherGradeTrack) && !isFrac3aFillNow(currentOperation, teacherGradeTrack) && !isAng3aNow(currentOperation, teacherGradeTrack))) { // v4.6.3 // v2.3.9；v4.5.3：三上容量計算題走計算題流程
         return dispatchWordProblemQuestion();
       }
       // v19.4：改派計算題時，取消還在等待的 AI 應用題，避免 AI 稍後回來把計算題蓋掉
@@ -23408,7 +23673,7 @@ ${ruleText}
       const newQ = generateQuestion(currentDifficulty, nextIdx, {
         rampStep: 0, // v5.2.6：每次指派都從第 1 題（最簡單的題型）開始
         operation: currentOperation,
-        fracType: isDiv3aNow(currentOperation, teacherGradeTrack) ? div3aOn : isArea3aNow(currentOperation, teacherGradeTrack) ? area3aOn : isCap3aCalcNow(currentOperation, teacherGradeTrack) ? cap3aCalcOn : frac3aFillOn, // v5.3.0；v5.3.5：三上容量
+        fracType: isAng3aNow(currentOperation, teacherGradeTrack) ? ang3aOn : isDiv3aNow(currentOperation, teacherGradeTrack) ? div3aOn : isArea3aNow(currentOperation, teacherGradeTrack) ? area3aOn : isCap3aCalcNow(currentOperation, teacherGradeTrack) ? cap3aCalcOn : frac3aFillOn, // v5.3.0；v5.3.5：三上容量
         gradeTrack: teacherGradeTrack, // v18.9：依教師端年段選單出題
         nineTable: teacherNineTable, // v2.7.8：九九乘法選的「幾的乘法」
         isExtra: false,
@@ -24489,6 +24754,7 @@ ${ruleText}
       if (isCap3aCalcUnit(t.op, teacherGradeTrack)) setCap3aCalc(t.style);
       if (isDiv3aUnit(t.op, teacherGradeTrack)) setDiv3aStyle(t.style); // v5.3.8
       if (isArea3aUnit(t.op, teacherGradeTrack)) setArea3aStyle(t.style); // v5.4.0
+      if (isAng3aUnit(t.op, teacherGradeTrack)) setAng3aStyle(t.style === 'word' ? '' : t.style); // v5.4.2
       styleBeforeChoiceUnit = null;
       currentQuestionStyle = t.style === 'word' ? 'word' : 'calc';
       return true;
@@ -25613,7 +25879,7 @@ ${ruleText}
         const s = String(x.unitLabel || '').split('・');
         if (/乘法$/.test(s[1] || '') && s.length === 3) return { op: TIMES_OP, style: 'calc', difficulty: Object.keys(DIFFICULTY_LABELS).find((d) => DIFFICULTY_LABELS[d] === s[2]) };
         const op = BANK_OPS.find((o) => OPERATION_LABELS[o] === s[1]);
-        return op ? { op, style: (op === 'frac' ? ['choice', 'fcalc', 'fword'] : op === 'cap' ? ['choice', 'cfill', 'cword'] : op === 'div' ? ['choice', 'dfill', 'word'] : op === 'area' ? ['choice', 'afill', 'aword'] : ['choice', 'word']).find((k) => getStyleLabel(op, k) === s[2]) || 'calc', difficulty: Object.keys(DIFFICULTY_LABELS).find((d) => DIFFICULTY_LABELS[d] === s[3]) } : null;
+        return op ? { op, style: (op === 'frac' ? ['choice', 'fcalc', 'fword'] : op === 'cap' ? ['choice', 'cfill', 'cword'] : op === 'div' ? ['choice', 'dfill', 'word'] : op === 'area' ? ['choice', 'afill', 'aword'] : op === 'ang' ? ['choice', 'gfill', 'gword'] : ['choice', 'word']).find((k) => getStyleLabel(op, k) === s[2]) || 'calc', difficulty: Object.keys(DIFFICULTY_LABELS).find((d) => DIFFICULTY_LABELS[d] === s[3]) } : null;
       }
       return p.length >= 4 ? { op: p[0], grade: p[1], style: p[2], difficulty: p[3] } : null;
     }
@@ -30700,6 +30966,21 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
           return out;
         } catch (e) { return null; }
       }
+      // v5.4.2：填充題、應用題是學生的平板自己從題庫抽題，但同步伺服器有時沒有把題庫留住，學生收不到就會變成電腦出題。
+      //   學生拿到這種題型（一般指派或鎖定指派）時，到老師的資料庫補讀那一份，每份每次開網頁只讀 1 次；讀不到隔 1 分鐘再試
+      const bankAsked = {};
+      function readStudentBanks(seat) {
+        const need = [];
+        const want = (op, style) => { const b = FRAC_BANK_OPS[style]; if (b && (op === 'frac' || isCapFillStyle(style))) need.push(b); };
+        const q = activeQuestion;
+        if (q && q.measure) want(q.operation, q.fracType || (q.operation === 'frac' ? 'calc' : ''));
+        const lock = seat ? getSeatLock(seat) : null;
+        if (lock) lock.tasks.forEach((t) => want(t.op, t.style));
+        need.filter((b, i) => need.indexOf(b) === i && !(bankAsked[b] > Date.now())).forEach((b) => {
+          bankAsked[b] = Infinity;
+          limit(S.fs.getDoc(bankRef(`3a_${b}`))).then((d) => { if (d.exists()) applyRemoteBankGroup(JSON.parse(d.data().j)); }).catch(() => { bankAsked[b] = Date.now() + 60000; });
+        });
+      }
       async function start() {
         if (S.ready || S.starting || Date.now() < S.pauseUntil || !window.__firebaseSdk || isGeminiDbInUse()) return;
         S.starting = true;
@@ -30757,6 +31038,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
             }
             const seat = getStudentSeat();
             if (S.studentMetaOk && seat && !S.seatDone[seat]) loadSeat(seat);
+            readStudentBanks(seat); // v5.4.2
           }
           reconcile();
         } catch (e) {}
