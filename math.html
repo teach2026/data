@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.4.0</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.4.1</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -3430,14 +3430,15 @@
       try { localStorage.setItem('math_badge_div3a_style_v1', div3aOn || '0'); } catch (e) {}
     }
     // v5.4.0：三上面積：計算題（看圖算面積）由電腦出題；再加「選擇題」「填充題」「應用題」（題庫匯入；填充題、應用題沒有題庫時電腦出題）
-    //   area3aOn：''＝計算題；'choice'＝選擇題；'afill'＝填充題；'aword'＝應用題（在題目的（　）裡填數字）
-    var area3aOn = '';
-    try { const v = localStorage.getItem('math_badge_area3a_style_v1'); area3aOn = v === 'choice' || isAreaFillStyle(v) ? v : ''; } catch (e) {}
+    //   v5.4.1：「計算題」和填充題一樣都是看圖填面積，改成灰色不能選；原本選計算題的改成填充題（已經派出的計算題仍可做完）
+    //   area3aOn：'choice'＝選擇題；'afill'＝填充題；'aword'＝應用題（在題目的（　）裡填數字）
+    var area3aOn = 'afill';
+    try { const v = localStorage.getItem('math_badge_area3a_style_v1'); area3aOn = v === 'choice' || isAreaFillStyle(v) ? v : 'afill'; } catch (e) {}
     function isArea3aUnit(op, grade) { return op === 'area' && grade === '3a'; }
     function isArea3aNow(op, grade) { return isArea3aUnit(op, grade) && !!area3aOn; }
     function setArea3aStyle(style) {
-      area3aOn = style === 'word' ? 'aword' : style === 'choice' || isAreaFillStyle(style) ? style : '';
-      try { localStorage.setItem('math_badge_area3a_style_v1', area3aOn || '0'); } catch (e) {}
+      area3aOn = style === 'word' ? 'aword' : style === 'choice' || isAreaFillStyle(style) ? style : 'afill';
+      try { localStorage.setItem('math_badge_area3a_style_v1', area3aOn); } catch (e) {}
     }
     function isAreaFillQ(q) { return !!(q && q.operation === 'area' && q.measure && isAreaFillStyle(q.fracType)); }
     function choiceBankOf(op) { return op === 'area' ? 'areachoice' : DIV_CHOICE_BANK; } // 選擇題題庫的分類
@@ -15273,11 +15274,10 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       const capCalcUnit = isCap3aCalcUnit(opValue, teacherGradeTrack); // v4.5.3：三上容量也可以選「計算題」
       const fracFillUnit = isFrac3aFillUnit(opValue, teacherGradeTrack); // v4.6.3：三上分數也可以選「填充題」
       const div3aUnit = isDiv3aUnit(opValue, teacherGradeTrack), div3aNow = div3aUnit && !!div3aOn; // v5.3.8：三上除法也可以選「選擇題」「填充題」
-      const area3aUnit = isArea3aUnit(opValue, teacherGradeTrack); // v5.4.0：三上面積四種題型都能選（計算題由電腦出題）
-      if (area3aUnit && !area3aOn && (styleBeforeChoiceUnit === null ? currentQuestionStyle : styleBeforeChoiceUnit) === 'word') setArea3aStyle('aword');
+      const area3aUnit = isArea3aUnit(opValue, teacherGradeTrack); // v5.4.0：三上面積可選選擇題、填充題、應用題
       const area3aNow = area3aUnit && !!area3aOn;
       setOptState(choiceOpt, isMix || div3aUnit || area3aUnit);
-      setOptState(calcOpt, !isMix || capCalcUnit); // v5.3.3：三上分數沒有計算題（選項變灰）
+      setOptState(calcOpt, (!isMix && !area3aUnit) || capCalcUnit); // v5.4.1：三上面積沒有計算題 // v5.3.3：三上分數沒有計算題（選項變灰）
       setOptState(wordOpt, !isMix || fracFillUnit || capCalcUnit); // v5.3.5：三上容量也有應用題、填充題
       if (isMix) {
         if (styleBeforeChoiceUnit === null) styleBeforeChoiceUnit = currentQuestionStyle;
@@ -16954,8 +16954,9 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
         setDiv3aStyle('');
         styleBeforeChoiceUnit = null;
       }
-      if (isArea3aUnit(currentOperation, teacherGradeTrack)) { // v5.4.0：三上面積四種題型都能選
-        if (style === 'choice' || style === 'fill' || style === 'word') {
+      if (isArea3aUnit(currentOperation, teacherGradeTrack)) { // v5.4.0：三上面積；v5.4.1：沒有計算題
+        {
+          if (style === 'calc') style = 'fill';
           if (styleBeforeChoiceUnit === null) styleBeforeChoiceUnit = currentQuestionStyle;
           setArea3aStyle({ choice: 'choice', fill: 'afill', word: 'aword' }[style]);
           const selA = document.getElementById('teacher-style-select');
@@ -16968,8 +16969,6 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
           }[style]);
           return;
         }
-        setArea3aStyle('');
-        styleBeforeChoiceUnit = null;
       }
       // v3.4.7：「填充題」＝九九乘法專用（內部沿用計算題流程，舊紀錄、鎖定任務都不受影響）
       if (currentOperation === TIMES_OP || style === 'fill') {
@@ -18565,7 +18564,7 @@ ${ruleText}
         it.op = FRAC_BANK_OPS[isFill] || FRAC_FILL_BANK_OP;
         it.id = `${it.grade}_${it.op}_${it.no || i + 1}_${i}`;
       }
-      if (!items.length && capCalcN) return { err: `⚠️「${file.name}」沒有匯入：三上${calcUnit}的計算題由電腦出題，不用匯入題庫，請改匯入選擇題、填充題或應用題的題庫` }; // v5.3.5
+      if (!items.length && capCalcN) return { err: `⚠️「${file.name}」沒有匯入：${calcUnit === '面積' ? '三上面積沒有計算題（看圖算面積放在填充題）' : `三上${calcUnit}的計算題由電腦出題，不用匯入題庫`}，請改匯入選擇題、填充題或應用題的題庫` }; // v5.3.5
       // v5.3.3：三上分數沒有計算題，題庫檔裡的計算題不匯入
       const fracCalcN = items.filter((it) => it.op === FRAC_BANK_OPS.fcalc).length;
       if (fracCalcN) {
