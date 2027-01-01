@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.4.4</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.4.5</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -7964,7 +7964,8 @@
     const SUB3_TIER_WEIGHTS = {
       easy: [['G3E1', 50], ['G3E2', 50]],
       medium: [['G3M1', 65], ['G3M2', 35]],
-      hard: [['G3H1', 30], ['G3H2', 25], ['G3H3', 25], ['G3H4', 20]]
+      hard: [['G3H1', 30], ['G3H2', 25], ['G3H3', 25], ['G3H4', 20]],
+      mix: [['G3E1', 2], ['G3E2', 2], ['G3M1', 2], ['G3M2', 1], ['G3H1', 1], ['G3H2', 1], ['G3H3', 2], ['G3H4', 1]] // v5.4.5：三上減法「簡單」：退位一次、兩次都有（比例＝RULE_SCHEDULE 每 12 題的題數）
     };
     const SUB3_BTYPE_WEIGHTS = {
       G3E1: [['3', 75], ['2', 20], ['1', 5]], G3E2: [['3', 75], ['2', 25]],
@@ -8669,7 +8670,7 @@
     //   三上除法簡單 E2 只有 ÷2、÷5，受「同一除數 10 題最多 2 次」限制，每 12 題最多 4 題
     const RULE_SCHEDULE = {
       sub2Type: ['TRIVIAL E2 E1 E2 E1 E1 E1 E2 E1 E1 E2 E1', 'M3a M2 M1 M1 M1 M1 M1 M2 M1 M1 M2 M1', 'H3 H1 H1 H2 H2 H4 H1 H2 H3 H1 H2 H4'],
-      sub3Type: ['G3E1 G3E1 G3E2 G3E1 G3E2 G3E2 G3E1 G3E2 G3E1 G3E2 G3E1 G3E2', 'G3M1 G3M1 G3M1 G3M1 G3M2 G3M2 G3M1 G3M2 G3M1 G3M1 G3M2 G3M1', 'G3H4 G3H3 G3H3 G3H1 G3H1 G3H2 G3H1 G3H3 G3H2 G3H4 G3H1 G3H2'],
+      sub3Type: ['G3E1 G3E2 G3M1 G3M2 G3H3 G3H1 G3E1 G3E2 G3M1 G3H4 G3H3 G3H2'], // v5.4.5：只有「簡單」用三位數。每 6 題 6 種題型：第 1、2 題退位一次，第 3～6 題連續退位兩次（最後是有 0 的）
       subG2Type: ['G2ET G2E3 G2E1 G2E2 G2E1 G2E1 G2E1 G2E2 G2E1 G2E1 G2E2 G2E1', 'G2M1 G2M1 G2M2 G2M1 G2M2 G2M2 G2M1 G2M2 G2M1 G2M2 G2M1 G2M2', 'G2H1 G2H1 G2H2 G2H3 G2H4 G2H5 G2H2 G2H3 G2H1 G2H4 G2H3 G2H2'],
       div3aType: ['E1 E1 E1 E1 E2 E2 E1 E2 E1 E1 E2 E1', 'M2 M2 M3 M3 M3 M1 M2 M3 M2 M3 M1 M3', 'H2 H1 H3 H3 H4 H4 H1 H4 H3 H1 H4 H3'],
       div3b2Type: ['E1 E1 E1 E2 E2 E2 E2 E1 E2 E1 E2 E2', 'M1 M1 M1 M2 M2 M2 M2 M1 M2 M1 M2 M2', 'H1 H2 H3 H2 H3 H4 H2 H4 H2 H3 H2 H4'],
@@ -8962,7 +8963,7 @@
         if (subGrade === '3a') {
           // v3.5.5：三上直式計算題依「三年級_三位數直式減法」分級規則 1.0 出題（略過不退位）；應用題、四則（legacySub2）維持原本的數字範圍
           const sub3Tier = (difficulty === 'easy' || adaptiveProfile.includes('easy')) ? 'easy' : difficulty === 'medium' ? 'medium' : 'hard';
-          // v4.2.9：三上＝四位數的加減（康軒三上第 2 單元）：簡單＝三位數連續退位（原本的稍難）；中等＝四位數－三位數；稍難＝四位數－四位數（含十位、百位是 0 的連續退位）
+          // v4.2.9：三上＝四位數的加減（康軒三上第 2 單元）：簡單＝三位數，退位一次到兩次（v5.4.5）；中等＝四位數－三位數；稍難＝四位數－四位數（含十位、百位是 0 的連續退位）
           if (!options.legacySub2 && sub3Tier !== 'easy') {
             const rnd = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
             const borrows = (a, b) => { let c = 0, n = 0; for (let k = 0; k < 4; k++) { const d = Math.floor(a / 10 ** k) % 10 - c - Math.floor(b / 10 ** k) % 10; c = d < 0 ? 1 : 0; n += c; } return n; };
@@ -8993,7 +8994,7 @@
               createdAt: Date.now()
             };
           }
-          const ruleSub3 = options.legacySub2 ? null : pickSub3ByRule('hard', avoidDividend, avoidDivisor); // v4.2.9：三位數只剩簡單＝連續退位
+          const ruleSub3 = options.legacySub2 ? null : pickSub3ByRule('mix', avoidDividend, avoidDivisor); // v5.4.5：三位數（簡單）＝退位一次到兩次，由易到難
           const cands3 = ruleSub3 ? [ruleSub3] : [];
           for (let i = 0; i < 4000 && !ruleSub3 && cands3.length < 400; i++) {
             const a = 200 + Math.floor(Math.random() * 799); // 200～998
@@ -15950,7 +15951,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       updateDifficultyButtonsUI(); // v2.3.9：三上容量只出選擇題，換年段時更新「計算題」選項
       try { renderTeacherDashboard(); } catch (e) {}
       if (currentOperation === 'add') { showToast(track === '2a' ? '📙 已切換為「二上：二位數加法」，請按「指派任務」派出' : track === '2b' ? '📙 已切換為「二下：三位數加法」，請按「指派任務」派出' : track === '3a' ? '📗 已切換為「三上：四位數加法」，請按「指派任務」派出' : '📘 已切換為「三下：加法」（和三上一樣是四位數），請按「指派任務」派出'); return; } // v4.2.9
-      if (currentOperation === 'sub' && (track === '2a' || track === '2b' || track === '3a')) { showToast(track === '2a' ? '📙 已切換為「二上：二位數減法」，請按「指派任務」派出' : track === '2b' ? '📙 已切換為「二下：三位數減法」，請按「指派任務」派出' : '📗 已切換為「三上：四位數減法」，請按「指派任務」派出'); return; } // v3.4.2；v3.5.6 二下
+      if (currentOperation === 'sub' && (track === '2a' || track === '2b' || track === '3a')) { showToast(track === '2a' ? '📙 已切換為「二上：二位數減法」，請按「指派任務」派出' : track === '2b' ? '📙 已切換為「二下：三位數減法」，請按「指派任務」派出' : '📗 已切換為「三上：減法」（計算題：簡單是三位數，中等、稍難是四位數），請按「指派任務」派出'); return; } // v3.4.2；v3.5.6 二下
       showToast(isNineGrade(track)
         ? `📙 已切換為「${track === '2a' ? '二上' : '二下'}：九九乘法」，可以選幾的乘法，請按「指派任務」派出`
         : (track === '3b' ? '📘 已切換為「三下：3位數 ÷ 1位數」，請按「指派任務」派出' : '📗 已切換為「三上：2位數 ÷ 1位數」，請按「指派任務」派出'));
