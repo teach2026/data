@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.4.7</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.4.8</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -1674,7 +1674,7 @@
         <div class="relative inline-flex items-center">
           <select id="teacher-operation-select" onchange="stopWeakestAutoPick(); setOperation(this.value)" aria-label="選擇題型"
             class="appearance-none cursor-pointer pl-3 pr-7 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-700 border border-amber-300 text-xs sm:text-sm font-extrabold shadow-sm transition-all outline-none whitespace-nowrap"><!-- v2.1.1：配色同年段選單 -->
-            <option value="times" class="bg-white text-slate-800 font-bold">九九乘法</option><!-- v2.7.8：二上、二下 -->
+            <option value="num" class="bg-white text-slate-800 font-bold">10000以內的數</option><!-- v4.2.5：三上（內建選擇題） -->
             <option value="add" class="bg-white text-slate-800 font-bold">加法</option>
             <option value="sub" class="bg-white text-slate-800 font-bold">減法</option>
             <option value="mul" class="bg-white text-slate-800 font-bold">乘法</option>
@@ -1683,10 +1683,10 @@
             <option value="len" class="bg-white text-slate-800 font-bold">長度</option>
             <option value="area" class="bg-white text-slate-800 font-bold">面積</option>
             <option value="cap" class="bg-white text-slate-800 font-bold">容量</option>
-            <option value="num" class="bg-white text-slate-800 font-bold">10000以內的數</option><!-- v4.2.5：三上（內建選擇題） -->
-            <option value="frac" class="bg-white text-slate-800 font-bold">分數</option><!-- v4.2.6 -->
             <option value="ang" class="bg-white text-slate-800 font-bold">角</option><!-- v4.2.7 -->
-            <option value="ai" class="bg-white text-slate-800 font-bold">AI類題</option>
+            <option value="frac" class="bg-white text-slate-800 font-bold">分數</option><!-- v4.2.6 -->
+            <option hidden disabled value="times" class="bg-white text-slate-800 font-bold">九九乘法</option><!-- v2.7.8：二上、二下 -->
+            <option hidden value="ai" class="bg-white text-slate-800 font-bold">AI類題</option>
           </select>
           <span class="pointer-events-none absolute right-2.5 text-amber-500 text-[10px] font-black">▼</span>
         </div>
@@ -16099,6 +16099,21 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
     // ==========================================
     // 10. 教師端大螢幕：出題、AI類題、統計、看板切換與匯出
     // ==========================================
+    // v5.4.8：三上的單元選單：「10000以內的數」放第一個、它原來的位置放「角」；不顯示「九九乘法」和「AI類題」（AI類題的功能保留，只是不顯示）。其他年段照原本
+    const UNIT_MENU_DEFAULT = ['times', 'add', 'sub', 'mul', 'div', 'mix', 'len', 'area', 'cap', 'num', 'frac', 'ang', 'ai'];
+    const UNIT_MENU_3A = ['num', 'add', 'sub', 'mul', 'div', 'mix', 'len', 'area', 'cap', 'ang', 'frac', 'times', 'ai'];
+    const UNIT_MENU_3A_HIDDEN = ['times', 'ai'];
+    function arrangeUnitOptions(sel) {
+      const is3a = teacherGradeTrack === '3a';
+      const order = is3a ? UNIT_MENU_3A : UNIT_MENU_DEFAULT;
+      const opts = Array.from(sel.options);
+      if (opts.map((o) => o.value).join() !== order.join()) {
+        const keep = sel.value;
+        order.forEach((v) => { const o = opts.find((x) => x.value === v); if (o) sel.appendChild(o); });
+        sel.value = keep;
+      }
+      opts.forEach((o) => { o.hidden = is3a && UNIT_MENU_3A_HIDDEN.includes(o.value); });
+    }
     function updateDifficultyButtonsUI() {
       const diffSelect = document.getElementById('teacher-difficulty-select');
       if (diffSelect && diffSelect.value !== currentDifficulty) {
@@ -16164,6 +16179,7 @@ ${opts.extraRule ? `${opts.extraRule}\n` : ''}${hint ? `老師指定的情境提
       // v2.7.8：二上、二下只有「九九乘法」（只有計算題）；三上、三下沒有九九乘法
       const nineGrade = isNineGrade(teacherGradeTrack);
       if (opSelect) {
+        arrangeUnitOptions(opSelect); // v5.4.8
         Array.from(opSelect.options).forEach((o) => {
           if (o.value === 'ai') return;
           const enabled = isBuiltinChoiceOp(o.value) ? teacherGradeTrack === '3a' : nineGrade ? (o.value === TIMES_OP || o.value === 'sub' || o.value === 'add') : o.value !== TIMES_OP; // v4.2.9：二上、二下也有加法 // v4.2.5：10000以內的數、分數、角只有三上 // v3.5.6：二下也有減法（三位數） // v3.4.2：二上也有減法（二位數）
@@ -22665,7 +22681,7 @@ ${ruleText}
       box.id = 'menu-chain-list';
       box.setAttribute('role', 'listbox');
       box.setAttribute('aria-label', sel.getAttribute('aria-label') || '');
-      Array.from(sel.options).forEach((o) => {
+      Array.from(sel.options).filter((o) => !o.hidden).forEach((o) => { // v5.4.8：不顯示的單元不放進清單
         const b = document.createElement('button');
         b.type = 'button';
         b.textContent = o.textContent;
