@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.5</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.6</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -11007,7 +11007,45 @@
       figCodeCache[src] = out;
       return out;
     }
-    function drawFigSvg(f, small) {
+    // ---------- v5.3.6：瓶子代碼的樣式：圓肩瓶、寶特瓶、紙盒、手提大桶、水桶（另外水壺、水缸照名稱畫）；顏色看內容物 ----------
+    const BOTTLE_DRINKS = [ // [名稱, 內容物顏色, 蓋子顏色, 小容量優先用的樣式]
+      [/奶茶|咖啡/, '#d6a77a', '#7c4a21', 'pet'], [/鮮奶|牛奶|羊奶/, '#fffbeb', '#3b82f6', 'carton'], [/豆漿|米漿/, '#f3dfb6', '#15803d', 'carton'], [/優酪乳|優格|多多/, '#fbcfe8', '#db2777', 'bottle'],
+      [/柳橙|橘子|柳丁|紅蘿蔔|芒果/, '#fdae4b', '#ea580c', 'bottle'], [/葡萄/, '#b794e6', '#6d28d9', 'bottle'], [/蘋果/, '#f8dc7a', '#dc2626', 'bottle'], [/番茄|西瓜|草莓/, '#f58a7c', '#b91c1c', 'bottle'],
+      [/檸檬/, '#fdf3a0', '#65a30d', 'pet'], [/綠茶|青茶/, '#c9df7c', '#15803d', 'pet'], [/紅茶/, '#d9774a', '#991b1b', 'pet'], [/冬瓜/, '#a9744a', '#5b3716', 'pet'], [/麥茶|烏龍/, '#dfae62', '#92400e', 'pet'],
+      [/運動飲料/, '#d3eef7', '#2563eb', 'pet'], [/可樂|醬油|沙士/, '#8b5e4a', '#dc2626', 'pet'], [/果汁/, '#fdae4b', '#ea580c', 'bottle'], [/油/, '#f7d560', '#ca8a04', 'pet']];
+    const BOTTLE_BUCKETS = [[/紅/, '#fca5a5'], [/藍/, '#93c5fd'], [/黃/, '#fde68a'], [/綠/, '#a7e3b5'], [/粉/, '#fbcfe8'], [/白/, '#ffffff']];
+    function getBottleLooks(figs, text) { // 同一題的瓶子盡量不同樣式；只看名稱和題目文字，每次畫都一樣
+      const vesselOf = (t) => (/水桶/.test(t) ? 'bucket' : /缸/.test(t) ? 'vat' : /壺/.test(t) ? 'pitcher' : '');
+      const drinkOf = (t) => BOTTLE_DRINKS.find((d) => d[0].test(t));
+      const used = [];
+      let pails = 0;
+      return figs.map((f) => {
+        if (f.kind !== 'bottle') return null;
+        const L = f.label || '', T = String(text || ''), own = drinkOf(L), named = /瓶/.test(L);
+        const vessel = vesselOf(L) || (own || named ? '' : vesselOf(T));
+        if (vessel === 'bucket') { const c = BOTTLE_BUCKETS.find((x) => x[0].test(L)); return { shape: 'bucket', fill: FIG_FILL, body: c ? c[1] : ['#bfdbfe', '#fde68a', '#a7e3b5', '#fca5a5'][pails++ % 4] }; }
+        if (vessel === 'vat') return { shape: 'vat', fill: FIG_FILL, body: '#c89a6b' };
+        const d = own || drinkOf(T) || [null, FIG_FILL, '#64748b', 'pet'];
+        const color = { fill: d[1], cap: d[2] };
+        if (vessel) return { shape: vessel, ...color };
+        if (named) return { shape: d[3] === 'carton' ? 'bottle' : d[3], ...color }; // 大瓶、小瓶：同一種瓶子，比大小
+        const prefs = (f.vol >= 1000 ? ['jug'] : []).concat(d[3], ['bottle', 'pet', 'carton', 'jug']);
+        const shape = prefs.find((p) => !used.includes(p)) || prefs[0];
+        used.push(shape);
+        return { shape, ...color };
+      });
+    }
+    function drawBottleShape(k) { // 高 118、左右以 0 為中心
+      const a = `fill="${k.fill}"`, cap = `fill="${k.cap}"`;
+      if (k.shape === 'pet') return `<rect x="-10" y="0" width="20" height="11" rx="2" ${cap}/><path d="M-7 11V19Q-26 30 -26 47V111Q-26 118 -19 118H19Q26 118 26 111V47Q26 30 7 19V11Z" ${a}/><rect x="-26" y="54" width="52" height="28" fill="#ffffff" fill-opacity="0.7"/><path d="M-26 93H26M-26 104H26" fill="none" stroke-opacity="0.45"/>`;
+      if (k.shape === 'carton') return `<rect x="-25" y="0" width="50" height="11" ${cap}/><path d="M-25 11H25L34 36H-34Z" ${cap} fill-opacity="0.75"/><rect x="-34" y="36" width="68" height="82" ${a}/><path d="M-34 94Q-17 82 0 94T34 94V118H-34Z" ${cap} fill-opacity="0.75"/>`;
+      if (k.shape === 'jug') return `<rect x="-13" y="0" width="26" height="12" rx="2" ${cap}/><path fill-rule="evenodd" d="M-10 12V20Q-38 27 -38 48V109Q-38 118 -29 118H29Q38 118 38 109V48Q38 27 10 20V12ZM14 48Q14 41 20 41T26 48V72Q26 79 20 79T14 72Z" ${a}/>`;
+      if (k.shape === 'pitcher') return `<path d="M26 32C60 26 60 92 30 90" fill="none" stroke="${FIG_INK}" stroke-width="11"/><path d="M26 32C60 26 60 92 30 90" fill="none" stroke="#e2e8f0" stroke-width="6"/><path d="M-42 8L-26 30L-34 118H34L26 8Z" fill="#ffffff"/><path d="M-27.3 24L-26 30L-34 118H34L28.1 24Z" ${a}/><path d="M-42 8L-26 30L-34 118H34L26 8Z" fill="none"/>`;
+      if (k.shape === 'bucket') return `<path d="M-37 34C-32 -10 32 -10 37 34" fill="none"/><path d="M-39 34L-29 110Q0 122 29 110L39 34Z" fill="${k.body}"/><ellipse cx="0" cy="34" rx="39" ry="9" ${a}/>`;
+      if (k.shape === 'vat') return `<path d="M-34 20C-58 48 -50 98 -28 118H28C50 98 58 48 34 20Z" fill="${k.body}"/><ellipse cx="0" cy="20" rx="34" ry="9" ${a}/>`;
+      return `<rect x="-14" y="0" width="28" height="17" rx="2" ${cap}/><path d="M-11 17V26Q-31 32 -31 50V118H31V50Q31 32 11 26V17Z" ${a}/>`;
+    }
+    function drawFigSvg(f, small, look) {
       const svg = (w, h, inner) => `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="max-width:100%;height:auto;display:block" aria-hidden="true">${inner}</svg>`;
       const line = `stroke="${FIG_INK}" stroke-width="2" stroke-linejoin="round"`;
       const col = (on) => (on ? FIG_FILL : '#ffffff');
@@ -11049,11 +11087,10 @@
         const wx = f.wt && (f.wt % f.lb === 0 || f.wt === f.mx) ? x + 28 + `${f.wt}${f.wt === f.mx ? ' mL' : ''}`.length * fs * 0.64 : x; // 水面剛好在有數字的刻度：水面線從數字右邊開始，不蓋住數字
         return svg(W + 8, b + 4, `${f.wt ? `<rect x="${x}" y="${y(f.wt)}" width="${W}" height="${(b - y(f.wt)).toFixed(1)}" fill="${FIG_FILL}"/><line x1="${wx}" y1="${y(f.wt)}" x2="${x + W}" y2="${y(f.wt)}" stroke="#0284c7" stroke-width="2"/>` : ''}${t}<path d="M${x} 3V${b}H${x + W}V3" fill="none" stroke="${FIG_INK}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`);
       }
-      if (f.kind === 'bottle') { // v5.3.5：瓶子：容量寫在下面
-        const k = (small ? 0.65 : 1) * f.size, H = 118 * k, B = 62 * k, W = small ? 110 : 150, full = 118 * (small ? 0.65 : 1), c = W / 2, t = 3 + full - H, fs = small ? 14 : 18;
-        return svg(W, full + fs + 14, `<rect x="${c - B * 0.22}" y="${t}" width="${B * 0.44}" height="${H * 0.14}" rx="2" fill="#94a3b8" ${line}/>`
-          + `<path d="M${c - B * 0.18} ${t + H * 0.14}V${t + H * 0.22}Q${c - B / 2} ${t + H * 0.27} ${c - B / 2} ${t + H * 0.42}V${t + H}H${c + B / 2}V${t + H * 0.42}Q${c + B / 2} ${t + H * 0.27} ${c + B * 0.18} ${t + H * 0.22}V${t + H * 0.14}Z" fill="${FIG_FILL}" ${line}/>`
-          + `<text x="${c}" y="${full + fs + 7}" text-anchor="middle" font-size="${fs}" font-weight="800" fill="${FIG_INK}">${f.cap}</text>`);
+      if (f.kind === 'bottle') { // v5.3.5：瓶子：容量寫在下面；v5.3.6：樣式和顏色看內容物（look 由 getBottleLooks 決定）
+        const k = (small ? 0.65 : 1) * f.size, W = small ? 110 : 150, full = 118 * (small ? 0.65 : 1), fs = small ? 14 : 18;
+        return svg(W, full + fs + 14, `<g transform="translate(${W / 2} ${(3 + full - 118 * k).toFixed(2)}) scale(${k.toFixed(3)})" stroke="${FIG_INK}" stroke-width="${(2 / k).toFixed(2)}" stroke-linejoin="round" stroke-linecap="round">${drawBottleShape(look || { shape: 'bottle', fill: FIG_FILL, cap: '#94a3b8' })}</g>`
+          + `<text x="${W / 2}" y="${full + fs + 7}" text-anchor="middle" font-size="${fs}" font-weight="800" fill="${FIG_INK}">${f.cap}</text>`);
       }
       if (f.kind === 'cup') {
         const u = small ? 26 : 48, h = small ? 32 : 54, g = u * 0.8;
@@ -11065,24 +11102,25 @@
       }
       return '';
     }
-    function figCodeHtml(code, small) { // 只用 span 和 svg，放在題目文字、按鈕裡都可以
+    function figCodeHtml(code, small, text) { // 只用 span 和 svg，放在題目文字、按鈕裡都可以
       const p = parseFigCode(code);
       if (p.err) return '<span class="inline-block text-sm font-bold text-rose-600">⚠️ 這題的圖形畫不出來，請告訴老師</span>';
       const esc = (t) => fracHtml(escChoiceText(t));
       const column = p.figs.length > 1 && p.figs.every((f) => f.kind === 'bar'); // 長條上下對齊，方便比較
-      const items = p.figs.map((f) => {
+      const looks = getBottleLooks(p.figs, text); // v5.3.6
+      const items = p.figs.map((f, fi) => {
         const body = f.kind === 'table'
           ? `<span style="display:table;border-collapse:collapse;white-space:normal" class="${small ? 'text-sm' : 'text-base sm:text-xl'} font-black text-slate-800">${f.rows.map((r, i) => `<span style="display:table-row">${r.map((c) => `<span style="display:table-cell;border:2px solid ${FIG_INK};text-align:center;vertical-align:middle" class="px-3 sm:px-4 py-1.5 ${i ? 'bg-white' : 'bg-sky-100'}">${esc(c)}</span>`).join('')}</span>`).join('')}</span>`
-          : `<span class="block min-w-0">${drawFigSvg(f, small)}</span>`;
+          : `<span class="block min-w-0">${drawFigSvg(f, small, looks[fi])}</span>`;
         return `<span class="inline-flex ${column ? 'flex-row' : 'flex-col'} items-center gap-2 max-w-full">${f.label ? `<span class="shrink-0 ${small ? 'text-sm' : 'text-lg sm:text-xl'} font-black text-slate-700">${esc(f.label)}</span>` : ''}${body}</span>`;
       }).join('');
       return `<span class="flex ${column ? 'flex-col items-start w-fit mx-auto' : 'flex-row flex-wrap items-end justify-center'} ${small ? 'gap-2' : 'gap-x-8 gap-y-3'} max-w-full">${items}</span>`;
     }
     function figOptionHtml(text) { return `<span class="inline-flex align-middle max-w-full py-1">${figCodeHtml(String(text).replace(/^\s*圖\s*[:：]\s*/, ''), true)}</span>`; }
     function figOptionName(text, key) { return isFigOptionText(text) ? `圖 ${CHOICE_NUM_MARKS[Number(key) - 1] || key}` : text; } // 訊息裡不寫圖形代碼
-    function renderMeasureFigureSvg(fig, reveal) {
+    function renderMeasureFigureSvg(fig, reveal, text) {
       if (!fig) return '';
-      if (fig.type === 'code') return figCodeHtml(fig.code); // v5.3.0
+      if (fig.type === 'code') return figCodeHtml(fig.code, false, text); // v5.3.0
       if (fig.type === 'blob') return renderAreaBlobSvg(fig, reveal); // v5.2.9
       if (fig.type === 'cells' || fig.type === 'cells2') return renderAreaCellsSvg(fig, reveal); // v4.5.2
       const w = Math.max(1, Number(fig.w) || 1);
@@ -11132,7 +11170,7 @@
       }
       if (figEl) {
         const rv = isAreaRevealOn(q); // v5.2.9
-        figEl.innerHTML = m.figure ? renderMeasureFigureSvg(m.figure, rv) : '';
+        figEl.innerHTML = m.figure ? renderMeasureFigureSvg(m.figure, rv, m.lead || q.questionText) : '';
         figEl.dataset.rv = `${q.id}|${rv ? 1 : 0}`;
         figEl.classList.toggle('hidden', !m.figure);
       }
@@ -11888,7 +11926,7 @@
         const modeBadge = document.getElementById('ai-grading-mode-badge');
 
         if (genNumEl) genNumEl.textContent = getStudentQuestionNo(q); // v3.9.9：依作答紀錄算第幾題
-        if (genTextEl) { const gt = q.questionText || `${q.dividend} ÷ ${q.divisor}`; if (q.figCode) genTextEl.innerHTML = `${fracHtml(escChoiceText(gt))}<span class="block mt-3">${figCodeHtml(q.figCode)}</span>`; else if (/\d\s*分之\s*(\d|□)/.test(gt)) genTextEl.innerHTML = fracHtml(escChoiceText(gt)); else genTextEl.textContent = gt; } // v4.3.9：題目裡的分數也用上下式
+        if (genTextEl) { const gt = q.questionText || `${q.dividend} ÷ ${q.divisor}`; if (q.figCode) genTextEl.innerHTML = `${fracHtml(escChoiceText(gt))}<span class="block mt-3">${figCodeHtml(q.figCode, false, gt)}</span>`; else if (/\d\s*分之\s*(\d|□)/.test(gt)) genTextEl.innerHTML = fracHtml(escChoiceText(gt)); else genTextEl.textContent = gt; } // v4.3.9：題目裡的分數也用上下式
         if (feedbackBox) {
           feedbackBox.classList.add('hidden');
           feedbackBox.innerHTML = '';
@@ -21102,14 +21140,14 @@ ${ruleText}
       if ((op === 'frac' && isCalcFlowStyle(style)) || (op === 'cap' && isCapFillStyle(style))) { // 分數填充題題庫；v5.3.0：計算題、應用題；v5.3.5：容量填充題、應用題
         return getFracFillBankItems(difficulty, style).slice().sort((a, b) => a.no - b.no).map((it) => {
           const fills = [it.answer, it.answer2].map((x) => parseFracFillAnswer(x, op === 'cap')).filter(Boolean).map((x) => (x.num !== undefined ? `${x.den} 分之 ${x.num}` : String(x.den)));
-          return { q: it.question, a: fills.join('、'), fills, no: it.no, fig: it.fig ? figCodeHtml(it.fig) : '' }; // v5.1.4：答案依序填進（　）
+          return { q: it.question, a: fills.join('、'), fills, no: it.no, fig: it.fig ? figCodeHtml(it.fig, false, it.question) : '' }; // v5.1.4：答案依序填進（　）
         });
       }
       if (isCalcFlowStyle(style)) return [];
       const list = getWordBankMatches(op, grade, difficulty);
       if (isChoiceOnlyUnit(op, grade) && op !== MIX_OP) {
         return list.filter((it) => Array.isArray(it.options) && it.options.length).map((it) => ({
-          q: it.question, a: String(it.options[Number(it.answer) - 1] || ''), fills: [String(it.options[Number(it.answer) - 1] || '')], opts: it.options.map(String), right: Number(it.answer) - 1, no: it.no, fig: it.fig ? figCodeHtml(it.fig) : '' }));
+          q: it.question, a: String(it.options[Number(it.answer) - 1] || ''), fills: [String(it.options[Number(it.answer) - 1] || '')], opts: it.options.map(String), right: Number(it.answer) - 1, no: it.no, fig: it.fig ? figCodeHtml(it.fig, false, it.question) : '' }));
       }
       return list.map((it) => {
         const c = op === MIX_OP ? parseOpChoice(it.answer) : '';
@@ -21242,7 +21280,7 @@ ${ruleText}
       if (q.measure) { // 長度、面積、容量、分數填充題
         const ans = q.measure.answers || {};
         const fills = (q.measure.segments || []).filter((s) => s.t === 'ans' || s.t === 'frac').map((s) => (s.t === 'frac' ? (s.bi ? `${ans.c} 分之 ${ans.d}` : `${ans.a} 分之 ${ans.b}`) : String(ans[s.p])));
-        return { q: q.questionText, a: fills.join('、'), fills, fig: q.measure.figure ? renderMeasureFigureSvg(q.measure.figure) : '' };
+        return { q: q.questionText, a: fills.join('、'), fills, fig: q.measure.figure ? renderMeasureFigureSvg(q.measure.figure, false, q.questionText) : '' };
       }
       const sym = getQuestionOpSymbol(q);
       const a = q.dividend, b = q.divisor, c = q.quotient, r = Number(q.remainder) || 0;
@@ -26299,7 +26337,7 @@ ${o.kind === 'passed' ? `<button type="button" onclick="event.stopPropagation();
                 <p class="text-sm font-black text-slate-800 font-math leading-snug"><span class="text-xs text-slate-400 mr-1">第 ${n + 1} 題</span>${fracHtml(escChoiceText(rv.q || ''))}</p>
                 <span class="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-black ${ok ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${ok ? '答對' : '答錯'}</span>
               </div>
-              ${rv.fig ? `<div class="mt-2">${figCodeHtml(rv.fig)}</div>` : ''}
+              ${rv.fig ? `<div class="mt-2">${figCodeHtml(rv.fig, false, rv.q)}</div>` : ''}
               ${optsHtml}
               <div class="mt-2 space-y-1">${triesHtml}</div>
               <p class="mt-1.5 text-xs font-black text-blue-700">正確答案：<span class="font-math">${rv.correct ? fracHtml(escChoiceText(rv.correct)) : '<span class="text-slate-400 font-bold">舊紀錄沒有存</span>'}</span></p>
