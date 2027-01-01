@@ -777,7 +777,7 @@
             👑
           </div>
           <div class="flex flex-wrap items-baseline gap-2.5">
-            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.6</span></h1>
+            <h1 id="app-main-title" class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight tracking-tight">數學徽章王<span id="appVersionLabel" class="ml-1.5 text-sm sm:text-base font-black text-slate-400 align-baseline">v5.3.7</span></h1>
             <p id="sync-status-text" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5 whitespace-nowrap">
               <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
               正在連線跨裝置同步...
@@ -6963,7 +6963,15 @@
       if (two) { answers.c = a2.den; answers.d = a2.num; }
       return { kind: 'calc', lead, segments: two ? [seg(a1, 0), seg(a2, 1)] : [seg(a1, 0)], answers, bankUid: it.uid || (cap ? 'cap' : ''), bankNo: Number(it.no) || 0, ...(it.fig ? { figure: { type: 'code', code: it.fig } } : {}) }; // v5.3.0：看圖題
     }
-    function pickFracFillBankCandidate(level, type) {
+    // v5.3.7：題庫排成「每 6 題一輪、每種題型各一題」時，下一題接著出同一輪的下一個位置；
+    //   中間有做過的題目、老師派的題目不是第 1 題、跨天接著做，都不會漏掉某一種題型。沒有剛好的位置時照題號順序出
+    function pickBySixRound(list, prevNo, noOf) {
+      const p = Math.max(0, Number(prevNo) || 0);
+      const sorted = list.slice().sort((a, b) => noOf(a) - noOf(b));
+      const same = sorted.filter((x) => noOf(x) > 0 && (noOf(x) - 1) % 6 === p % 6);
+      return same.find((x) => noOf(x) > p) || same[0] || sorted.find((x) => noOf(x) > p) || sorted[0] || null;
+    }
+    function pickFracFillBankCandidate(level, type, prevQ) {
       const items = getFracFillBankItems(level, type);
       if (!items.length) return null;
       let seat = '';
@@ -6972,11 +6980,19 @@
       let store = {};
       try { store = JSON.parse(localStorage.getItem(FRAC_FILL_DONE_STORAGE) || '{}') || {}; } catch (e) { store = {}; }
       let done = new Set(Array.isArray(store[key]) ? store[key] : []);
+      // v5.3.7：接在剛剛那一題（可能是老師派的）後面出，剛剛那一題也算做過
+      const pm = prevQ && prevQ.measure && prevQ.difficulty === level ? prevQ.measure : null;
+      const prevIt = pm && pm.bankUid ? items.find((it) => it.uid === pm.bankUid) : null;
+      if (prevIt) done.add(prevIt.uid);
       let fresh = items.filter((it) => !done.has(it.uid));
-      if (!fresh.length) { done = new Set(); fresh = items; } // 全部做過＝從頭再輪
+      if (!fresh.length) { // 全部做過＝從頭再輪
+        done = new Set(prevIt ? [prevIt.uid] : []);
+        fresh = items.filter((it) => !done.has(it.uid));
+        if (!fresh.length) fresh = items;
+      }
       // v5.3.0：計算題、應用題，以及有「子題型」欄的題庫：照題號出（題庫已排成各子題型輪流、由易到難）；以前的填充題題庫照舊隨機
       const inOrder = FRAC_BANK_OPS[type || 'calc'] !== FRAC_FILL_BANK_OP || items.some((x) => x.st);
-      const it = inOrder ? fresh.slice().sort((a, b) => a.no - b.no)[0] : fresh[Math.floor(Math.random() * fresh.length)];
+      const it = inOrder ? (prevIt ? pickBySixRound(fresh, prevIt.no, (x) => x.no) : fresh.slice().sort((a, b) => a.no - b.no)[0]) : fresh[Math.floor(Math.random() * fresh.length)];
       done.add(it.uid);
       store[key] = Array.from(done);
       try { localStorage.setItem(FRAC_FILL_DONE_STORAGE, JSON.stringify(store)); } catch (e) {}
@@ -7139,14 +7155,14 @@
       if (k === 1) return mk(`水壺的容量是 ${w} 公升，裡面已經有 ${have} 毫升的水。再倒進 ${w * 1000 - have + over} 毫升，會滿出來幾毫升？${ansM}`, over);
       return mk(`一桶${drink}倒出 ${1000 + a} 毫升後，還剩下 ${two(rest)}。原來有幾公升幾毫升？${ansML}`, L(rest + 1000 + a), M(rest + 1000 + a));
     }
-    function generateMeasureCandidate(op, difficulty, rampStep = 0, fracType = '', gradeTrack = '') {
+    function generateMeasureCandidate(op, difficulty, rampStep = 0, fracType = '', gradeTrack = '', rampPrev = null) {
       const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
       const T = (v) => ({ t: 'text', v: String(v) });
       const A = (p) => ({ t: 'ans', p });
       const level = (difficulty === 'medium' || difficulty === 'hard') ? difficulty : 'easy';
-      if (op === 'cap' && isCapFillStyle(fracType)) return pickFracFillBankCandidate(level, fracType) || genCapFillCandidate(level, fracType); // v5.3.5
+      if (op === 'cap' && isCapFillStyle(fracType)) return pickFracFillBankCandidate(level, fracType, rampPrev) || genCapFillCandidate(level, fracType); // v5.3.5
       if (op === 'cap' && (!gradeTrack || gradeTrack === '3a')) return genCap3aCalcCandidate(level); // v5.3.5
-      if (op === 'frac') return pickFracFillBankCandidate(level, fracType) || (fracType === 'fcalc' ? genFracCalcCandidate(level) : genFracFillCandidate(level, fracType)); // v4.6.3；v4.7.0：有匯入填充題題庫時從題庫出題
+      if (op === 'frac') return pickFracFillBankCandidate(level, fracType, rampPrev) || (fracType === 'fcalc' ? genFracCalcCandidate(level) : genFracFillCandidate(level, fracType)); // v4.6.3；v4.7.0：有匯入填充題題庫時從題庫出題
 
       if (op === 'len') {
         if (level === 'easy') {
@@ -7289,7 +7305,7 @@
       let cand = null;
       let displayText = '';
       for (let i = 0; i < 12; i++) {
-        cand = generateMeasureCandidate(op, difficulty, options.rampStep, options.fracType, options.gradeTrack);
+        cand = generateMeasureCandidate(op, difficulty, options.rampStep, options.fracType, options.gradeTrack, options.rampPrev);
         displayText = cand.bankUid ? cand.lead : (cand.lead ? `${cand.lead} ` : '') + buildMeasureDisplayText(cand.segments); // v4.7.0：題庫題目的（　）就在題目裡
         if (op === 'area' || cand.figure || displayText !== avoidText) break; // v5.2.6：面積題的圖每次都不同，題目文字一樣沒關係
       }
@@ -17851,12 +17867,11 @@ ${ruleText}
         const c0 = kinds.find((x) => !done.has(x.u)) || (kinds.length ? kinds[Math.floor(Math.random() * kinds.length)] : null);
         if (c0) return { entry: { ...compactBankToPoolEntry(c0), rampStep: Math.max(0, step) }, restarted: done.has(c0.u) && pool.every((x) => done.has(x.u)), total: pool.length };
       }
-      let c = pool.find((x) => x.n > lastNo && !done.has(x.u) && !skip.has(x.u))
-        || pool.find((x) => !done.has(x.u) && !skip.has(x.u));
+      let c = pickBySixRound(pool.filter((x) => !done.has(x.u) && !skip.has(x.u)), lastNo, (x) => x.n); // v5.3.7：接著同一輪的下一種題型
       let restarted = false;
       if (!c) {
         restarted = true;
-        c = pool.find((x) => x.n > lastNo && !skip.has(x.u)) || pool.find((x) => !skip.has(x.u)) || pool[0];
+        c = pickBySixRound(pool.filter((x) => !skip.has(x.u)), lastNo, (x) => x.n) || pool[0];
       }
       return { entry: compactBankToPoolEntry(c), restarted, total: pool.length };
     }
@@ -20696,6 +20711,12 @@ ${ruleText}
       }
       const fresh = pool.filter((c) => !done.has(c.u));
       let order = [...fresh.filter((c) => (Number(c.n) || 0) > lastNo), ...fresh.filter((c) => (Number(c.n) || 0) <= lastNo), ...pool.filter((c) => done.has(c.u))];
+      if (pool.length && getBuiltinKindRank(pool[0].u) < 0) { // v5.3.7：照學生接下來真正會做的順序留題，每一輪的題型都齊全
+        const rest = fresh.slice(), seq = [];
+        let cur = lastNo;
+        while (rest.length && seq.length < keep) { const c = pickBySixRound(rest, cur, (x) => Number(x.n) || 0); seq.push(c); rest.splice(rest.indexOf(c), 1); cur = Number(c.n) || 0; }
+        order = [...seq, ...order.filter((c) => !seq.includes(c))];
+      }
       if (pool.length && getBuiltinKindRank(pool[0].u) >= 0) { // v5.2.6：縮短時六種題型平均留下
         const seenKind = {};
         order = order.map((c, i) => { const k = getBuiltinKindRank(c.u); seenKind[k] = (seenKind[k] || 0) + 1; return { c, i, round: seenKind[k] }; })
